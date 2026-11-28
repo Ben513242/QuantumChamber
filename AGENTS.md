@@ -121,7 +121,18 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-11-26 最新：T5-4 已以 `f8ee0bf` 的 CI 45767504067（Windows 各 job 全 success）依段落結案；下一步 T5-5。T5 整體未完成，核取框到 T5-5 結案才勾。** 先讀 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「最新：T5-4 結案（2026-11-26）」節，以及 plan 檔尾「T5-4 的追加」小節的「2026-11-26：T5-4 結案（controller）」段。交接檔 [`docs/handoffs/2026-11-26-m7-t5-4-fix-handoff.md`](docs/handoffs/2026-11-26-m7-t5-4-fix-handoff.md) 第 6～10 節的裁示、門檻、止損規則、工具陷阱與授權仍適用；第 5 節的順序已走到「T5-4 結案 docs」，第 8 節的計數是交接時的快照，現況見 note 該節。
+**2026-11-29 最新：T5 已結案（最終 code pin `eedf2fc`；完整回歸重跑 `run-all-a366fc3e…` 自然 `END ALL exit=0`；同 SHA CI 46173905988 的 Windows 各 job 全 success）；下一步 T6。** 先讀 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「最新：T5 結案（2026-11-29）」節，以及 plan 檔尾「T5-4 的追加」小節最後的「2026-11-29：T5 結案（controller）」段（Minor 與交接事項分派到 T6／T8）。
+- 狀態：T5-5 共 12 筆 commit（`05e6b1c..eedf2fc`），已正常 push：`05e6b1c..42877e8`（2026-11-26）、`42877e8..eedf2fc`（2026-11-29）；`ls-remote` 讀回 feature `eedf2fc968e14ff7240f53f09c791d3eb3871315`、main `2255027`。production 最後一筆是 `48b25db`。M7 沒有合併 main、沒有 tag。
+- 完整回歸：第一次 `run-all-9126ed32…` 在原生第 45 列 `receipt-player-closed` 的 reopen FAIL（phase 跨本機午夜，log4j 把 `latest.log` 依日期輪替，`m7-home-probe.ps1:748` 只讀 `latest.log`），原判保留；使用者選「現在換新 nonce 重跑（建議）」；重跑 `run-all-a366fc3e…` 自然 `END ALL exit=0`，`m7native=COMPLETE:57`、`m7game=Main:36,Corridor:37,Select:28`、`m6=35/35`、單份 SelfTest 負控 516；accept-check 正例 `ACCEPT_FAILS=0`、舊值負控 `ACCEPT_FAILS=5`、M7 fixture 最終正例 PASS。
+- CI run `46173905988`（head `eedf2fc`，push，attempt 1）completed／success，11 個 job：Windows 9 個全 success（default GameTest step 1198 秒，上限 45 分；M7 Main 299、Corridor 253、Select 247、Scale 189 秒；原生五片與 aggregate `negativeChecks=576`）。Ubuntu 只照錄：`build`、`m7-validation` Ubuntu success（Ubuntu 未採計，暫停雙平台驗證）。
+- 審查：T5-5 本體規格 ✅ C0／I0／M4、品質 Approved C0／I0／M10；Step 0 與 fix1 各一席 Approved（C0／I0／M1、C0／I0／M4）。
+- plan Task 5 的 12 個核取框勾 4 個（:319、:327、:547、:548），其餘 8 個依從嚴規則不勾並在行末註明。
+- 止損與額度（只計 Windows）：`eedf2fc` 的 AccessDenied、熔岩額度都未用；跨午夜重跑授權 1/1 已用；`c6e26e1` 的 AccessDenied 額度已用完（M6GameTest 兩次 FAIL 原判保留，使用者選「先送審查，M6 之後再驗（建議）」，之後最終 pin 的完整回歸與 CI 的 M6 都是 35/35）；完整回歸啟動器歷史 2/3。
+- 本輪的常駐裁示：本機完整 run-all 的熔岩單次重跑、Windows default GameTest 步驟上限 45 分鐘，見下方兩段；M6 止損與跨午夜重跑是一次性裁示，見 note。
+- 已知限制：驗證腳本只讀 `latest.log`，跨本機午夜會誤判（CI 在 UTC 午夜，也就是台灣 08:00，也可能撞到）。修好之前，完整 run-all 的開始時間要讓整份不跨本機午夜（controller 執行規則，不是使用者裁示）。
+- 下一步：T6（HOME 準備、B 膜與 canonical 原生傳送：由入口量子膜原位返回 canonical 原艙）→ T7 → T8。main 合併、tag `m7`、人工代操作、worktree 退役仍各自另問。
+
+**（歷史）2026-11-26：T5-4 已以 `f8ee0bf` 的 CI 45767504067（Windows 各 job 全 success）依段落結案；下一步 T5-5。T5 整體未完成，核取框到 T5-5 結案才勾。** 先讀 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「最新：T5-4 結案（2026-11-26）」節，以及 plan 檔尾「T5-4 的追加」小節的「2026-11-26：T5-4 結案（controller）」段。交接檔 [`docs/handoffs/2026-11-26-m7-t5-4-fix-handoff.md`](docs/handoffs/2026-11-26-m7-t5-4-fix-handoff.md) 第 6～10 節的裁示、門檻、止損規則、工具陷阱與授權仍適用；第 5 節的順序已走到「T5-4 結案 docs」，第 8 節的計數是交接時的快照，現況見 note 該節。
 - 狀態：已正常 push `22471c9..f8ee0bf`（`0243fc0` fix1 RED、`2ef2df8` fix1 GREEN、`f8ee0bf` CI 卡住自動快照），`ls-remote` 讀回 feature `f8ee0bffbcb885d2e0c619d13d0906dae2381d6b`、main `2255027`。較早的 `238ade6..22471c9` 已依使用者原話「push 上去吧」push。M7 沒有合併 main、沒有 tag。
 - fix1：規格 I-1～I-3、品質 I-1、I-2 與 CI 45749878698 的 log marker 都已處理（品質 I-2 只用 CPM 側修法 (a)，T4 檔未改）；規格 I-1 以原生替換驗證，規格複審判定不涉及縮小 V05 驗收。複審：規格 ✅ C0／I0／M1、品質 Approved C0／I0／M3；快照一席 Approved C0／I0／M3。
 - CI run `45767504067`（head `f8ee0bf`，push，attempt 1）：completed／success（updated 06:52:35Z）。Windows `windows-native`、`m7-validation`、`m7-home-native` 四列與 aggregate、`m6-native` 全 success；U1 逐段 Main 372、Corridor 355、Select 283、規模 153 秒，都低於約 450 秒回報線。Ubuntu 只照錄：`build`、`m7-validation` Ubuntu success（Ubuntu 未採計，暫停雙平台驗證）。原件 S `ci-45767504067-f8ee0bf/terminal-run.json` SHA-256 `09fbddd3a17fc92785cda6e38de7646a7ca209fda061bfb6c90dadeb2a16545b`。`22471c9` 的 CI 45749878698 是 failure（`CollapseLogMarkerGuardTest`，已在 fix1 修正），U1 逐段 Main 430（約 450 秒回報線的 96%）、Corridor 313、Select 263 秒。
@@ -283,6 +294,19 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
   - 同一 CI run 中只要有其他任何失敗，照原規則停下回報；
   - 符合範圍時，該次 CI 不阻擋 task 結案，但結案 docs 要逐筆列出被忽略的 run id、job、step 與簽章，不能寫成 CI 全綠。
 - T4A 結案沒有動用這條讀法（44281662893 十個 job 全部 success；44259424086 在裁示之前，且同 run 另有 Ubuntu 失敗，不符合範圍）。
+
+**M5 投影不變格熔岩偶發的本機完整 run-all 處理（使用者 2026-11-26）：** 題目「T5-5 結案前要在本機跑一次完整 run-all（約 2.5 小時，第一個失敗的 step 就停）。M5 既有測試「投影不變格」會因自然熔岩搶先流入而偶發失敗（Windows CI 約 3.5%，已出現 4 次，和 M7 無關）。你 11-18 裁示「可以忽略」，目前只用在 CI：CI 的 job 各自跑完，忽略那一項就好。但本機完整 run-all 撞到它會直接停在 M5 那一步，後面的 step 沒跑、拿不到整份通過。本機完整 run-all 只有這個完全相同的熔岩失敗、沒有其他失敗時，要怎麼處理？」，使用者選「換新 nonce 重跑一次（建議）」。選項說明原文：「比照 AccessDenied 規則：保留失敗的 root 與原判，換新 nonce 整份重跑一次（多約 2.5 小時）；同一個 code pin 第二次撞到就停下回報。這個額度和 AccessDenied 的額度分開計；混有其他失敗就不適用。結案 docs 逐筆列出。」原文檔：M7 SDD `user-t5-5-lava-local-rerun-ruling-20261126.md`，題目與選項由 controller 撰寫。
+- controller 的讀法（不是使用者裁示；原文檔的「controller 讀法」節）：
+  - 「完全相同的熔岩失敗」沿用上一段的對象：M5 既有 GameTest `m5universeprojectiongametests.projection_invariant_cells_resist_breaking_placing_explosions_pistons_and_fluids` 的對照組在 normal 地形被自然熔岩搶先流入而等待逾時；其他簽章不適用。
+  - 額度以 code pin 計，只改 docs 的 commit 不重置，比照 AccessDenied 的讀法。
+  - 本段只管本機完整 run-all；CI 仍照上一段（controller 的讀法，不是使用者裁示；依題目的範圍，原文檔沒有這一句）。
+- T5 結案沒有動用（`eedf2fc` 的熔岩額度未用）。
+
+**Windows default GameTest 步驟上限 45 分鐘（使用者 2026-11-26）：** 題目「T5-4 結案 docs（只改文件，程式跟剛全綠的 f8ee0bf 一樣）的 CI 失敗了：Windows 的 default GameTest 步驟跑滿 30 分鐘被逾時結束。通常這步約 17.5 分鐘（1053 秒），這次 runner 整體變慢，同一個 job 其他步驟也慢了 1.27～1.5 倍；逾時那一刻測試還在推進，沒有任何測試案失敗，不是卡死。M7 三段、M7 原生列、M6 都通過。原判 FAIL 保留、不重跑。這步平常就用掉 30 分鐘上限的 58%，runner 慢到 1.7 倍就會超時；T5-5 結案需要一次 Windows 全綠的同 SHA CI。要怎麼處理？」，使用者選「記錄，上限調到 45 分鐘（建議）」。選項說明原文：「這次記為 runner 變慢的逾時、不擋 T5-5。T5-5 Step 0 順便把 build.yml 裡這一步的上限從 30 調到 45 分鐘（只改 CI，一席審查）。代價：真的卡死時要多等 15 分鐘才失敗。」原文檔：M7 SDD `user-ci-default-timeout-ruling-20261126.md`，題目與選項由 controller 撰寫。
+- controller 的執行說明（不是使用者裁示）：
+  - 只改 `windows-native` job 的「Windows 原生建置與 GameTest」step（`42877e8`，目前 `.github/workflows/build.yml:714` 的 `timeout-minutes: 45`，:712 是引用裁示的註解）；job 層 90 分、其他 step，以及 M7 `Invoke-Gradle` 的 600 秒／idle 90 秒都不變（原文檔「背景」節；job 層 90 分見 S `STATUS.md` 2026-11-26 19:2x 條目）。
+  - 起因 CI 45776041411（head `05e6b1c`）的原判 FAIL 保留、不 rerun。
+  - 之後的實測：CI 45812313658（`42877e8`）這一步 1415 秒、CI 46173905988（`eedf2fc`）1198 秒，分別是 45 分上限（2700 秒）的 52%、44%。
 
 **Windows 優先驗證（使用者 2026-11-24）：** 13:44 使用者原話（主 chat，非選項題）：「我想要先以windows系統為主，先暫時逐步取消雙平台驗證，不然進度會一直被拖延」。14:02，controller 說明 Ubuntu 受控拒絕的回歸風險之後，使用者原話：「接收風險反正未來只在windows遊玩且本reop開源，所以就讓其他人解決Ubuntu linux問題吧」。原文檔：M7 SDD `user-windows-first-ruling-20261124.md`。
 - controller 的執行說明（不是使用者裁示），各項出處標在行末：
