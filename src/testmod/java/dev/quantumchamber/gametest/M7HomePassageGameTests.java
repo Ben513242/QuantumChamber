@@ -4,16 +4,20 @@ import dev.quantumchamber.candidate.UniverseDiscoveryState;
 import dev.quantumchamber.chamber.ChamberDoorService;
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberGeometry;
+import dev.quantumchamber.chamber.ChamberLifecycleService;
 import dev.quantumchamber.chamber.ChamberProtectionService;
+import dev.quantumchamber.chamber.ChamberRegistryState;
 import dev.quantumchamber.chamber.ChamberSessionGateway;
 import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.chamber.QuantumBulkheadBlock;
 import dev.quantumchamber.collapse.CollapseAuthorities;
 import dev.quantumchamber.collapse.CollapseBackoff;
 import dev.quantumchamber.collapse.HomeEndpointAuthority;
+import dev.quantumchamber.collapse.HomePassage;
 import dev.quantumchamber.collapse.HomeRootFence;
 import dev.quantumchamber.collapse.HomeTicketFaultFixture;
 import dev.quantumchamber.collapse.ProjectionLedger;
+import dev.quantumchamber.collapse.ProjectionWriter;
 import dev.quantumchamber.registry.ModBlocks;
 import dev.quantumchamber.universe.DimensionRole;
 import dev.quantumchamber.collapse.UniverseAllocationLedger;
@@ -54,8 +58,12 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.block.Blocks;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.decoration.ArmorStandEntity;
+import net.minecraft.resource.LifecycledResourceManager;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ChunkTicketType;
@@ -596,7 +604,8 @@ public final class M7HomePassageGameTests implements FabricGameTest {
                             "LATE_FULL_TICKET_NOT_RELEASED_AT_200：第一張票在租期 200 tick 到時釋放：acquired=" + acquiredAt + " released=" + releasedAt);
                     c.assertTrue(d.row().state() == SessionState.COLLAPSING && d.row().home().stopReason().isEmpty(),
                             "LATE_FULL_WROTE_ROOT_STOP：A 預載逾時不寫 StopReason（T4 :255）：" + d.row());
-                    c.assertTrue(!capture.marked(Level.INFO, "QUANTUMCHAMBER_COLLAPSE", "HOME_CHECK_WAIT", d.sid.toString()).isEmpty(), "LATE_FULL_NO_CHECK_WAIT：逾時之後進 HOME_CHECK_WAIT");
+                    // 票由 HomeRootTickets 在 START tick 的 refresh 關掉（這個回呼已看到 refs＝0），HomePassage 在同一個 tick 稍後的 END 才看到逾時、進 HOME_CHECK_WAIT，
+                    // 所以 HOME_CHECK_WAIT 的 INFO 在下一個窗口才斷言（GREEN WIP 第一次執行 t6-3-green-wip-6740d32a 的時序）。
                     var waiting = d.counts();
                     long[] reacquiredGame = {-1};
                     M7HomeClosureGameTests.until(c, label + "/reacquired", 230, () -> {
@@ -606,6 +615,8 @@ public final class M7HomePassageGameTests implements FabricGameTest {
                         int reacquiredAt = d.server.getTicks() - 1;
                         reacquiredGame[0] = d.server.getOverworld().getTime();
                         d.requireAdvanced(waiting, "HOME_CHECK_WAIT");
+                        c.assertTrue(!capture.marked(Level.INFO, "QUANTUMCHAMBER_COLLAPSE", "HOME_CHECK_WAIT", d.sid.toString()).isEmpty(),
+                                "LATE_FULL_NO_CHECK_WAIT：逾時之後進 HOME_CHECK_WAIT");
                         c.assertTrue(reacquiredAt - releasedAt >= 198,
                                 "LATE_FULL_REACQUIRED_BEFORE_RETRY：逾時之後依 HomeRootTickets 的 retry（200 tick）重取：released=" + releasedAt + " reacquired=" + reacquiredAt);
                         M7HomeClosureGameTests.until(c, label + "/ready", 20, () -> ready(d.row(), d.journal, d.sid), d.step(() -> {
@@ -679,6 +690,307 @@ public final class M7HomePassageGameTests implements FabricGameTest {
                 }));
             }), d.step(() -> { throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：走進 B 之後沒有提交 COLLAPSING：row=" + d.row()); })));
         });
+    }
+
+    /**
+     * 設計稿 2.3 PREPARE、10.2、13 節 T6-3（spec §8 :209、:212）：A 斷電（fixture 的 A 沒有紅石輸入，{@code checkRoot(...,true)} 是 LOW）仍 READY；PREPARE 到 READY 的期間
+     * A 艙體（外擴一格）的方塊、門與非 Controller 的 block entity 都不變，canonical overworld 沒有 FIRST_WRITE（{@code ProjectionWriteFaultMixin} 的計數），catalog／allocation／
+     * discovery／projection 的檔案與內容不變。殺「選後查 A 電位」與「PREPARE 寫 A 門或 FIRST_WRITE」。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_passage_prepare_ignores_root_power_and_never_writes_a_windows", tickLimit = 600)
+    public void prepare_ignores_root_power_and_never_writes_a(TestContext c) {
+        var d = new Dormant(c, 76);
+        d.guard(() -> {
+            var label = "prepare_ignores_root_power_and_never_writes_a";
+            var a = c.getWorld();
+            c.assertTrue(!a.isReceivingRedstonePower(d.p.frame.controllerPos()) && HomeEndpointAuthority.checkRoot(d.server, d.p.root, true) == HomeEndpointAuthority.RootStatus.LOW,
+                    "前提：A 斷電（checkRoot 要求電位時是 LOW）");
+            var rootBefore = chamberSnapshot(a, d.p.frame);
+            var storesBefore = stores(d.server);
+            var firstWrite = M5GameTestSupport.installProjectionWriteFault(c, a.getRegistryKey(), ProjectionWriter.Mode.FIRST_WRITE, Integer.MAX_VALUE, d.hooks);
+            d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/ready", 60, () -> {
+                if (a.isReceivingRedstonePower(d.p.frame.controllerPos())) throw new GameTestException("前提：A 在 PREPARE 期間一直斷電");
+                return ready(d.row(), d.journal, d.sid);
+            }, d.step(() -> {
+                c.assertTrue(HomeEndpointAuthority.checkRoot(d.server, d.p.root, true) == HomeEndpointAuthority.RootStatus.LOW, "前提：READY 時 A 仍斷電");
+                c.assertTrue(rootBefore.equals(chamberSnapshot(a, d.p.frame)), "HOME_PREPARE_WROTE_ROOT：PREPARE 到 READY 期間 A 的方塊、門與容器不變");
+                c.assertTrue(firstWrite.hits() == 0, "HOME_PREPARE_FIRST_WRITE：PREPARE 不得對 canonical overworld 做 FIRST_WRITE：hits=" + firstWrite.hits());
+                c.assertTrue(storesBefore.equals(stores(d.server)), "HOME_PREPARE_STORES_WRITTEN：catalog／allocation／discovery／projection 不變");
+                d.closeOut(label, d::finish);
+            }), d.step(() -> { throw new GameTestException("HOME_READY_REQUIRES_ROOT_POWER：A 斷電時 PREPARE 沒有 READY：row=" + d.row() + " refs=" + rootTickets(d.server, d.sid)); })));
+        });
+    }
+
+    /**
+     * 設計稿 2.8 UNKNOWN 列、10.2 R2-I1、13 節 T6-3；D17 的實證：取票之後的下一個 tick（GameTest 回呼在同一個 tick 的 END 之前）以「設 {@code ChamberRegistryState.loadError}
+     * → 同步呼叫 {@code HomePassage.tick} → 還原」注入「FULL 之後 UNKNOWN」。HomePassage 釋放 A 準備票（{@code HomeTicketFaultFixture.count}＝0）、不寫 StopReason、自身退避
+     * 200 tick 才重取；第二次同法注入之後退避加倍到 400 tick。同步呼叫推進一次，同一個 tick 自然的 END 推進被 lastTick 擋下（下一個 tick 的回呼看到 ticks 加 1、advanced 不變）。
+     * 殺「UNKNOWN 寫成 ROOT_STOP（當 DISABLED）」「UNKNOWN 不釋票」「自身退避不加倍」。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_passage_prepare_root_unknown_after_full_backs_off_and_doubles_windows", tickLimit = 1400)
+    public void prepare_root_unknown_after_full_backs_off_and_doubles(TestContext c) {
+        var d = new Dormant(c, 77);
+        d.guard(() -> {
+            var label = "prepare_root_unknown_after_full_backs_off_and_doubles";
+            d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/acquired", 40, () -> rootTickets(d.server, d.sid) > 0, d.step(() -> {
+                var first = injectUnknown(c, d, "第一次");
+                d.nextTick(() -> {
+                    requireEndBlockedByLastTick(c, d, first, "第一次");
+                    M7HomeClosureGameTests.until(c, label + "/reacquired", 260, () -> {
+                        requireNoReady(d, "ROOT_UNKNOWN_READY：UNKNOWN 之後、重取之前不得 READY");
+                        requireNoStop(d, "ROOT_UNKNOWN_WROTE_STOP：FULL 之後 UNKNOWN 不寫 ROOT stop");
+                        return rootTickets(d.server, d.sid) > 0;
+                    }, d.step(() -> {
+                        int observed = d.server.getTicks();
+                        c.assertTrue(observed >= first.tick() + 200, "ROOT_UNKNOWN_BACKOFF_SHORT：第一次 UNKNOWN 之後自身退避 200 tick 才重取：inject=" + first.tick() + " observed=" + observed);
+                        var second = injectUnknown(c, d, "第二次");
+                        d.nextTick(() -> {
+                            requireEndBlockedByLastTick(c, d, second, "第二次");
+                            M7HomeClosureGameTests.until(c, label + "/reacquired2", 460, () -> {
+                                requireNoReady(d, "ROOT_UNKNOWN_READY：第二次 UNKNOWN 之後、重取之前不得 READY");
+                                requireNoStop(d, "ROOT_UNKNOWN_WROTE_STOP：FULL 之後 UNKNOWN 不寫 ROOT stop");
+                                return rootTickets(d.server, d.sid) > 0;
+                            }, d.step(() -> {
+                                int observed2 = d.server.getTicks();
+                                c.assertTrue(observed2 >= second.tick() + 400, "ROOT_UNKNOWN_BACKOFF_NOT_DOUBLED：第二次 UNKNOWN 之後自身退避加倍到 400 tick：inject=" + second.tick()
+                                        + " observed=" + observed2);
+                                M7HomeClosureGameTests.until(c, label + "/ready", 20, () -> ready(d.row(), d.journal, d.sid), d.step(() -> d.closeOut(label, d::finish)),
+                                        d.step(() -> { throw new GameTestException("ROOT_UNKNOWN_NOT_READY_AFTER_BACKOFF：退避之後重取的票 FULL、A 核對 READY 時沒有 READY：row=" + d.row()); }));
+                            }), d.step(() -> { throw new GameTestException("ROOT_UNKNOWN_NOT_REACQUIRED：第二次 UNKNOWN 之後沒有重取：row=" + d.row()); }));
+                        });
+                    }), d.step(() -> { throw new GameTestException("ROOT_UNKNOWN_NOT_REACQUIRED：第一次 UNKNOWN 之後沒有重取：row=" + d.row()); }));
+                });
+            }), d.step(() -> { throw new GameTestException("PREPARE_TICKET_NOT_ACQUIRED：DORMANT 續行之後 PREPARE 沒有取 A 準備票：row=" + d.row()); })));
+        });
+    }
+
+    /**
+     * X7（設計稿 2.8 末段、5.4、10.2、13 節 T6-3；R2-M3）：延遲 FULL 擋住前兩張 A 準備票。
+     * <ol>
+     * <li>子情境二：第一張票租期到時由 {@code HomeRootTickets} 釋放並排 200 的 retry；接著 {@code /reload}（{@code closeAll} 清空 retry）→ 下一個 tick 就重取（逾時不動自身退避）。</li>
+     * <li>子情境一：第二張票在 A 預載中（被擋）時 {@code /reload} 關掉它 → 下一個 tick 以探測重取第三張 → FULL → READY。</li>
+     * </ol>
+     * 殺「逾時之後自己也退避」與「/reload 之後不重取」。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_passage_reload_during_preload_reacquires_root_ticket_windows", tickLimit = 900)
+    public void reload_during_preload_reacquires_root_ticket(TestContext c) {
+        var d = new Dormant(c, 78);
+        d.guard(() -> {
+            var label = "reload_during_preload_reacquires_root_ticket";
+            blockRootFull(d.sid, 2, d.hooks);
+            d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/acquired", 40, () -> rootTickets(d.server, d.sid) > 0, d.step(() -> {
+                M7HomeClosureGameTests.until(c, label + "/timed-out", 230, () -> {
+                    requireNoReady(d, "READY_WITHOUT_ROOT_FULL：被擋的票沒有 FULL 時不得 READY");
+                    return rootTickets(d.server, d.sid) == 0;
+                }, d.step(() -> d.nextTick(() -> {
+                    c.assertTrue(rootTickets(d.server, d.sid) == 0 && M7HomeProbe.rootFullBlockedLeases(d.sid) == 1, "前提：第一張票被擋、租期到時已釋放（HomeRootTickets 排了 retry）");
+                    reload(d.server);
+                    int reloadAt = d.server.getTicks();
+                    M7HomeClosureGameTests.until(c, label + "/reacquired-after-timeout", 10, () -> rootTickets(d.server, d.sid) > 0, d.step(() -> {
+                        c.assertTrue(d.server.getTicks() - reloadAt <= 3, "RELOAD_AFTER_TIMEOUT_WAITED_OWN_BACKOFF：逾時之後接著 /reload，下一個 tick 就重取：reload=" + reloadAt
+                                + " observed=" + d.server.getTicks());
+                        d.hold(3, () -> requireNoReady(d, "READY_WITHOUT_ROOT_FULL：第二張票被擋時不得 READY"), () -> {
+                            c.assertTrue(M7HomeProbe.rootFullBlockedLeases(d.sid) == 2 && rootTickets(d.server, d.sid) > 0, "前提：第二張票在 A 預載中（延遲 FULL 擋住）");
+                            reload(d.server);
+                            int reload2 = d.server.getTicks();
+                            M7HomeClosureGameTests.until(c, label + "/ready-after-reload", 20, () -> ready(d.row(), d.journal, d.sid), d.step(() -> {
+                                c.assertTrue(d.server.getTicks() - reload2 <= 6, "RELOAD_DURING_PRELOAD_NOT_REACQUIRED：A 預載中 /reload 之後下一個 tick 重取、FULL 之後 READY：reload="
+                                        + reload2 + " ready=" + d.server.getTicks());
+                                d.closeOut(label, d::finish);
+                            }), d.step(() -> {
+                                throw new GameTestException("RELOAD_DURING_PRELOAD_NOT_REACQUIRED：A 預載中 /reload 之後 20 tick 內沒有 READY：row=" + d.row() + " refs=" + rootTickets(d.server, d.sid));
+                            }));
+                        });
+                    }), d.step(() -> {
+                        throw new GameTestException("RELOAD_AFTER_TIMEOUT_WAITED_OWN_BACKOFF：逾時之後接著 /reload，10 tick 內沒有重取：refs=" + rootTickets(d.server, d.sid));
+                    }));
+                })), d.step(() -> { throw new GameTestException("LATE_FULL_TICKET_NOT_RELEASED_AT_200：被擋的第一張票沒有在租期到時釋放：refs=" + rootTickets(d.server, d.sid)); }));
+            }), d.step(() -> { throw new GameTestException("PREPARE_TICKET_NOT_ACQUIRED：DORMANT 續行之後 PREPARE 沒有取 A 準備票：row=" + d.row()); })));
+        });
+    }
+
+    /**
+     * 設計稿第 3 節（v1.6 B :460、spec §8 :210）：PREPARE 擁有 B 門的期間（延遲 FULL 擋住第一張票，讓 PREPARE 維持），門口有 entity 時一般開門、淨空時 sealed 量子膜；
+     * B 艙內有非參與者玩家時一般開門、他離開之後 sealed 量子膜。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_passage_prepare_membrane_yields_to_doorway_entity_and_outsider_windows", tickLimit = 600)
+    public void prepare_membrane_yields_to_doorway_entity_and_outsider(TestContext c) {
+        var d = new Dormant(c, 79);
+        d.guard(() -> {
+            var label = "prepare_membrane_yields_to_doorway_entity_and_outsider";
+            blockRootFull(d.sid, 1, d.hooks);
+            var b = d.p.b;
+            var frame = d.p.frame;
+            var sealed = ChamberDoorService.DoorState.sealed(frame.outwardFacing());
+            var open = ChamberDoorService.DoorState.OPEN;
+            d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/sealed", 20, () -> doorIs(b, frame, sealed), d.step(() -> {
+                var stand = new ArmorStandEntity(EntityType.ARMOR_STAND, b);
+                stand.setNoGravity(true);
+                var spot = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(frame, 3, 2, 0));
+                stand.refreshPositionAndAngles(spot.x, spot.y, spot.z, 0, 0);
+                c.assertTrue(b.spawnEntity(stand), "fixture：門口放一個 armor stand");
+                d.hooks.add(stand::discard);
+                M7HomeClosureGameTests.until(c, label + "/doorway-open", 10, () -> doorIs(b, frame, open), d.step(() -> {
+                    stand.discard();
+                    M7HomeClosureGameTests.until(c, label + "/resealed", 10, () -> doorIs(b, frame, sealed), d.step(() -> {
+                        var connection = new ConnectedGameTestPlayer(c.getWorld());
+                        d.hooks.add(connection::close);
+                        var outsider = connection.player();
+                        var inside = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(frame, 4, 1, 3));
+                        c.assertTrue(new SessionTransferService().move(outsider, b, inside, Vec3d.ZERO, 0, 0) && outsider.getServerWorld() == b, "fixture：非參與者原生移動進 B 艙內");
+                        M7HomeClosureGameTests.until(c, label + "/outsider-open", 10, () -> doorIs(b, frame, open), d.step(() -> {
+                            var away = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(frame, 3, 1, 0).offset(frame.outwardFacing(), 2));
+                            c.assertTrue(new SessionTransferService().move(outsider, c.getWorld(), away, Vec3d.ZERO, 0, 0), "fixture：非參與者離開 B");
+                            M7HomeClosureGameTests.until(c, label + "/resealed-after-outsider", 10, () -> doorIs(b, frame, sealed), d.step(() -> {
+                                requireNoReady(d, "前提：延遲 FULL 讓 PREPARE 維持");
+                                d.closeOut(label, d::finish);
+                            }), d.step(() -> { throw new GameTestException("PREPARE_MEMBRANE_NOT_RESEALED：非參與者離開之後沒有回到 sealed 量子膜：door=" + door(b, frame)); }));
+                        }), d.step(() -> { throw new GameTestException("PREPARE_MEMBRANE_TRAPS_OUTSIDER：B 艙內有非參與者時要一般開門：door=" + door(b, frame)); }));
+                    }), d.step(() -> { throw new GameTestException("PREPARE_MEMBRANE_NOT_RESEALED：門口淨空之後沒有回到 sealed 量子膜：door=" + door(b, frame)); }));
+                }), d.step(() -> { throw new GameTestException("PREPARE_MEMBRANE_IGNORES_DOORWAY：門口有 entity 時要一般開門：door=" + door(b, frame)); }));
+            }), d.step(() -> { throw new GameTestException("PREPARE_MEMBRANE_NOT_SEALED：PREPARE 門口淨空時要 sealed 量子膜：door=" + door(b, frame)); })));
+        });
+    }
+
+    /**
+     * 設計稿 2.3 A_PRELOAD 列、13 節 T6-3（T4 :257）：A 艙體的一格牆在 DORMANT 時被拆掉（registry 仍登記、未停用）。PREPARE 的 A 準備票 FULL 之後 {@code checkRoot(false)} 是
+     * INVALID_STRUCTURE，HomePassage 通知 {@code HomeRootFence.onRootEvent}：列在 guard 內 checked latch ROOT_INVALID_STRUCTURE，不 READY；回程終局 owner 收尾移除，A 準備票釋放。
+     * 殺「結構觀測不呼叫 onRootEvent」（registry 不會自己發這個根事件）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_passage_root_structure_failure_in_prepare_notifies_root_fence_windows", tickLimit = 600)
+    public void root_structure_failure_in_prepare_notifies_root_fence(TestContext c) {
+        var d = new Dormant(c, 80);
+        d.guard(() -> {
+            var label = "root_structure_failure_in_prepare_notifies_root_fence";
+            var a = c.getWorld();
+            var wall = ChamberGeometry.localToWorld(d.p.frame, 0, 3, 3);
+            var original = a.getBlockState(wall);
+            ChamberProtectionService.get().authorizedMutation(() -> a.setBlockState(wall, Blocks.AIR.getDefaultState(), 3));
+            d.hooks.add(() -> ChamberProtectionService.get().authorizedMutation(() -> a.setBlockState(wall, original, 3)));
+            c.assertTrue(HomeEndpointAuthority.checkRoot(d.server, d.p.root, false) == HomeEndpointAuthority.RootStatus.INVALID_STRUCTURE, "前提：A 艙體結構失效");
+            // latch、結案與移除可以在同一個 END tick 內完成（B 已載入時 HomeClosure 當場收尾），所以以 guard 內的寫出見證判斷 latch，不看當下的列（GREEN WIP 第二次執行
+            // t6-3-green-wip2-30511ef6 的時序）。
+            d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/stopped", 40, () -> {
+                requireNoReady(d, "ROOT_INVALID_STRUCTURE_READY：A 結構失效時不得 READY");
+                return d.writes.kinds().contains("stop:ROOT_INVALID_STRUCTURE guard=true");
+            }, d.step(() -> M7HomeClosureGameTests.until(c, label + "/closed", 200, () -> d.row() == null && !d.journal.allSessions().containsKey(d.sid)
+                    && !((SuperpositionSessionManager) ChamberSessions.gateway()).globalChamberBusy(d.server, d.p.chamber), d.step(() -> {
+                c.assertTrue(d.writes.kinds().contains("stop:ROOT_INVALID_STRUCTURE guard=true") && d.writes.kinds().contains("close guard=true")
+                        && d.writes.kinds().contains("remove guard=true"), "原艙結構失效在 guard 內 latch，回程終局 owner 以它結案移除：" + d.writes.kinds());
+                c.assertTrue(rootTickets(d.server, d.sid) == 0, "ROOT_STRUCTURE_TICKET_LEAKED：收尾之後 A 準備票釋放");
+                ChamberProtectionService.get().authorizedMutation(() -> a.setBlockState(wall, original, 3));
+                d.finish();
+            }), d.step(() -> { throw new GameTestException("ROOT_STOPPED_ROW_NOT_CLOSED：ROOT_INVALID_STRUCTURE 之後沒有結案移除：row=" + d.journal.allSessions().get(d.sid)); }))),
+                    d.step(() -> {
+                        throw new GameTestException("ROOT_STRUCTURE_NOT_NOTIFIED：A 結構失效時 PREPARE 必須通知原艙停用防線（ROOT_INVALID_STRUCTURE）：row=" + d.journal.allSessions().get(d.sid)
+                                + " writes=" + d.writes.kinds());
+                    })));
+        });
+    }
+
+    /**
+     * X2（設計稿 5.4、2.2 第 6 步）：延遲 FULL 讓第一張 A 準備票逾時，HomePassage 進 HOME_CHECK_WAIT（仍擁有 B 門、sealed 量子膜）。這時 A 停用（正式 registry 入口）：
+     * 列 checked latch ROOT_DISABLED，HomePassage 交 HomeClosure、不再取 A 準備票；回程終局 owner 以 ROOT_DISABLED 結案移除，B 門 OPEN。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_passage_root_disable_during_check_wait_closes_out_windows", tickLimit = 900)
+    public void root_disable_during_check_wait_closes_out(TestContext c) {
+        var d = new Dormant(c, 81);
+        d.guard(() -> {
+            var label = "root_disable_during_check_wait_closes_out";
+            var capture = new LogCapture("quantumchamber");
+            d.hooks.add(capture::close);
+            blockRootFull(d.sid, 1, d.hooks);
+            var sealed = ChamberDoorService.DoorState.sealed(d.p.frame.outwardFacing());
+            d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/acquired", 40, () -> rootTickets(d.server, d.sid) > 0, d.step(() -> {
+                M7HomeClosureGameTests.until(c, label + "/check-wait", 230, () -> {
+                    requireNoReady(d, "READY_WITHOUT_ROOT_FULL：被擋的票沒有 FULL 時不得 READY");
+                    return rootTickets(d.server, d.sid) == 0;
+                }, d.step(() -> d.nextTick(() -> {
+                    c.assertTrue(!capture.marked(Level.INFO, "QUANTUMCHAMBER_COLLAPSE", "HOME_CHECK_WAIT", d.sid.toString()).isEmpty() && doorIs(d.p.b, d.p.frame, sealed),
+                            "前提：HOME_CHECK_WAIT，仍擁有 B 門（sealed 量子膜）：door=" + door(d.p.b, d.p.frame));
+                    var lifecycle = new ChamberLifecycleService(ChamberRegistryState.get(d.server).registry());
+                    d.hooks.add(() -> lifecycle.setEnabled(d.p.chamber, true));
+                    c.assertTrue(lifecycle.setEnabled(d.p.chamber, false), "A 停用（registry 正式入口，同步通知原艙停用防線）");
+                    M7HomeClosureGameTests.until(c, label + "/closed", 300, () -> {
+                        if (rootTickets(d.server, d.sid) != 0) throw new GameTestException("X2_ROOT_TICKET_REACQUIRED：A 停用之後不得再取 A 準備票：refs=" + rootTickets(d.server, d.sid));
+                        return d.row() == null && !d.journal.allSessions().containsKey(d.sid)
+                                && !((SuperpositionSessionManager) ChamberSessions.gateway()).globalChamberBusy(d.server, d.p.chamber);
+                    }, d.step(() -> {
+                        c.assertTrue(d.writes.kinds().contains("stop:ROOT_DISABLED guard=true") && d.writes.kinds().contains("close guard=true")
+                                && d.writes.kinds().contains("remove guard=true"), "ROOT_DISABLED 在 guard 內 latch，回程終局 owner 以它結案移除：" + d.writes.kinds());
+                        c.assertTrue(doorIs(d.p.b, d.p.frame, ChamberDoorService.DoorState.OPEN), "X2_B_DOOR_NOT_OPEN：ROOT_DISABLED 收尾之後 B 門 OPEN：door=" + door(d.p.b, d.p.frame));
+                        d.finish();
+                    }), d.step(() -> { throw new GameTestException("X2_ROOT_DISABLED_NOT_CLOSED：HOME_CHECK_WAIT 中 A 停用之後沒有結案移除：row=" + d.journal.allSessions().get(d.sid)); }));
+                })), d.step(() -> { throw new GameTestException("LATE_FULL_TICKET_NOT_RELEASED_AT_200：被擋的第一張票沒有在租期到時釋放：refs=" + rootTickets(d.server, d.sid)); }));
+            }), d.step(() -> { throw new GameTestException("PREPARE_TICKET_NOT_ACQUIRED：DORMANT 續行之後 PREPARE 沒有取 A 準備票：row=" + d.row()); })));
+        });
+    }
+
+    /** {@link #injectUnknown} 的結果：注入的 server tick 與同步呼叫之後的推進計數。 */
+    private record Injected(int tick, Counts after) { }
+
+    /**
+     * R2-I1 的注入（設計稿 10.2）：取票之後的下一個 tick 的回呼裡，設 {@code ChamberRegistryState.loadError}（private final，testmod 反射）→ 同步呼叫
+     * {@code HomePassage.tick} → finally 還原。前提：票已在、B 膜已套上（這一次不寫門）、注入期間 {@code checkRoot(false)} 是 UNKNOWN。之後：同步呼叫推進一次（ticks 與
+     * advanced 各加 1），A 準備票已釋放、沒有 StopReason。
+     */
+    private static Injected injectUnknown(TestContext c, Dormant d, String which) {
+        var registry = ChamberRegistryState.get(d.server);
+        var row = d.row();
+        c.assertTrue(rootTickets(d.server, d.sid) > 0 && collapsing(row, d.journal, d.sid), "ROOT_UNKNOWN_PRECONDITION（" + which + "）：注入那一 tick 票已在：refs="
+                + rootTickets(d.server, d.sid) + " row=" + row);
+        c.assertTrue(doorIs(d.p.b, d.p.frame, ChamberDoorService.DoorState.sealed(d.p.frame.outwardFacing())), "ROOT_UNKNOWN_PRECONDITION（" + which
+                + "）：B 膜已套上，注入那一 tick 不寫門：door=" + door(d.p.b, d.p.frame));
+        var before = d.counts();
+        var original = M4CandidateTestAccess.get(registry, "loadError");
+        M4CandidateTestAccess.set(registry, "loadError", "M7_T63_ROOT_UNKNOWN：testmod 讓 checkRoot 回 UNKNOWN");
+        try {
+            c.assertTrue(HomeEndpointAuthority.checkRoot(d.server, d.p.root, false) == HomeEndpointAuthority.RootStatus.UNKNOWN, "前提（" + which + "）：注入期間 checkRoot 是 UNKNOWN");
+            HomePassage.tick(d.server, row);
+        } finally {
+            M4CandidateTestAccess.set(registry, "loadError", original);
+        }
+        var after = d.counts();
+        c.assertTrue(after.ticks() == before.ticks() + 1 && after.advanced() == before.advanced() + 1,
+                "D17_SYNC_NOT_ADVANCED（" + which + "）：同步呼叫要真的推進一次：before=" + before + " after=" + after);
+        c.assertTrue(rootTickets(d.server, d.sid) == 0, "ROOT_UNKNOWN_TICKET_KEPT（" + which + "）：FULL 之後 UNKNOWN 必須釋放 A 準備票：refs=" + rootTickets(d.server, d.sid));
+        requireNoStop(d, "ROOT_UNKNOWN_WROTE_STOP（" + which + "）：FULL 之後 UNKNOWN 不寫 ROOT stop");
+        return new Injected(d.server.getTicks(), after);
+    }
+
+    /** D17：注入那一 tick 自然的 END 推進被 lastTick 擋下——下一個 tick 的回呼看到 ticks 只加 1（END 那一次的鉤子計數）、advanced 不變。 */
+    private static void requireEndBlockedByLastTick(TestContext c, Dormant d, Injected injected, String which) {
+        var now = d.counts();
+        c.assertTrue(now.ticks() == injected.after().ticks() + 1 && now.advanced() == injected.after().advanced(),
+                "D17_SAME_TICK_END_NOT_BLOCKED（" + which + "）：同步呼叫那一 tick 的 END 推進要被 lastTick 擋下：after=" + injected.after() + " next=" + now);
+    }
+
+    /** 列（current 與 checked）沒有 StopReason；否則以 {@code message} 失敗。 */
+    private static void requireNoStop(Dormant d, String message) {
+        var current = d.journal.allSessions().get(d.sid);
+        var row = d.row();
+        if (row != null && row.home().stopReason().isPresent() || current instanceof HomeSessionRecord now && now.home().stopReason().isPresent())
+            throw new GameTestException(message + "：row=" + row);
+    }
+
+    /** {@code /reload}（沿 {@code M7HomeSelectGameTests} :346）：直接呼叫 START／END_DATA_PACK_RELOAD 的 invoker（{@code HomeRootTickets} 經 START 關掉全部票、清空 retry）。 */
+    private static void reload(MinecraftServer server) {
+        if (!(server.getResourceManager() instanceof LifecycledResourceManager resources)) throw new GameTestException("RELOAD_FIXTURE：resource manager 不是 LifecycledResourceManager");
+        ServerLifecycleEvents.START_DATA_PACK_RELOAD.invoker().startDataPackReload(server, resources);
+        ServerLifecycleEvents.END_DATA_PACK_RELOAD.invoker().endDataPackReload(server, resources, true);
+    }
+
+    /** 艙體範圍（外擴一格）的方塊狀態，加上 Controller 以外的 block entity NBT（Controller 的狀態欄位由協調器維護，不是 PREPARE 的寫入；它的方塊狀態照樣比對）。 */
+    private static Map<String, Object> chamberSnapshot(ServerWorld world, ChamberFrame frame) {
+        var bounds = ChamberGeometry.bounds(frame);
+        var snapshot = new TreeMap<String, Object>();
+        for (var pos : BlockPos.iterate(bounds.getMinX() - 1, bounds.getMinY() - 1, bounds.getMinZ() - 1, bounds.getMaxX() + 1, bounds.getMaxY() + 1, bounds.getMaxZ() + 1)) {
+            var key = pos.toShortString();
+            snapshot.put(key, world.getBlockState(pos));
+            var entity = world.getBlockEntity(pos);
+            if (entity != null && !pos.equals(frame.controllerPos())) snapshot.put(key + "#nbt", entity.createNbt(world.getRegistryManager()));
+        }
+        return snapshot;
     }
 
     /**

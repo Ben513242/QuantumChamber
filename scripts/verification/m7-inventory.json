@@ -101,7 +101,8 @@
       "dev.quantumchamber.collapse.M7HomePassageDecisionTest.settledCollapsingWithStopTakesNoSourceTicket",
       "dev.quantumchamber.collapse.M7HomePassageDecisionTest.startupMeasuredWaitsForDormant",
       "dev.quantumchamber.collapse.M7HomePassageDecisionTest.liveMeasuredCommitsOnceThenWaitsForDormant",
-      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.dormantCommitsOnPersistentInvalidButWaitsOnTechnicalOrUnknown"
+      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.dormantCommitsOnPersistentInvalidButWaitsOnTechnicalOrUnknown",
+      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.technicalWaitWarnsOnceAfter600Ticks"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
@@ -221,7 +222,13 @@
       "quantumchamber:m1_empty|m7homepassagegametests.queued_root_event_pauses_home_passage",
       "quantumchamber:m1_empty|m7homepassagegametests.prepare_waits_until_cleaned_then_ready_opens_b_passable",
       "quantumchamber:m1_empty|m7homepassagegametests.prepare_late_full_enters_check_wait_without_root_stop",
-      "quantumchamber:m1_empty|m7homepassagegametests.prepare_waits_while_projection_ledger_unconfirmed"
+      "quantumchamber:m1_empty|m7homepassagegametests.prepare_waits_while_projection_ledger_unconfirmed",
+      "quantumchamber:m1_empty|m7homepassagegametests.prepare_ignores_root_power_and_never_writes_a",
+      "quantumchamber:m1_empty|m7homepassagegametests.prepare_root_unknown_after_full_backs_off_and_doubles",
+      "quantumchamber:m1_empty|m7homepassagegametests.reload_during_preload_reacquires_root_ticket",
+      "quantumchamber:m1_empty|m7homepassagegametests.prepare_membrane_yields_to_doorway_entity_and_outsider",
+      "quantumchamber:m1_empty|m7homepassagegametests.root_structure_failure_in_prepare_notifies_root_fence",
+      "quantumchamber:m1_empty|m7homepassagegametests.root_disable_during_check_wait_closes_out"
     ],
     "native": [
       "close-ordinary-before-close",

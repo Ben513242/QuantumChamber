@@ -115,6 +115,27 @@ class M7HomePassageDecisionTest {
                 () -> assertEquals(DormantEntry.WAIT, HomePassage.dormantEntry(EntryStatus.UNKNOWN, false), "DORMANT_UNKNOWN_COMMITTED：UNKNOWN 不提交、不消耗觸發"));
     }
 
+    /**
+     * T6-3（設計稿 2.4 R2-M7、13 節 T6-3；T6-2 品質 M-7）：長時間技術等待的 WARN。同一段連續的技術等待超過 {@code CollapseService.WAIT_WARN_TICKS}（600）ticks 時只記一次
+     * （第 601 個 tick），之後同一段等待不再記；等待結束之後下一段重新計時，剛好 600 ticks 不記、第 601 個 tick 再記一次。
+     */
+    @Test void technicalWaitWarnsOnceAfter600Ticks() {
+        var wait = new HomePassage.TechnicalWait();
+        var first = new ArrayList<Integer>();
+        for (int tick = 1000; tick <= 3000; tick++) if (wait.waiting(tick)) first.add(tick);
+        wait.end();
+        var second = new ArrayList<Integer>();
+        for (int tick = 5000; tick <= 5600; tick++) if (wait.waiting(tick)) second.add(tick);
+        boolean late = wait.waiting(5601);
+        boolean again = wait.waiting(5602);
+        assertAll(
+                () -> assertEquals(600, CollapseService.WAIT_WARN_TICKS, "門檻共用 CollapseService.WAIT_WARN_TICKS"),
+                () -> assertEquals(List.of(1601), first, "TECHNICAL_WAIT_WARN_NOT_DEDUPED：同一段技術等待只在超過 600 ticks 的那一個 tick 記一次 WARN"),
+                () -> assertEquals(List.of(), second, "TECHNICAL_WAIT_WARN_EARLY：等待結束之後重新計時，剛好 600 ticks 還不記"),
+                () -> assertEquals(true, late, "TECHNICAL_WAIT_WARN_NOT_RESET：等待結束之後的下一段等待超過 600 ticks 時再記一次"),
+                () -> assertEquals(false, again, "TECHNICAL_WAIT_WARN_NOT_DEDUPED：下一段等待也只記一次"));
+    }
+
     // ---- fixture ----
 
     private static Participant person(boolean returned) {
