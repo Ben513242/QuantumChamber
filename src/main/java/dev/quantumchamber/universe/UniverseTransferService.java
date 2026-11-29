@@ -135,6 +135,11 @@ public final class UniverseTransferService {
         return recover(safety, player, server, sourceWorld, source, expectedBox, playerId, move);
     }
 
+    /** T6-1 RED stub（GREEN 實作）。 */
+    public HomeTransferResult moveToHome(ServerPlayerEntity player, CanonicalHomeTarget target, TransferSafety safety) {
+        throw new UnsupportedOperationException("T6-1 RED stub");
+    }
+
     /** source 是這次返還呼叫的 departure 快照；目標 home pose 來自 receipt.source。 */
     public UniverseTransferResult returnToSource(ServerPlayerEntity player, UniverseTransferReceipt receipt) {
         Objects.requireNonNull(player, "player");

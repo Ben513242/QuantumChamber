@@ -87,7 +87,12 @@
       "dev.quantumchamber.chamber.M7RearmLatchTest.latchedOriginReturnsIdleWithoutStart",
       "dev.quantumchamber.chamber.M7RearmLatchTest.permanentSealOnlyReachesOffWhenDisabledAndLow",
       "dev.quantumchamber.chamber.M7RearmLatchTest.nbtRoundTripAndLegacyDefault",
-      "dev.quantumchamber.superposition.M7SealReleasePredicateTest.onlyCheckedPermanentRowsQualify"
+      "dev.quantumchamber.superposition.M7SealReleasePredicateTest.onlyCheckedPermanentRowsQualify",
+      "dev.quantumchamber.universe.M7HomeTransferTest.canonicalHomeNeverCreatesCatalogOrWritesRoot",
+      "dev.quantumchamber.universe.M7HomeTransferTest.failedNativeRollbackNeedsActualObservation",
+      "dev.quantumchamber.universe.M7HomeTransferTest.homeMovedRequiresExactPostcheck",
+      "dev.quantumchamber.universe.M7HomeTransferTest.homeTransferResultEvidenceInvariants",
+      "dev.quantumchamber.universe.M7HomeTransferTest.catalogUniverseTargetKeepsSchemaOneOverworldCheck"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
