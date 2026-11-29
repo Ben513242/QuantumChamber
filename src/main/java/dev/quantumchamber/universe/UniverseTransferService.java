@@ -21,6 +21,7 @@ import net.minecraft.world.chunk.ChunkStatus;
 /**
  * 低階、同步的 server-thread transfer gate；不註冊任何 gameplay 入口。落點的安全政策是 {@link TransferSafety}：M3 的入口一律是
  * {@link TransferSafety#M3_SAFE_LANDING}；M5 的 passage 經 {@link #moveToUniverse(ServerPlayerEntity, UniverseWorldDescriptor, TransferSafety)} 帶自己的政策（plan 決策 4）。
+ * M7 的 canonical 原艙傳送經 {@link #moveToHome}（{@link CanonicalHomeTarget}，不經 catalog）；catalog 宇宙的 descriptor 核對包在 {@link CatalogUniverseTarget}。
  */
 public final class UniverseTransferService {
     @FunctionalInterface
@@ -86,19 +87,10 @@ public final class UniverseTransferService {
         var common = commonAuthority(player, server, sourceWorld, source, playerId);
         if (common != ALLOW) return rejected(player, server, source, common, "來源權威不成立");
 
-        UniverseId universeId;
-        try {
-            String[] path = descriptor.worldKey().getValue().getPath().split("/");
-            if (path.length != 3 || descriptor.role() != DimensionRole.OVERWORLD) {
-                return rejected(player, server, source, REJECT_DESCRIPTOR, "不是 schema 1 Overworld descriptor");
-            }
-            universeId = UniverseId.of(UUID.fromString(path[1]));
-            if (!UniverseKeys.world(universeId, DimensionRole.OVERWORLD).equals(descriptor.worldKey())) {
-                return rejected(player, server, source, REJECT_DESCRIPTOR, "Universe UUID 與 key 不一致");
-            }
-        } catch (IllegalArgumentException failure) {
-            return rejected(player, server, source, REJECT_DESCRIPTOR, failure.toString());
-        }
+        // T6-1：descriptor 的 schema 1 Overworld 核對包進 CatalogUniverseTarget（逐行搬移、拒絕文字不變），其餘本體不變。
+        var catalog = CatalogUniverseTarget.resolve(descriptor);
+        if (catalog.target() == null) return rejected(player, server, source, REJECT_DESCRIPTOR, catalog.detail());
+        var universeId = catalog.target().universeId();
 
         ServerWorld target;
         try {
@@ -135,9 +127,60 @@ public final class UniverseTransferService {
         return recover(safety, player, server, sourceWorld, source, expectedBox, playerId, move);
     }
 
-    /** T6-1 RED stub（GREEN 實作）。 */
+    /**
+     * 以 {@code safety} 的政策把玩家從 exact Entry（B）移到 canonical 原艙（A）的同一個 XYZ、速度、yaw 與 pitch（M7 spec §8 :214–218；plan :342、:351、:353；
+     * T6 設計稿 6.1）。不讀 backend、不經 catalog、不建 receipt，也不寫 A：只共用 {@link #moveToUniverse} 的前置檢查、來源權威、原生移動、逐欄位 postcheck 與 rollback。
+     * <ol>
+     * <li>前置：server thread 與有限來源（{@link #preflight}）、玩家與來源 exact（{@code commonAuthority}）、玩家在 target 記的 exact Entry、target 是本次 server 的
+     *     exact canonical overworld（{@code world == server.getOverworld()}，不以 key 相等代替）、落點政策；任一不成立就 REJECTED_BEFORE_MOVE，不做 native move 或 rollback。</li>
+     * <li>原生移動之後再核一次來源 exact 與 canonical overworld，加上逐欄位 postcheck；都成立才 MOVED（帶 canonical target 身分）。</li>
+     * <li>其他情形依實際觀測回滾到來源：FAILED_ROLLED_BACK 或 FAILED_RECOVERY_REQUIRED，保留移動與回滾的實際證據。</li>
+     * </ol>
+     * 原艙的 ORIGIN／registry／enabled／結構由呼叫端在前一步核對；這裡不查 A 的電位。
+     */
     public HomeTransferResult moveToHome(ServerPlayerEntity player, CanonicalHomeTarget target, TransferSafety safety) {
-        throw new UnsupportedOperationException("T6-1 RED stub");
+        Objects.requireNonNull(player, "player");
+        Objects.requireNonNull(safety, "safety");
+        var server = player.getServer();
+        var preflight = preflight(server != null && server.isOnThread(), () -> observe(player, server));
+        if (preflight.decision() != ALLOW) return HomeTransferResult.of(preflight.rejectedResult());
+        Objects.requireNonNull(target, "target");
+        var sourceWorld = player.getServerWorld();
+        var source = preflight.source();
+        var playerId = preflight.observation().playerId();
+        var common = commonAuthority(player, server, sourceWorld, source, playerId);
+        if (common != ALLOW) return HomeTransferResult.of(rejected(player, server, source, common, "來源權威不成立"));
+        if (!target.identity().entryWorldKey().equals(source.worldKey())) {
+            return HomeTransferResult.of(rejected(player, server, source, REJECT_SOURCE_IDENTITY, "玩家不在 target 記的 exact Entry 世界"));
+        }
+        var home = target.world();
+        if (home == sourceWorld || !canonical(server, target)) {
+            return HomeTransferResult.of(rejected(player, server, source, REJECT_TARGET_IDENTITY, "target 不是本次 server 的 exact canonical overworld"));
+        }
+        var destination = CanonicalHomeTarget.destination(source);
+        var expectedBox = player.getBoundingBox();
+        var landing = inspectSafety(safety, home, player, expectedBox);
+        if (landing.decision() != ALLOW) return HomeTransferResult.of(rejected(player, server, source, landing.decision(), landing.detail()));
+
+        var move = attempt(player, server, home, destination);
+        try {
+            if (move.outcome() == NativeOutcome.REPORTED_SUCCESS
+                    && exactWorld(server, sourceWorld)
+                    && canonical(server, target)
+                    && verified(safety, player, server, home, destination, expectedBox, playerId)) {
+                return new HomeTransferResult(HomeTransferResult.Outcome.MOVED, ALLOW, source, move,
+                        new RollbackEvidence(RollbackOutcome.NOT_ATTEMPTED, NativeOutcome.NOT_ATTEMPTED, move.actual(), ""), target.identity(), "");
+            }
+        } catch (RuntimeException failure) {
+            move = new MoveEvidence(move.outcome(), observe(player, server), move.detail() + "；驗證：" + failure);
+        }
+        return HomeTransferResult.of(recover(safety, player, server, sourceWorld, source, expectedBox, playerId, move));
+    }
+
+    /** target 是本次 server 的 exact canonical overworld：live instance 必須就是 {@code server.getOverworld()}，同 key 的其他 instance 不算。 */
+    private static boolean canonical(MinecraftServer server, CanonicalHomeTarget target) {
+        var world = target.world();
+        return target.server() == server && server.getOverworld() == world && exactWorld(server, world);
     }
 
     /** source 是這次返還呼叫的 departure 快照；目標 home pose 來自 receipt.source。 */
