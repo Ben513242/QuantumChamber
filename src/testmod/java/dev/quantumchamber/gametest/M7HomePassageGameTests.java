@@ -6,6 +6,7 @@ import dev.quantumchamber.chamber.ChamberProtectionService;
 import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.collapse.CollapseAuthorities;
 import dev.quantumchamber.collapse.HomeEndpointAuthority;
+import dev.quantumchamber.collapse.HomeRootFence;
 import dev.quantumchamber.collapse.ProjectionLedger;
 import dev.quantumchamber.collapse.UniverseAllocationLedger;
 import dev.quantumchamber.corridor.CorridorPageManager;
@@ -61,6 +62,7 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.ChunkStatus;
+import org.apache.logging.log4j.Level;
 
 /**
  * M7 T6（HOME 準備、B 膜與 canonical 原生傳送）的同 JVM 驗證。T6-1 先放直接呼叫 {@link UniverseTransferService#moveToHome} 的案（T6 設計稿 10.2、13 節 T6-1）：
@@ -332,6 +334,156 @@ public final class M7HomePassageGameTests implements FabricGameTest {
         });
     }
 
+    /**
+     * 設計稿 2.3 LIVE_COMMIT 的失敗、10.2、M-14：選門之後的 live 提交在寫出開頭被拒（testmod 的 flush 探針讓第一次 MEASURED→COLLAPSING 的寫出失敗，checked restore 還原），
+     * 記 WARN。返還窗口內只有這一次提交嘗試（不退避、每 tick 重試的程式會有第二次），T5 的保留式返還照常把參與者送回 exact B、清 lease 成 DORMANT；DORMANT 之後在
+     * HomePassage 持續推進的窗口內也不再提交（參與者已在 B 艙內，沒有新的進入邊緣）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_passage_live_commit_failure_falls_back_to_dormant_windows", tickLimit = 2400)
+    public void live_commit_failure_falls_back_to_dormant(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, true);
+        e.guard(() -> {
+            e.requireStarted();
+            var label = "live_commit_failure_falls_back_to_dormant";
+            e.awaitSuperposition(label, row -> {
+                var sid = row.sessionUuid();
+                var player = e.player(0);
+                enableHomePassage(sid, hooks);
+                var capture = new LogCapture("quantumchamber");
+                hooks.add(capture::close);
+                var writes = watchWrites(c, e.pages, sid, 1, hooks);
+                e.walkHome(sid, player, 11.5);
+                M7HomeSelectGameTests.requireAccepted(e, sid, M7HomeSelectGameTests.click(e, player, M7HomeSelectGameTests.doorCell(e, sid)));
+                M7HomeClosureGameTests.until(c, label + "/dormant", 900, () -> {
+                    if (writes.collapsingAttempts > 1)
+                        throw new GameTestException("LIVE_COMMIT_RETRIED：提交被拒之後，返還窗口內只能有一次提交嘗試：attempts=" + writes.collapsingAttempts + " writes=" + writes.kinds());
+                    return dormantSelected(e.homeRow(), e.journal, e.pages, sid) && M7HomeCorridorGameTests.ownerType(e.chamber) == null;
+                }, e.step(() -> {
+                    c.assertTrue(writes.collapsingAttempts == 1 && writes.error == null,
+                            "LIVE_COMMIT_NOT_ATTEMPTED：選門之後恰一次提交嘗試（被注入的寫出故障拒絕）：attempts=" + writes.collapsingAttempts + " error=" + writes.error);
+                    c.assertTrue(!capture.marked(Level.WARN, "QUANTUMCHAMBER_COLLAPSE", "提交 MEASURED→COLLAPSING", sid.toString()).isEmpty(),
+                            "提交被拒記一則帶塌縮 marker 的 WARN");
+                    c.assertTrue(e.inB(player), "保留式返還回到 exact B");
+                    var dormant = counts(sid);
+                    e.hold(40, () -> {
+                        if (writes.collapsingAttempts != 1) throw new GameTestException("LIVE_COMMIT_RETRIED：DORMANT 之後沒有新的進入邊緣，不得再提交：writes=" + writes.kinds());
+                    }, () -> {
+                        requireAdvanced(c, sid, dormant, "DORMANT 之後");
+                        c.assertTrue(dormantSelected(e.homeRow(), e.journal, e.pages, sid), "DORMANT 維持：" + e.homeRow());
+                        M7HomeSelectGameTests.closeOut(e, sid, label, e::finish);
+                    });
+                }), e.step(() -> { throw new GameTestException("MEASURED_NOT_DORMANT：提交被拒之後保留式返還沒有到 DORMANT：row=" + e.homeRow() + " writes=" + writes.kinds()); }));
+            });
+        });
+    }
+
+    /**
+     * 設計稿 2.2 第 6 步、10.2：帶 StopReason 的 DORMANT，在 HomePassage 推進的窗口內真的觸發（參與者在 latch 的同一個 callback 由 B 艙外走進 B 艙內）也不提交、不記提交的 WARN；
+     * 回程終局 owner 以原艙停止結案移除。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_passage_dormant_with_stop_never_commits_windows", tickLimit = 400)
+    public void dormant_with_stop_never_commits(TestContext c) {
+        var d = new Dormant(c, 72);
+        d.guard(() -> {
+            var label = "dormant_with_stop_never_commits";
+            var capture = new LogCapture("quantumchamber");
+            d.hooks.add(capture::close);
+            enableHomePassage(d.sid, d.hooks);
+            var start = d.counts();
+            d.hold(5, d::requireDormant, () -> {
+                d.requireAdvanced(start, "latch 之前");
+                var row = d.row();
+                var stopped = M7HomeClosureGameTests.withStop(row, RootReason.ROOT_DISABLED, d.server.getOverworld().getTime());
+                c.assertTrue(d.pages.exclusiveOperation(d.sid, () -> d.journal.commitHomeRollForward(d.server, row, stopped)).committed(), "原艙停止 checked latch");
+                d.enterB();
+                var latched = d.counts();
+                d.nextTick(() -> {
+                    d.requireAdvanced(latched, "latch 與進入的那個 END tick");
+                    requireNoCommit(c, d, capture, "STOPPED_DORMANT_COMMITTED");
+                    d.closeOut(label, () -> {
+                        requireNoCommit(c, d, capture, "STOPPED_DORMANT_COMMITTED");
+                        c.assertTrue(d.writes.kinds().contains("stop:ROOT_DISABLED guard=true") && d.writes.kinds().contains("close guard=true")
+                                && d.writes.kinds().contains("remove guard=true"), "回程終局 owner 以原艙停止結案移除：" + d.writes.kinds());
+                        d.finish();
+                    });
+                });
+            });
+        });
+    }
+
+    /**
+     * X1（設計稿 5.4、2.2 第 6 步）：根事件排隊（同 SID 的 session operation guard 被占，latch 未 checked）期間，HomePassage 不提交、不取 B 來源票，即使參與者在同一個
+     * callback 由 B 艙外走進 B 艙內；同一個 END tick 稍後 {@code HomeRootFence} checked latch，交回程終局 owner 以 ROOT_DISABLED 結案移除。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_passage_queued_root_event_pauses_home_passage_windows", tickLimit = 400)
+    public void queued_root_event_pauses_home_passage(TestContext c) {
+        var d = new Dormant(c, 73);
+        d.guard(() -> {
+            var label = "queued_root_event_pauses_home_passage";
+            var capture = new LogCapture("quantumchamber");
+            d.hooks.add(capture::close);
+            enableHomePassage(d.sid, d.hooks);
+            var start = d.counts();
+            d.hold(5, d::requireDormant, () -> {
+                d.requireAdvanced(start, "排隊之前");
+                long now = d.server.getOverworld().getTime();
+                boolean settled = d.pages.exclusiveOperation(d.sid, () -> HomeRootFence.onRootEvent(d.server, d.p.root, HomeEndpointAuthority.RootStatus.DISABLED, now));
+                c.assertTrue(!settled && rootEventQueued(d.server, d.sid) && d.row().home().stopReason().isEmpty(),
+                        "前提：同 SID 的 guard 被占時，根事件排隊、尚未 latch：settled=" + settled + " row=" + d.row());
+                d.enterB();
+                var queued = d.counts();
+                d.nextTick(() -> {
+                    d.requireAdvanced(queued, "根事件排隊的那個 END tick");
+                    requireNoCommit(c, d, capture, "QUEUED_ROOT_EVENT_COMMITTED");
+                    c.assertTrue(M5GameTestSupport.tickets(d.p.b, "quantumchamber_source", d.sid).isEmpty(), "QUEUED_ROOT_EVENT_TICKET：根事件排隊期間不取 B 來源票");
+                    c.assertTrue(!rootEventQueued(d.server, d.sid) && d.writes.kinds().contains("stop:ROOT_DISABLED guard=true"),
+                            "同一個 END tick 稍後由 HomeRootFence 在 guard 內 checked latch：writes=" + d.writes.kinds());
+                    M7HomeClosureGameTests.until(c, label + "/closed", 200, () -> d.row() == null && !d.journal.allSessions().containsKey(d.sid)
+                            && !((SuperpositionSessionManager) ChamberSessions.gateway()).globalChamberBusy(d.server, d.p.chamber), d.step(() -> {
+                        requireNoCommit(c, d, capture, "QUEUED_ROOT_EVENT_COMMITTED");
+                        c.assertTrue(d.writes.kinds().contains("close guard=true") && d.writes.kinds().contains("remove guard=true"),
+                                "latch 確認之後交回程終局 owner 結案移除：" + d.writes.kinds());
+                        d.assertNoSourceTicket();
+                        d.finish();
+                    }), d.step(() -> { throw new GameTestException("ROOT_STOPPED_ROW_NOT_CLOSED：latch 之後沒有結案移除：row=" + d.journal.allSessions().get(d.sid)); }));
+                });
+            });
+        });
+    }
+
+    /** 沒有任何 MEASURED→COLLAPSING 的寫出，也沒有 HomePassage 提交的 WARN（有 StopReason 仍嘗試提交的程式會被資料層拒絕而記 WARN）。 */
+    private static void requireNoCommit(TestContext c, Dormant d, LogCapture capture, String marker) {
+        var warned = capture.marked(Level.WARN, "QUANTUMCHAMBER_COLLAPSE", "提交 MEASURED→COLLAPSING", d.sid.toString());
+        c.assertTrue(d.writes.collapsingAttempts == 0 && d.writes.error == null && warned.isEmpty(),
+                marker + "：不得提交或嘗試提交 COLLAPSING：attempts=" + d.writes.collapsingAttempts + " writes=" + d.writes.kinds() + " warn=" + warned.size() + " error=" + d.writes.error);
+    }
+
+    /** {@code HomeRootFence.queued}（package-private）的只讀反射。 */
+    private static boolean rootEventQueued(MinecraftServer server, UUID sid) {
+        try {
+            var method = HomeRootFence.class.getDeclaredMethod("queued", MinecraftServer.class, UUID.class);
+            method.setAccessible(true);
+            return (Boolean) method.invoke(null, server, sid);
+        } catch (ReflectiveOperationException failure) { throw new GameTestException("HomeRootFence.queued 讀不到：" + failure); }
+    }
+
+    /** 選定列的保留式清理已完成：checked MEASURED、全員已返還、租約已清、走廊 space 已釋放（DORMANT）。 */
+    private static boolean dormantSelected(HomeSessionRecord row, SessionRecoveryState journal, CorridorPageManager pages, UUID sid) {
+        return row != null && row.sessionUuid().equals(sid) && row.state() == SessionState.MEASURED && row.home().selection() instanceof Selected
+                && row.spaceLeases().isEmpty() && row.participants().stream().allMatch(SessionRecoveryRecord.Participant::returned)
+                && row.equals(journal.allSessions().get(sid)) && !pages.hasReservation(sid);
+    }
+
+    private static Counts counts(UUID sid) { return new Counts(M7HomeProbe.homePassageTicks(sid), M7HomeProbe.homePassageAdvanced(sid)); }
+
+    /** I-5、R3-M1：觀察窗口內 HomePassage 對這個 SID 持續推進（鉤子沒有取消、也通過 lastTick 守門）。 */
+    private static void requireAdvanced(TestContext c, UUID sid, Counts before, String window) {
+        var now = counts(sid);
+        c.assertTrue(now.ticks() > before.ticks() && now.advanced() > before.advanced(),
+                "HOME_PASSAGE_NOT_ADVANCED（前提，" + window + "）：負向斷言的窗口內 HomePassage 必須持續推進：before=" + before + " now=" + now);
+    }
+
     /** opt-in 鉤子（設計稿 5.1）：登記本案的 SID，hooks 釋放時撤銷登記。 */
     private static void enableHomePassage(UUID sid, M2CorridorGameTests.TestHooks hooks) {
         M7HomeProbe.enableHomePassage(sid);
@@ -478,14 +630,9 @@ public final class M7HomePassageGameTests implements FabricGameTest {
             if (restore != null) restore.run();
         }
 
-        Counts counts() { return new Counts(M7HomeProbe.homePassageTicks(sid), M7HomeProbe.homePassageAdvanced(sid)); }
+        Counts counts() { return M7HomePassageGameTests.counts(sid); }
 
-        /** I-5、R3-M1：觀察窗口內 HomePassage 對這個 SID 持續推進（鉤子沒有取消、也通過 lastTick 守門）。 */
-        void requireAdvanced(Counts before, String window) {
-            var now = counts();
-            c.assertTrue(now.ticks() > before.ticks() && now.advanced() > before.advanced(),
-                    "HOME_PASSAGE_NOT_ADVANCED（前提，" + window + "）：負向斷言的窗口內 HomePassage 必須持續推進：before=" + before + " now=" + now);
-        }
+        void requireAdvanced(Counts before, String window) { M7HomePassageGameTests.requireAdvanced(c, sid, before, window); }
 
         /** 列仍是 checked DORMANT，也沒有任何 MEASURED→COLLAPSING 的寫出。 */
         void requireDormant() {
