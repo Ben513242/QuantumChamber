@@ -415,13 +415,14 @@ public final class M7HomePassageGameTests implements FabricGameTest {
         });
     }
 
-    /** {@link #moveLive} 的落點（艙體區域座標）：B 艙內（返還的原位）與 A 艙外（門外兩格，不進 A 艙）。 */
-    private static final int[] INSIDE_B = {1, 1, 3}, OUTSIDE_A = {3, 1, -2};
+    /** {@link #moveLive} 的落點：B 艙內（返還的原位，艙體區域座標 (1,1,3)）與 A 艙外（門中央 (3,1,0) 再往外兩格，不進 A 艙）。 */
+    private static final int INSIDE_B = 0, OUTSIDE_A = 1;
 
-    /** HomeEntry 的參與者以原生移動到 {@code world} 的艙體區域座標 {@code local}（速度歸零、確認原生傳送封包）。 */
-    private static void moveLive(M7HomeCorridorGameTests.HomeEntry e, int index, ServerWorld world, int[] local, String message) {
+    /** HomeEntry 的參與者以原生移動到 {@code world} 的落點 {@code spot}（{@link #INSIDE_B}／{@link #OUTSIDE_A}；速度歸零、確認原生傳送封包）。 */
+    private static void moveLive(M7HomeCorridorGameTests.HomeEntry e, int index, ServerWorld world, int where, String message) {
         var player = e.player(index);
-        var spot = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(e.frame, local[0], local[1], local[2]));
+        var cell = where == INSIDE_B ? ChamberGeometry.localToWorld(e.frame, 1, 1, 3) : ChamberGeometry.localToWorld(e.frame, 3, 1, 0).offset(e.frame.outwardFacing(), 2);
+        var spot = Vec3d.ofBottomCenter(cell);
         e.c.assertTrue(new SessionTransferService().move(player, world, spot, Vec3d.ZERO, 0, 0) && player.getServerWorld() == world, message);
         player.setVelocity(Vec3d.ZERO);
         try { e.f.players.get(index).confirmTeleport(); }
@@ -579,9 +580,7 @@ public final class M7HomePassageGameTests implements FabricGameTest {
             var capture = new LogCapture("quantumchamber");
             d.hooks.add(capture::close);
             blockRootFull(d.sid, 1, d.hooks);
-            enableHomePassage(d.sid, d.hooks);
-            d.enterB();
-            M7HomeClosureGameTests.until(c, label + "/acquired", 40, () -> rootTickets(d.server, d.sid) > 0, d.step(() -> {
+            d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/acquired", 40, () -> rootTickets(d.server, d.sid) > 0, d.step(() -> {
                 // 票在上一個 END tick 取得（這個回呼在本 tick 的 END 之前）。
                 int acquiredAt = d.server.getTicks() - 1;
                 var preload = d.counts();
@@ -619,7 +618,7 @@ public final class M7HomePassageGameTests implements FabricGameTest {
                         }), d.step(() -> { throw new GameTestException("LATE_FULL_NOT_READY_AFTER_REACQUIRE：重取的票 FULL 之後沒有 READY：row=" + d.row()); }));
                     }), d.step(() -> { throw new GameTestException("LATE_FULL_NOT_REACQUIRED：HOME_CHECK_WAIT 之後沒有重取 A 準備票：row=" + d.row()); }));
                 }), d.step(() -> { throw new GameTestException("LATE_FULL_TICKET_NOT_RELEASED_AT_200：延遲 FULL 的第一張票沒有在租期到時釋放：refs=" + rootTickets(d.server, d.sid)); }));
-            }), d.step(() -> { throw new GameTestException("PREPARE_TICKET_NOT_ACQUIRED：DORMANT 續行之後 PREPARE 沒有取 A 準備票：row=" + d.row()); }));
+            }), d.step(() -> { throw new GameTestException("PREPARE_TICKET_NOT_ACQUIRED：DORMANT 續行之後 PREPARE 沒有取 A 準備票：row=" + d.row()); })));
         });
     }
 
@@ -636,9 +635,7 @@ public final class M7HomePassageGameTests implements FabricGameTest {
             var label = "prepare_waits_while_projection_ledger_unconfirmed";
             var capture = new LogCapture("quantumchamber");
             d.hooks.add(capture::close);
-            enableHomePassage(d.sid, d.hooks);
-            d.enterB();
-            M7HomeClosureGameTests.until(c, label + "/collapsing", 20, () -> collapsing(d.row(), d.journal, d.sid), d.step(() -> {
+            d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/collapsing", 20, () -> collapsing(d.row(), d.journal, d.sid), d.step(() -> {
                 // 這個回呼在 PREPARE 閘門那一個 END tick 之前。
                 var authorities = CollapseAuthorities.get(d.server);
                 var fault = M5GameTestSupport.installCheckedReadFault(c, ProjectionLedger.FILE_NAME, 0, 1, d.hooks);
@@ -670,7 +667,7 @@ public final class M7HomePassageGameTests implements FabricGameTest {
                 }), d.step(() -> {
                     throw new GameTestException("LEDGER_NOT_CONVERGED_BY_PREPARE：PREPARE 沒有收斂投影 ledger（技術等待要由 HomePassage 自己收斂）：row=" + d.row());
                 }));
-            }), d.step(() -> { throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：走進 B 之後沒有提交 COLLAPSING：row=" + d.row()); }));
+            }), d.step(() -> { throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：走進 B 之後沒有提交 COLLAPSING：row=" + d.row()); })));
         });
     }
 
@@ -876,6 +873,20 @@ public final class M7HomePassageGameTests implements FabricGameTest {
 
         /** 以原生移動把參與者送回 A 艙內（B 艙外）。 */
         void leaveB() { move(c.getWorld(), "參與者原生移動回 A 艙內（B 艙外）"); }
+
+        /**
+         * T6-3：登記 HomePassage，在它推進、看見參與者在 B 艙外的窗口（3 tick，列維持 DORMANT、推進計數增加）之後，才讓參與者走進 B 艙內，接著執行 {@code then}。
+         * 登記的當下就在 B 艙內不算進入邊緣（EntryWatch 的第一次觀察只記下狀態）。
+         */
+        void enterFromOutside(Runnable then) {
+            enableHomePassage(sid, hooks);
+            var outside = counts();
+            hold(3, this::requireDormant, () -> {
+                requireAdvanced(outside, "走進 B 之前（B 艙外）");
+                enterB();
+                then.run();
+            });
+        }
 
         private void move(ServerWorld world, String message) {
             var spot = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(p.frame, 2, 1, 3));
