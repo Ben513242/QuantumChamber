@@ -218,7 +218,10 @@
       "quantumchamber:m1_empty|m7homepassagegametests.dormant_resumes_only_on_b_entry_edge",
       "quantumchamber:m1_empty|m7homepassagegametests.live_commit_failure_falls_back_to_dormant",
       "quantumchamber:m1_empty|m7homepassagegametests.dormant_with_stop_never_commits",
-      "quantumchamber:m1_empty|m7homepassagegametests.queued_root_event_pauses_home_passage"
+      "quantumchamber:m1_empty|m7homepassagegametests.queued_root_event_pauses_home_passage",
+      "quantumchamber:m1_empty|m7homepassagegametests.prepare_waits_until_cleaned_then_ready_opens_b_passable",
+      "quantumchamber:m1_empty|m7homepassagegametests.prepare_late_full_enters_check_wait_without_root_stop",
+      "quantumchamber:m1_empty|m7homepassagegametests.prepare_waits_while_projection_ledger_unconfirmed"
     ],
     "native": [
       "close-ordinary-before-close",

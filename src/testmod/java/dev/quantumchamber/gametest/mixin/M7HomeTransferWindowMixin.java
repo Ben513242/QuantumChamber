@@ -1,13 +1,18 @@
 package dev.quantumchamber.gametest.mixin;
 
 import dev.quantumchamber.collapse.HomePassage;
+import dev.quantumchamber.collapse.HomeRootTickets;
 import dev.quantumchamber.gametest.M7HomeProbe;
 import dev.quantumchamber.persistence.HomeSessionRecord;
+import java.util.UUID;
 import net.minecraft.server.MinecraftServer;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * 僅 testmod（M7 T6-2，T6 設計稿第 5 節 R1、I-5、檔尾 R3-M1）：{@link HomePassage} 的 opt-in 鉤子與推進計數。
@@ -31,5 +36,22 @@ abstract class M7HomeTransferWindowMixin {
     @Inject(method="advance(Ldev/quantumchamber/persistence/HomeSessionRecord;I)V",at=@At("HEAD"),remap=false,require=1,allow=1)
     private void quantumchamberTest$advanced(HomeSessionRecord row,int now,CallbackInfo callback) {
         M7HomeProbe.homePassageAdvancing(row.sessionUuid());
+    }
+}
+
+/**
+ * 僅 testmod（M7 T6-3，T6 設計稿 5.1、10.2、13 節 T6-3）：A 準備票的延遲 FULL。{@code HomeRootTickets$Lease.full()} 的每一個回傳點：只有 HOME_PREPARE_PASSAGE 的票、
+ * 原本要回 true、而且這個 SID 經 {@link M7HomeProbe#blockRootFull} 登記了「前 N 張票擋住」時，把這張票（以 instance 身分記下）換成 false。被擋的票在 A 的區塊其實已 FULL，
+ * 只是 HomePassage 看不到；票本身的 refresh、逾時與 retry 都照 production 走（START tick 的 refresh 直接讀 backend，不經 {@code full()}）。沒有登記時不做任何事，
+ * 不改參數、不吞例外。{@code full()} 有兩個回傳點（refresh 不成立的 false、FULL 判斷），所以不加 {@code allow}；{@code require=1}：正式程式改名或改簽章時套用 mixin 就失敗。
+ */
+@Mixin(value=HomeRootTickets.Lease.class,remap=false)
+abstract class M7HomeRootFullDelayMixin {
+    @Shadow(remap=false) @Final private UUID sid;
+    @Shadow(remap=false) @Final private HomeRootTickets.Purpose purpose;
+
+    @Inject(method="full()Z",at=@At("RETURN"),cancellable=true,remap=false,require=1)
+    private void quantumchamberTest$delayFull(CallbackInfoReturnable<Boolean> callback) {
+        if(callback.getReturnValueZ() && purpose==HomeRootTickets.Purpose.HOME_PREPARE_PASSAGE && M7HomeProbe.rootFullBlocked(sid,this)) callback.setReturnValue(false);
     }
 }

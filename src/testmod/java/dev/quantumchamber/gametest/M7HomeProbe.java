@@ -76,4 +76,44 @@ public final class M7HomeProbe implements ModInitializer {
 
     /** mixin 專用：{@code HomePassage.advance} 的開頭（lastTick 守門之後）；計一次 {@link #homePassageAdvanced}。 */
     public static void homePassageAdvancing(UUID sid) { HOME_PASSAGE_ADVANCED.merge(sid, 1, Integer::sum); }
+
+    // ---- T6-3：A 準備票的延遲 FULL（mixin.M7HomeRootFullDelayMixin 呼叫，GameTest 登記） ----
+
+    /** 一個 SID 的延遲 FULL：還要擋住的新票張數，以及已擋住的票（以 instance 身分記）。 */
+    private static final class RootFullBlock {
+        int remaining;
+        final Set<Object> blocked = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        RootFullBlock(int remaining) { this.remaining = remaining; }
+    }
+
+    private static final Map<UUID, RootFullBlock> ROOT_FULL_BLOCK = new ConcurrentHashMap<>();
+
+    /** 這個 SID 接下來 {@code leases} 張真的 FULL 的 HOME_PREPARE_PASSAGE 票，{@code full()} 一律回 false（每張票從它第一次 FULL 起一直被擋）。 */
+    public static void blockRootFull(UUID sid, int leases) {
+        if (leases <= 0) throw new IllegalArgumentException("leases");
+        ROOT_FULL_BLOCK.put(Objects.requireNonNull(sid, "sid"), new RootFullBlock(leases));
+    }
+
+    /** 撤銷這個 SID 的延遲 FULL（已擋住的票也放行）。 */
+    public static void unblockRootFull(UUID sid) { ROOT_FULL_BLOCK.remove(Objects.requireNonNull(sid, "sid")); }
+
+    /** 已被擋住的票張數（前提見證：延遲 FULL 真的作用在 HomePassage 取的票上）。 */
+    public static int rootFullBlockedLeases(UUID sid) {
+        var block = ROOT_FULL_BLOCK.get(sid);
+        if (block == null) return 0;
+        synchronized (block) { return block.blocked.size(); }
+    }
+
+    /** mixin 專用：這張（原本會回 FULL 的）票是否要被擋住。已擋住的票一直擋；還有額度時把新票記下並擋住。 */
+    public static boolean rootFullBlocked(UUID sid, Object lease) {
+        var block = ROOT_FULL_BLOCK.get(sid);
+        if (block == null) return false;
+        synchronized (block) {
+            if (block.blocked.contains(lease)) return true;
+            if (block.remaining <= 0) return false;
+            block.remaining--;
+            block.blocked.add(lease);
+            return true;
+        }
+    }
 }
