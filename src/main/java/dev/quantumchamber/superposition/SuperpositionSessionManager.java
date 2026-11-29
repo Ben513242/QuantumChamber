@@ -949,7 +949,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             try { result=pages.exclusiveOperation(sid,() -> commitHomeSelect(owner,runtime,request)); }
             catch(RuntimeException failure) { warnHome(sid,"HOME 選門的重驗或提交丟出例外，保持未選定",failure); }
             finally {
-                try { dev.quantumchamber.collapse.HomeRootTickets.release(owner,sid); released=true; }
+                // T6 設計稿 11.1（M-4）：以 lease 身分釋放（不是以 SID 釋放），PREPARE 的 A 準備票加入之後也只會釋放自己的 SELECT_CHECK 票。
+                try { request.lease().close(); released=true; }
                 catch(RuntimeException failure) { warnHome(sid,"HOME 選門之後的 SELECT_CHECK 票釋放失敗（原艙票 owner 之後續清）",failure); }
             }
             if(result!=null && result.committed()) {
@@ -1012,11 +1013,12 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         return structure.valid() && structure.sealed();
     }
 
-    /** 作廢這個 runtime 的選門請求並只釋放它的 SELECT_CHECK 票（冪等）。 */
+    /** 作廢這個 runtime 的選門請求並只釋放它的 SELECT_CHECK 票（冪等；T6 設計稿 11.1 M-4：以 lease 身分釋放，已不是本票時 {@code Lease.close} 不動作）。 */
     private void releaseHomeSelect(HomeRuntime runtime) {
-        if(runtime.select==null) return;
+        var request=runtime.select;
+        if(request==null) return;
         runtime.select=null;
-        try { dev.quantumchamber.collapse.HomeRootTickets.release(server,runtime.initial.sessionUuid()); }
+        try { request.lease().close(); }
         catch(RuntimeException failure) { warnHome(runtime.initial.sessionUuid(),"HOME 選門請求的 SELECT_CHECK 票釋放失敗（原艙票 owner 之後續清）",failure); }
     }
 
