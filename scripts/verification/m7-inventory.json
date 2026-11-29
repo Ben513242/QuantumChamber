@@ -18,7 +18,8 @@
     "Select": {
       "classes": [
         "M7HomeSelectGameTests",
-        "M7HomeAuthorityGameTests"
+        "M7HomeAuthorityGameTests",
+        "M7HomePassageGameTests"
       ]
     }
   },
@@ -200,7 +201,11 @@
       "quantumchamber:m1_empty|m7homecorridorgametests.formal_tick_capacity_pending_preserves_home_mapping",
       "quantumchamber:m1_empty|m7homecorridorgametests.legacy_candidate_append_cannot_spend_home_remap_reserve",
       "quantumchamber:m1_empty|m7homecorridorgametests.home_retirement_write_pending_returns_to_b_with_reason",
-      "quantumchamber:m1_empty|m7homecorridorgametests.home_remap_union_write_pending_tickets_new_lease_and_returns_to_b"
+      "quantumchamber:m1_empty|m7homecorridorgametests.home_remap_union_write_pending_tickets_new_lease_and_returns_to_b",
+      "quantumchamber:m1_empty|m7homepassagegametests.move_to_home_moves_exact_pose_without_catalog_writes",
+      "quantumchamber:m1_empty|m7homepassagegametests.move_to_home_preflight_rejection_makes_no_native_move",
+      "quantumchamber:m1_empty|m7homepassagegametests.move_to_home_half_move_rolls_back_to_b",
+      "quantumchamber:m1_empty|m7homepassagegametests.move_to_home_rollback_impossible_keeps_actual_evidence"
     ],
     "native": [
       "close-ordinary-before-close",
