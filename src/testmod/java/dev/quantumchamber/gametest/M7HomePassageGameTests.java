@@ -953,8 +953,9 @@ public final class M7HomePassageGameTests implements FabricGameTest {
         var after = d.counts();
         c.assertTrue(after.ticks() == before.ticks() + 1 && after.advanced() == before.advanced() + 1,
                 "D17_SYNC_NOT_ADVANCED（" + which + "）：同步呼叫要真的推進一次：before=" + before + " after=" + after);
-        c.assertTrue(rootTickets(d.server, d.sid) == 0, "ROOT_UNKNOWN_TICKET_KEPT（" + which + "）：FULL 之後 UNKNOWN 必須釋放 A 準備票：refs=" + rootTickets(d.server, d.sid));
+        // StopReason 先核（設計稿 13 節：「UNKNOWN 寫成 ROOT_STOP」的具名殺手是 StopReason 空），再核票已釋放（「UNKNOWN 不釋票」的殺手）。
         requireNoStop(d, "ROOT_UNKNOWN_WROTE_STOP（" + which + "）：FULL 之後 UNKNOWN 不寫 ROOT stop");
+        c.assertTrue(rootTickets(d.server, d.sid) == 0, "ROOT_UNKNOWN_TICKET_KEPT（" + which + "）：FULL 之後 UNKNOWN 必須釋放 A 準備票：refs=" + rootTickets(d.server, d.sid));
         return new Injected(d.server.getTicks(), after);
     }
 
