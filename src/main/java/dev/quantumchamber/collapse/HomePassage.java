@@ -42,8 +42,8 @@ import org.slf4j.LoggerFactory;
  * <li>每列開頭（2.2）：session operation guard 忙碌、隔離、roll-forward 未確認、current／flushed 與傳入的列不一致、CloseIntent 不是 NONE、有 StopReason，或有排隊中的
  *     原艙根事件（{@link HomeRootFence#queued}）時都不推進；後三者交 {@link HomeClosure}。</li>
  * <li>選定的 MEASURED（2.3 前三列）：本 instance 選定的 live 列在選門之後的第一個 tick 提交 COLLAPSING；提交被拒只記 WARN 與退避，不再 live 重試，由 T5 的保留式
- *     返還送到 DORMANT。開服當下就在的非 DORMANT 列不提交，等返還到 DORMANT。DORMANT 只在原參與者由 B 艙外進入 B 艙內的邊緣、B 的物理訊號 OK、退避期外、B 權威 VALID
- *     時提交（2.4）；B 還沒載入，或 B 權威只是有未確認的寫入時，不消耗這次觸發。提交之後請 SSM 登記 B 來源票的 owner
+ *     返還送到 DORMANT。開服當下就在的非 DORMANT 列不提交，等返還到 DORMANT。DORMANT 只在原參與者由 B 艙外進入 B 艙內的邊緣、B 的物理訊號 OK、退避期外時提交
+ *     （2.4）；B 還沒載入，或 B 權威是 UNKNOWN、只是有未確認的寫入時，不提交、不消耗這次觸發。提交之後請 SSM 登記 B 來源票的 owner
  *     （{@link SuperpositionSessionManager#adoptHomeSource}，2.6；owner 不換、既有的票原地沿用）。</li>
  * <li>每一筆 journal 寫入都在該 SID 的 session operation guard 內，寫入前核 current＝flushed＝傳入的列（2.7，I-4）。</li>
  * </ul>
@@ -53,8 +53,6 @@ public final class HomePassage {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
     /** WARN 的寫入種類（{@link #warn}）與附帶動作（{@link CollapseService#sideEffect}）。 */
     private static final String COMMIT = "提交 MEASURED→COLLAPSING", ADOPT = "登記 B 來源票 owner";
-    /** DORMANT 的進入觸發成立、B 權威卻不是 VALID 的 WARN 去重鍵（值是那次的 {@link EntryStatus}）。 */
-    private static final String ENTRY_REFUSED = "B 權威不是 VALID";
 
     private final MinecraftServer server;
     /** 開服當下 journal 的全部 HOME SID（2.5）：DORMANT 的首次觀察算觸發、開服當下非 DORMANT 的選定 MEASURED 等返還到 DORMANT。 */
@@ -129,8 +127,8 @@ public final class HomePassage {
 
     /**
      * DORMANT 的續行（設計稿 2.3 DORMANT 列、2.4；§7.1 沿 M5）：原參與者由 B 艙外進入 B 艙內（開服當下就在的 SID 第一次觀察到在艙內也算）而且沒有被其他 session 佔用。
-     * B 的物理訊號是 NOT_LOADED 時不消耗這次觸發（之後每個 tick 再判斷，H7）；其他物理條件不成立、或在退避期內時照樣消耗，維持邊緣觸發。觸發成立之後核 B 權威：VALID 才提交；
-     * UNKNOWN 或只是有未確認的寫入（技術等待）時不提交、不消耗；其他（永久錯配、其他來源的 AUTHORITY_UNREADABLE）不提交，記一次 WARN。
+     * B 的物理訊號是 NOT_LOADED 時不消耗這次觸發（之後每個 tick 再判斷，H7）；其他物理條件不成立、或在退避期內時照樣消耗，維持邊緣觸發。觸發成立之後核 B 權威
+     * （{@link #dormantEntry}）：UNKNOWN 或只是有未確認的寫入（技術等待）時不提交、不消耗；其他一律提交 COLLAPSING（持久錯配與其他來源的 AUTHORITY_UNREADABLE 由 PREPARE 封存）。
      */
     private void dormant(HomeSessionRecord row, Row state, SessionRecoveryState journal, CorridorPageManager pages, int now) {
         var sid = row.sessionUuid();
@@ -149,30 +147,21 @@ public final class HomePassage {
         }
         var check = entryCheck(row);
         switch (dormantEntry(check.status(), check.technicalWait())) {
-            case COMMIT -> {
-                state.warnings.remove(ENTRY_REFUSED);
-                commit(row, state, journal, pages, now, true);
-            }
+            case COMMIT -> commit(row, state, journal, pages, now, true);
             case WAIT -> watch.forget(entered);
-            case REFUSE -> {
-                if (!check.status().name().equals(state.warnings.put(ENTRY_REFUSED, check.status().name())))
-                    LOGGER.warn(LOG_MARKER, "回程 DORMANT 的進入觸發成立，但 B 權威不是 VALID（{}），不提交 COLLAPSING（DORMANT 照舊持鎖）：session={} chamber={}", check.status(), sid,
-                            row.chamberUuid());
-            }
         }
     }
 
     /** DORMANT 的進入觸發成立之後，依 B 權威（{@link #entryCheck}）的處置（{@link #dormantEntry}）。 */
-    enum DormantEntry { COMMIT, WAIT, REFUSE }
+    enum DormantEntry { COMMIT, WAIT }
 
     /**
-     * DORMANT 觸發成立之後的 B 權威分流（純函式）：VALID 提交；UNKNOWN 或只是有未確認的寫入（技術等待）時不提交、不消耗這次觸發；其他（永久錯配、其他來源的
-     * AUTHORITY_UNREADABLE）不提交、消耗觸發。
+     * DORMANT 觸發成立之後的 B 權威分流（純函式；T6-3 Step 0 修 T6-2 規格席 I-1，設計稿 2.3 DORMANT 列沒有「權威 VALID」條件）：只有技術等待（UNKNOWN，或重判之後
+     * 仍是 AUTHORITY_UNREADABLE 而原因是投影 ledger／catalog 有未確認的寫入）不提交、不消耗這次觸發；VALID、持久錯配（ENTRY_AUTHORITY_INVALID、AUTHORITY_CORRUPT）
+     * 與其他來源的 AUTHORITY_UNREADABLE 都照樣提交 COLLAPSING，由 PREPARE 判出封存（MEASURED 不能直接進 SEALED；比照 M5 {@code resumeDormant} 先提交、之後封存）。
      */
     static DormantEntry dormantEntry(EntryStatus status, boolean technicalWait) {
-        if (status == EntryStatus.VALID) return DormantEntry.COMMIT;
-        if (status == EntryStatus.UNKNOWN || technicalWait) return DormantEntry.WAIT;
-        return DormantEntry.REFUSE;
+        return status == EntryStatus.UNKNOWN || technicalWait ? DormantEntry.WAIT : DormantEntry.COMMIT;
     }
 
     /**
