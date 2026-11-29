@@ -1,6 +1,10 @@
 package dev.quantumchamber.gametest;
 
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import net.fabricmc.api.ModInitializer;
 
 /**
@@ -44,4 +48,32 @@ public final class M7HomeProbe implements ModInitializer {
         var run = active;
         if (run != null) run.corridor(event, session, detail);
     }
+
+    // ---- T6-2：HomePassage 的 opt-in 鉤子（T6 設計稿第 5 節；mixin.M7HomeTransferWindowMixin 呼叫，GameTest 登記與讀計數） ----
+
+    private static final Set<UUID> HOME_PASSAGE = ConcurrentHashMap.newKeySet();
+    private static final Map<UUID, Integer> HOME_PASSAGE_TICKS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> HOME_PASSAGE_ADVANCED = new ConcurrentHashMap<>();
+
+    /** 讓這個 SID 由 HomePassage 推進（GameTest 在 startHome 之後或 DORMANT 建好之後登記）。沒有登記的 SID 一律在 {@code HomePassage.tick} 開頭取消，既有案不受影響。 */
+    public static void enableHomePassage(UUID sid) { HOME_PASSAGE.add(Objects.requireNonNull(sid, "sid")); }
+
+    /** 撤銷登記（計數保留，收尾之後仍可讀）。 */
+    public static void disableHomePassage(UUID sid) { HOME_PASSAGE.remove(Objects.requireNonNull(sid, "sid")); }
+
+    /** I-5：{@code HomePassage.tick} 對這個 SID 沒有被鉤子取消的次數（含之後被 lastTick 守門擋下的同 tick 第二次呼叫）。 */
+    public static int homePassageTicks(UUID sid) { return HOME_PASSAGE_TICKS.getOrDefault(sid, 0); }
+
+    /** R3-M1：通過 lastTick 守門、進入推進本體（{@code HomePassage.advance}）的次數。只斷言「沒有發生」的子情境另斷言它增加。 */
+    public static int homePassageAdvanced(UUID sid) { return HOME_PASSAGE_ADVANCED.getOrDefault(sid, 0); }
+
+    /** mixin 專用：{@code HomePassage.tick} 的開頭。回傳這個 SID 是否已登記；已登記時計一次 {@link #homePassageTicks}。 */
+    public static boolean homePassageCalled(UUID sid) {
+        if (!HOME_PASSAGE.contains(sid)) return false;
+        HOME_PASSAGE_TICKS.merge(sid, 1, Integer::sum);
+        return true;
+    }
+
+    /** mixin 專用：{@code HomePassage.advance} 的開頭（lastTick 守門之後）；計一次 {@link #homePassageAdvanced}。 */
+    public static void homePassageAdvancing(UUID sid) { HOME_PASSAGE_ADVANCED.merge(sid, 1, Integer::sum); }
 }

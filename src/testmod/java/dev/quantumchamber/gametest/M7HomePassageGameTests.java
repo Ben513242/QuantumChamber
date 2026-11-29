@@ -2,15 +2,28 @@ package dev.quantumchamber.gametest;
 
 import dev.quantumchamber.candidate.UniverseDiscoveryState;
 import dev.quantumchamber.chamber.ChamberGeometry;
+import dev.quantumchamber.chamber.ChamberProtectionService;
+import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.collapse.CollapseAuthorities;
+import dev.quantumchamber.collapse.HomeEndpointAuthority;
 import dev.quantumchamber.collapse.ProjectionLedger;
 import dev.quantumchamber.collapse.UniverseAllocationLedger;
+import dev.quantumchamber.corridor.CorridorPageManager;
+import dev.quantumchamber.persistence.HomeSessionRecord;
+import dev.quantumchamber.persistence.HomeSessionRecord.None;
+import dev.quantumchamber.persistence.HomeSessionRecord.RootReason;
+import dev.quantumchamber.persistence.HomeSessionRecord.Selected;
+import dev.quantumchamber.persistence.SessionRecoveryRecord;
+import dev.quantumchamber.persistence.SessionRecoveryState;
+import dev.quantumchamber.superposition.SessionState;
+import dev.quantumchamber.superposition.SuperpositionSessionManager;
 import dev.quantumchamber.transfer.SessionTransferService;
 import dev.quantumchamber.universe.CanonicalHomeTarget;
 import dev.quantumchamber.universe.DynamicDimensionBackend;
 import dev.quantumchamber.universe.HomeTransferResult;
 import dev.quantumchamber.universe.MaterializeResult;
 import dev.quantumchamber.universe.TransferSafety;
+import dev.quantumchamber.universe.UniverseLifecycleService;
 import dev.quantumchamber.universe.UniverseRegistryState;
 import dev.quantumchamber.universe.UniverseTransferAuthority.Decision;
 import dev.quantumchamber.universe.UniverseTransferPoint;
@@ -27,10 +40,13 @@ import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import net.minecraft.block.Blocks;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ChunkTicketType;
@@ -51,6 +67,9 @@ import net.minecraft.world.chunk.ChunkStatus;
  * fixture 是 {@code M7HomeClosureGameTests.Projection}（正式登記的 A 原艙、同艙已確認 COMPLETE 的 B 投影），玩家以原生移動進到 B 之後，直接以 canonical target 呼叫
  * {@code moveToHome}，政策是 passage 的 {@code PassageTransferPolicy.INSTANCE}（package-private，反射取得）。原生移動一律經 {@link SessionTransferService}；
  * 故障只在 testmod 的 {@link UniverseTransferService.NativeMove} 包裝內注入，不改 production。batch 一律 {@code m7_home_passage_<案>_windows}。
+ * <p>T6-2 起另有 HomePassage 的案（HOME 提交與續行，設計稿 10.2、13 節 T6-2）：每案以 {@link M7HomeProbe#enableHomePassage} 登記自己的 SID（opt-in 鉤子，設計稿 5.1；
+ * 沒有登記的 SID 一律不被 HomePassage 推進），負向斷言的窗口內先斷言推進計數增加（I-5、R3-M1）。live 的案用 {@code M7HomeCorridorGameTests.HomeEntry} 真互動入場與點門；
+ * DORMANT 的案用 {@code Projection} 的正式 journal 入口造 DORMANT，再讓參與者以原生移動進出 B。
  */
 public final class M7HomePassageGameTests implements FabricGameTest {
     private static final ChunkTicketType<ChunkPos> FAR = ChunkTicketType.create("quantumchamber_m7_passage_far", Comparator.comparingLong(ChunkPos::toLong));
@@ -200,6 +219,355 @@ public final class M7HomePassageGameTests implements FabricGameTest {
             c.assertTrue(moves.calls.size() == 2 && moves.calls.get(1).startsWith(fixture.b().getRegistryKey().getValue() + "@"), "一次移動、一次回滾嘗試：" + moves.calls);
             fixture.assertAt(server.getOverworld(), destination, "玩家實際仍在 A");
         });
+    }
+
+    // ---------------------------------------------------------------- T6-2：HOME 提交與續行
+
+    /**
+     * T6-2 RED（設計稿 2.3 LIVE_COMMIT、10.2、M-14）：真互動點門選定之後，HomePassage 在選門之後的第一個 tick、在該 SID 的 session operation guard 內 checked
+     * MEASURED→COLLAPSING：committedAt 與選定同一個或下一個 game tick，凍結的 cohort、租約與選擇不變、尚未有人返還。之後同一條返還引擎把參與者送回 exact B、清 lease
+     * （COLLAPSING 已清理）。整趟的 journal 寫出都在 guard 內；B 來源票前後是同一個原生 ChunkTicket 實例（live 的 runtime 一直持票，交接不先釋放再取）。
+     * RED（no-op stub）：{@code HOME_LIVE_NOT_COMMITTED}。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_passage_live_measured_commits_collapsing_after_select_windows", tickLimit = 2400)
+    public void live_measured_commits_collapsing_after_select(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, true);
+        e.guard(() -> {
+            e.requireStarted();
+            var label = "live_measured_commits_collapsing_after_select";
+            e.awaitSuperposition(label, row -> {
+                var sid = row.sessionUuid();
+                var player = e.player(0);
+                enableHomePassage(sid, hooks);
+                e.assertSourceTicketOnB(sid);
+                var ticket = sourceTicket(c, e.b, sid);
+                var writes = e.guardWitness(sid);
+                e.walkHome(sid, player, 11.5);
+                M7HomeSelectGameTests.requireAccepted(e, sid, M7HomeSelectGameTests.click(e, player, M7HomeSelectGameTests.doorCell(e, sid)));
+                M7HomeClosureGameTests.until(c, label + "/collapsing", 300, () -> collapsing(e.homeRow(), e.journal, sid), e.step(() -> {
+                    var committed = e.homeRow();
+                    var selected = (Selected) committed.home().selection();
+                    long delay = committed.home().committedAtGameTime() - selected.selectedAtGameTime();
+                    c.assertTrue(delay >= 0 && delay <= 1, "HOME_LIVE_COMMIT_LATE：選門之後的第一個 tick 就提交 COLLAPSING：selectedAt=" + selected.selectedAtGameTime()
+                            + " committedAt=" + committed.home().committedAtGameTime());
+                    c.assertTrue(selected.selectedBy().equals(player.getUuid()) && committed.participants().equals(row.participants())
+                                    && committed.spaceLeases().equals(row.spaceLeases()) && committed.home().stopReason().isEmpty(),
+                            "提交只改狀態與提交時間：凍結的 cohort、租約與選擇不變、尚未有人返還：" + committed);
+                    M7HomeClosureGameTests.until(c, label + "/cleaned", 600, () -> cleanedCollapsing(e.homeRow(), e.journal, e.pages, sid), e.step(() -> {
+                        c.assertTrue(e.inB(player), "COLLAPSING 由同一條返還引擎送回 exact B");
+                        e.assertSourceTicketOnB(sid);
+                        c.assertTrue(sourceTicket(c, e.b, sid) == ticket,
+                                "HOME_SOURCE_TICKET_REACQUIRED：live 提交前後 B 來源票必須是同一個原生 ChunkTicket 實例（不先釋放再取，spec §7 :203）");
+                        c.assertTrue("HomeRuntime".equals(M7HomeCorridorGameTests.ownerType(e.chamber)), "live 的 runtime 仍是 B 來源票的 owner：" + M7HomeCorridorGameTests.ownerType(e.chamber));
+                        var list = List.copyOf(writes);
+                        c.assertTrue(!list.isEmpty() && list.stream().allMatch(write -> write.endsWith(" guard=true"))
+                                        && list.contains("state:MEASURED guard=true") && list.contains("state:COLLAPSING guard=true") && list.contains("returned guard=true")
+                                        && list.stream().anyMatch(write -> write.matches("leases:\\[[0-9, ]+\\]->\\[\\] guard=true"))
+                                        && list.stream().filter(write -> write.startsWith("state:COLLAPSING")).count() == 1,
+                                "HOME_WRITE_OUTSIDE_GUARD：選定、提交 COLLAPSING（恰一次）、返還進度與清 lease 的 journal 寫出都必須在 session operation guard 內：" + list);
+                        c.assertTrue(M7HomeProbe.homePassageTicks(sid) > 0 && M7HomeProbe.homePassageAdvanced(sid) > 0, "前提（I-5）：HomePassage 確實推進了這個 SID");
+                        M7HomeSelectGameTests.closeOut(e, sid, label, () -> {
+                            e.assertNoSourceTicket(sid);
+                            e.finish();
+                        });
+                    }), e.step(() -> { throw new GameTestException("COLLAPSING_NOT_CLEANED：提交之後的返還與清理沒有完成：row=" + e.homeRow() + " " + e.spaceDiagnostics(sid)); }));
+                }), e.step(() -> { throw new GameTestException("HOME_LIVE_NOT_COMMITTED：選門之後 300 tick 內沒有 checked COLLAPSING：row=" + e.homeRow()); }));
+            });
+        });
+    }
+
+    /**
+     * T6-2 RED（設計稿 2.3 DORMANT、2.4、2.7 I-4、5.1 I-5、R3-M1）：HOME DORMANT 只在原參與者由 B 艙外進入 B 艙內的邊緣提交。
+     * <ol>
+     * <li>登記之前已在 B 艙內：之後不觸發（HomePassage 在推進、計數增加的窗口內，列仍是 DORMANT）；</li>
+     * <li>走出（回到 A 艙內）：不提交；</li>
+     * <li>B 暫時不是 exact live（lifecycle 未就緒，物理訊號 NOT_LOADED）時走進：不提交，而且<b>不消耗</b>這次觸發；</li>
+     * <li>B 恢復之後，下一個 tick 就以保留的觸發提交 COLLAPSING：寫入恰一筆、在 guard 內；之後由 SSM 的 HomeResume 持 B 來源票（2.6）。</li>
+     * </ol>
+     * RED（no-op stub）：{@code DORMANT_EDGE_NOT_COMMITTED}。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_passage_dormant_resumes_only_on_b_entry_edge_windows", tickLimit = 600)
+    public void dormant_resumes_only_on_b_entry_edge(TestContext c) {
+        var d = new Dormant(c, 71);
+        d.guard(() -> {
+            var label = "dormant_resumes_only_on_b_entry_edge";
+            d.enterB();
+            d.nextTick(() -> {
+                enableHomePassage(d.sid, d.hooks);
+                var inside = d.counts();
+                d.hold(10, d::requireDormant, () -> {
+                    d.requireAdvanced(inside, "已在 B 艙內");
+                    d.leaveB();
+                    var outside = d.counts();
+                    d.hold(3, d::requireDormant, () -> {
+                        d.requireAdvanced(outside, "走出 B 艙");
+                        d.unreadyLifecycle();
+                        c.assertTrue(HomeEndpointAuthority.inspectEntry(d.server, d.p.entry) == HomeEndpointAuthority.EntryStatus.UNKNOWN, "前提：B 暫時不是 exact live");
+                        d.enterB();
+                        var unloaded = d.counts();
+                        d.hold(5, d::requireDormant, () -> {
+                            d.requireAdvanced(unloaded, "B 未載入時走進");
+                            d.restoreLifecycle();
+                            M7HomeClosureGameTests.until(c, label + "/collapsing", 20, () -> collapsing(d.row(), d.journal, d.sid), d.step(() -> {
+                                var committed = d.row();
+                                var selected = (Selected) committed.home().selection();
+                                c.assertTrue(committed.home().committedAtGameTime() >= selected.selectedAtGameTime() && committed.participants().equals(d.dormant.participants())
+                                                && committed.spaceLeases().isEmpty() && committed.home().selection().equals(d.dormant.home().selection()),
+                                        "DORMANT 續行只改狀態與提交時間：" + committed);
+                                var collapsingWrites = d.writes.kinds().stream().filter(write -> write.startsWith("state:COLLAPSING")).toList();
+                                c.assertTrue(collapsingWrites.equals(List.of("state:COLLAPSING guard=true")),
+                                        "HOME_WRITE_OUTSIDE_GUARD（I-4）：DORMANT 續行的提交恰一筆、在 session operation guard 內：" + d.writes.kinds());
+                                c.assertTrue("HomeResume".equals(M7HomeCorridorGameTests.ownerType(d.p.chamber)),
+                                        "DORMANT 續行之後由 SSM 的 HomeResume 持 B 來源票（2.6）：" + M7HomeCorridorGameTests.ownerType(d.p.chamber));
+                                d.assertSourceTicketOnB();
+                                d.closeOut(label, d::finish);
+                            }), d.step(() -> {
+                                throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：B 恢復之後，B 未載入期間的進入觸發必須保留並提交：row=" + d.row() + " writes=" + d.writes.kinds());
+                            }));
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    /** opt-in 鉤子（設計稿 5.1）：登記本案的 SID，hooks 釋放時撤銷登記。 */
+    private static void enableHomePassage(UUID sid, M2CorridorGameTests.TestHooks hooks) {
+        M7HomeProbe.enableHomePassage(sid);
+        hooks.add(() -> M7HomeProbe.disableHomePassage(sid));
+    }
+
+    /** checked（current＝flushed）的 COLLAPSING。 */
+    private static boolean collapsing(HomeSessionRecord row, SessionRecoveryState journal, UUID sid) {
+        return row != null && row.sessionUuid().equals(sid) && row.state() == SessionState.COLLAPSING && row.equals(journal.allSessions().get(sid));
+    }
+
+    /** 已清理的 checked COLLAPSING：全員已返還、租約已清、走廊 space 已釋放。 */
+    private static boolean cleanedCollapsing(HomeSessionRecord row, SessionRecoveryState journal, CorridorPageManager pages, UUID sid) {
+        return collapsing(row, journal, sid) && row.spaceLeases().isEmpty() && row.participants().stream().allMatch(SessionRecoveryRecord.Participant::returned)
+                && !pages.hasReservation(sid);
+    }
+
+    /** B 上這個 SID 的 Entry=B 來源票（原生 {@code ChunkTicket} 實例，以 identity 比對）；沒有時為 null，多於一張時失敗。 */
+    private static Object sourceTicket(TestContext c, ServerWorld b, UUID sid) {
+        var manager = b.getChunkManager().chunkLoadingManager.getTicketManager();
+        var index = ((dev.quantumchamber.gametest.mixin.ChunkTicketManagerTestAccessor) manager).quantumchamberTest$getTicketsByPosition();
+        var found = new ArrayList<Object>();
+        for (var entry : index.long2ObjectEntrySet()) for (var ticket : entry.getValue()) {
+            if (!"quantumchamber_source".equals(ticket.getType().toString())) continue;
+            if (sid.equals(((dev.quantumchamber.gametest.mixin.ChunkTicketArgumentTestAccessor) (Object) ticket).quantumchamberTest$getArgument())) found.add(ticket);
+        }
+        c.assertTrue(found.size() <= 1, "B 上這個 SID 的來源票最多一張：" + found.size());
+        return found.isEmpty() ? null : found.getFirst();
+    }
+
+    /**
+     * 每一次帶著這個 SID 變更的 journal checked 寫出（寫出開頭 current 與 flushed 不同）：種類與當下這個 SID 的 session operation guard 是否持有，比照
+     * {@code HomeEntry.guardWitness}，另分出 stop／close。{@code failCollapsing} 大於 0 時，前幾次 MEASURED→COLLAPSING 的寫出在寫出開頭受控失敗
+     * （探針丟出、checked restore 還原，等同 production 可以到達的「提交被拒」）。探針自己的例外只記在 {@code error}，不丟進 production。
+     */
+    private static final class Writes {
+        private final List<String> kinds = new ArrayList<>();
+        int collapsingAttempts;
+        String error;
+        List<String> kinds() { return List.copyOf(kinds); }
+    }
+
+    private static Writes watchWrites(TestContext c, CorridorPageManager pages, UUID sid, int failCollapsing, M2CorridorGameTests.TestHooks hooks) {
+        var writes = new Writes();
+        M5GameTestSupport.installFlushProbe(c, state -> {
+            boolean fail = false;
+            try {
+                var current = state.allSessions().get(sid);
+                var flushed = state.allFlushedSessions().get(sid);
+                if (Objects.equals(current, flushed)) return;
+                String kind;
+                if (!(current instanceof HomeSessionRecord now)) kind = "remove";
+                else if (!(flushed instanceof HomeSessionRecord before)) kind = "admit";
+                else if (now.state() != before.state()) {
+                    kind = "state:" + now.state();
+                    if (now.state() == SessionState.COLLAPSING && before.state() == SessionState.MEASURED) fail = ++writes.collapsingAttempts <= failCollapsing;
+                }
+                else if (!now.home().closeIntent().equals(before.home().closeIntent())) kind = "close";
+                else if (!now.home().stopReason().equals(before.home().stopReason())) kind = "stop:" + now.home().stopReason().map(Enum::name).orElse("NONE");
+                else if (!now.spaceLeases().equals(before.spaceLeases())) kind = "leases";
+                else if (!now.participants().equals(before.participants())) kind = "returned";
+                else kind = "other";
+                writes.kinds.add(kind + " guard=" + pages.operationInProgress(sid));
+            } catch (RuntimeException failure) {
+                if (writes.error == null) writes.error = String.valueOf(failure);
+            }
+            if (fail) throw new IllegalStateException("M7_T62_LIVE_COMMIT_FAULT：testmod 讓這次 MEASURED→COLLAPSING 的寫出在寫出開頭失敗");
+        }, hooks);
+        return writes;
+    }
+
+    /** 推進計數的快照（{@link M7HomeProbe#homePassageTicks}、{@link M7HomeProbe#homePassageAdvanced}）。 */
+    private record Counts(int ticks, int advanced) { }
+
+    /**
+     * T6-2 的 HOME DORMANT fixture：{@code M7HomeClosureGameTests.Projection} 經正式 journal 入口造出的已選定、全員已返還、無租約的 MEASURED（參與者是 fixture 的玩家），
+     * B 以紅石塊供電，玩家一開始在 A 艙內（B 艙外）。journal 寫出都經 {@link #writes} 記錄。收尾（成功與失敗路徑都一樣）先還原 lifecycle，再釋放 Projection 與 hooks，
+     * 只做一次。callback 內的非 GameTestException 一律包成 GameTestException（原版只把它記成測試失敗，其他例外會讓整個 test server 崩潰）。
+     */
+    private static final class Dormant {
+        final TestContext c;
+        final M2CorridorGameTests.TestHooks hooks = new M2CorridorGameTests.TestHooks();
+        final M7HomeClosureGameTests.Projection p;
+        final MinecraftServer server;
+        final SessionRecoveryState journal;
+        final CorridorPageManager pages;
+        final UUID sid = UUID.randomUUID();
+        final HomeSessionRecord dormant;
+        final Writes writes;
+        private Runnable lifecycleRestore;
+        private boolean closed;
+
+        Dormant(TestContext c, int slot) {
+            this.c = c;
+            p = new M7HomeClosureGameTests.Projection(c, hooks);
+            try {
+                server = p.f.server;
+                journal = SessionRecoveryState.get(server);
+                pages = CorridorPageManager.forServer(server);
+                dormant = p.dormant(sid, slot);
+                var power = p.frame.controllerPos().offset(p.frame.outwardFacing());
+                ChamberProtectionService.get().authorizedMutation(() -> p.b.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState(), 3));
+                c.assertTrue(p.b.isReceivingRedstonePower(p.frame.controllerPos()), "前提：B 已供電");
+                c.assertTrue(player().getServerWorld() == c.getWorld(), "前提：參與者在 A（B 艙外）");
+                writes = watchWrites(c, pages, sid, 0, hooks);
+            } catch (RuntimeException | Error failure) {
+                closeAfter(failure);
+                throw failure;
+            }
+        }
+
+        ServerPlayerEntity player() { return p.f.players.getFirst().player(); }
+
+        /** 這個 SID 的 checked 列（flushed）；沒有時為 null。 */
+        HomeSessionRecord row() { return journal.allFlushedSessions().get(sid) instanceof HomeSessionRecord row ? row : null; }
+
+        /** 以原生移動把參與者送進 B 艙內。 */
+        void enterB() { move(p.b, "參與者原生移動進 B 艙內"); }
+
+        /** 以原生移動把參與者送回 A 艙內（B 艙外）。 */
+        void leaveB() { move(c.getWorld(), "參與者原生移動回 A 艙內（B 艙外）"); }
+
+        private void move(ServerWorld world, String message) {
+            var spot = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(p.frame, 2, 1, 3));
+            var player = player();
+            c.assertTrue(new SessionTransferService().move(player, world, spot, Vec3d.ZERO, 0, 0) && player.getServerWorld() == world, message);
+            player.setVelocity(Vec3d.ZERO);
+            try { p.f.players.getFirst().confirmTeleport(); }
+            catch (IllegalStateException none) { /* 沒有待確認的原生傳送封包 */ }
+        }
+
+        /** B 暫時不是 exact live：以 testmod 反射把 lifecycle 的 {@code ready} 設成 false（比照 {@code M7HomeCorridorGameTests}），收尾一定還原。 */
+        void unreadyLifecycle() {
+            var lifecycle = ((Map<?, ?>) M4CandidateTestAccess.get(UniverseLifecycleService.class, "CONTEXTS")).get(server);
+            var ready = M4CandidateTestAccess.get(lifecycle, "ready");
+            lifecycleRestore = () -> M4CandidateTestAccess.set(lifecycle, "ready", ready);
+            hooks.add(this::restoreLifecycle);
+            M4CandidateTestAccess.set(lifecycle, "ready", false);
+        }
+
+        void restoreLifecycle() {
+            var restore = lifecycleRestore;
+            lifecycleRestore = null;
+            if (restore != null) restore.run();
+        }
+
+        Counts counts() { return new Counts(M7HomeProbe.homePassageTicks(sid), M7HomeProbe.homePassageAdvanced(sid)); }
+
+        /** I-5、R3-M1：觀察窗口內 HomePassage 對這個 SID 持續推進（鉤子沒有取消、也通過 lastTick 守門）。 */
+        void requireAdvanced(Counts before, String window) {
+            var now = counts();
+            c.assertTrue(now.ticks() > before.ticks() && now.advanced() > before.advanced(),
+                    "HOME_PASSAGE_NOT_ADVANCED（前提，" + window + "）：負向斷言的窗口內 HomePassage 必須持續推進：before=" + before + " now=" + now);
+        }
+
+        /** 列仍是 checked DORMANT，也沒有任何 MEASURED→COLLAPSING 的寫出。 */
+        void requireDormant() {
+            var row = row();
+            if (row == null || row.state() != SessionState.MEASURED || !row.spaceLeases().isEmpty() || writes.collapsingAttempts != 0 || writes.error != null)
+                throw new GameTestException("DORMANT_COMMITTED_WITHOUT_EDGE：沒有 B 的進入邊緣（或 B 未載入）時不得提交：row=" + row + " writes=" + writes.kinds() + " error=" + writes.error);
+        }
+
+        /** Entry=B 的來源票在 B 的 Controller chunk 恰一張，A 沒有這個 SID 的來源票。 */
+        void assertSourceTicketOnB() {
+            var onB = M5GameTestSupport.tickets(p.b, "quantumchamber_source", sid);
+            c.assertTrue(onB.size() == 1 && onB.containsKey(new ChunkPos(p.frame.controllerPos())), "HOME_SOURCE_TICKET_MISSING_ON_B：Entry=B 的來源票恰一張、在 B 的 Controller chunk：" + onB);
+            c.assertTrue(M5GameTestSupport.tickets(c.getWorld(), "quantumchamber_source", sid).isEmpty(), "HOME_SOURCE_TICKET_ON_ROOT：A 不得有 HOME 的來源票");
+        }
+
+        void assertNoSourceTicket() {
+            c.assertTrue(M5GameTestSupport.tickets(p.b, "quantumchamber_source", sid).isEmpty() && M5GameTestSupport.tickets(c.getWorld(), "quantumchamber_source", sid).isEmpty(),
+                    "HOME_SOURCE_TICKET_LEAKED：收尾之後來源票必須釋放");
+        }
+
+        /** 成功路徑的收尾：仍未停止的列以原艙停止 checked latch，交回程終局 owner 結案移除；之後沒有殘留、不再 busy，才執行 {@code then}。 */
+        void closeOut(String label, Runnable then) {
+            var row = row();
+            if (row != null && row.home().stopReason().isEmpty() && row.home().closeIntent() instanceof None) {
+                var stopped = M7HomeClosureGameTests.withStop(row, RootReason.ROOT_DISABLED, server.getOverworld().getTime());
+                c.assertTrue(pages.exclusiveOperation(sid, () -> journal.commitHomeRollForward(server, row, stopped)).committed(), "收尾：原艙停止 checked latch");
+            }
+            M7HomeClosureGameTests.until(c, label + "/closed", 200, () -> row() == null && !journal.allSessions().containsKey(sid)
+                    && !((SuperpositionSessionManager) ChamberSessions.gateway()).globalChamberBusy(server, p.chamber), step(() -> {
+                assertNoSourceTicket();
+                then.run();
+            }), step(() -> { throw new GameTestException("HOME_ROW_NOT_CLOSED：收尾的原艙停止之後沒有結案移除：row=" + journal.allSessions().get(sid)); }));
+        }
+
+        void guard(Runnable body) { step(body).run(); }
+
+        Runnable step(Runnable body) {
+            return () -> {
+                try { body.run(); }
+                catch (RuntimeException | Error failure) {
+                    closeAfter(failure);
+                    if (failure instanceof GameTestException test) throw test;
+                    var wrapped = new GameTestException("M7_T62_CALLBACK：回呼內例外：" + failure);
+                    wrapped.initCause(failure);
+                    throw wrapped;
+                }
+            };
+        }
+
+        void nextTick(Runnable body) { c.waitAndRun(1, step(body)); }
+
+        /** 之後的 {@code ticks} 個 tick 每 tick 執行一次 {@code monitor}，結束後執行 {@code then}；任一步失敗都先收尾。 */
+        void hold(int ticks, Runnable monitor, Runnable then) {
+            if (ticks <= 0) { step(then).run(); return; }
+            nextTick(() -> { monitor.run(); hold(ticks - 1, monitor, then); });
+        }
+
+        void finish() {
+            close();
+            c.complete();
+        }
+
+        private void close() {
+            if (closed) return;
+            closed = true;
+            restoreLifecycle();
+            try { p.close(); }
+            finally { hooks.release(); }
+        }
+
+        private void closeAfter(Throwable failure) {
+            if (closed) return;
+            closed = true;
+            try {
+                restoreLifecycle();
+                p.close();
+            } catch (RuntimeException | Error cleanup) {
+                if (cleanup != failure) failure.addSuppressed(cleanup);
+            } finally {
+                hooks.releaseAfter(failure);
+            }
+        }
     }
 
     // ---------------------------------------------------------------- fixture

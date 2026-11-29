@@ -97,7 +97,10 @@
       "dev.quantumchamber.universe.M7HomeTransferTest.failedNativeRollbackNeedsActualObservation",
       "dev.quantumchamber.universe.M7HomeTransferTest.homeMovedRequiresExactPostcheck",
       "dev.quantumchamber.universe.M7HomeTransferTest.homeTransferResultEvidenceInvariants",
-      "dev.quantumchamber.universe.M7HomeTransferTest.catalogUniverseTargetKeepsSchemaOneOverworldCheck"
+      "dev.quantumchamber.universe.M7HomeTransferTest.catalogUniverseTargetKeepsSchemaOneOverworldCheck",
+      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.settledCollapsingWithStopTakesNoSourceTicket",
+      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.startupMeasuredWaitsForDormant",
+      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.liveMeasuredCommitsOnceThenWaitsForDormant"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
@@ -209,7 +212,9 @@
       "quantumchamber:m1_empty|m7homepassagegametests.move_to_home_moves_exact_pose_without_catalog_writes",
       "quantumchamber:m1_empty|m7homepassagegametests.move_to_home_preflight_rejection_makes_no_native_move",
       "quantumchamber:m1_empty|m7homepassagegametests.move_to_home_half_move_rolls_back_to_b",
-      "quantumchamber:m1_empty|m7homepassagegametests.move_to_home_rollback_impossible_keeps_actual_evidence"
+      "quantumchamber:m1_empty|m7homepassagegametests.move_to_home_rollback_impossible_keeps_actual_evidence",
+      "quantumchamber:m1_empty|m7homepassagegametests.live_measured_commits_collapsing_after_select",
+      "quantumchamber:m1_empty|m7homepassagegametests.dormant_resumes_only_on_b_entry_edge"
     ],
     "native": [
       "close-ordinary-before-close",

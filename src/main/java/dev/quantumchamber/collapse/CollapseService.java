@@ -18,6 +18,7 @@ import dev.quantumchamber.corridor.CorridorPageManager;
 import dev.quantumchamber.persistence.ChunkSaveCheckpoint;
 import dev.quantumchamber.persistence.CollapseFields;
 import dev.quantumchamber.persistence.FailureText;
+import dev.quantumchamber.persistence.HomeSessionRecord;
 import dev.quantumchamber.persistence.MeasuredRecoveryPhase;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.persistence.SessionRecoveryState;
@@ -29,8 +30,10 @@ import dev.quantumchamber.superposition.SuperpositionSessionManager;
 import dev.quantumchamber.universe.DimensionRole;
 import dev.quantumchamber.universe.UniverseId;
 import dev.quantumchamber.universe.UniverseLifecycleService;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -170,6 +173,11 @@ public final class CollapseService {
     /** 這個 server instance 的通道（PASSAGE_READY 的跨越、傳送與結束，F5-1）；與 {@link OriginDoors} 一樣經這裡共用每個 tick 的 context。 */
     final PassageService passages = new PassageService(this);
     /**
+     * M7 T6：這個 server instance 的回程塌縮流程（HOME 列，T6 設計稿 2.1）。每個 tick 在 legacy 迴圈之後推進每一筆 flushed HOME 列；開服時擷取當下的 HOME 列（2.5），
+     * 停服時隨本 instance 移除。
+     */
+    final HomePassage homePassage;
+    /**
      * 每個 session 在目的世界持有的預載 ticket（§9.1，以 session 為 key，不持久化）。在 PREPARE 期間結束（閘門失效）、進入 SEALED、終局時釋放
      * （{@link #releaseDestination(UUID)}）；PASSAGE_READY 期間繼續持有，通道結束 (a)–(d) 是 checked 終局，由 {@link #terminated} 釋放（F5-1）。終局不論由誰執行，
      * 下一個 tick 看到 session 已不在 journal 時都會釋放。
@@ -182,10 +190,17 @@ public final class CollapseService {
     SuperpositionSessionManager sessions;
     int now;
 
-    private CollapseService(MinecraftServer server, Set<UUID> startupSessions, Set<UUID> startupPassages) {
+    private CollapseService(MinecraftServer server, Set<UUID> startupSessions, Set<UUID> startupPassages, Collection<HomeSessionRecord> startupHome) {
         this.server = server;
         this.startupSessions = new LinkedHashSet<>(startupSessions);
         this.startupPassages = new LinkedHashSet<>(startupPassages);
+        this.homePassage = new HomePassage(server, startupHome);
+    }
+
+    /** 這個 server 的回程塌縮流程（{@link HomePassage#tick} 的委派對象）；這個 server 沒有塌縮流程（例如開服時讀不到 journal）時為 null。 */
+    static HomePassage homePassage(MinecraftServer server) {
+        var service = INSTANCES.get(server);
+        return service == null ? null : service.homePassage;
     }
 
     private static Marker childMarker(String name, Marker parent) {
@@ -226,7 +241,7 @@ public final class CollapseService {
         }
         var passages = new LinkedHashSet<UUID>();
         flushed.values().forEach(record -> { if (record.state() == SessionState.PASSAGE_READY) passages.add(record.sessionUuid()); });
-        INSTANCES.put(server, new CollapseService(server, flushed.keySet(), passages));
+        INSTANCES.put(server, new CollapseService(server, flushed.keySet(), passages, List.of()));
     }
 
     private static void onEndTick(MinecraftServer server) {
@@ -259,6 +274,19 @@ public final class CollapseService {
                         warn(record.sessionUuid(), STEP, failure, null, "下一個 tick 重試");
                     }
                 }
+                // M7 T6（設計稿 2.2）：HOME 列不在 flushedRecords，由 HomePassage 在 legacy 之後推進；例外依 SID 去重 WARN，下一個 tick 重試。
+                var homes = new HashSet<UUID>();
+                for (var row : List.copyOf(journal.allFlushedSessions().values())) {
+                    if (!(row instanceof HomeSessionRecord home)) continue;
+                    homes.add(home.sessionUuid());
+                    try {
+                        HomePassage.tick(server, home);
+                        homePassage.stepSucceeded(home.sessionUuid());
+                    } catch (RuntimeException failure) {
+                        homePassage.stepFailed(home.sessionUuid(), failure);
+                    }
+                }
+                homePassage.retainAll(homes);
                 var known = journal.flushedRecords().keySet();
                 tracks.keySet().retainAll(known);
                 startupPassages.retainAll(known);
