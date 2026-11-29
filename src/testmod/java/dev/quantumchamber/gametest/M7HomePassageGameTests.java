@@ -9,6 +9,7 @@ import dev.quantumchamber.chamber.ChamberSessionGateway;
 import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.chamber.QuantumBulkheadBlock;
 import dev.quantumchamber.collapse.CollapseAuthorities;
+import dev.quantumchamber.collapse.CollapseBackoff;
 import dev.quantumchamber.collapse.HomeEndpointAuthority;
 import dev.quantumchamber.collapse.HomeRootFence;
 import dev.quantumchamber.collapse.HomeTicketFaultFixture;
@@ -636,8 +637,10 @@ public final class M7HomePassageGameTests implements FabricGameTest {
             var capture = new LogCapture("quantumchamber");
             d.hooks.add(capture::close);
             d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/collapsing", 20, () -> collapsing(d.row(), d.journal, d.sid), d.step(() -> {
-                // 這個回呼在 PREPARE 閘門那一個 END tick 之前。
+                // 這個回呼在 PREPARE 閘門那一個 END tick 之前。收尾一定把投影 ledger 收斂回已確認（hooks 後登記先執行：排在移除讀取故障之後），
+                // 失敗的案不得把未確認的 ledger 留給之後的 batch（RED 第二次執行 t6-3-red2-1064013a 的連坐）。
                 var authorities = CollapseAuthorities.get(d.server);
+                d.hooks.add(() -> healLedger(d.server));
                 var fault = M5GameTestSupport.installCheckedReadFault(c, ProjectionLedger.FILE_NAME, 0, 1, d.hooks);
                 var other = new ProjectionLedger.Entry(UUID.randomUUID(), d.p.entry.universeId(), DimensionRole.OVERWORLD, d.p.frame.controllerPos().add(64, 0, 0),
                         d.p.frame.outwardFacing(), ProjectionLedger.Entry.Status.PENDING);
@@ -650,10 +653,15 @@ public final class M7HomePassageGameTests implements FabricGameTest {
                 var sealed = ChamberDoorService.DoorState.sealed(d.p.frame.outwardFacing());
                 M7HomeClosureGameTests.until(c, label + "/converged", 450, () -> {
                     var row = d.row();
+                    String failure = null;
                     if (row == null || row.state() != SessionState.COLLAPSING || row.home().stopReason().isPresent())
-                        throw new GameTestException("LEDGER_UNCONFIRMED_NOT_WAITING：投影 ledger 未確認時不 READY、不封存、不停止：row=" + row);
-                    if (!capture.marked(Level.WARN, "QUANTUMCHAMBER_COLLAPSE", "B 權威不是 VALID", d.sid.toString()).isEmpty())
-                        throw new GameTestException("LEDGER_UNCONFIRMED_TREATED_AS_PERSISTENT：未確認的寫入是技術等待，不得走持久錯配的處置");
+                        failure = "LEDGER_UNCONFIRMED_NOT_WAITING：投影 ledger 未確認時不 READY、不封存、不停止：row=" + row;
+                    else if (!capture.marked(Level.WARN, "QUANTUMCHAMBER_COLLAPSE", "B 權威不是 VALID", d.sid.toString()).isEmpty())
+                        failure = "LEDGER_UNCONFIRMED_TREATED_AS_PERSISTENT：未確認的寫入是技術等待，不得走持久錯配的處置";
+                    if (failure != null) {
+                        healLedger(d.server);
+                        throw new GameTestException(failure);
+                    }
                     if (doorIs(d.p.b, d.p.frame, sealed)) sealedSeen[0] = true;
                     return !authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER);
                 }, d.step(() -> {
@@ -665,10 +673,23 @@ public final class M7HomePassageGameTests implements FabricGameTest {
                         d.closeOut(label, d::finish);
                     }), d.step(() -> { throw new GameTestException("LEDGER_CONVERGED_NOT_READY：投影 ledger 收斂之後沒有 READY：row=" + d.row() + " refs=" + rootTickets(d.server, d.sid)); }));
                 }), d.step(() -> {
-                    throw new GameTestException("LEDGER_NOT_CONVERGED_BY_PREPARE：PREPARE 沒有收斂投影 ledger（技術等待要由 HomePassage 自己收斂）：row=" + d.row());
+                    var row = d.row();
+                    healLedger(d.server);
+                    throw new GameTestException("LEDGER_NOT_CONVERGED_BY_PREPARE：PREPARE 沒有收斂投影 ledger（技術等待要由 HomePassage 自己收斂）：row=" + row);
                 }));
             }), d.step(() -> { throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：走進 B 之後沒有提交 COLLAPSING：row=" + d.row()); })));
         });
+    }
+
+    /**
+     * 測試收尾：投影 ledger 仍未確認時，清掉這個權威的收斂退避（testmod 反射）再收斂一次，讓失敗的案不把未確認的 ledger 留給之後的 batch（之後的 fixture 寫投影時會被拒）。
+     * 讀取故障已移除或已用完時才會成功；仍未確認時不丟出（之後的案會以自己的前提失敗）。
+     */
+    private static void healLedger(MinecraftServer server) {
+        var authorities = CollapseAuthorities.get(server);
+        if (!authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER)) return;
+        ((CollapseBackoff) M4CandidateTestAccess.get(M4CandidateTestAccess.get(authorities, "projection"), "backoff")).reset();
+        authorities.convergeIfNeeded(CollapseAuthorities.Authority.PROJECTION_LEDGER);
     }
 
     /** 這個 SID 在 canonical overworld 的原艙票 refs 數（R3-M2：既有 public helper {@code HomeTicketFaultFixture.count}，不依賴 T6-7 的錄製事件）。 */
