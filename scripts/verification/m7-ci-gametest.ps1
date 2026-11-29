@@ -1,14 +1,16 @@
 # M7薄接線：只跑JUnit/GT，沿用M6純oracle與既有Windows gates owner。
 # -Segment（T4 B2b-5，使用者 2026-11-18 裁示「規模測試獨立一段」）：Main＝M7 JUnit（不含規模測試）＋GameTest＋兩 JAR；
 # Scale＝只跑 m7-inventory.json scale 集合的 JUnit（M7HomeHistoryScaleTest），自己的 Gradle 呼叫、自己的 OutputRoot。兩段的 JUnit class 互斥，聯集等於原始碼宣告的全部 M7 JUnit。
-# GameTest 拆段（使用者 2026-11-25 裁示「拆成兩段」）：GameTest 依 m7-inventory.json gametestSegments 的類別分段（段名與各段類別以清單為準，目前是 Main、Corridor、Select；
-# 本腳本只讀清單，CI 的 step 依段名寫死，加段時見 README「M7 GameTest 拆段」）。
+# GameTest 拆段（使用者 2026-11-25 裁示「拆成兩段」）：GameTest 依 m7-inventory.json gametestSegments 的類別分段（段名與各段類別以清單為準，目前是 Main、Corridor、Select、Passage；
+# 本腳本只讀清單，CI 的 step 依段名寫死，加段時見 README「M7 GameTest 拆段」與「M7 GameTest 第五段 Passage」）。
+# Ubuntu 略過沒有本平台案例的段（T6-1，使用者 2026-11-29「Ubuntu 跳過 Passage 段（建議）」）：只有 -Platform Ubuntu、而且本平台集合中沒有任何屬於本段類別的案例時，
+# 才輸出一行 M7_SEGMENT_PLATFORM_SKIP 並結束（不啟動 Gradle、不讀 root）；Windows 一律不略過，清單本身的錯誤照舊丟出。-PlatformSkipOnly 只判定、不執行也不驗證（CI 最後重驗 step 用）。
 # Main 保留分到的 GameTest、全部非規模 JUnit 與兩 JAR；其他段只跑自己的 GameTest（JVM 內由 M4LegacyGameTestFilterMixin 依同一份清單選類別）。
 # 各段一次 Gradle 呼叫、自己的 OutputRoot、exact 集合與隔離、SelfTest；各段類別互斥、聯集等於原始碼宣告的全部 M7 GameTest 類別。
 # -Segment 必須明確指定（Scale 或 gametestSegments 的段名，區分大小寫）；不給或不在清單都 fail closed，不會靜默只跑其中一段。
 param([ValidateSet('Windows','Ubuntu')][string]$Platform=$(if($IsWindows){'Windows'}else{'Ubuntu'}),
       [string]$Segment='',
-      [switch]$VerifyOnly,[switch]$SelfTest,[switch]$PassThru,[string]$OutputRoot='', [string]$Gradle='', [string]$ExpectedHead='', [string]$GameNonce='')
+      [switch]$VerifyOnly,[switch]$SelfTest,[switch]$PassThru,[string]$OutputRoot='', [string]$Gradle='', [string]$ExpectedHead='', [string]$GameNonce='',[switch]$PlatformSkipOnly)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $head=(git -c "safe.directory=$repo" -C $repo rev-parse HEAD).Trim();if(-not $ExpectedHead){$ExpectedHead=$head}
@@ -64,6 +66,13 @@ function Get-M7GameSegment([object]$Table,[string]$Name,[object[]]$Declared,[str
     if(-not $expected.Count){throw "M7_GAME_SEGMENT_EMPTY：$Name"}
     return [pscustomobject]@{name=$Name;classes=$own;ownLower=$ownLower;otherLower=$otherLower;expected=$expected;expectedClasses=@($expected|ForEach-Object {M7-GameClass $_}|Sort-Object -Unique -CaseSensitive)}
 }
+# 平台略過（T6-1，使用者 2026-11-29「Ubuntu 跳過 Passage 段（建議）」）：只有 Ubuntu，而且 Get-M7GameSegment 的唯一錯因是本段在本平台沒有案例（M7_GAME_SEGMENT_EMPTY）時回 $true；
+# Windows 一律回 $false（之後照舊以 M7_GAME_SEGMENT_EMPTY 失敗），段名不在清單、格式、重複、漏列等其他錯誤在 Ubuntu 也照原錯因丟出。
+function Get-M7PlatformSkip([object]$Table,[string]$Name,[object[]]$Declared,[string[]]$PlatformGame,[string]$ForPlatform){
+    if($ForPlatform -cne 'Ubuntu'){return $false}
+    try{Get-M7GameSegment $Table $Name $Declared $PlatformGame|Out-Null;return $false}
+    catch{if($_.Exception.Message -ceq "M7_GAME_SEGMENT_EMPTY：$Name"){return $true};throw}
+}
 Assert-M7SegmentName $gameSegmentTable $Segment
 function M7-Classes([string[]]$Cases){return @($Cases|ForEach-Object {$_.Substring(0,$_.LastIndexOf('.'))}|Sort-Object -Unique -CaseSensitive)}
 function Assert-M7JUnitDeclarations([string]$Source,[string[]]$Expected){
@@ -110,9 +119,14 @@ $allJUnit=@($mainJUnit)+@($scaleJUnit)
 $gameSegment=$Segment -cne 'Scale'
 # 本平台全部 M7 GameTest（各 GameTest 段的聯集；仍與原始碼宣告 exact，M7_DECLARATION_SET）。
 $platformGame=@($inventory.portable.gametest)+@($inventory.$platformKey.gametest)
+if($PlatformSkipOnly -and -not $gameSegment){throw 'M7_PLATFORM_SKIP_FORM：-PlatformSkipOnly 只接受 GameTest 段'}
 if(-not $gameSegment){$expectedGame=@();$expectedJUnit=$scaleJUnit;$testClasses=$scaleClasses;$proofScope='m7_scale'}
 else{
     $declaredGame=@(Declared-GameTests $SourceRoot)
+    $platformSkip=Get-M7PlatformSkip $gameSegmentTable $Segment $declaredGame $platformGame $Platform
+    $platformSkipLine="M7_SEGMENT_PLATFORM_SKIP segment=$Segment platform=$Platform reason=本平台沒有本段類別的案例 HEAD=$ExpectedHead"
+    if($PlatformSkipOnly){if($platformSkip){$platformSkipLine}else{"M7_SEGMENT_PLATFORM_REQUIRED segment=$Segment platform=$Platform HEAD=$ExpectedHead"};return}
+    if($platformSkip){$platformSkipLine;return}
     $segmentInfo=Get-M7GameSegment $gameSegmentTable $Segment $declaredGame $platformGame
     $expectedGame=@($segmentInfo.expected);$proofScope='m7_home'
     # 只有 Main 段執行非規模 JUnit 與兩個 JAR；其他 GameTest 段沒有 JUnit。
@@ -290,7 +304,8 @@ function SelfTest-M7([string]$Root){
             @{case='segment-unknown';expected='M7_SEGMENT_UNKNOWN：Nope';name='Nope';edit=$null;game=$platformGame},
             @{case='segment-unknown-case';expected="M7_SEGMENT_UNKNOWN：$($Segment.ToLowerInvariant())";name=$Segment.ToLowerInvariant();edit=$null;game=$platformGame},
             @{case='segment-overlap';expected="M7_GAME_SEGMENT_OVERLAP：$otherFirst";name=$Segment;edit={param($t)$t.PSObject.Properties[$Segment].Value.classes=@($ownClasses)+@($otherFirst)};game=$platformGame},
-            @{case='segment-class-missing';expected="M7_GAME_SEGMENT_CLASS_UNLISTED：$($ownClasses[-1])";name=$Segment;edit={param($t)$t.PSObject.Properties[$Segment].Value.classes=@($ownClasses|Select-Object -SkipLast 1)};game=$platformGame},
+            # T6-1：最後一個類別換成不存在的類別（不是刪掉），只有一個類別的段（Passage）才不會先變成空段而以 M7_GAME_SEGMENT_FORM 拒絕；預期錯因不變。
+            @{case='segment-class-missing';expected="M7_GAME_SEGMENT_CLASS_UNLISTED：$($ownClasses[-1])";name=$Segment;edit={param($t)$t.PSObject.Properties[$Segment].Value.classes=@($ownClasses|Select-Object -SkipLast 1)+@('M7SelfTestPhantomGameTests')};game=$platformGame},
             @{case='segment-class-extra';expected='M7_GAME_SEGMENT_CLASS_UNDECLARED：M7SelfTestPhantomGameTests';name=$Segment;edit={param($t)$t.PSObject.Properties[$Segment].Value.classes=@($ownClasses)+@('M7SelfTestPhantomGameTests')};game=$platformGame},
             @{case='segment-form';expected="M7_GAME_SEGMENT_FORM：$Segment";name=$Segment;edit={param($t)$t.PSObject.Properties[$Segment].Value.classes=@()};game=$platformGame},
             @{case='segment-empty';expected="M7_GAME_SEGMENT_EMPTY：$Segment";name=$Segment;edit=$null;game=@($platformGame|Where-Object {(M7-GameClass $_) -cnotin $segmentInfo.ownLower})}
@@ -303,6 +318,25 @@ function SelfTest-M7([string]$Root){
             # 正例：未改的清單複本必須得出與本次相同的 exact 集合。
             if(-not $control.expected -and ((@($again.expected)|Sort-Object) -join ',') -cne ((@($expectedGame)|Sort-Object) -join ',')){throw 'M7_SELFTEST segment-positive 集合不符'}
             $results+=@{case=$control.case;expected=$control.expected;status=$(if($control.expected){'KILLED'}else{'PASS'})}
+        }
+        # 平台略過的負控（T6-1，使用者 2026-11-29「Ubuntu 跳過 Passage 段（建議）」）：只在 Ubuntu 而且本平台沒有本段類別的案例時略過（SKIP）；
+        # Windows 同樣情況仍是 M7_GAME_SEGMENT_EMPTY，Ubuntu 上有案例的段照常執行（RUN），段名不在清單或段的類別清單為空在 Ubuntu 也照原錯因丟出。只改記憶體複本與傳入的集合。
+        $emptyGame=@($platformGame|Where-Object {(M7-GameClass $_) -cnotin $segmentInfo.ownLower})
+        $skipControls=@(
+            @{case='platform-skip-ubuntu-empty';expected='SKIP';platform='Ubuntu';name=$Segment;edit=$null;game=$emptyGame},
+            @{case='platform-skip-windows-empty';expected="M7_GAME_SEGMENT_EMPTY：$Segment";platform='Windows';name=$Segment;edit=$null;game=$emptyGame},
+            @{case='platform-skip-ubuntu-with-cases';expected='RUN';platform='Ubuntu';name=$Segment;edit=$null;game=$platformGame},
+            @{case='platform-skip-ubuntu-unknown';expected='M7_SEGMENT_UNKNOWN：Nope';platform='Ubuntu';name='Nope';edit=$null;game=$emptyGame},
+            @{case='platform-skip-ubuntu-form';expected="M7_GAME_SEGMENT_FORM：$Segment";platform='Ubuntu';name=$Segment;edit={param($t)$t.PSObject.Properties[$Segment].Value.classes=@()};game=$emptyGame}
+        )
+        foreach($control in $skipControls){
+            $table=$gameSegmentTable|ConvertTo-Json -Depth 10|ConvertFrom-Json
+            if($control.edit){& $control.edit $table}
+            $reason=''
+            try{if(Get-M7PlatformSkip $table $control.name $declaredGame $control.game $control.platform){$reason='SKIP'}else{Get-M7GameSegment $table $control.name $declaredGame $control.game|Out-Null;$reason='RUN'}}
+            catch{$reason=$_.Exception.Message}
+            if($reason -cne $control.expected){throw "M7_SELFTEST $($control.case) expected=$($control.expected) got=$reason"}
+            $results+=@{case=$control.case;expected=$control.expected;status=$(if($control.expected -cin @('SKIP','RUN')){'PASS'}else{'KILLED'})}
         }
     }
     Save-Json (Join-Path $controls 'result.json') ([ordered]@{fixture=$true;head=$ExpectedHead;platform=$Platform;segment=$Segment;cases=$results})

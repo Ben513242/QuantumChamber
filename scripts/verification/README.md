@@ -963,7 +963,7 @@ strict 趟抽樣（T4 B2b-4，B2b3-M1）：CI 44107563893 的「執行 M7 獨立
 
 CI 45508192969（`852f27c`）的 Windows「執行 M7 獨立 GameTest」step 耗時 602 秒（Gradle 597 秒，`Invoke-Gradle` 總時限 600 秒），超過約 450 秒的回報線；T5-3 fix2 再加 2 案，T5-4～T7 的案例大多也會加在 `M7HomeCorridorGameTests`。使用者選「拆成兩段」：M7 GameTest 依測試類別拆成兩段，各自一次 Gradle 呼叫、各自的總時限 600 秒與 idle 90 秒（數值沒有改），約 450 秒的回報線改為逐段計算。測試內容、斷言與時限都不變；遊戲程式沒有改。
 
-- 分配（`m7-inventory.json` schema 5 的 `gametestSegments`，段名區分大小寫）。本機的 `m7-ci-gametest.ps1`、testmod mixin、`gates.ps1 -Mode M7GameTest` 與 run-all 都從這份清單讀段名；CI 不是，`m7-validation` 的 step 依段名寫死（目前是 `Main`、`Corridor`、`Select`，見下一節）。日後加段（或改段名、改順序）時，除了改清單，還要在 `m7-validation` 新增該段的執行、驗證、上傳三個 step，並更新「確認 M7 精確集合與隔離」裡的段名守門（見下方 CI）與最後一個 step「確認 M7 各 GameTest 段都已執行」的段名字串（T5-5 Step 0，見「M7 各段的最後重驗與 ci-rule-check fixture」）；只改清單時，CI 會以 `M7_CI_SEGMENT_SET` 失敗，不會靜默少跑新段：
+- 分配（`m7-inventory.json` schema 5 的 `gametestSegments`，段名區分大小寫）。本機的 `m7-ci-gametest.ps1`、testmod mixin、`gates.ps1 -Mode M7GameTest` 與 run-all 都從這份清單讀段名；CI 不是，`m7-validation` 的 step 依段名寫死（目前是 `Main`、`Corridor`、`Select`、`Passage`，見下一節與「M7 GameTest 第五段 Passage」）。日後加段（或改段名、改順序）時，除了改清單，還要在 `m7-validation` 新增該段的執行、驗證、上傳三個 step，並更新「確認 M7 精確集合與隔離」裡的段名守門（見下方 CI）與最後一個 step「確認 M7 各 GameTest 段都已執行」的段名字串（T5-5 Step 0，見「M7 各段的最後重驗與 ci-rule-check fixture」）；只改清單時，CI 會以 `M7_CI_SEGMENT_SET` 失敗，不會靜默少跑新段：
   - `Main`：`M7HomeSpikeGameTests`、`M7HomeClosureGameTests`、`M7HomeEntryTicketGameTests`，另含全部非規模 JUnit（`portable.junit`＋`<平台>.junit`）與兩個 JAR。
   - `Corridor`：`M7HomeCorridorGameTests`、`M7HomeAuthorityGameTests`、`M7RearmGameTests`、`M7SealReleaseGameTests`，只跑 GameTest（不跑 JUnit、不封裝）。（兩段時期；T5-4 加第三段之後 `M7HomeAuthorityGameTests` 移到 `Select`，見下一節。）
   - 理由：會繼續長大的是走廊類別，所以它那一段只配較輕的類別，留最多餘量；`Main` 留收尾類（Closure、B 收尾票）與 Spike（平台／scope 基線，也是 `ci-rule-check.ps1` M7 fixture 的 source mutation 對象）。兩段在 Ubuntu 也都有案例（走廊類別全是 `_windows`）。以 CI 45508192969 的各案 time、每 batch 約 0.73 秒、固定開銷（編譯、開服、停服；Main 另加 JUnit 與封裝）估 Windows CI：`Main` 約 367 秒、`Corridor` 約 328 秒；派工建議的「走廊＋B 收尾票一段」約 378／317 秒，走廊那段的餘量較少。
@@ -978,7 +978,7 @@ CI 45508192969（`852f27c`）的 Windows「執行 M7 獨立 GameTest」step 耗�
 
   三個 GameTest 段合計 Windows 101、Ubuntu 54。T5-4 fix1 之後是 `Main` JUnit 59、`Select` 25、合計 Windows 98；T5-5 在 `portable.junit` 加 `M7HomeAttachActionTest` 5 案（兩平台），在 `M7HomeSelectGameTests` 加 3 案（全是 `_windows`）。拆成兩段時（`62dacdd` 之後）是 `Corridor` 41／18、合計 Windows 77、Ubuntu 53（與拆段前相同）；T5-4 Step 0 之後 `Corridor` 43／19、合計 79／54。
 - 段名與清單的核對（啟動前與 `-VerifyOnly` 都做）：
-  - `m7-ci-gametest.ps1 -Segment` 必須明確指定（`Scale` 或 `gametestSegments` 的段名，目前是 `Main`、`Corridor`、`Select`），不再有預設值；不給是 `M7_SEGMENT_REQUIRED`，不在清單（含大小寫不同）是 `M7_SEGMENT_UNKNOWN`。`inventory` 不是 schema 5 是 `M7_INVENTORY_SCHEMA`。
+  - `m7-ci-gametest.ps1 -Segment` 必須明確指定（`Scale` 或 `gametestSegments` 的段名，目前是 `Main`、`Corridor`、`Select`、`Passage`），不再有預設值；不給是 `M7_SEGMENT_REQUIRED`，不在清單（含大小寫不同）是 `M7_SEGMENT_UNKNOWN`。`inventory` 不是 schema 5 是 `M7_INVENTORY_SCHEMA`。
   - 每段至少一個 `M7*GameTests` 類別（`M7_GAME_SEGMENT_FORM`）；同一類別不得出現兩次（`M7_GAME_SEGMENT_OVERLAP`）；原始碼宣告 `m7_home` GameTest 的類別都要列入某一段（遺漏是 `M7_GAME_SEGMENT_CLASS_UNLISTED`），列入的類別都要有宣告（`M7_GAME_SEGMENT_CLASS_UNDECLARED`），不分平台；本段在本平台至少一案（`M7_GAME_SEGMENT_EMPTY`）。
   - 本平台全部 M7 GameTest 與原始碼宣告的 exact 核對（`M7_DECLARATION_SET`）照舊對每一段都做；各段的 exact 集合是其中屬於本段類別的部分。
 - 同一個 JVM 內的選取：`build.gradle` 的 `gameTestM7` 把 `-Pm7GameSegment`（沒給是 `disabled`）轉成 `-Dquantumchamber.m7game.segment`，並以 `-Dquantumchamber.m7game.inventory` 傳入同一份 `m7-inventory.json`。`M4LegacyGameTestFilterMixin` 的 M7 分支在平台篩選之後只留該段類別的案例：段名不在清單（`M7_SEGMENT_UNKNOWN`）、清單讀不到或格式不符（`M7_SEGMENT_INVENTORY`、`M7_SEGMENT_FORM`）、類別重複（`M7_SEGMENT_OVERLAP`）、JVM 內 `m7_home` 的類別集合與各段聯集不符（`M7_SEGMENT_CLASS_SET`）、選到 0 案（`M7_SEGMENT_EMPTY`），都在開跑前丟出。（原本另有「本段選到的類別與清單不符」的 `M7_SEGMENT_CLASS_MISMATCH`，但選到的類別由同一份清單篩出、必然相等，T5-5 Step 0 依拆段審查 M3 刪除；XML 的類別另由 `m7-ci-gametest.ps1` 核對。）類別以 `TestFunction.templatePath()` 的前綴辨識（原版 `TestFunctions`：類別 simple name 小寫＋「.」＋方法名稱小寫），不由 batch 名稱推斷。`onlyBatches`（RED 取證用）照舊在之後套用。
@@ -991,7 +991,7 @@ CI 45508192969（`852f27c`）的 Windows「執行 M7 獨立 GameTest」step 耗�
 - 執行：
   - Windows：`gates.ps1 -Mode M7Runtime -M7Segment <段>`。`Main` 執行 `test --tests <Main JUnit class> runGameTestM7 remapJar remapSourcesJar`，其他段只執行 `runGameTestM7`；都帶 `-Pm7GameNonce`、`-Pm7Head`、`-Pm7GameSegment` 與 `--rerun-tasks`，每段各自的總時限 600 秒、idle 90 秒。
   - Ubuntu：同樣的 task 直接呼叫 Gradle（`gradle.log`）。依「Windows 優先驗證」，Ubuntu 結果只照錄、不擋。
-  - 本機 gate：`gates.ps1 -Mode M7GameTest -Label <唯一標籤>` 依清單順序逐段執行（root 底下的 `m7`、`m7-corridor`、`m7-select`），一段失敗不影響其他段，最後以 `M7_GATE_FAILED：<段>（原因）` 列出；`-M7Segment <段>` 只跑指定的那一段。
+  - 本機 gate：`gates.ps1 -Mode M7GameTest -Label <唯一標籤>` 依清單順序逐段執行（root 底下的 `m7`、`m7-corridor`、`m7-select`、`m7-passage`），一段失敗不影響其他段，最後以 `M7_GATE_FAILED：<段>（原因）` 列出；`-M7Segment <段>` 只跑指定的那一段。
   - 手動：
 
     ```powershell
@@ -1040,12 +1040,51 @@ T5-4 品質審查 M-12、拆段 fix1 複審新 M1、拆段審查 M2／M5 的整�
   - 內容：不論前面成敗都再核一次段名（`M7_CI_SEGMENT_SET`，與「確認 M7 精確集合與隔離」開頭那道相同，那道保留作早期提示），再依 `gametestSegments` 的順序逐段以 `-VerifyOnly` 重驗該段的 root（`Main` 是 `.superpowers/m7-own`，其他段是 `.superpowers/m7-<段名小寫>`；不跑負控，負控在各段自己的驗證 step）。root 缺席是 `M7_CI_SEGMENT_FINAL_PROOF：<段> root 缺席（<路徑>）`，root 在但沒有 `summary.json`（該段的執行 step 沒有通過）是 `M7_CI_SEGMENT_FINAL_PROOF：<段> root 沒有 summary.json（…）`。
   - 加段、改名或改順序時，除了該段的執行、驗證、上傳三個 step，這個 step 的段名字串也要一起改。
 - `ci-rule-check.ps1` 的 M7 fixture（拆段審查 M2）：
-  - `-M7Segment Main|Corridor|Select`（預設 `Main`）各自只接受該段的驗證 step（「確認 M7 精確集合與隔離」「確認 M7 走廊段精確集合與隔離」「確認 M7 選門段精確集合與隔離」），不符是 `M7_FIXTURE_STEP`。`-M7GameTestXml` 給該段 root 的 `raw/gametest.xml`，fixture 把整個 root（`raw/`、`inputs.json`、`summary.json`）放到該 step 的 OutputRoot，再逐字執行 step 原文；給了別段的 root，step 原文以 `M7_INPUT_IDENTITY` 拒絕。`-Mutation drop|skip|fail|wrong-scope` 照舊只改 fixture 內的副本。
+  - `-M7Segment Main|Corridor|Select|Passage`（預設 `Main`；`Passage` 是 T6-1 加的）各自只接受該段的驗證 step（「確認 M7 精確集合與隔離」「確認 M7 走廊段精確集合與隔離」「確認 M7 選門段精確集合與隔離」「確認 M7 Passage 段精確集合與隔離」），不符是 `M7_FIXTURE_STEP`。`-M7GameTestXml` 給該段 root 的 `raw/gametest.xml`，fixture 把整個 root（`raw/`、`inputs.json`、`summary.json`）放到該 step 的 OutputRoot，再逐字執行 step 原文；給了別段的 root，step 原文以 `M7_INPUT_IDENTITY` 拒絕。`-Mutation drop|skip|fail|wrong-scope` 照舊只改 fixture 內的副本。
   - `-M7Segment Final` 對應「確認 M7 各 GameTest 段都已執行」，改以 `-M7SegmentRoots <root>,<root>,…` 給各段的 root（段名取自各 root 的 `inputs.json`，同一段給兩個是 `M7_FIXTURE_ROOTS`）；故意少給一段，step 原文以 `M7_CI_SEGMENT_FINAL_PROOF：<段> root 缺席` 拒絕。`Final` 不接受 `-M7GameTestXml` 與 `-Mutation`。
   - 執行 step 的子 pwsh 加 `-NonInteractive`，stdin 立即關閉（不繼承呼叫端的 stdin），等待上限 900 秒；逾時只結束這個子程序並記 FAIL（`M7_FIXTURE_TIMEOUT`）。`M7_PLATFORM`／`GITHUB_SHA` 只設在子程序的環境。`result.json` 新增 `m7Segment` 與 `m7Sources`（各段 root 與 `inputs.json`／`summary.json`／XML 的 SHA-256）。
   - run-all 的 `$ciCases` 沒有 M7 fixture 案；M7 fixture 由 SDD 驅動另外執行，不在完整回歸內。T5-5 起（設計稿第 10 節）在最終 code pin 上以 SDD 驅動，對最終完整 run-all 的三段 root 依序跑三段驗證 step 的正例、`Final` 正例與缺 `Corridor` 段的負例（預期 `M7_CI_SEGMENT_FINAL_PROOF`），結果另行採計；之後再改 workflow、`gates.ps1` 或 `m7-ci-gametest.ps1` 就要重跑。
   - 非 M7 路徑（T5-5）：執行 step 的子 pwsh 改由 `Invoke-CiRuleStep` 啟動與等待，比照上面的 M7 路徑。stdin 立即關閉（原本繼承呼叫端的 stdin）；stdout 與 stderr 都非同步讀取；等待上限 900 秒（原本 stderr 同步讀取、`WaitForExit()` 沒有上限，子程序卡住時 ci-rule-check 跟著卡住）；逾時只結束這個子程序（含它的子程序樹），exit code 記 -1、輸出開頭是 `CI_RULE_TIMEOUT`，verdict 是 FAIL。判定仍只看 exit code，沒有改；M7 路徑沒有改。
 - gate 的 `result-build/` 是 build 目錄的快照（拆段審查 M5，T5-5 Step 0 選擇只註明、不改程式）：`gates.ps1` 在 gate 結束時把當時 `build/` 下的 `test-results`、`reports`、各 GameTest XML 與 `libs` 整份複製進去，不只是該次 gate 的產出。所以 `Corridor`、`Select` 段的 `gate-m7-runtime-*/result-build/` 會帶著前一段 `Main` 留下的 M7 JUnit XML 與兩個 JAR，JUnit gate（`M6JUnit`、`M7ScaleRuntime`、`Windows`）的 `result-build/` 也會帶著更早的 GameTest XML。M7 段的判定只讀該段 OutputRoot 的 `raw/` 與 `inputs.json`；判讀 CI artifact 或寫驅動時，要讀該段 OutputRoot 或 gate `scope.json` 指定的 XML，不要遞迴撿 `result-build/`、`prior-build/` 裡的檔案。不改程式的理由：目前的判定都不讀這些夾帶的檔案（M7 段讀自己的 `raw/`，`Fresh-Game` 先核 XML 是本次寫出，`M6JUnit` 讀的是本次 `test` 的 `test-results`），排除它們要動 `Copy-Build` 的共用呼叫點，風險比註明大。
+
+### M7 GameTest 第五段 Passage（T6-1，使用者 2026-11-29「加第 5 段 Passage（建議）」「Ubuntu 跳過 Passage 段（建議）」）
+
+T6 的 HOME 準備、B 膜與 canonical 原生傳送的 GameTest 都放在 `M7HomePassageGameTests`，獨立成第五段 `Passage`（第四段是 JUnit 的 `Scale`）。本節補充前面三節：段名核對、同 JVM 選取、證據、執行方式與 450 秒回報線的規則照舊，以下只列改變的部分。
+
+- 分配：`Passage`＝`M7HomePassageGameTests`，只跑 GameTest。T6-1 commit A 先把它暫放在 `Select`，commit B 才建 `Passage` 段並從 `Select` 移出。
+- 案例全是 `_windows` batch（`m7_home_passage_<案>_windows`），列在 `windows.gametest`；Ubuntu 在這一段沒有案例。
+- 預期數字（T6-1 之後）：
+
+  | 段 | Windows JUnit | Windows GameTest | Ubuntu JUnit | Ubuntu GameTest |
+  |---|---|---|---|---|
+  | `Main` | 69 | 36 | 69 | 35 |
+  | `Corridor` | 0 | 37 | 0 | 13 |
+  | `Select` | 0 | 28 | 0 | 6 |
+  | `Passage` | 0 | 4 | 0 | 0（略過） |
+  | `Scale`（不變） | 11 | 0 | 11 | 0 |
+
+  T6-1 在 `portable.junit` 加 `M7HomeTransferTest` 5 案（兩平台），`Main` 的 JUnit 由 64 變成 69。四個 GameTest 段合計 Windows 105、Ubuntu 54。run-all 的 `SUMMARY` 行尾會是 `m7game=Main:36,Corridor:37,Select:28,Passage:4`（段名與案數都從清單算出，`run-all.ps1` 沒有改）。
+- Ubuntu 略過沒有本平台案例的段（`m7-ci-gametest.ps1`）：
+  - 規則：只有 `-Platform Ubuntu`，而且 `Get-M7GameSegment` 唯一的錯因是本段在本平台沒有案例（`M7_GAME_SEGMENT_EMPTY`）時，才略過本段。略過時只輸出一行 `M7_SEGMENT_PLATFORM_SKIP segment=<段> platform=Ubuntu reason=本平台沒有本段類別的案例 HEAD=<SHA>` 並結束，不啟動 Gradle，也不讀 root（判定函式 `Get-M7PlatformSkip`）。
+  - Windows 一律不略過：Windows 上段為空仍是 `M7_GAME_SEGMENT_EMPTY`，段不在清單仍是 `M7_SEGMENT_UNKNOWN`。清單本身的其他錯誤（格式、重複、漏列）在 Ubuntu 也照原錯因丟出。
+  - `-PlatformSkipOnly`：只判定、不執行也不驗證。可略過時輸出上面那行，否則輸出 `M7_SEGMENT_PLATFORM_REQUIRED segment=<段> platform=<平台> HEAD=<SHA>`，兩種都 exit 0。`Scale` 不接受這個參數（`M7_PLATFORM_SKIP_FORM`）。
+- CI（`m7-validation`）：
+  - 在選門段的兩個 step 之後，新增「執行 M7 Passage 段 GameTest」（`-Segment Passage -OutputRoot .superpowers/m7-passage`，20 分）與「確認 M7 Passage 段精確集合與隔離」（`-VerifyOnly -SelfTest`，10 分）。兩者都是 `if: ${{ !cancelled() && matrix.platform == 'Windows' }}`，也就是只在 Windows 執行。
+  - 證據 artifact `m7-passage-<平台>`（`if: ${{ always() && matrix.platform == 'Windows' }}`）。
+  - 段名守門（「確認 M7 精確集合與隔離」開頭與最後一個 step）改成 `-cne 'Main,Corridor,Select,Passage'`。
+  - 最後一個 step「確認 M7 各 GameTest 段都已執行」：段的 root 缺席時，先以 `-PlatformSkipOnly` 判定。輸出恰一行 `M7_SEGMENT_PLATFORM_SKIP` 時印出這一行並略過該段；否則照舊以 `M7_CI_SEGMENT_FINAL_PROOF：<段> root 缺席` 失敗。root 在的段照原本的方式重驗。
+  - 所以 Ubuntu 略過 `Passage` 並留一行具名紀錄；Windows 上 `Passage` 的 root 缺席（刪掉它的 step）仍然失敗。
+- SelfTest（`-VerifyOnly -SelfTest`）：
+  - `segment-class-missing` 的改法：由「刪掉本段最後一個類別」改成「把它換成不存在的 `M7SelfTestPhantomGameTests`」。只有一個類別的 `Passage` 這樣才不會先變成空段，而以 `M7_GAME_SEGMENT_FORM` 拒絕。預期錯因 `M7_GAME_SEGMENT_CLASS_UNLISTED：<原最後一個類別>` 不變，多類別段的錯因也不變。
+  - 每個 GameTest 段另加 5 例平台略過的負控：
+    - `platform-skip-ubuntu-empty`：Ubuntu、本平台沒有本段案例，必須略過；
+    - `platform-skip-windows-empty`：Windows 同樣情況，必須 `M7_GAME_SEGMENT_EMPTY`；
+    - `platform-skip-ubuntu-with-cases`：Ubuntu 上有案例的段照常執行；
+    - `platform-skip-ubuntu-unknown`：段不在清單，`M7_SEGMENT_UNKNOWN`；
+    - `platform-skip-ubuntu-form`：段的類別清單為空，`M7_GAME_SEGMENT_FORM`。
+  - 各 GameTest 段由 29 例變成 34 例；`Scale` 13 例不變。
+- `ci-rule-check.ps1` 的 M7 fixture：`-M7Segment` 多 `Passage`，對應「確認 M7 Passage 段精確集合與隔離」。`Final` 的 fixture 照舊以 `-M7SegmentRoots` 給各段 root：少給 `Passage` 時，Windows 上的 step 原文以 `M7_CI_SEGMENT_FINAL_PROOF：Passage root 缺席` 拒絕。
+- 450 秒回報線改為四段（`Main`、`Corridor`、`Select`、`Passage`）各自計算。
 
 ### M7 idle 卡住時的執行緒快照（使用者 2026-11-25「讓 CI 卡住時自動留快照（建議）」）
 

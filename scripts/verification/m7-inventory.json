@@ -18,7 +18,11 @@
     "Select": {
       "classes": [
         "M7HomeSelectGameTests",
-        "M7HomeAuthorityGameTests",
+        "M7HomeAuthorityGameTests"
+      ]
+    },
+    "Passage": {
+      "classes": [
         "M7HomePassageGameTests"
       ]
     }

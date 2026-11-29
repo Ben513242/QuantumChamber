@@ -47,10 +47,11 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # 拆段 fix1（審查 I1）：CI 只執行下面寫死的 Main、Corridor 與 Select 三段（T5-4，使用者 2026-11-25「加第三段（建議）」）。m7-inventory.json gametestSegments 的段名
-          # 依清單順序以逗號串接，必須恰為 Main,Corridor,Select（區分大小寫）；加段、改名或改順序時，要同時改這裡並新增該段的執行、驗證、上傳 step，否則以 M7_CI_SEGMENT_SET 失敗。
+          # 拆段 fix1（審查 I1）：CI 只執行下面寫死的 Main、Corridor、Select 與 Passage 四段（T5-4 加 Select，使用者 2026-11-25「加第三段（建議）」；T6-1 加 Passage，
+          # 使用者 2026-11-29「加第 5 段 Passage（建議）」）。m7-inventory.json gametestSegments 的段名依清單順序以逗號串接，必須恰為 Main,Corridor,Select,Passage（區分大小寫）；
+          # 加段、改名或改順序時，要同時改這裡並新增該段的執行、驗證、上傳 step，否則以 M7_CI_SEGMENT_SET 失敗。
           $m7CiSegments=@((Get-Content -LiteralPath ./scripts/verification/m7-inventory.json -Raw | ConvertFrom-Json).gametestSegments.PSObject.Properties.Name) -join ','
-          if ($m7CiSegments -cne 'Main,Corridor,Select') { throw "M7_CI_SEGMENT_SET：m7-inventory.json gametestSegments=[$m7CiSegments]，CI 只執行 Main,Corridor,Select" }
+          if ($m7CiSegments -cne 'Main,Corridor,Select,Passage') { throw "M7_CI_SEGMENT_SET：m7-inventory.json gametestSegments=[$m7CiSegments]，CI 只執行 Main,Corridor,Select,Passage" }
           # m7_home：同一份不可覆寫原XML/JUnit/log/JAR，不借另一root。
           & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Main -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-own
       - name: 執行 M7 走廊段 GameTest
@@ -83,6 +84,22 @@ jobs:
         run: |
           # m7_home／Select：同一份不可覆寫的原 XML/log，不借另一 root。
           & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Select -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-select
+      - name: 執行 M7 Passage 段 GameTest
+        # T6-1（使用者 2026-11-29「加第 5 段 Passage（建議）」）：gametestSegments.Passage 的 GameTest 獨立一段，自己的 Gradle 呼叫與 root；前一段失敗時照跑（!cancelled()），互不連坐。
+        # 使用者 2026-11-29「Ubuntu 跳過 Passage 段（建議）」：Passage 的案例全是 _windows，只在 Windows 執行；Ubuntu 由最後一個 step 以 M7_SEGMENT_PLATFORM_SKIP 具名略過。
+        # step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒、idle 90 秒）。
+        if: ${{ !cancelled() && matrix.platform == 'Windows' }}
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Passage -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-passage
+      - name: 確認 M7 Passage 段精確集合與隔離
+        if: ${{ !cancelled() && matrix.platform == 'Windows' }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          # m7_home／Passage：同一份不可覆寫的原 XML/log，不借另一 root。
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Passage -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-passage
       - name: 執行 M7 規模測試
         # T5 Step 0（T4 B2b-5 審查 M2）：前面的 Main 段失敗時規模段照跑（!cancelled()），兩段互不連坐；step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒）。
         if: ${{ !cancelled() }}
@@ -102,15 +119,21 @@ jobs:
         # T5-5 Step 0（T5-4 品質 M-12、拆段 fix1 複審新 M1）：最後一個 !cancelled() step。Main 執行 step 失敗時「確認 M7 精確集合與隔離」依預設不執行，它開頭的段名守門也跟著略過；
         # 這裡不論前面成敗都再核一次段名，並依 m7-inventory.json gametestSegments 逐段以 -VerifyOnly 重驗該段的 root（Main 是 .superpowers/m7-own，其他段是 .superpowers/m7-<段名小寫>）。
         # root 缺席或沒有 summary.json 以 M7_CI_SEGMENT_FINAL_PROOF 失敗：刪掉某段的 step，或加段時連段名守門一起改卻忘了加 step，CI 都會失敗。
+        # T6-1（使用者 2026-11-29「Ubuntu 跳過 Passage 段（建議）」）：root 缺席時先以 m7-ci-gametest.ps1 -PlatformSkipOnly 判定；只有 Ubuntu、而且本平台沒有該段類別的案例時，
+        # 印出它的 M7_SEGMENT_PLATFORM_SKIP 具名紀錄並略過該段；Windows 或該段在本平台有案例時照舊以 M7_CI_SEGMENT_FINAL_PROOF 失敗。
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         shell: pwsh
         run: |
           $m7CiSegments=@((Get-Content -LiteralPath ./scripts/verification/m7-inventory.json -Raw | ConvertFrom-Json).gametestSegments.PSObject.Properties.Name)
-          if (($m7CiSegments -join ',') -cne 'Main,Corridor,Select') { throw "M7_CI_SEGMENT_SET：m7-inventory.json gametestSegments=[$($m7CiSegments -join ',')]，CI 只執行 Main,Corridor,Select" }
+          if (($m7CiSegments -join ',') -cne 'Main,Corridor,Select,Passage') { throw "M7_CI_SEGMENT_SET：m7-inventory.json gametestSegments=[$($m7CiSegments -join ',')]，CI 只執行 Main,Corridor,Select,Passage" }
           foreach ($m7CiSegment in $m7CiSegments) {
             $m7CiRoot = if ($m7CiSegment -ceq 'Main') { '.superpowers/m7-own' } else { '.superpowers/m7-' + $m7CiSegment.ToLowerInvariant() }
-            if (-not (Test-Path -LiteralPath $m7CiRoot -PathType Container)) { throw "M7_CI_SEGMENT_FINAL_PROOF：$m7CiSegment root 缺席（$m7CiRoot）" }
+            if (-not (Test-Path -LiteralPath $m7CiRoot -PathType Container)) {
+              $m7CiSkip = @(& ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment $m7CiSegment -PlatformSkipOnly -ExpectedHead $env:GITHUB_SHA | Where-Object { "$_" -clike 'M7_SEGMENT_PLATFORM_SKIP *' })
+              if ($m7CiSkip.Count -eq 1) { "$($m7CiSkip[0])"; continue }
+              throw "M7_CI_SEGMENT_FINAL_PROOF：$m7CiSegment root 缺席（$m7CiRoot）"
+            }
             if (-not (Test-Path -LiteralPath (Join-Path $m7CiRoot 'summary.json') -PathType Leaf)) { throw "M7_CI_SEGMENT_FINAL_PROOF：$m7CiSegment root 沒有 summary.json（$m7CiRoot；該段的執行 step 沒有通過）" }
             & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment $m7CiSegment -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot $m7CiRoot
           }
@@ -138,6 +161,15 @@ jobs:
           include-hidden-files: true
           path: |
             .superpowers/m7-select/**
+      - name: 上傳 M7 Passage 段證據
+        # T6-1：Passage 段只在 Windows 執行，所以只在 Windows 上傳。
+        if: ${{ always() && matrix.platform == 'Windows' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: m7-passage-${{ matrix.platform }}
+          include-hidden-files: true
+          path: |
+            .superpowers/m7-passage/**
       - name: 上傳 M7 規模測試證據
         if: always()
         uses: actions/upload-artifact@v4
