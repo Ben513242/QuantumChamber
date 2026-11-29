@@ -148,15 +148,31 @@ public final class HomePassage {
             return;
         }
         var check = entryCheck(row);
-        if (check.status() == EntryStatus.VALID) {
-            state.warnings.remove(ENTRY_REFUSED);
-            commit(row, state, journal, pages, now, true);
-        } else if (check.status() == EntryStatus.UNKNOWN || check.technicalWait()) {
-            watch.forget(entered);
-        } else if (!check.status().name().equals(state.warnings.put(ENTRY_REFUSED, check.status().name()))) {
-            LOGGER.warn(LOG_MARKER, "回程 DORMANT 的進入觸發成立，但 B 權威不是 VALID（{}），不提交 COLLAPSING（DORMANT 照舊持鎖）：session={} chamber={}", check.status(), sid,
-                    row.chamberUuid());
+        switch (dormantEntry(check.status(), check.technicalWait())) {
+            case COMMIT -> {
+                state.warnings.remove(ENTRY_REFUSED);
+                commit(row, state, journal, pages, now, true);
+            }
+            case WAIT -> watch.forget(entered);
+            case REFUSE -> {
+                if (!check.status().name().equals(state.warnings.put(ENTRY_REFUSED, check.status().name())))
+                    LOGGER.warn(LOG_MARKER, "回程 DORMANT 的進入觸發成立，但 B 權威不是 VALID（{}），不提交 COLLAPSING（DORMANT 照舊持鎖）：session={} chamber={}", check.status(), sid,
+                            row.chamberUuid());
+            }
         }
+    }
+
+    /** DORMANT 的進入觸發成立之後，依 B 權威（{@link #entryCheck}）的處置（{@link #dormantEntry}）。 */
+    enum DormantEntry { COMMIT, WAIT, REFUSE }
+
+    /**
+     * DORMANT 觸發成立之後的 B 權威分流（純函式）：VALID 提交；UNKNOWN 或只是有未確認的寫入（技術等待）時不提交、不消耗這次觸發；其他（永久錯配、其他來源的
+     * AUTHORITY_UNREADABLE）不提交、消耗觸發。
+     */
+    static DormantEntry dormantEntry(EntryStatus status, boolean technicalWait) {
+        if (status == EntryStatus.VALID) return DormantEntry.COMMIT;
+        if (status == EntryStatus.UNKNOWN || technicalWait) return DormantEntry.WAIT;
+        return DormantEntry.REFUSE;
     }
 
     /**

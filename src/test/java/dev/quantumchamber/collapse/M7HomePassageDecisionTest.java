@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import dev.quantumchamber.chamber.ChamberInstanceKind;
 import dev.quantumchamber.chamber.ChamberOriginAuthority;
+import dev.quantumchamber.collapse.HomeEndpointAuthority.EntryStatus;
+import dev.quantumchamber.collapse.HomePassage.DormantEntry;
 import dev.quantumchamber.collapse.HomePassage.MeasuredStep;
 import dev.quantumchamber.corridor.CorridorPageManager;
 import dev.quantumchamber.corridor.CorridorPageManager.HomeAttach;
@@ -92,6 +94,25 @@ class M7HomePassageDecisionTest {
                 () -> assertEquals(MeasuredStep.WAIT, HomePassage.measuredStep(false, false, true, false), "LIVE_COMMIT_RETRIED：提交失敗過、退避期內"),
                 () -> assertEquals(MeasuredStep.DORMANT_EDGE, HomePassage.measuredStep(true, false, false, true), "DORMANT_NOT_EDGE：DORMANT 走進入觸發"),
                 () -> assertEquals(MeasuredStep.DORMANT_EDGE, HomePassage.measuredStep(true, false, true, false), "DORMANT_NOT_EDGE：失敗過、退避期內的 DORMANT 仍走進入觸發（退避在觸發之後看）"));
+    }
+
+    /**
+     * T6-3 Step 0（T6-2 規格席 I-1；設計稿 2.3 DORMANT 列、2.4 第 3 步、spec §9.2 :263、:264）：DORMANT 的進入觸發成立之後，B 權威只有「技術等待」（UNKNOWN，或重判之後
+     * 仍是 AUTHORITY_UNREADABLE 而原因是未確認的寫入）不提交、不消耗觸發；VALID、持久錯配（ENTRY_AUTHORITY_INVALID、AUTHORITY_CORRUPT）與其他來源的
+     * AUTHORITY_UNREADABLE 都照樣提交 COLLAPSING，交 PREPARE 判出封存（MEASURED 不能直接進 SEALED，比照 M5 {@code resumeDormant} 先提交、之後封存）。
+     */
+    @Test void dormantCommitsOnPersistentInvalidButWaitsOnTechnicalOrUnknown() {
+        assertAll(
+                () -> assertEquals(DormantEntry.COMMIT, HomePassage.dormantEntry(EntryStatus.VALID, false), "DORMANT_VALID_NOT_COMMITTED：VALID 要提交"),
+                () -> assertEquals(DormantEntry.COMMIT, HomePassage.dormantEntry(EntryStatus.ENTRY_AUTHORITY_INVALID, false),
+                        "DORMANT_PERSISTENT_INVALID_NOT_COMMITTED：ENTRY_AUTHORITY_INVALID 照樣提交，交 PREPARE 封存"),
+                () -> assertEquals(DormantEntry.COMMIT, HomePassage.dormantEntry(EntryStatus.AUTHORITY_CORRUPT, false),
+                        "DORMANT_PERSISTENT_INVALID_NOT_COMMITTED：AUTHORITY_CORRUPT 照樣提交，交 PREPARE 封存"),
+                () -> assertEquals(DormantEntry.COMMIT, HomePassage.dormantEntry(EntryStatus.AUTHORITY_UNREADABLE, false),
+                        "DORMANT_OTHER_UNREADABLE_NOT_COMMITTED：其他來源的 AUTHORITY_UNREADABLE 照樣提交，交 PREPARE 封存"),
+                () -> assertEquals(DormantEntry.WAIT, HomePassage.dormantEntry(EntryStatus.AUTHORITY_UNREADABLE, true),
+                        "DORMANT_TECHNICAL_WAIT_COMMITTED：未確認寫入的技術等待不提交、不消耗觸發"),
+                () -> assertEquals(DormantEntry.WAIT, HomePassage.dormantEntry(EntryStatus.UNKNOWN, false), "DORMANT_UNKNOWN_COMMITTED：UNKNOWN 不提交、不消耗觸發"));
     }
 
     // ---- fixture ----

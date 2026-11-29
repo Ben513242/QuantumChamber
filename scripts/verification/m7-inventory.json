@@ -100,7 +100,8 @@
       "dev.quantumchamber.universe.M7HomeTransferTest.catalogUniverseTargetKeepsSchemaOneOverworldCheck",
       "dev.quantumchamber.collapse.M7HomePassageDecisionTest.settledCollapsingWithStopTakesNoSourceTicket",
       "dev.quantumchamber.collapse.M7HomePassageDecisionTest.startupMeasuredWaitsForDormant",
-      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.liveMeasuredCommitsOnceThenWaitsForDormant"
+      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.liveMeasuredCommitsOnceThenWaitsForDormant",
+      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.dormantCommitsOnPersistentInvalidButWaitsOnTechnicalOrUnknown"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
