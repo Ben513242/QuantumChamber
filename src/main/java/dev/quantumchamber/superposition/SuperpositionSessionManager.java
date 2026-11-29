@@ -64,11 +64,16 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         }
     }
     /**
-     * M7 T5-5：開服接手（attach）時需要 B 的 checked HOME 列的唯一 owner（spec §6 :180，沿 {@link #sessions} 的 Chamber UUID key）。不建 {@link HomeRuntime}（它需要
-     * {@code startHome} 才有的 B Controller、藥效交易與 PreparedMappings）；busy 仍來自 journal。第一個 tick 起由 {@link #resumeHomes} 把未選定的 ARMING／SUPERPOSITION
-     * 轉 RETURNING（{@code convert}）、在 exact live B 出現之後取 Entry=B 來源票；返還、清理與 checkpoint 沿用既有引擎；{@link #finishResumedHomes} 收尾（ack、釋票、移除自己）。
-     * <p>T6 契約（設計稿 5.1）：T6 以自己的 runtime 取代時，把 {@link #sessions} 的值原地換掉，{@link #homeTickets} 裡以 SID 為 key 的 B 來源票原地沿用，不先釋放再取
-     * （spec §7 :203「不雙重取得」）；被取代的 HomeResume 已不在 sessions，收尾段不會碰到它。
+     * M7 T5-5：開服接手（attach）時需要 B 的 checked HOME 列的唯一 owner（spec §6 :180，沿 {@link #sessions} 的 Chamber UUID key）；T6 起，DORMANT 續行等沒有 owner 的提交
+     * 之後也由 {@link #adoptHomeSource} 登記（{@code convert=false}）。不建 {@link HomeRuntime}（它需要 {@code startHome} 才有的 B Controller、藥效交易與 PreparedMappings）；
+     * busy 仍來自 journal。第一個 tick 起由 {@link #resumeHomes} 把未選定的 ARMING／SUPERPOSITION 轉 RETURNING（{@code convert}）、在 exact live B 出現之後取 Entry=B 來源票；
+     * 返還、清理與 checkpoint 沿用既有引擎；{@link #finishResumedHomes} 收尾（ack、釋票、移除自己）。
+     * <p>T6 契約（T6 設計稿 2.6）：T6 不取代 {@link #sessions} 的值，B 來源票的唯一 owner 仍是本 manager。HomePassage 經下列方法要求登記或釋放：
+     * <ul>
+     * <li>{@link #adoptHomeSource}：HomePassage 提交 COLLAPSING 之後呼叫。已有同一個 SID 的 owner（live 的 {@link HomeRuntime} 或本類）時沿用，沒有時登記本類；exact live B
+     *     已存在就立刻取票。{@link #homeTickets} 裡以 SID 為 key 的票原地沿用，不先釋放再取（spec §7 :203「不雙重取得」）。</li>
+     * <li>釋放沿用現行：列移除、選定的 MEASURED DORMANT、SEALED 時由 {@link #finishResumedHomes} 收尾（live runtime 在 SEALED 時的釋放屬 T6-6）。</li>
+     * </ul>
      */
     static final class HomeResume implements Owner {
         final UUID sid, chamber;
@@ -1512,6 +1517,25 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         if(durable==null || durable.state()!=SessionState.COLLAPSING || !durable.equals(record))
             throw new IllegalStateException("只有已 checked 的 COLLAPSING 可以取得來源 ticket：session="+record.sessionUuid());
         sourceTicket(record);
+    }
+    /**
+     * M7 T6（T6 設計稿 2.6）：HomePassage 提交 COLLAPSING（DORMANT 續行、live 的選門之後；T6-6 起另有 SEALED(AUTHORITY_UNREADABLE) 的重試）之後，要求本 manager 持有這一列的
+     * Entry=B 來源票。owner 不換：這座艙已有同一個 SID 的 owner（live 的 {@link HomeRuntime} 或開服接手的 {@link HomeResume}）時沿用；沒有時登記 {@code HomeResume(convert=false)}，
+     * 之後的取票與收尾都走 {@link #resumeHomes}／{@link #finishResumedHomes}。exact live B 已存在就立刻取票（依 SID 冪等：已持有的票原地沿用、不先釋放再取，spec §7 :203）；
+     * 不在時由 {@link #resumeHomes} 在 B 出現時取。前提：flushed 恰是這筆 COLLAPSING 列、這座艙沒有其他 SID 的 owner；不符就丟例外，不改任何狀態。
+     */
+    public void adoptHomeSource(MinecraftServer owner,HomeSessionRecord row) {
+        requireServer(owner);
+        var sid=row.sessionUuid();
+        if(row.state()!=SessionState.COLLAPSING || !row.equals(journal.allFlushedSessions().get(sid)))
+            throw new IllegalStateException("只有已 checked 的 HOME COLLAPSING 可以登記 B 來源票 owner：session="+sid);
+        var existing=sessions.get(row.chamberUuid());
+        if(existing!=null && !ownerSid(existing).equals(sid))
+            throw new IllegalStateException("這座艙已有其他 session 的 owner，不登記 B 來源票：chamber="+row.chamberUuid()+" session="+sid);
+        if(existing==null) sessions.put(row.chamberUuid(),new HomeResume(sid,row.chamberUuid(),row.entryEndpoint(),false));
+        if(homeTickets.containsKey(sid)) return;
+        var entry=exactEntry(row.entryEndpoint());
+        if(entry!=null) homeSourceTicket(sid,entry,row.entryEndpoint().controllerPos());
     }
     private void releaseRuntimeAndTicket(UUID sessionUuid) {
         sessions.values().removeIf(value -> value instanceof SuperpositionSession runtime && runtime.initial.sessionUuid().equals(sessionUuid));

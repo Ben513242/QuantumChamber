@@ -858,6 +858,8 @@ public final class CorridorPageManager {
      * <li>未選定的 ARMING／SUPERPOSITION：取 B 票、重建 space、轉 RETURNING；未選定的 RETURNING：取 B 票、重建 space（不再寫）；</li>
      * <li>選定的 MEASURED／COLLAPSING：租約非空時取 B 票、重建 space（保留選擇，絕不轉 RETURNING）；租約空時 MEASURED 是 DORMANT（NONE），COLLAPSING 已清理
      *     （只取 B 票，交 T6 的 PREPARE 原地接手）。</li>
+     * <li>M7 T6（T6 設計稿 2.6 M-5）：已清理、帶 StopReason（CloseIntent＝NONE）的 COLLAPSING 是 NONE：不會再進 PREPARE，之後只由回程終局 owner 以原艙停止收尾
+     *     （B 未載入時由它自取 B 收尾票），所以不取 B 來源票、不登記 HomeResume。</li>
      * </ul>
      */
     public static HomeAttach homeAttachAction(HomeSessionRecord row) {
@@ -870,7 +872,7 @@ public final class CorridorPageManager {
         };
         if (row.state()!=SessionState.MEASURED && row.state()!=SessionState.COLLAPSING) return HomeAttach.NONE;
         if (!row.spaceLeases().isEmpty()) return HomeAttach.TICKET_AND_SPACE;
-        return row.state()==SessionState.COLLAPSING ? HomeAttach.TICKET_ONLY : HomeAttach.NONE;
+        return row.state()==SessionState.COLLAPSING && home.stopReason().isEmpty() ? HomeAttach.TICKET_ONLY : HomeAttach.NONE;
     }
 
     /**

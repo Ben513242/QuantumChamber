@@ -101,6 +101,7 @@ import org.slf4j.MarkerFactory;
  *     其他階段不攔截。重啟或來源 chunk 重新載入之後，門依 collapse view 排入下一個 tick 重新套用（{@link OriginDoors#watchDoor}）。</li>
  * <li>§11.3：來源 role 不是 OVERWORLD、選中 NEW／EXISTING 的 MEASURED 不提交，先以保留式 recovery 到 DORMANT，再 checked 終局取消（INFO）。</li>
  * <li>§12：開服時就是 PASSAGE_READY 的 record 直接 checked 終局（{@code PASSAGE_ENDED}），門在下一個 tick 改為一般開門。</li>
+ * <li>M7 T6：HOME 列（{@link HomeSessionRecord}）不在上面的 legacy 迴圈，由 {@link HomePassage} 在 legacy 迴圈之後逐列推進（T6 設計稿第 2 節）。</li>
  * </ul>
  * 註冊順序見 {@link #initialize()}；每個 session 的處理都在 {@link #step} 裡個別隔離例外，例外不會從 {@code END_SERVER_TICK} 拋出。
  * 終局與提交失敗的 WARN 由這裡依 (session, 寫入種類, {@link FailureText#dedupeKey}) 去重，成功時清除；正常結束（SOURCE fast path、§11.3 的取消、
@@ -233,15 +234,19 @@ public final class CollapseService {
 
     private static void onStarted(MinecraftServer server) {
         Map<UUID, SessionRecoveryRecord> flushed;
+        List<HomeSessionRecord> homes;
         try {
-            flushed = SessionRecoveryState.get(server).flushedRecords();
+            var journal = SessionRecoveryState.get(server);
+            flushed = journal.flushedRecords();
+            // M7 T6（設計稿 2.5）：flushedRecords 只有 legacy 列，開服當下的 HOME 列另讀 allFlushedSessions 擷取。
+            homes = journal.allFlushedSessions().values().stream().filter(HomeSessionRecord.class::isInstance).map(HomeSessionRecord.class::cast).toList();
         } catch (RuntimeException unhealthy) {
             LOGGER.error(TICK_LOG_MARKER, "塌縮流程讀不到 journal，本 server instance 不推進任何塌縮", unhealthy);
             return;
         }
         var passages = new LinkedHashSet<UUID>();
         flushed.values().forEach(record -> { if (record.state() == SessionState.PASSAGE_READY) passages.add(record.sessionUuid()); });
-        INSTANCES.put(server, new CollapseService(server, flushed.keySet(), passages, List.of()));
+        INSTANCES.put(server, new CollapseService(server, flushed.keySet(), passages, homes));
     }
 
     private static void onEndTick(MinecraftServer server) {
