@@ -456,6 +456,8 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
         var passable = ChamberDoorService.DoorState.passable(d.p.frame.outwardFacing());
         var fault = M5GameTestSupport.installConvergeFault(c, d.sid, d.hooks);
         c.assertTrue(d.journal.quarantine(d.sid), "fixture：隔離這個 SID（收斂受控失敗而維持）");
+        // 隔離的同一個 callback（HomePassage 還沒推進到暫停）：攔截自己看 journal 的隔離，門已不被擁有，參與者按門照一般門（passable → 關上）。
+        requirePasses(c, d.p.b, d.p.frame, participant, "QUARANTINE_SAME_TICK_OWNED：隔離開始的同一個 tick，參與者按門照一般門、不結案");
         var start = d.counts();
         d.nextTick(() -> {
             c.assertTrue(d.journal.quarantinedSessions().contains(d.sid) && doorIs(d, ChamberDoorService.DoorState.OPEN),
