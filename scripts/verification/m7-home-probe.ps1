@@ -133,8 +133,8 @@ $transferSpecs=[ordered]@{
         @('journalRowFromCrash','bDoorMembraneOnDisk','startupDoorNormalized','reacquiredAfterCheckWait','openedAfterReacquire','noStopReason','readyTicketHeldBeforeStop'),
         @('root-ticket-acquired','check-wait'))
     'b-reentry-after-enable'=@(@('checkedDormant','participantInB','baselineEnabled','disableNotAcked','registryDisabledInMemory','stopNotWritten','eventQueued','journalFileUnchanged',
-        'registryFileRewritten'),@('earlyRowFromCrash','earlyRegistryDisabled','enableBeforeScanPending','scanLatchedStop','registryStillDisabled','participantExitedAndReentered',
-        'noCollapsingAfterTrigger','repairAfterReentry','timingKept'),@())
+        'registryFileRewritten'),@('earlyRowFromCrash','earlyRegistryDisabled','enableBeforeScanPending','scanLatchedStop','registryStillDisabled','participantInsideAtStart',
+        'startupTriggerBeforeClose','noCollapsingAfterTrigger','repairAfterTrigger','timingKept'),@())
 }
 $transfers=@(foreach($cut in $transferSpecs.Keys){
     $s=$transferSpecs[$cut]
@@ -506,17 +506,22 @@ function Assert-M7TransferReopen($receipt,$spec,$crash,[string]$Nonce,[string]$S
     if(-not $closeOk -or (-not $ready -and ($e.flushed.present -or $e.current.present -or $e.pending))){throw "M7_HOME_TRANSFER_CLOSE：$($spec.row) close=$(if($close){$close.reason}else{'NONE'})"}
     $cf=$crash.atHalt.flushed
     $endCrossed=if($ready){@($e.flushed.crossed)}else{@($e.receipt.crossed)}
-    $timingOk=if($ready -or $spec.cut -ceq 'b-reentry-after-enable'){$true}else{$e.receipt.opened -ceq $cf.opened -and $e.receipt.expires -ceq $cf.expires}
+    # fix1：收尾的列（第 7 列也算，crash 時都是 −1）比對收據的 committedAt／opened／expires 等於 crash 當下的 checked 列；第 6 列另在 TIMING 核新的 opened／expires。
+    $timingOk=if($ready){$true}else{$e.receipt.committedAt -ceq $cf.committedAt -and $e.receipt.opened -ceq $cf.opened -and $e.receipt.expires -ceq $cf.expires}
     if((@($cf.crossed) -join ',') -cne (@($receipt.start.row.crossed) -join ',') -or (@($cf.crossed) -join ',') -cne ($endCrossed -join ',') -or -not $timingOk){throw "M7_HOME_TRANSFER_CROSSED：$($spec.row)"}
     if($spec.cut -cin @('ready-unreadable-early','ready-unreadable-late') -and ($receipt.reopened -ne $false -or $e.rootTicketSeen -ne $false)){throw "M7_HOME_TRANSFER_REOPENED：$($spec.row)"}
     if($spec.cut -ceq 'ready-unreadable-late' -and ($receipt.start.expiredAtStart -ne $true -or [long]$receipt.start.gameTime -lt [long]$receipt.start.expires -or $e.entryTicketSeen -ne $true)){throw "M7_HOME_TRANSFER_EXPIRY：$($spec.row)"}
+    # fix1（規格席 M-3）：第 5 列的 RESTART_VERIFY 真重啟：CLOSE 凍結（before-close）的當下已持有 B 收尾票。
+    if($spec.cut -ceq 'ready-unreadable-late' -and (@($receipt.events | Where-Object {$_.event -ceq 'before-close' -and $_.entryTicket -eq $true}).Count -ne 1)){throw "M7_HOME_TRANSFER_RESTART_VERIFY：$($spec.row)"}
     if($ready){
         $r=$receipt.ready
         if([long]$r.opened -lt [long]$r.reacquiredGameTime -or [long]$r.expires -ne ([long]$r.opened+1200) -or [long]$r.committedAt -ne [long]$r.crashCommittedAt){throw "M7_HOME_TRANSFER_TIMING：$($spec.row) opened=$($r.opened) reacquired=$($r.reacquiredGameTime)"}
     }
     if($spec.cut -ceq 'b-reentry-after-enable'){
         $w=$receipt.window
-        if($w.collapsingSeen -ne $false -or $w.rootTicketSeen -ne $false -or $w.exited -ne $true -or $w.reentered -ne $true -or [int]$w.ticksAtReentry -le [int]$w.ticksAtExit -or [int]$w.ticksAtEnd -le [int]$w.ticksAtReentry){throw "M7_HOME_TRANSFER_REVIVED：$($spec.row)"}
+        # fix1（規格席 I-1）：開服第一次艙內觀察（參與者依真檔登入在 B 艙內）是 CLOSE 凍結之前的 B 端觸發：before-close 當下 HomePassage 已推進；之後沒有 COLLAPSING、
+        # 沒有 A 準備票、沒有 MEASURED→COLLAPSING 的提交嘗試。
+        if($w.collapsingSeen -ne $false -or $w.rootTicketSeen -ne $false -or @($w.commitAttempts).Count -ne 0 -or $w.insideAtStart -ne $true -or [int]$w.ticksAtBeforeClose -lt 1){throw "M7_HOME_TRANSFER_REVIVED：$($spec.row)"}
     }
     if($receipt.quiet.ticks -ne 40){throw "M7_HOME_REOPEN_QUIET：$($spec.row)"}
     Assert-M7Observed $receipt $spec 'reopen' $spec.reopenObserved 'M7_HOME_REOPEN_OBSERVED'

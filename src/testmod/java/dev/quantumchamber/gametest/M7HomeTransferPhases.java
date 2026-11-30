@@ -232,8 +232,8 @@ final class M7HomeTransferPhases {
         private ChamberOriginAuthority root;
         private List<String> homeChunks;
         private Step step = Step.SETUP;
-        private int stepTicks, cutHits, startedTick = -1, outsideTicks = -1, reentryTicks = -1;
-        private boolean finished, passed, collapsingSeen, readySeen, reopenedSeen, rootTicketSeen, entryTicketSeen, exited, reentered, loggedIn, firstReopenTick = true;
+        private int stepTicks, cutHits, startedTick = -1, outsideTicks = -1;
+        private boolean finished, passed, collapsingSeen, readySeen, reopenedSeen, rootTicketSeen, entryTicketSeen, insideAtStart, loggedIn, firstReopenTick = true;
         private volatile boolean stoppingSeen;
         private JsonObject crash;
         /**
@@ -882,6 +882,8 @@ final class M7HomeTransferPhases {
                 record.put("rootTicket", rootLeasePresent());
                 record.put("rootRefs", rootRefs());
                 record.put("entryTicket", entryLeasePresent());
+                // fix1：事件當下 HomePassage 對本 SID 的呼叫次數（第 7 列以 before-close 的這個值證明 HomePassage 在 CLOSE 凍結之前已推進）。
+                record.put("homePassageTicks", sid == null ? 0 : M7HomeProbe.homePassageTicks(sid));
                 events.add(record);
                 if (sid == null || !sid.equals(session)) failures.add("foreignSession：" + name + " session=" + session);
                 if (crashPhase()) failures.add("closeEventInCrash：" + name);
@@ -951,8 +953,11 @@ final class M7HomeTransferPhases {
             // 參與者以 crash 前存下的 playerdata 登入：第 5 列收尾之後才登入（B 無人無票）；第 6 列在開服之後的 B 門正規化之後才登入（不讓 PREPARE 閘門搶在正規化之前）。
             if (row != Row.READY_UNREADABLE_LATE && row != Row.LATE_FULL_PREPARE) login();
             if (row == Row.B_REENTRY_AFTER_ENABLE) {
-                // 參與者真的走出 B 艙（原生移動到門口中線外側，bbox 不在 interior 內）：HomePassage 在下一個 END tick 觀察到他在艙外。
-                exitB();
+                // fix1（規格席 I-1，controller 採 (a)）：參與者依真檔登入在 B 艙內、不移出。這個 SID 在開服集合內，開服之後第一次觀察到原參與者在艙內就算 B 端進入觸發
+                // （EntryWatch 的 armedAtStartup）；第 1 個 END tick 的 HomePassage 早於回程終局 owner 凍結 CLOSE，這時列是「stop 已 latch、CloseIntent 仍是 NONE」。
+                insideAtStart = inB(participant.player()) && M7HomeProbe.homePassageTicks(sid) == 0;
+                expect("participantInsideAtStart", insideAtStart, () -> "開服登入時參與者不在 B 艙內或 HomePassage 已推進：pose=" + pose(participant.player()) + " ticks="
+                        + M7HomeProbe.homePassageTicks(sid));
             }
             step = Step.REOPEN;
             stepTicks = 0;
@@ -966,28 +971,6 @@ final class M7HomeTransferPhases {
             proof.put("loginPose", loginPose);
             expect("loginPose", JSON.toJsonTree(loginPose).equals(expected), () -> "login=" + loginPose + " expected=" + expected);
             recordWorld();
-        }
-
-        private void exitB() {
-            var player = participant.player();
-            var spot = ChamberSpaceCoordinates.position(FRAME, COLUMN, 1, OUTSIDE_MIDLINE);
-            require(new SessionTransferService().move(player, b, spot, Vec3d.ZERO, 0, 0) && !inB(player) && player.getServerWorld() == b, "participantExited：" + pose(player));
-            player.setVelocity(Vec3d.ZERO);
-            try { participant.confirmTeleport(); }
-            catch (IllegalStateException none) { /* 沒有待確認的原生傳送封包 */ }
-            exited = true;
-            outsideTicks = M7HomeProbe.homePassageTicks(sid);
-        }
-
-        private void reenterB() {
-            var player = participant.player();
-            var spot = ChamberSpaceCoordinates.position(FRAME, 3.5, 1, 3.5);
-            require(new SessionTransferService().move(player, b, spot, Vec3d.ZERO, 0, 0) && inB(player), "participantReentered：" + pose(player));
-            player.setVelocity(Vec3d.ZERO);
-            try { participant.confirmTeleport(); }
-            catch (IllegalStateException none) { /* 沒有待確認的原生傳送封包 */ }
-            reentered = true;
-            reentryTicks = M7HomeProbe.homePassageTicks(sid);
         }
 
         private void reopenTick() throws Exception {
@@ -1006,16 +989,19 @@ final class M7HomeTransferPhases {
                     if (!reopenAttempts().isEmpty()) { reopenedSeen = true; throw new AssertionError("noReopen：曾 READY 的 SEALED(AU) 在 reopen 有重試的嘗試：" + reopenAttempts()); }
                 }
                 case B_REENTRY_AFTER_ENABLE -> {
-                    if (reopenedNow || rootTicketSeen) {
+                    // 觸發之後不得有任何續行：沒有 COLLAPSING／READY、沒有 A 準備票，也沒有 MEASURED→COLLAPSING 的提交嘗試或被拒（資料層會拒絕帶 stop 的 restore，嘗試只留 WARN）。
+                    var attempts = commitAttempts();
+                    if (reopenedNow || rootTicketSeen || !attempts.isEmpty()) {
                         reopenedSeen = true;
-                        throw new AssertionError("noCollapsingAfterTrigger：B 端再操作之後回程續行：row=" + current + " rootTicket=" + rootTicketSeen);
+                        throw new AssertionError("noCollapsingAfterTrigger：開服第一次艙內觀察之後回程續行或嘗試續行：row=" + current + " rootTicket=" + rootTicketSeen + " attempts=" + attempts);
                     }
                     if (firstReopenTick) {
-                        // HomePassage 在這個 END tick 已觀察到參與者在艙外；走回艙內（B 的進入邊緣），再做第二次 enable（stop 已 checked，放行；之後由 ROOT_DISABLED 收尾）。
-                        require(exited && M7HomeProbe.homePassageTicks(sid) > outsideTicks, "participantExitedAndReentered：HomePassage 沒有在艙外的那一 tick 推進");
-                        reenterB();
+                        // 第 1 個 END tick：HomePassage 對本 SID 的呼叫次數已 ≥1（有 stop，在 HomePassage.java:211 交給回程終局 owner，不讀進入邊緣），參與者一直在艙內；之後第二次 enable
+                        // （stop 已 checked，放行；之後由 ROOT_DISABLED 收尾）。
+                        require(M7HomeProbe.homePassageTicks(sid) >= 1 && inB(participant.player()), "startupTriggerBeforeClose：第 1 個 tick HomePassage 沒有推進或參與者不在艙內：ticks="
+                                + M7HomeProbe.homePassageTicks(sid) + " pose=" + pose(participant.player()));
                         var lifecycle = new ChamberLifecycleService(ChamberRegistryState.get(server).registry());
-                        expect("repairAfterReentry", lifecycle.setOriginEnabled(root, true) && registryEnabled(), () -> "第二次 enable 被拒：registry=" + registryEnabled());
+                        expect("repairAfterTrigger", lifecycle.setOriginEnabled(root, true) && registryEnabled(), () -> "第二次 enable 被拒：registry=" + registryEnabled());
                     }
                 }
                 case MOVE_BEFORE_CROSSED_ROW, CROSSED_BEFORE_PLAYER_SAVE, MOVE_AND_SAVE_ROW -> {
@@ -1072,8 +1058,9 @@ final class M7HomeTransferPhases {
                     () -> "ready=" + facts);
             expect("noStopReason", h.stopReason().isEmpty() && h.closeIntent() instanceof None && h.crossed().isEmpty()
                     && Long.toString(h.committedAtGameTime()).equals(text(atHalt.getAsJsonObject("flushed"), "committedAt")), () -> "row=" + ready);
-            // 第 6 列不收尾（設計稿 9.1：續行到 READY）：沒有收據、列仍是 checked READY。
-            expect("closedBy", Boolean.FALSE.equals(receiptFacts().get("present")) && "NONE".equals(row.closeReason()), () -> "receipt=" + receiptFacts());
+            // 第 6 列不收尾（設計稿 9.1：續行到 READY）：沒有收據、列仍是 checked READY、CloseIntent＝NONE。
+            expect("closedBy", Boolean.FALSE.equals(receiptFacts().get("present")) && ready.state() == SessionState.PASSAGE_READY && h.closeIntent() instanceof None,
+                    () -> "receipt=" + receiptFacts() + " row=" + ready);
             commonEnd(SessionRecoveryState.get(server), ready);
         }
 
@@ -1085,7 +1072,9 @@ final class M7HomeTransferPhases {
             var h = receipt.home();
             var close = M7HomeClosurePhases.Run.closeFacts(h.closeIntent());
             expect("closedBy", row.closeReason().equals(close.get("reason")) && closeEvidenceOk(receipt), () -> "close=" + close + " startupInstance=" + startupInstance());
-            expect("timingKept", row == Row.B_REENTRY_AFTER_ENABLE || Long.toString(h.passageOpenedAtGameTime()).equals(text(crashFlushed, "opened"))
+            // fix1（規格席 M-1／品質席 M-3）：每一列都比對收據的 committedAt／opened／expires 等於 crash 當下的 checked 列（第 7 列是 −1：從未提交、從未開通道；spec §9.2 :282）。
+            expect("timingKept", Long.toString(h.committedAtGameTime()).equals(text(crashFlushed, "committedAt"))
+                    && Long.toString(h.passageOpenedAtGameTime()).equals(text(crashFlushed, "opened"))
                     && Long.toString(h.passageExpiresAtGameTime()).equals(text(crashFlushed, "expires")), () -> "receipt=" + receipt + " crash=" + crashFlushed);
             expect("rootTicketReleased", !rootLeasePresent() && rootRefs() == 0, () -> "收尾之後 A 準備票仍在：refs=" + rootRefs());
             switch (row) {
@@ -1101,22 +1090,29 @@ final class M7HomeTransferPhases {
                     var attempts = reopenAttempts();
                     expect("noReopen", !reopenedSeen && !rootTicketSeen && events.stream().noneMatch(event -> event.get("event").equals(ROOT_TICKET)) && attempts.isEmpty(),
                             () -> "reopened=" + reopenedSeen + " rootTicket=" + rootTicketSeen + " attempts=" + attempts);
-                    if (row == Row.READY_UNREADABLE_LATE) expect("entryTicketTaken", entryTicketSeen && !entryLeasePresent(), () -> "RESTART_VERIFY 的 B 收尾票沒有出現或沒有釋放");
+                    if (row == Row.READY_UNREADABLE_LATE) {
+                        // fix1（規格席 M-3）：RESTART_VERIFY 的 B 收尾票在 CLOSE 凍結之前就已持有（before-close 事件當下持票），之後釋放；CLOSE 之後才取的票可能是收尾用途，不算。
+                        var beforeClose = events.stream().filter(event -> "before-close".equals(event.get("event"))).toList();
+                        expect("entryTicketTaken", entryTicketSeen && !entryLeasePresent() && beforeClose.size() == 1 && Boolean.TRUE.equals(beforeClose.getFirst().get("entryTicket")),
+                                () -> "RESTART_VERIFY 的 B 收尾票沒有在 CLOSE 凍結之前出現或沒有釋放：before-close=" + beforeClose);
+                    }
                 }
                 case B_REENTRY_AFTER_ENABLE -> {
+                    var beforeClose = events.stream().filter(event -> "before-close".equals(event.get("event"))).toList();
                     var window = new LinkedHashMap<String, Object>();
-                    window.put("exited", exited);
-                    window.put("reentered", reentered);
-                    window.put("ticksAtExit", outsideTicks);
-                    window.put("ticksAtReentry", reentryTicks);
+                    window.put("insideAtStart", insideAtStart);
+                    window.put("ticksAtBeforeClose", beforeClose.isEmpty() ? -1 : beforeClose.getFirst().get("homePassageTicks"));
+                    window.put("beforeCloseServerTick", beforeClose.isEmpty() ? -1 : beforeClose.getFirst().get("serverTick"));
                     window.put("ticksAtEnd", M7HomeProbe.homePassageTicks(sid));
                     window.put("collapsingSeen", reopenedSeen);
                     window.put("rootTicketSeen", rootTicketSeen);
+                    window.put("commitAttempts", commitAttempts());
                     proof.put("window", window);
-                    expect("participantExitedAndReentered", exited && reentered && reentryTicks > outsideTicks && M7HomeProbe.homePassageTicks(sid) > reentryTicks,
+                    // 開服第一次艙內觀察（觸發）在 CLOSE 凍結之前：回程終局 owner 記 before-close 的那一刻，HomePassage 已推進過本 SID，而參與者從登入起一直在艙內。
+                    expect("startupTriggerBeforeClose", insideAtStart && beforeClose.size() == 1 && ((Number) beforeClose.getFirst().get("homePassageTicks")).intValue() >= 1,
                             () -> "window=" + window);
-                    expect("noCollapsingAfterTrigger", !reopenedSeen && !rootTicketSeen && events.stream().noneMatch(event -> event.get("event").equals(ROOT_TICKET)),
-                            () -> "window=" + window);
+                    expect("noCollapsingAfterTrigger", !reopenedSeen && !rootTicketSeen && events.stream().noneMatch(event -> event.get("event").equals(ROOT_TICKET))
+                            && commitAttempts().isEmpty(), () -> "window=" + window);
                 }
                 default -> { }
             }
@@ -1197,6 +1193,7 @@ final class M7HomeTransferPhases {
                 stored.ifPresent(receipt -> {
                     facts.put("close", M7HomeClosurePhases.Run.closeFacts(receipt.home().closeIntent()));
                     facts.put("crossed", receipt.home().crossed().stream().map(UUID::toString).toList());
+                    facts.put("committedAt", Long.toString(receipt.home().committedAtGameTime()));
                     facts.put("opened", Long.toString(receipt.home().passageOpenedAtGameTime()));
                     facts.put("expires", Long.toString(receipt.home().passageExpiresAtGameTime()));
                     facts.put("state", receipt.state().name());
@@ -1370,6 +1367,19 @@ final class M7HomeTransferPhases {
             var attempts = new ArrayList<>(stepFailures());
             for (var entry : logs.entries())
                 if (entry.message().contains(sid.toString()) && (entry.message().contains("SEALED(AUTHORITY_UNREADABLE) 重試") || entry.message().contains("SEALED(AUTHORITY_UNREADABLE) 的重試")))
+                    attempts.add(entry.level() + " " + entry.message());
+            return attempts;
+        }
+
+        /**
+         * reopen 第 7 列（fix1）：MEASURED→COLLAPSING 的提交嘗試（成功的「回程塌縮已提交（MEASURED→COLLAPSING）」INFO、被拒的「提交 MEASURED→COLLAPSING 沒有完成」WARN）
+         * 或推進例外，只算帶本 SID 的。
+         */
+        private List<String> commitAttempts() {
+            if (logs == null || sid == null) return List.of("LOG_CAPTURE_MISSING");
+            var attempts = new ArrayList<String>();
+            for (var entry : logs.entries())
+                if (entry.message().contains(sid.toString()) && (entry.message().contains("MEASURED→COLLAPSING") || entry.message().contains("推進丟出例外")))
                     attempts.add(entry.level() + " " + entry.message());
             return attempts;
         }
