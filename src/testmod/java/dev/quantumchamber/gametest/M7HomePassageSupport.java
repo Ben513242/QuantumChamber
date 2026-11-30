@@ -85,8 +85,9 @@ import org.apache.logging.log4j.Level;
  * T6-5 由 {@code M7HomePassageGameTests} 搬入：只把對 {@code M7HomePassageGameTests} 的限定名改成本類、把原本 private 的 {@code reload}／{@code chamberSnapshot}／
  * {@code healLedger}／{@code stores} 放寬為 package-private；同一筆另夾帶 T6-4 品質 M-4 與 T6-5 的改動（{@link Writes} 的 Crossed 分支、{@code failCrossed}、
  * {@code onCrossedWrite}、{@code probe}／{@link #unwatch}、刪 {@code failRemove}、第二趟先 {@code unwatch} 再裝探針）——T6-5 品質 M-4 指出原本「逐字搬入、語意不變」的說法
- * 不精確，T6-6 更正。對既有 Passage 案的語意沒有改變。兩個測試類別都只依賴本類，不再互相引用成員。T6-6 另加 {@link Writes#failSeal}、{@link #restartAsNewInstance}，
- * fixture 原生移動被拒時以 {@code M7_T65_FIXTURE_MOVE_REFUSED} 開頭（T6-5 品質 M-7）。
+ * 不精確，T6-6 更正。對既有 Passage 案的語意沒有改變。兩個測試類別都只依賴本類，不再互相引用成員。T6-6 另加 {@link #restartAsNewInstance}
+ * （T6-6 另加的 {@code Writes.failSeal} 沒有案使用，T6-6 fix1 品質 M-2 刪除），fixture 原生移動被拒時以 {@code M7_T65_FIXTURE_MOVE_REFUSED} 開頭（T6-5 品質 M-7），
+ * fixture 建構子的前提以 {@code M7_T65_PRECONDITION} 開頭（T6-6 fix1 品質 M-3）。
  */
 final class M7HomePassageSupport {
     private M7HomePassageSupport() {}
@@ -239,9 +240,6 @@ final class M7HomePassageSupport {
         volatile java.util.function.Consumer<HomeSessionRecord> onCrossedWrite;
         /** T6-5（T6-4 品質 M-4）：裝在 journal flush 位置的探針本身（同一個 Projection 的下一趟換裝自己的探針時移除它）。 */
         private java.util.function.Consumer<SessionRecoveryState> probe;
-        /** T6-6：前 {@code failSeal} 次進入 SEALED 的 roll-forward 寫出在寫出開頭失敗（ROLL_FORWARD_PENDING，current 已是 SEALED）；{@link #sealAttempts} 是嘗試次數。 */
-        volatile int failSeal;
-        int sealAttempts;
         /** T6-6（T6-5 規格 M-3）：為真時熱列的 checked 移除在寫出開頭失敗（回程終局 owner 凍結的 CLOSE 留在列上、退避重試）。 */
         volatile boolean failRemoval;
         List<String> kinds() { return List.copyOf(kinds); }
@@ -265,7 +263,6 @@ final class M7HomePassageSupport {
                     kind = "state:" + now.state();
                     if (now.state() == SessionState.COLLAPSING && before.state() == SessionState.MEASURED) fail = ++writes.collapsingAttempts <= failCollapsing;
                     if (now.state() == SessionState.PASSAGE_READY && before.state() == SessionState.COLLAPSING) fail = ++writes.readyAttempts <= writes.failReady;
-                    if (now.state() == SessionState.SEALED) fail = ++writes.sealAttempts <= writes.failSeal;
                 }
                 else if (!now.home().closeIntent().equals(before.home().closeIntent())) kind = "close";
                 else if (!now.home().stopReason().equals(before.home().stopReason())) {
@@ -326,8 +323,8 @@ final class M7HomePassageSupport {
                 dormant = p.dormant(sid, slot);
                 var power = p.frame.controllerPos().offset(p.frame.outwardFacing());
                 ChamberProtectionService.get().authorizedMutation(() -> p.b.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState(), 3));
-                c.assertTrue(p.b.isReceivingRedstonePower(p.frame.controllerPos()), "前提：B 已供電");
-                c.assertTrue(player().getServerWorld() == c.getWorld(), "前提：參與者在 A（B 艙外）");
+                c.assertTrue(p.b.isReceivingRedstonePower(p.frame.controllerPos()), "M7_T65_PRECONDITION：前提：B 已供電");
+                c.assertTrue(player().getServerWorld() == c.getWorld(), "M7_T65_PRECONDITION：前提：參與者在 A（B 艙外）");
                 writes = watchWrites(c, pages, sid, 0, hooks);
             } catch (RuntimeException | Error failure) {
                 closeAfter(failure);
@@ -347,8 +344,8 @@ final class M7HomePassageSupport {
             journal = first.journal;
             pages = first.pages;
             try {
-                c.assertTrue(first.row() == null && !journal.allSessions().containsKey(first.sid), "前提：前一趟已結案移除");
-                c.assertTrue(player().getServerWorld() == c.getWorld(), "前提：參與者在 A（B 艙外）");
+                c.assertTrue(first.row() == null && !journal.allSessions().containsKey(first.sid), "M7_T65_PRECONDITION：前提：前一趟已結案移除");
+                c.assertTrue(player().getServerWorld() == c.getWorld(), "M7_T65_PRECONDITION：前提：參與者在 A（B 艙外）");
                 unwatch(first.writes);
                 dormant = p.dormant(sid, slot);
                 writes = watchWrites(c, pages, sid, 0, hooks);
@@ -660,7 +657,7 @@ final class M7HomePassageSupport {
                 c.assertTrue(HomeEndpointAuthority.inspectEntry(server, entry) == HomeEndpointAuthority.EntryStatus.VALID, "B 是合法投影端");
                 var power = frame.controllerPos().offset(frame.outwardFacing());
                 ChamberProtectionService.get().authorizedMutation(() -> b.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState(), 3));
-                c.assertTrue(b.isReceivingRedstonePower(frame.controllerPos()), "前提：B 已供電");
+                c.assertTrue(b.isReceivingRedstonePower(frame.controllerPos()), "M7_T65_PRECONDITION：前提：B 已供電");
                 begin(slot, watch);
             } catch (RuntimeException | Error failure) {
                 closeAfter(failure);
@@ -670,14 +667,14 @@ final class M7HomePassageSupport {
 
         /** 同一座艙的下一趟（前一趟已結案移除）：新 SID、新 DORMANT；{@code watch} 時先移除前一趟的 flush 探針、再裝這一趟的。 */
         void next(int slot, boolean watch) {
-            c.assertTrue(row() == null && !journal.allSessions().containsKey(sid), "前提：前一趟已結案移除");
+            c.assertTrue(row() == null && !journal.allSessions().containsKey(sid), "M7_T65_PRECONDITION：前提：前一趟已結案移除");
             if (writes != null) unwatch(writes);
             writes = null;
             begin(slot, watch);
         }
 
         private void begin(int slot, boolean watch) {
-            for (var connection : f.players) c.assertTrue(connection.player().getServerWorld() == c.getWorld(), "前提：參與者都在 A（B 艙外）");
+            for (var connection : f.players) c.assertTrue(connection.player().getServerWorld() == c.getWorld(), "M7_T65_PRECONDITION：前提：參與者都在 A（B 艙外）");
             sid = UUID.randomUUID();
             dormant = dormant(sid, slot);
             if (watch) writes = watchWrites(c, pages, sid, 0, hooks);

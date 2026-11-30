@@ -426,6 +426,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
      * <li>退避期滿：恢復、READY（第二次提交成功）。隔離（收斂受控失敗而維持）：passable 交還一般開門，參與者與非參與者按門照一般門；解除隔離之後重新擁有（非參與者被拒）。</li>
      * <li>roll-forward 尚未確認（原艙停止的 roll-forward 寫出受控失敗）：參與者與非參與者按門都拒絕、門不變、沒有 chamber_busy；解除之後收斂、收尾。</li>
      * <li>T6-6：SEALED 寫入被拒（下一趟；{@link #sealRejectedSubScenario}）：B 門一般開門、照一般門，參與者開關門不取消；待重試期間的根事件讓這筆封存放棄、記 ERROR。</li>
+     * <li>T6-6 fix1：待重試的 SEALED(AUTHORITY_UNREADABLE) 在交回程終局 owner 時放棄（下一趟；{@link #sealAbandonedOnYieldSubScenario}），ERROR 是可重試字句。</li>
      * </ol>
      * RED：{@code QUARANTINE_RESUMED_NOT_OWNED}。
      */
@@ -557,11 +558,51 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
             // 這個 tick 的 HomePassage 已由上面的同步呼叫推進過，回程終局 owner 在同一個 END tick 就收尾移除：HomePassage 下一個 tick 丟掉這個 SID 的簿記時記放棄的 ERROR。
             M7HomeClosureGameTests.until(c, label + "/seal-abandoned", 200, () -> d.row() == null && !d.journal.allSessions().containsKey(d.sid)
                     && !((SuperpositionSessionManager) ChamberSessions.gateway()).globalChamberBusy(d.server, d.p.chamber), d.step(() -> d.nextTick(() -> {
-                c.assertTrue(capture.matching(Level.ERROR, "SEALED(ENTRY_AUTHORITY_INVALID) 的寫入被拒之後一直沒有確認", "沒有落盤", d.sid.toString()).size() == 1,
-                        "SEAL_ABANDON_NOT_LOGGED：待重試的封存被根事件蓋過時記一則 ERROR（已知限制）：" + capture.matching(Level.ERROR, d.sid.toString()));
-                d.finish();
+                // T6-6 fix1（品質 M-1）：列已移除時放棄的 ERROR 也帶 chamber。
+                c.assertTrue(capture.matching(Level.ERROR, "SEALED(ENTRY_AUTHORITY_INVALID) 的寫入被拒之後一直沒有確認", "沒有落盤", d.sid.toString(), "chamber=" + pending.chamberUuid()).size() == 1,
+                        "SEAL_ABANDON_NOT_LOGGED：待重試的封存被根事件蓋過時記一則 ERROR（已知限制，帶 chamber）：" + capture.matching(Level.ERROR, d.sid.toString()));
+                sealAbandonedOnYieldSubScenario(c, d, label);
             })), d.step(() -> { throw new GameTestException("SEAL_PENDING_NOT_CLOSED：待重試期間原艙停止之後沒有結案移除：row=" + d.journal.allSessions().get(d.sid)); }));
         }), d.step(() -> { throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：B 端點持久錯配時 DORMANT 也要提交 COLLAPSING：row=" + d.row()); })));
+    }
+
+    /**
+     * {@link #home_b_prepare_pause_releases_door_and_passes} 的第 6 步（T6-6 fix1 規格 M-3、品質 M-7）：同一座艙的下一趟，PREPARE 閘門那一個 tick testmod 讓這個 B 端點的
+     * {@code inspectEntry} 回 AUTHORITY_UNREADABLE、以同步呼叫推進、進入 SEALED 的寫入被拒（待重試的 SEALED(AUTHORITY_UNREADABLE)）。同一個 callback 原艙停止 checked latch；
+     * 注入還在時回程終局 owner 等 B 恢復、保留結案，HomePassage 下一次推進交回程終局 owner 時放棄這筆封存、記一則 ERROR（字句是可重試原因，不寫「永久原因」）。解除注入之後收尾移除，
+     * 放棄的 ERROR 仍只一則。
+     */
+    private static void sealAbandonedOnYieldSubScenario(TestContext c, M7HomePassageSupport.Dormant first, String label) {
+        var capture = capture(first.hooks);
+        first.leaveB();
+        var d = new M7HomePassageSupport.Dormant(first, 112);
+        String abandoned = "SEALED(AUTHORITY_UNREADABLE) 的寫入被拒之後一直沒有確認";
+        d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/yield-collapsing", 20, () -> collapsing(d), d.step(() -> {
+            EntryAuthorityFault.arm(c, d.p.entry, HomeEndpointAuthority.EntryStatus.AUTHORITY_UNREADABLE, d.hooks);
+            var row = d.row();
+            var before = d.counts();
+            rejectingWrites(d.journal, d.sid, () -> HomePassage.tick(d.server, row));
+            c.assertTrue(d.counts().advanced() == before.advanced() + 1 && row.equals(d.row()) && !capture.marked(Level.WARN, MARKER, "寫入 SEALED", "REJECTED", d.sid.toString()).isEmpty(),
+                    "M7_T65_PRECONDITION：前提：PREPARE 遇 AUTHORITY_UNREADABLE、進入 SEALED 的寫入被拒（同步呼叫推進一次、列不變）：row=" + d.row());
+            var stopped = M7HomeClosureGameTests.withStop(row, RootReason.ROOT_DISABLED, d.server.getOverworld().getTime());
+            c.assertTrue(d.pages.exclusiveOperation(d.sid, () -> d.journal.commitHomeRollForward(d.server, row, stopped)).committed(), "M7_T65_FIXTURE：fixture：待重試期間原艙停止 checked latch");
+            M7HomeClosureGameTests.until(c, label + "/yield-abandoned", 20, () -> errors(capture, d.sid, abandoned) > 0, d.step(() -> {
+                c.assertTrue(errors(capture, d.sid, abandoned, "回程已交回程終局 owner", "可重試", "chamber=" + row.chamberUuid()) == 1
+                                && errors(capture, d.sid, "的寫入被拒之後一直沒有確認", "永久原因") == 0,
+                        "SEAL_ABANDON_YIELD_NOT_LOGGED：交回程終局 owner 時放棄待重試的 SEALED(AUTHORITY_UNREADABLE)，一則可重試字句的 ERROR（不寫永久原因）："
+                                + capture.matching(Level.ERROR, d.sid.toString()));
+                c.assertTrue(d.row() != null && d.journal.allSessions().containsKey(d.sid),
+                        "M7_T65_PRECONDITION：前提：注入還在時回程終局 owner 保留結案（這則 ERROR 是 HomePassage 交出時記的，不是列移除時）：row=" + d.row());
+                EntryAuthorityFault.disarm(d.p.entry);
+                M7HomeClosureGameTests.until(c, label + "/yield-closed", 200, () -> d.row() == null && !d.journal.allSessions().containsKey(d.sid)
+                        && !((SuperpositionSessionManager) ChamberSessions.gateway()).globalChamberBusy(d.server, d.p.chamber), d.step(() -> d.nextTick(() -> {
+                    c.assertTrue(errors(capture, d.sid, "的寫入被拒之後一直沒有確認") == 1, "SEAL_ABANDON_TWICE：放棄的 ERROR 只一則（列移除時不再記）："
+                            + capture.matching(Level.ERROR, d.sid.toString()));
+                    d.finish();
+                })), d.step(() -> { throw new GameTestException("SEAL_PENDING_NOT_CLOSED：解除注入之後沒有結案移除：row=" + d.journal.allSessions().get(d.sid)); }));
+            }), d.step(() -> { throw new GameTestException("SEAL_ABANDON_YIELD_NOT_LOGGED：待重試期間原艙停止，HomePassage 交回程終局 owner 時沒有放棄、記 ERROR：row=" + d.row()
+                    + " errors=" + capture.matching(Level.ERROR, d.sid.toString())); }));
+        }), d.step(() -> { throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：走進 B 之後沒有提交 COLLAPSING：row=" + d.row()); })));
     }
 
     /**
@@ -997,6 +1038,9 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                         t.stand(1, 1, IN, Vec3d.ZERO);
                         t.nextTick(() -> {
                             t.stand(1, 1, OUT, Vec3d.ZERO);
+                            // T6-6 fix1（品質 M-4）：「SEALED(TRR) 之後 B 來源票釋放」的前提——注入 TRR 之前這一列持有 B 來源票。
+                            c.assertTrue(M5GameTestSupport.tickets(t.b, "quantumchamber_source", t.sid).size() == 1,
+                                    "M7_T65_PRECONDITION：前提：注入 TRR 之前這一列持有 B 來源票：" + M5GameTestSupport.tickets(t.b, "quantumchamber_source", t.sid));
                             var row = t.row();
                             var before = t.counts();
                             rejectingWrites(t.journal, t.sid, () -> HomePassage.tick(t.server, row));
@@ -1381,7 +1425,8 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
      * <li>PREPARE 閘門那一個 tick 以同步呼叫推進，testmod 讓進入 SEALED 的寫入被拒（journal 的已終局集合暫時含這個 SID）：列維持 COLLAPSING，B 門交還一般開門、沒有 A 準備票。</li>
      * <li>退避期滿只重試這筆：checked SEALED(ENTRY_AUTHORITY_INVALID)（沒開過通道）。封存寫入的同一步 B 門已關、A 準備票已釋放；參與者這時照一般方式打開的門之後不被關回去。
      *     一則管理員 ERROR，帶解除路徑與「封存紀錄保留在 journal，不歸檔、不刪除」。之後 owner 與 B 來源票釋放，v1.6 D 的解除前提成立（{@code permanentlySealedOnly}）。</li>
-     * <li>B 端點恢復、以測試登記入口把這個 SID 當成新 instance 的開服集合：永久封存不重試（沒有 SEALED→COLLAPSING 的嘗試），開服時的提醒恰一則。</li>
+     * <li>B 端點恢復、以測試登記入口把這個 SID 當成新 instance 的開服集合：永久封存不重試（沒有 SEALED→COLLAPSING 的嘗試），開服時的提醒恰一則。T6-6 fix1（品質 M-7）：
+     *     重啟前 B 門換成 sealed 量子膜，開服之後第一次觀察到 B 載入時改套進入 SEALED 的關門（{@code startupSealedDoor}）。</li>
      * </ol>
      * 永久封存列留在 journal（不歸檔、不刪除）。live runtime 的釋放見 {@link #ready_authority_corrupt_seals_and_releases_live_runtime}；寫入被拒期間的擁有與根事件見
      * {@link #home_b_prepare_pause_releases_door_and_passes} 第 5 步。RED（封存屬 T6-6）：{@code PERMANENT_SEAL_NOT_ATTEMPTED}。
@@ -1401,6 +1446,8 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                     "M7_T65_PRECONDITION：前提：B 的 Controller 換成另一個 Chamber UUID 之後 B 端點是 ENTRY_AUTHORITY_INVALID");
             d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/collapsing", 20, () -> collapsing(d), d.step(() -> {
                 // DORMANT 遇持久錯配照樣提交 COLLAPSING（T6-3 Step 0）；這個回呼在 PREPARE 閘門那一個 END tick 之前。
+                // T6-6 fix1（品質 M-4）：「進入 SEALED 之後 B 來源票釋放」的前提——COLLAPSING 時這一列持有 B 來源票。
+                d.assertSourceTicketOnB();
                 var row = d.row();
                 var before = d.counts();
                 rejectingWrites(d.journal, d.sid, () -> HomePassage.tick(d.server, row));
@@ -1442,6 +1489,9 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                                         + " sourceTickets=" + M5GameTestSupport.tickets(d.p.b, "quantumchamber_source", d.sid));
                         controller.setChamberUuid(chamberUuid);
                         c.assertTrue(HomeEndpointAuthority.inspectEntry(d.server, d.p.entry) == HomeEndpointAuthority.EntryStatus.VALID, "M7_T65_PRECONDITION：前提：B 端點恢復 VALID");
+                        // T6-6 fix1（品質 M-7）：開服之後 SEALED 的 B 門帶著量子膜（模擬 crash 前沒來得及關門）→ 第一次觀察到 B 載入時改套進入 SEALED 的關門。
+                        c.assertTrue(new ChamberDoorService().applyTarget(d.p.b, d.p.frame, ChamberDoorService.DoorState.sealed(d.p.frame.outwardFacing())).succeeded() && sealedDoor(d),
+                                "M7_T65_FIXTURE：fixture：B 門換成 sealed 量子膜：door=" + door(d));
                         M7HomePassageSupport.restartAsNewInstance(d.server, d.sid);
                         var restarted = d.counts();
                         d.hold(5, () -> {
@@ -1457,7 +1507,9 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                             c.assertTrue(errors(capture, d.sid, "開服時的提醒", "SEALED(ENTRY_AUTHORITY_INVALID)", "解除佔地") == 1
                                             && errors(capture, d.sid, "回程進入 SEALED(ENTRY_AUTHORITY_INVALID)") == 1,
                                     "PERMANENT_SEAL_REMINDER_NOT_ONCE：新 instance 的開服集合內，永久封存每 instance 一則開服時的提醒：" + capture.matching(Level.ERROR, d.sid.toString()));
-                            c.assertTrue(doorIs(d, ChamberDoorService.DoorState.OPEN), "SEALED_DOOR_CLOSED_BACK：開服之後沒有量子膜的 B 門不改：door=" + door(d));
+                            c.assertTrue(doorIs(d, ChamberDoorService.DoorState.CLOSED)
+                                            && capture.marked(Level.INFO, MARKER, "開服之後第一次觀察到 B 載入：回程是 SEALED", d.sid.toString()).size() == 1,
+                                    "STARTUP_SEALED_MEMBRANE_KEPT：開服之後第一次觀察到 B 載入，SEALED 的 B 門帶量子膜時改套進入 SEALED 的關門（一次）：door=" + door(d));
                             d.finish();
                         });
                     });
@@ -1473,7 +1525,8 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
      *     SEALED(AUTHORITY_UNREADABLE)（保留 opened／expires 與 Crossed）、B 門同一步關上、一則可重試的 WARN、沒有管理員 ERROR。解除注入、把 SID 當成新 instance 的開服集合
      *     （HomePassage 的測試登記入口與回程終局 owner 的開服集合）：曾開膜的不重開（沒有 SEALED→COLLAPSING 的嘗試），回程終局 owner 核對 B 恢復之後以 RESTART_CLOSED 收尾，收據保留原
      *     timing 與 Crossed。</li>
-     * <li>第二趟 DORMANT → PREPARE，注入 AU → SEALED(AUTHORITY_UNREADABLE)（沒開過通道）。新 instance 的開服集合內第一次觀察到參與者在 B 艙內、B 權威 VALID → checked SEALED→COLLAPSING
+     * <li>第二趟 DORMANT → PREPARE，注入 AU → SEALED(AUTHORITY_UNREADABLE)（沒開過通道）。T6-6 fix1（規格 M-2）：新 instance 第一次邊緣時注入還在（B 權威非 VALID）→ 維持封存、
+     *     一則 WARN；解除注入、參與者走出再走進，同一個 instance 不再驗證。再換一個新 instance：第一次觀察到參與者在 B 艙內、B 權威 VALID → checked SEALED→COLLAPSING
      *     一次（只清 SealedReason；寫入在 guard 內）。再注入 AU → 又進 SEALED(AU)；解除注入、參與者走出再走進 B：同一個 instance 不再重試。最後原艙停止 latch，ROOT_DISABLED 收尾。</li>
      * </ol>
      * RED（封存屬 T6-6）：{@code UNREADABLE_NOT_SEALED}。
@@ -1538,8 +1591,52 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 c.assertTrue(sealed.home().sealedReason().orElse(null) == Seal.AUTHORITY_UNREADABLE && sealed.home().passageOpenedAtGameTime() == -1
                                 && M7HomePassageSupport.doorIs(t.b, t.frame, ChamberDoorService.DoorState.CLOSED),
                         "UNREADABLE_NOT_SEALED：PREPARE 期間 B 端點讀不到時 checked SEALED(AUTHORITY_UNREADABLE)（沒開過通道）、B 門關上：" + sealed + " door=" + M7HomePassageSupport.door(t.b, t.frame));
-                EntryAuthorityFault.disarm(t.entry);
+                // T6-6 fix1（規格 M-2）：新 instance 第一次邊緣時 B 權威仍讀不到（不解除注入）→ 維持 SEALED(AU)、一則 WARN，用掉本 instance 的這次驗證。
                 M7HomePassageSupport.restartAsNewInstance(t.server, t.sid);
+                var refusedFrom = t.counts();
+                M7HomeClosureGameTests.until(c, label + "/retry-refused", 10,
+                        () -> !capture.marked(Level.WARN, MARKER, UNREADABLE_RETRY, "本 server instance 不再重試", t.sid.toString()).isEmpty(), t.step(() -> unreadableRefusedThenRetried(c, t, label, capture,
+                                sealed, refusedFrom)), t.step(() -> { throw new GameTestException("UNREADABLE_REFUSED_NOT_LOGGED：新 instance 第一次邊緣時 B 權威非 VALID 要維持封存、記一則 WARN：row="
+                                + t.row() + " warns=" + capture.marked(Level.WARN, MARKER, t.sid.toString())); }));
+            }), t.step(() -> { throw new GameTestException("UNREADABLE_NOT_SEALED：PREPARE 期間 B 端點讀不到時沒有進 SEALED(AUTHORITY_UNREADABLE)：row=" + t.row()); }));
+        }), t.step(() -> { throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：走進 B 之後沒有提交 COLLAPSING：row=" + t.row()); })));
+    }
+
+    /**
+     * {@link #unreadableSecondTrip} 的後半（T6-6 fix1 規格 M-2；spec §9.2 :269「每instance一次驗證」）：新 instance 第一次邊緣時 B 權威非 VALID 已用掉這次驗證——解除注入、
+     * 參與者走出再走進 B，同一個 instance 仍不重試；再換一個新 instance，B 權威 VALID → 重試一次（原第 2 步之後的內容不變）。
+     */
+    private static void unreadableRefusedThenRetried(TestContext c, Trip t, String label, LogCapture capture, HomeSessionRecord sealed, M7HomePassageSupport.Counts refusedFrom) {
+        t.requireAdvanced(refusedFrom, "新 instance 第一次邊緣（B 權威非 VALID）");
+        c.assertTrue(sealed.equals(t.row()) && sealed.equals(t.journal.allSessions().get(t.sid)) && capture.marked(Level.INFO, MARKER, UNREADABLE_RETRIED, t.sid.toString()).isEmpty(),
+                "UNREADABLE_REFUSED_NOT_KEPT：重試時 B 權威非 VALID，維持 SEALED(AUTHORITY_UNREADABLE)、不提交：row=" + t.row());
+        EntryAuthorityFault.disarm(t.entry);
+        t.moveInside(0, c.getWorld(), "參與者走出 B（到 A 艙內）");
+        t.nextTick(() -> {
+            t.moveInside(0, t.b, "參與者再走進 B 艙內（B 權威已 VALID）");
+            var reentered = t.counts();
+            t.hold(5, () -> {
+                var now = t.row();
+                if (now == null || now.state() != SessionState.SEALED)
+                    throw new GameTestException("UNREADABLE_REFUSED_RETRIED_SAME_INSTANCE：本 instance 的驗證已因 B 權威非 VALID 用掉，同一個 instance 不再重試：row=" + now);
+            }, () -> {
+                t.requireAdvanced(reentered, "驗證用掉之後走出再走進");
+                c.assertTrue(capture.marked(Level.WARN, MARKER, UNREADABLE_RETRY, "本 server instance 不再重試", t.sid.toString()).size() == 1
+                                && capture.marked(Level.INFO, MARKER, UNREADABLE_RETRIED, t.sid.toString()).isEmpty(),
+                        "UNREADABLE_REFUSED_RETRIED_SAME_INSTANCE：WARN 只一則、沒有重試：" + capture.marked(Level.WARN, MARKER, t.sid.toString()));
+                M7HomePassageSupport.restartAsNewInstance(t.server, t.sid);
+                unreadableRetried(c, t, label, capture, sealed);
+            });
+        });
+    }
+
+    /**
+     * {@link #unreadableSecondTrip} 的最後：新 instance、B 權威 VALID → 重試一次；再注入 AU 又封存；同一個 instance 不再重試；收尾。內容由原 {@code unreadableSecondTrip} 搬來、
+     * 不變，以兩層區塊保留原縮排（比照 T6-6 D20）。
+     */
+    private static void unreadableRetried(TestContext c, Trip t, String label, LogCapture capture, HomeSessionRecord sealed) {
+        {
+            {
                 var restarted = t.counts();
                 M7HomeClosureGameTests.until(c, label + "/retried", 10, () -> M7HomePassageSupport.collapsing(t.row(), t.journal, t.sid), t.step(() -> {
                     t.requireAdvanced(restarted, "新 instance 的開服集合內（沒開過通道）");
@@ -1575,8 +1672,8 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                         });
                     }), t.step(() -> { throw new GameTestException("UNREADABLE_NOT_SEALED：重試之後再注入 AU 沒有再進 SEALED：row=" + t.row()); }));
                 }), t.step(() -> { throw new GameTestException("UNREADABLE_NOT_RETRIED：新 instance 的開服集合內沒有 SEALED→COLLAPSING：row=" + t.row()); }));
-            }), t.step(() -> { throw new GameTestException("UNREADABLE_NOT_SEALED：PREPARE 期間 B 端點讀不到時沒有進 SEALED(AUTHORITY_UNREADABLE)：row=" + t.row()); }));
-        }), t.step(() -> { throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：走進 B 之後沒有提交 COLLAPSING：row=" + t.row()); })));
+            }
+        }
     }
 
     /**
@@ -1680,6 +1777,8 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                             state -> state.allSessions().get(sid) instanceof HomeSessionRecord now && now.state() == SessionState.SEALED
                                     && !(state.allFlushedSessions().get(sid) instanceof HomeSessionRecord flushed && flushed.state() == SessionState.SEALED));
                     M5GameTestSupport.installFlushProbe(c, fault, hooks);
+                    // T6-6 fix1（品質 M-4）：「封存之後 B 來源票釋放」的前提——arm 之前這一列持有 B 來源票。
+                    c.assertTrue(sourceTickets(e, sid) == 1, "M7_T65_PRECONDITION：前提：arm 之前這一列持有 B 來源票：" + sourceTickets(e, sid));
                     EntryAuthorityFault.arm(c, e.entry, HomeEndpointAuthority.EntryStatus.AUTHORITY_CORRUPT, hooks);
                     M7HomeClosureGameTests.until(c, label + "/pending", 10, () -> e.journal.allSessions().get(sid) instanceof HomeSessionRecord now && now.state() == SessionState.SEALED,
                             e.step(() -> {
@@ -1712,7 +1811,12 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
      * T6-6（設計稿 7.5 I-6、R2-M4）：{@code M7HomeEntryAuthorityFaultMixin} 讀的 arm 表（只在這裡）。key 是完整的 {@code EntryEndpoint}（record，值相等；每個 GameTest 有自己的 B 宇宙
      * 與艙，不會撞到其他案），值是要換成的回傳值（設計稿的 AUTHORITY_UNREADABLE；T6-6 另用 AUTHORITY_CORRUPT 造 READY 期間的永久封存，因為 catalog 不健康時 exact live B 解析不到）。
      * arm 時在 hooks 與這個 test 的 {@code TestListener} 兩處登記 disarm（通過、失敗與 tickLimit 逾時都會執行；比照 {@code M5GameTestSupport.installHook}）。mixin 只呼叫
-     * {@link #armed}：一次 {@code ConcurrentHashMap.get}，不丟例外。T6-7 的原生族若要在 crash JVM arm，可沿用或搬到 {@code M7HomeProbe}。
+     * {@link #armed}：一次 {@code ConcurrentHashMap.get}，不丟例外。
+     * <p>T6-6 fix1（規格 M-5）：換成 AUTHORITY_CORRUPT／ENTRY_AUTHORITY_INVALID 只能 arm 在已清理的列（COLLAPSING 之後）：返還中的列會被 SSM 的 Q3 當成 B 端點持久失效
+     * （釋放 B 來源票、記 ERROR）。AUTHORITY_UNREADABLE 不受這條限制（Q3 不處理它）。
+     * <p>T6-6 fix1（品質 M-6）：原生 crash JVM（T6-7 的 {@code M7HomeProbe}，同一個 package）沒有 {@code TestContext}，用 {@link #armForProbe} arm、{@link #disarm} 解除——
+     * 同一張表、mixin 照樣一次 {@code get}。生命週期：表是 static，只活在這個 JVM；crash phase 以 {@code Runtime.halt} 結束時隨 JVM 消失，reopen JVM 從空表開始，不需要
+     * disarm。同一個 JVM 內要讓端點恢復時，由 arm 的那個 {@code M7HomeProbe} phase runner 自己呼叫 {@link #disarm}（沒有 hooks／listener 的保底，GameTest 不用這個入口）。
      */
     public static final class EntryAuthorityFault {
         private static final java.util.concurrent.ConcurrentHashMap<HomeSessionRecord.EntryEndpoint, HomeEndpointAuthority.EntryStatus> ARMED = new java.util.concurrent.ConcurrentHashMap<>();
@@ -1731,6 +1835,11 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 @Override public void onRetry(net.minecraft.test.GameTestState last, net.minecraft.test.GameTestState next, net.minecraft.test.TestRunContext context) { }
             });
             ARMED.put(endpoint, status);
+        }
+
+        /** 原生 JVM 用（T6-6 fix1 品質 M-6）：不需要 {@code TestContext}、不登記保底 disarm；生命週期與誰解除見類別 Javadoc。 */
+        static void armForProbe(HomeSessionRecord.EntryEndpoint endpoint, HomeEndpointAuthority.EntryStatus status) {
+            ARMED.put(java.util.Objects.requireNonNull(endpoint, "endpoint"), java.util.Objects.requireNonNull(status, "status"));
         }
 
         static void disarm(HomeSessionRecord.EntryEndpoint endpoint) { ARMED.remove(endpoint); }
