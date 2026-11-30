@@ -311,7 +311,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
      * {@code startHome} 的暫占、checked ARMING 之後由 {@link #finishProvisional} 移除暫占記號；失效記號只在 {@link #cancelProvisional} 遇到走廊 reservation 或 journal 仍有這座艙的列時
      * 留下（讀碼推論，沒有以測試見證「永久封存列與失效記號並存」不可達）。(2) live {@link HomeRuntime} 與 {@link HomeResume} 在 checked 列進入 SEALED 之後的下一個 tick
      * 由 {@link #releaseDormantHomeRuntimes}／{@link #finishResumedHomes} 移除，之後 {@code sessions.containsKey(chamber)} 為假，解除路徑成立（GameTest
-     * {@code entry_authority_invalid_seals_permanently_with_release_hint} 以 live runtime 見證）。仍保留 fail-closed：記號若因其他原因殘留，只延後到重啟才解除。
+     * {@code ready_authority_corrupt_seals_and_releases_live_runtime} 以 live runtime、{@code entry_authority_invalid_seals_permanently_with_release_hint} 以 HomeResume 見證）。
+     * 仍保留 fail-closed：記號若因其他原因殘留，只延後到重啟才解除。
      */
     @Override public boolean permanentlySealedOnly(MinecraftServer owner,UUID chamber) {
         if(owner==null || owner!=server || !owner.isOnThread() || chamber==null) return false;
