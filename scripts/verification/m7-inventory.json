@@ -255,7 +255,11 @@
       "quantumchamber:m1_empty|m7homedoorgametests.crossing_reverifies_root_and_startup_ready_never_reopens",
       "quantumchamber:m1_empty|m7homedoorgametests.passage_waits_while_catalog_unconfirmed",
       "quantumchamber:m1_empty|m7homedoorgametests.reload_during_ready_reacquires_root_ticket_and_crossing_continues",
-      "quantumchamber:m1_empty|m7homedoorgametests.ready_at_last_lease_tick_keeps_root_ticket"
+      "quantumchamber:m1_empty|m7homedoorgametests.ready_at_last_lease_tick_keeps_root_ticket",
+      "quantumchamber:m1_empty|m7homedoorgametests.entry_authority_invalid_seals_permanently_with_release_hint",
+      "quantumchamber:m1_empty|m7homedoorgametests.unreadable_retries_once_per_instance_and_opened_never_reopens",
+      "quantumchamber:m1_empty|m7homedoorgametests.long_invalid_b_backs_off_source_ticket_and_errors_once",
+      "quantumchamber:m1_empty|m7homedoorgametests.ready_authority_corrupt_seals_and_releases_live_runtime"
     ],
     "native": [
       "close-ordinary-before-close",

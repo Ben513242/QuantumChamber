@@ -1,5 +1,6 @@
 package dev.quantumchamber.gametest;
 
+import dev.quantumchamber.chamber.ChamberControllerBlockEntity;
 import dev.quantumchamber.chamber.ChamberDoorService;
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberGeometry;
@@ -29,6 +30,7 @@ import dev.quantumchamber.superposition.SessionState;
 import dev.quantumchamber.superposition.SuperpositionSessionManager;
 import dev.quantumchamber.transfer.SessionTransferService;
 import dev.quantumchamber.universe.UniverseId;
+import dev.quantumchamber.universe.UniverseRegistryState;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -55,7 +57,8 @@ import org.apache.logging.log4j.Level;
 
 /**
  * M7 T6-4（B 門攔截；T6 設計稿第 3、4 節、13 節 T6-4；plan :557–:571；spec v1.6 B）的同 JVM 驗證。M7 GameTest 第 6 段 {@code HomeDoor}（使用者 2026-11-30 選「T6-4 起新案放第 6 段」；
- * 段名與類別名是 controller 的決定）；T6-5、T6-6 的新案也放這個類別。batch 一律 {@code m7_home_door_<案>_windows}（Ubuntu 不選到）。
+ * 段名與類別名是 controller 的決定）；T6-5、T6-6 的新案也放這個類別（T6-6：永久封存、AUTHORITY_UNREADABLE、Q3，與 {@code inspectEntry} 注入的 arm 表 {@link EntryAuthorityFault}）。
+ * batch 一律 {@code m7_home_door_<案>_windows}（Ubuntu 不選到）。T6-6 起「前提」類斷言以 {@code M7_T65_PRECONDITION}、fixture 斷言以 {@code M7_T65_FIXTURE} 開頭（T6-5 品質 M-7）。
  * <ul>
  * <li>fixture 多數是 {@code M7HomePassageSupport.Dormant}（{@code M7HomeClosureGameTests.Projection} 加正式 journal 入口造出的 DORMANT，參與者真的走進 B 觸發）；
  *     {@link #home_b_door_passes_outside_owned_window} 用 T5 的 {@code HomeEntry} 正式入場，涵蓋走廊期間與返還中。</li>
@@ -86,9 +89,9 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                         return tickets(d) == 0;
                     }, d.step(() -> d.nextTick(() -> {
                         c.assertTrue(!capture.marked(Level.INFO, MARKER, "HOME_CHECK_WAIT", d.sid.toString()).isEmpty() && sealedDoor(d) && collapsing(d),
-                                "前提：HOME_CHECK_WAIT，仍擁有 B 門（sealed 量子膜）：door=" + door(d) + " row=" + d.row());
+                                "M7_T65_PRECONDITION：前提：HOME_CHECK_WAIT，仍擁有 B 門（sealed 量子膜）：door=" + door(d) + " row=" + d.row());
                         var actor = d.player();
-                        c.assertTrue(actor.getServerWorld() == d.p.b, "前提：參與者在 exact B");
+                        c.assertTrue(actor.getServerWorld() == d.p.b, "M7_T65_PRECONDITION：前提：參與者在 exact B");
                         var result = use(d.p.b, d.p.frame, actor);
                         requireParticipantClosed(c, d, result, actor, Phase.PREPARE, label, "CHECK_WAIT_PARTICIPANT_NOT_CLOSED", () -> {
                             c.assertTrue(doorIs(d, ChamberDoorService.DoorState.CLOSED), "CHECK_WAIT_CLOSE_DOOR_GOAL：門口淨空時 CLOSE_IF_CLEAR_ELSE_OPEN 是關門：door=" + door(d));
@@ -117,11 +120,11 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
             var label = "home_b_door_participant_cancels_during_prepare_and_passage";
             M7HomePassageSupport.blockRootFull(d.sid, 1, d.hooks);
             d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/prepare", 40, () -> tickets(d) > 0 && sealedDoor(d), d.step(() -> {
-                M7HomePassageSupport.requireNoReady(d, "前提：延遲 FULL 讓 PREPARE 維持");
+                M7HomePassageSupport.requireNoReady(d, "M7_T65_PRECONDITION：前提：延遲 FULL 讓 PREPARE 維持");
                 var actor = d.player();
                 // 參與者走出 B 艙、站在同一個 B world 的門外兩格（不在門口 25 格內，膜規則照樣是 sealed），在同一個 callback 內關門。
                 move(c, actor, d.p.f.players.getFirst(), d.p.b, frontOf(d.p.frame), "參與者原生移動到 B 艙外（門外兩格）");
-                c.assertTrue(actor.getServerWorld() == d.p.b && !inside(d.p.frame, actor) && sealedDoor(d), "前提：參與者在 exact B、不在艙內，門仍是 sealed：door=" + door(d));
+                c.assertTrue(actor.getServerWorld() == d.p.b && !inside(d.p.frame, actor) && sealedDoor(d), "M7_T65_PRECONDITION：前提：參與者在 exact B、不在艙內，門仍是 sealed：door=" + door(d));
                 var result = use(d.p.b, d.p.frame, actor);
                 move(c, actor, d.p.f.players.getFirst(), c.getWorld(), Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(d.p.frame, 2, 1, 3)), "參與者回到 A");
                 requireParticipantClosed(c, d, result, actor, Phase.PREPARE, label + "/prepare", "PREPARE_PARTICIPANT_OUTSIDE_NOT_CLOSED", () -> {
@@ -139,10 +142,10 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                             stand.setNoGravity(true);
                             var spot = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(second.p.frame, 3, 2, 0));
                             stand.refreshPositionAndAngles(spot.x, spot.y, spot.z, 0, 0);
-                            c.assertTrue(second.p.b.spawnEntity(stand), "fixture：門口放一個 armor stand");
+                            c.assertTrue(second.p.b.spawnEntity(stand), "M7_T65_FIXTURE：fixture：門口放一個 armor stand");
                             second.hooks.add(stand::discard);
                             var player = second.player();
-                            c.assertTrue(player.getServerWorld() == second.p.b && inside(second.p.frame, player), "前提：參與者在 B 艙內");
+                            c.assertTrue(player.getServerWorld() == second.p.b && inside(second.p.frame, player), "M7_T65_PRECONDITION：前提：參與者在 B 艙內");
                             var closed = use(second.p.b, second.p.frame, player);
                             requireParticipantClosed(c, second, closed, player, Phase.PASSAGE, label + "/passage", "PASSAGE_PARTICIPANT_NOT_CLOSED", () -> {
                                 c.assertTrue(doorIs(second, ChamberDoorService.DoorState.OPEN), "PASSAGE_CLOSE_TRAPS_DOORWAY：門口有 entity 時 CLOSE_IF_CLEAR_ELSE_OPEN 是一般開門（防夾）：door="
@@ -180,10 +183,10 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 move(c, visitor, outsider, d.p.b, frontOf(d.p.frame), "非參與者原生移動到 B 艙外（門外兩格）");
                 requireRefused(c, d.p.b, d.p.frame, outsider, true, "NON_PARTICIPANT_NOT_REFUSED：擁有期間內 B 艙外的非參與者按門要拒絕、門不變、顯示 chamber_busy");
                 move(c, visitor, outsider, d.p.b, insideB(d.p.frame), "非參與者原生移動進 B 艙內");
-                c.assertTrue(sealedDoor(d), "前提：同一個 callback 內門仍是 sealed：door=" + door(d));
+                c.assertTrue(sealedDoor(d), "M7_T65_PRECONDITION：前提：同一個 callback 內門仍是 sealed：door=" + door(d));
                 requireRefused(c, d.p.b, d.p.frame, outsider, true, "INSIDER_NON_PARTICIPANT_OPENED：B 艙內的非參與者按門也要拒絕、門不變（不提供原艙門的開門讓他離開）");
                 d.nextTick(() -> {
-                    c.assertTrue(doorIs(d, ChamberDoorService.DoorState.OPEN), "前提：B 艙內有非參與者時，膜規則把門改為一般開門：door=" + door(d));
+                    c.assertTrue(doorIs(d, ChamberDoorService.DoorState.OPEN), "M7_T65_PRECONDITION：前提：B 艙內有非參與者時，膜規則把門改為一般開門：door=" + door(d));
                     requireRefused(c, d.p.b, d.p.frame, outsider, true, "INSIDER_NON_PARTICIPANT_OPENED：門已是一般開門時艙內的非參與者按門仍拒絕、門不變");
                     c.assertTrue(collapsing(d) && d.row().home().closeIntent() instanceof None, "非參與者按門不結案：row=" + d.row());
                     d.requireAdvanced(start, "非參與者被拒的窗口");
@@ -243,14 +246,14 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                     move(c, visitor, outsider, e.a, frontOf(e.frame), "非參與者回到 A");
                     // 清理完成之前切斷 B 的供電：清理之後 PREPARE 的閘門不成立，直接進 WAITING（B 斷電等待，不經 PREPARE）。
                     ChamberProtectionService.get().authorizedMutation(() -> e.b.setBlockState(power, Blocks.AIR.getDefaultState(), 3));
-                    c.assertTrue(!e.b.isReceivingRedstonePower(e.frame.controllerPos()), "前提：B 已斷電");
+                    c.assertTrue(!e.b.isReceivingRedstonePower(e.frame.controllerPos()), "M7_T65_PRECONDITION：前提：B 已斷電");
                     M7HomeClosureGameTests.until(c, label + "/cleaned", 900, () -> M7HomePassageSupport.cleanedCollapsing(e.homeRow(), e.journal, e.pages, sid), e.step(() -> {
                         var waiting = M7HomePassageSupport.counts(sid);
                         e.hold(3, () -> {
                             if (M7HomePassageSupport.rootTickets(e.server, sid) != 0) throw new GameTestException("WAITING_TOOK_ROOT_TICKET：B 斷電等待時不取 A 準備票");
                         }, () -> {
                             M7HomePassageSupport.requireAdvanced(c, sid, waiting, "B 斷電等待");
-                            c.assertTrue(e.inB(player), "前提：參與者已返還到 B 艙內");
+                            c.assertTrue(e.inB(player), "M7_T65_PRECONDITION：前提：參與者已返還到 B 艙內");
                             requireParticipantPasses(c, e.b, e.frame, e.f.players.getFirst(), e.journal, sid, receipts(e.server),
                                     "WAITING_PARTICIPANT_INTERCEPTED：B 斷電等待時參與者按門照一般門、不結案");
                             c.assertTrue(e.homeRow() != null && e.homeRow().state() == SessionState.COLLAPSING && e.homeRow().home().closeIntent() instanceof None,
@@ -282,7 +285,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
 
     /** {@link #home_b_door_passes_outside_owned_window} 的第 5、6 步（SEALED 的待套用關門被玩家用門取消；CLOSE 收尾中照一般門）。非參與者在 B 艙內，門是一般開門。 */
     private static void sealedSubScenario(TestContext c, M7HomeCorridorGameTests.HomeEntry e, UUID sid, String label, LogCapture capture, ConnectedGameTestPlayer outsider) {
-        c.assertTrue(M7HomePassageSupport.doorIs(e.b, e.frame, ChamberDoorService.DoorState.OPEN), "前提：B 艙內有非參與者，PREPARE 的門是一般開門：door="
+        c.assertTrue(M7HomePassageSupport.doorIs(e.b, e.frame, ChamberDoorService.DoorState.OPEN), "M7_T65_PRECONDITION：前提：B 艙內有非參與者，PREPARE 的門是一般開門：door="
                 + M7HomePassageSupport.door(e.b, e.frame));
         var corner = ChamberGeometry.localToWorld(e.frame, 1, 1, 0);
         var cornerState = e.b.getBlockState(corner);
@@ -292,14 +295,14 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
         var h = row.home();
         var sealed = new HomeSessionRecord(sid, row.chamberUuid(), row.rootAnchor(), row.entryEndpoint(), row.participants(), row.spaceLeases(), SessionState.SEALED,
                 new Home(h.selection(), h.committedAtGameTime(), -1, -1, List.of(), List.of(), Optional.empty(), -1, new None(), Optional.of(Seal.AUTHORITY_UNREADABLE)));
-        c.assertTrue(e.pages.exclusiveOperation(sid, () -> e.journal.commitHomeRollForward(e.server, row, sealed)).committed(), "fixture：列 checked 進入 SEALED(AUTHORITY_UNREADABLE)");
+        c.assertTrue(e.pages.exclusiveOperation(sid, () -> e.journal.commitHomeRollForward(e.server, row, sealed)).committed(), "M7_T65_FIXTURE：fixture：列 checked 進入 SEALED(AUTHORITY_UNREADABLE)");
         e.nextTick(() -> {
             ChamberProtectionService.get().authorizedMutation(() -> e.b.setBlockState(corner, cornerState, 3));
             c.assertTrue(!capture.marked(Level.INFO, MARKER, "回程進入 SEALED", sid.toString()).isEmpty()
                     && !capture.marked(Level.WARN, MARKER, "回程的 B 門", "進入 SEALED", sid.toString()).isEmpty(),
                     "SEALED_CLOSE_NOT_PENDING（前提）：HomePassage 進入 SEALED 的關門因門板不完整而待套用（WARN 字句是回程的 B 門）：infos="
                             + capture.marked(Level.INFO, MARKER, sid.toString()).size());
-            c.assertTrue(M7HomePassageSupport.doorIs(e.b, e.frame, ChamberDoorService.DoorState.OPEN), "前提：待套用的關門還沒套上，門仍是一般開門：door="
+            c.assertTrue(M7HomePassageSupport.doorIs(e.b, e.frame, ChamberDoorService.DoorState.OPEN), "M7_T65_PRECONDITION：前提：待套用的關門還沒套上，門仍是一般開門：door="
                     + M7HomePassageSupport.door(e.b, e.frame));
             requirePasses(c, e.b, e.frame, outsider, "SEALED_DOOR_INTERCEPTED：SEALED 的 B 門照一般門（關上）");
             requirePasses(c, e.b, e.frame, outsider, "SEALED_DOOR_INTERCEPTED：SEALED 的 B 門照一般門（再打開）");
@@ -324,11 +327,11 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
         M5GameTestSupport.installFlushProbe(c, fault, e.hooks);
         var row = e.homeRow();
         var stopped = M7HomeClosureGameTests.withStop(row, RootReason.ROOT_DISABLED, e.server.getOverworld().getTime());
-        c.assertTrue(e.pages.exclusiveOperation(sid, () -> e.journal.commitHomeRollForward(e.server, row, stopped)).committed(), "fixture：原艙停止 checked latch");
+        c.assertTrue(e.pages.exclusiveOperation(sid, () -> e.journal.commitHomeRollForward(e.server, row, stopped)).committed(), "M7_T65_FIXTURE：fixture：原艙停止 checked latch");
         e.nextTick(() -> {
             var closing = e.homeRow();
             c.assertTrue(closing != null && closing.home().closeIntent() instanceof Close k && k.reason() == CloseReason.ROOT_DISABLED && fault.failures() >= 1,
-                    "前提：回程終局 owner 已凍結 CLOSE，checked 移除受控失敗、列仍在：row=" + closing + " failures=" + fault.failures());
+                    "M7_T65_PRECONDITION：前提：回程終局 owner 已凍結 CLOSE，checked 移除受控失敗、列仍在：row=" + closing + " failures=" + fault.failures());
             requireParticipantPasses(c, e.b, e.frame, e.f.players.getFirst(), e.journal, sid, receipts(e.server), "CLOSING_PARTICIPANT_INTERCEPTED：CLOSE 收尾中參與者按門照一般門");
             requirePasses(c, e.b, e.frame, outsider, "CLOSING_OUTSIDER_INTERCEPTED：CLOSE 收尾中非參與者按門照一般門");
             requireNoBusy(c, outsider, "CLOSING_OUTSIDER_BUSY：期間外不顯示 chamber_busy");
@@ -355,7 +358,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
             d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/passable", 60, () -> M7HomePassageSupport.ready(d.row(), d.journal, d.sid)
                     && doorIs(d, ChamberDoorService.DoorState.passable(d.p.frame.outwardFacing())), d.step(() -> {
                 var actor = d.player();
-                c.assertTrue(!d.pages.operationInProgress(d.sid) && inside(d.p.frame, actor), "前提：沒有進行中的操作，參與者在 B 艙內");
+                c.assertTrue(!d.pages.operationInProgress(d.sid) && inside(d.p.frame, actor), "M7_T65_PRECONDITION：前提：沒有進行中的操作，參與者在 B 艙內");
                 // 子情境（13 節 T6-4 mutation「journal 不健康仍攔截」；plan :557「journal 不健康 PASS」）：擁有期間內 journal 暫時不健康（testmod 反射設 loadError，同一個 callback
                 // 內還原）時，攔截照一般門：參與者按門照一般門切換、不結案。
                 var ready = d.row();
@@ -398,7 +401,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                         return tickets(d) == 0;
                     }, d.step(() -> d.nextTick(() -> {
                         c.assertTrue(!capture.marked(Level.INFO, MARKER, "HOME_CHECK_WAIT", d.sid.toString()).isEmpty() && sealedDoor(d),
-                                "前提：HOME_CHECK_WAIT，sealed 量子膜：door=" + door(d));
+                                "M7_T65_PRECONDITION：前提：HOME_CHECK_WAIT，sealed 量子膜：door=" + door(d));
                         var start = d.counts();
                         move(c, outsider.player(), outsider, d.p.b, insideB(d.p.frame), "非參與者原生傳進 sealed 的 B 艙內");
                         d.nextTick(() -> {
@@ -422,8 +425,9 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
      * <li>退避期內 B 斷電（退回 WAITING）再恢復供電、參與者走出再走進（重新進 PREPARE，但仍在退避期內）：門仍不被擁有（M-1：比照 M5 依時間判斷，不因 leavePrepare 清掉）。</li>
      * <li>退避期滿：恢復、READY（第二次提交成功）。隔離（收斂受控失敗而維持）：passable 交還一般開門，參與者與非參與者按門照一般門；解除隔離之後重新擁有（非參與者被拒）。</li>
      * <li>roll-forward 尚未確認（原艙停止的 roll-forward 寫出受控失敗）：參與者與非參與者按門都拒絕、門不變、沒有 chamber_busy；解除之後收斂、收尾。</li>
+     * <li>T6-6：SEALED 寫入被拒（下一趟；{@link #sealRejectedSubScenario}）：B 門一般開門、照一般門，參與者開關門不取消；待重試期間的根事件讓這筆封存放棄、記 ERROR。</li>
      * </ol>
-     * SEALED 寫入被拒的暫停由 T6-6 起才有（封存寫入屬 T6-6），本案不含。RED：{@code QUARANTINE_RESUMED_NOT_OWNED}。
+     * RED：{@code QUARANTINE_RESUMED_NOT_OWNED}。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_door_prepare_pause_releases_door_and_passes_windows", tickLimit = 1800)
     public void home_b_prepare_pause_releases_door_and_passes(TestContext c) {
@@ -439,7 +443,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
             d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/ready-refused", 60, () -> d.writes.readyAttempts == 1 && collapsing(d), d.step(() -> d.nextTick(() -> {
                 int refusedAt = d.server.getTicks();
                 c.assertTrue(!capture.marked(Level.WARN, MARKER, "提交 PASSAGE_READY", d.sid.toString()).isEmpty() && doorIs(d, ChamberDoorService.DoorState.OPEN),
-                        "前提：READY 提交被拒（WARN），READY_PAUSED 時 B 門交還一般開門：door=" + door(d));
+                        "M7_T65_PRECONDITION：前提：READY 提交被拒（WARN），READY_PAUSED 時 B 門交還一般開門：door=" + door(d));
                 var paused = d.counts();
                 move(c, outsider.player(), outsider, d.p.b, insideB(d.p.frame), "非參與者原生移動進 B 艙內");
                 requireParticipantPasses(c, d, participant, "READY_PAUSE_OWNED：READY 被拒之後的退避期內參與者按門照一般門");
@@ -449,14 +453,14 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 // M-1：退避期內 B 斷電、退回 WAITING，再恢復供電、參與者走出再走進。
                 ChamberProtectionService.get().authorizedMutation(() -> d.p.b.setBlockState(power, Blocks.AIR.getDefaultState(), 3));
                 d.nextTick(() -> {
-                    c.assertTrue(!capture.marked(Level.INFO, MARKER, "閘門不再成立", d.sid.toString()).isEmpty(), "前提：退避期內 B 斷電，退回 WAITING");
+                    c.assertTrue(!capture.marked(Level.INFO, MARKER, "閘門不再成立", d.sid.toString()).isEmpty(), "M7_T65_PRECONDITION：前提：退避期內 B 斷電，退回 WAITING");
                     ChamberProtectionService.get().authorizedMutation(() -> d.p.b.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState(), 3));
                     d.leaveB();
                     d.nextTick(() -> {
                         d.enterB();
                         d.hold(2, () -> { }, () -> {
                             c.assertTrue(capture.marked(Level.INFO, MARKER, "回程 PREPARE（閘門成立", d.sid.toString()).size() == 2 && d.server.getTicks() < refusedAt + 190,
-                                    "前提：退避期內重新進 PREPARE：prepares=" + capture.marked(Level.INFO, MARKER, "回程 PREPARE（閘門成立", d.sid.toString()).size() + " refusedAt=" + refusedAt
+                                    "M7_T65_PRECONDITION：前提：退避期內重新進 PREPARE：prepares=" + capture.marked(Level.INFO, MARKER, "回程 PREPARE（閘門成立", d.sid.toString()).size() + " refusedAt=" + refusedAt
                                             + " now=" + d.server.getTicks());
                             requirePasses(c, d.p.b, d.p.frame, outsider, "READY_PAUSE_LOST_ACROSS_WAITING：退避期內離開又回到 PREPARE 仍不擁有門，非參與者按門照一般門");
                             requireNoBusy(c, outsider, "READY_PAUSE_LOST_ACROSS_WAITING：退避期內重新進 PREPARE 不得顯示 chamber_busy");
@@ -479,13 +483,13 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
     private static void quarantineSubScenario(TestContext c, M7HomePassageSupport.Dormant d, String label, ConnectedGameTestPlayer outsider, ConnectedGameTestPlayer participant) {
         var passable = ChamberDoorService.DoorState.passable(d.p.frame.outwardFacing());
         var fault = M5GameTestSupport.installConvergeFault(c, d.sid, d.hooks);
-        c.assertTrue(d.journal.quarantine(d.sid), "fixture：隔離這個 SID（收斂受控失敗而維持）");
+        c.assertTrue(d.journal.quarantine(d.sid), "M7_T65_FIXTURE：fixture：隔離這個 SID（收斂受控失敗而維持）");
         // 隔離的同一個 callback（HomePassage 還沒推進到暫停）：攔截自己看 journal 的隔離，門已不被擁有，參與者按門照一般門（passable → 關上）。
         requireParticipantPasses(c, d, participant, "QUARANTINE_SAME_TICK_OWNED：隔離開始的同一個 tick，參與者按門照一般門、不結案");
         var start = d.counts();
         d.nextTick(() -> {
             c.assertTrue(d.journal.quarantinedSessions().contains(d.sid) && doorIs(d, ChamberDoorService.DoorState.OPEN),
-                    "前提：隔離中 passable 交還一般開門：door=" + door(d));
+                    "M7_T65_PRECONDITION：前提：隔離中 passable 交還一般開門：door=" + door(d));
             move(c, outsider.player(), outsider, d.p.b, insideB(d.p.frame), "非參與者原生移動進 B 艙內");
             requireParticipantPasses(c, d, participant, "QUARANTINE_OWNED：隔離中參與者按門照一般門");
             requirePasses(c, d.p.b, d.p.frame, outsider, "QUARANTINE_OWNED：隔離中非參與者按門照一般門");
@@ -502,7 +506,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 d.hooks.add(() -> { d.writes.failStops = false; if (d.journal.rollForwardPending(d.sid)) d.journal.flush(d.server); });
                 var pending = d.pages.exclusiveOperation(d.sid, () -> d.journal.commitHomeRollForward(d.server, row, stopped));
                 c.assertTrue(pending.status() == SessionRecoveryState.CommitResult.Status.ROLL_FORWARD_PENDING && d.journal.rollForwardPending(d.sid),
-                        "fixture：原艙停止的 roll-forward 寫出受控失敗、尚未確認：" + pending.status());
+                        "M7_T65_FIXTURE：fixture：原艙停止的 roll-forward 寫出受控失敗、尚未確認：" + pending.status());
                 requireRefused(c, d.p.b, d.p.frame, participant, false, "ROLL_FORWARD_PARTICIPANT_NOT_REFUSED：roll-forward 尚未確認時參與者按門拒絕、門不變");
                 requireRefused(c, d.p.b, d.p.frame, outsider, false, "ROLL_FORWARD_OUTSIDER_NOT_REFUSED：roll-forward 尚未確認時非參與者按門拒絕、門不變、不顯示 chamber_busy");
                 c.assertTrue(row.equals(d.row()), "roll-forward 尚未確認時 checked 列不變：row=" + d.row());
@@ -512,10 +516,52 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                         && !((SuperpositionSessionManager) ChamberSessions.gateway()).globalChamberBusy(d.server, d.p.chamber), d.step(() -> {
                     c.assertTrue(d.writes.kinds().contains("stop:ROOT_DISABLED guard=true") && d.writes.kinds().contains("remove guard=true"),
                             "roll-forward 收斂之後以原艙停止結案移除：" + d.writes.kinds());
-                    d.finish();
+                    sealRejectedSubScenario(c, d, label, outsider, participant);
                 }), d.step(() -> { throw new GameTestException("ROLL_FORWARD_NOT_CLOSED：roll-forward 收斂之後沒有結案移除：row=" + d.journal.allSessions().get(d.sid)); }));
             }), d.step(() -> { throw new GameTestException("QUARANTINE_NOT_RESUMED：解除故障之後隔離沒有收斂或 passable 沒有重新套用：door=" + door(d)); }));
         });
+    }
+
+    /**
+     * {@link #home_b_prepare_pause_releases_door_and_passes} 的第 5 步（T6-6：plan :570「SEALED 寫入被拒」，T6-4 D7 延後項、T6-4 規格 M-2 封存的一半；T6-5 規格 M-1 的放棄 log）：同一座艙的
+     * 下一趟，B 的 Controller 換成另一個 Chamber UUID（ENTRY_AUTHORITY_INVALID）。PREPARE 閘門那一個 tick 以同步呼叫推進、testmod 讓進入 SEALED 的寫入被拒：列不變、B 門一般開門；
+     * 參與者與非參與者按門都照一般門（參與者開關門不取消、不結案）、沒有 chamber_busy。待重試期間原艙停止 checked latch：回程終局 owner 以 ROOT_DISABLED 收尾，這筆封存放棄、記一則
+     * ERROR（已知限制，使用者 2026-11-30 裁示）。
+     */
+    private static void sealRejectedSubScenario(TestContext c, M7HomePassageSupport.Dormant first, String label, ConnectedGameTestPlayer outsider, ConnectedGameTestPlayer participant) {
+        var capture = capture(first.hooks);
+        first.leaveB();
+        var d = new M7HomePassageSupport.Dormant(first, 109);
+        var controller = (ChamberControllerBlockEntity) d.p.b.getBlockEntity(d.p.frame.controllerPos());
+        var chamberUuid = controller.chamberUuid();
+        controller.setChamberUuid(UUID.randomUUID());
+        d.hooks.add(() -> controller.setChamberUuid(chamberUuid));
+        d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/seal-collapsing", 20, () -> collapsing(d), d.step(() -> {
+            var row = d.row();
+            var before = d.counts();
+            rejectingWrites(d.journal, d.sid, () -> HomePassage.tick(d.server, row));
+            c.assertTrue(d.counts().advanced() == before.advanced() + 1 && row.equals(d.row()) && !capture.marked(Level.WARN, MARKER, "寫入 SEALED", "REJECTED", d.sid.toString()).isEmpty(),
+                    "M7_T65_PRECONDITION：前提：PREPARE 遇 ENTRY_AUTHORITY_INVALID、進入 SEALED 的寫入被拒（同步呼叫推進一次、列不變）：row=" + d.row());
+            c.assertTrue(doorIs(d, ChamberDoorService.DoorState.OPEN), "SEAL_PENDING_DOOR_NOT_RELEASED：SEALED 寫入被拒時 B 門交還一般開門：door=" + door(d));
+            move(c, outsider.player(), outsider, d.p.b, insideB(d.p.frame), "非參與者原生移動進 B 艙內");
+            requireParticipantPasses(c, d, participant, "SEAL_PENDING_OWNED：SEALED 寫入被拒待重試時參與者按門照一般門、不取消");
+            requirePasses(c, d.p.b, d.p.frame, outsider, "SEAL_PENDING_OWNED：SEALED 寫入被拒待重試時非參與者按門照一般門");
+            requireNoBusy(c, outsider, "SEAL_PENDING_BUSY：不擁有門時不顯示 chamber_busy");
+            c.assertTrue(collapsing(d) && d.row().home().closeIntent() instanceof None, "SEAL_PENDING_OWNED：待重試期間參與者按門不結案：row=" + d.row());
+            move(c, outsider.player(), outsider, c.getWorld(), frontOf(d.p.frame), "非參與者離開 B");
+            var pending = d.row();
+            var stopped = M7HomeClosureGameTests.withStop(pending, RootReason.ROOT_DISABLED, d.server.getOverworld().getTime());
+            c.assertTrue(d.pages.exclusiveOperation(d.sid, () -> d.journal.commitHomeRollForward(d.server, pending, stopped)).committed(), "M7_T65_FIXTURE：fixture：待重試期間原艙停止 checked latch");
+            // 回程終局 owner 收尾要 B 是 exact 合法投影：B 端點先恢復（HomePassage 交出回程時照樣放棄待重試的封存）。
+            controller.setChamberUuid(chamberUuid);
+            // 這個 tick 的 HomePassage 已由上面的同步呼叫推進過，回程終局 owner 在同一個 END tick 就收尾移除：HomePassage 下一個 tick 丟掉這個 SID 的簿記時記放棄的 ERROR。
+            M7HomeClosureGameTests.until(c, label + "/seal-abandoned", 200, () -> d.row() == null && !d.journal.allSessions().containsKey(d.sid)
+                    && !((SuperpositionSessionManager) ChamberSessions.gateway()).globalChamberBusy(d.server, d.p.chamber), d.step(() -> d.nextTick(() -> {
+                c.assertTrue(capture.matching(Level.ERROR, "SEALED(ENTRY_AUTHORITY_INVALID) 的寫入被拒之後一直沒有確認", "沒有落盤", d.sid.toString()).size() == 1,
+                        "SEAL_ABANDON_NOT_LOGGED：待重試的封存被根事件蓋過時記一則 ERROR（已知限制）：" + capture.matching(Level.ERROR, d.sid.toString()));
+                d.finish();
+            })), d.step(() -> { throw new GameTestException("SEAL_PENDING_NOT_CLOSED：待重試期間原艙停止之後沒有結案移除：row=" + d.journal.allSessions().get(d.sid)); }));
+        }), d.step(() -> { throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：B 端點持久錯配時 DORMANT 也要提交 COLLAPSING：row=" + d.row()); })));
     }
 
     /**
@@ -616,7 +662,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                         var current = t.row();
                         M7HomePassageSupport.tickAt(t.server, current, current.home().passageExpiresAtGameTime());
                         var after = t.counts();
-                        c.assertTrue(after.ticks() == before.ticks() + 1 && after.advanced() == before.advanced() + 1, "前提（R3-M1）：到期那一 tick 的同步呼叫真的推進一次：before=" + before
+                        c.assertTrue(after.ticks() == before.ticks() + 1 && after.advanced() == before.advanced() + 1, "M7_T65_PRECONDITION：前提（R3-M1）：到期那一 tick 的同步呼叫真的推進一次：before=" + before
                                 + " after=" + after);
                         c.assertTrue(M7HomePassageSupport.inWorld(second, t.b) && t.row().home().crossed().size() == 1, "CROSSED_AT_EXPIRY：世界時間已到 expires 時不得跨越："
                                 + second.getServerWorld().getRegistryKey().getValue() + " row=" + t.row());
@@ -656,9 +702,9 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
             var label = "home_arrival_requires_player_reclose_at_a";
             var a = c.getWorld();
             var door = ChamberGeometry.localToWorld(t.frame, 3, 3, 0);
-            c.assertTrue(M5GameTestSupport.doorAll(a, t.frame, false, MembraneState.NONE) && !t.f.controller().rearmRequiresPlayerClose(), "前提：A 門關著、A 沒有上鎖");
+            c.assertTrue(M5GameTestSupport.doorAll(a, t.frame, false, MembraneState.NONE) && !t.f.controller().rearmRequiresPlayerClose(), "M7_T65_PRECONDITION：前提：A 門關著、A 沒有上鎖");
             t.f.power();
-            c.assertTrue(a.isReceivingRedstonePower(t.frame.controllerPos()) && t.player(0).hasStatusEffect(ModEffects.QUANTUM_STATE), "前提：A 供電、到達者有剩餘藥效");
+            c.assertTrue(a.isReceivingRedstonePower(t.frame.controllerPos()) && t.player(0).hasStatusEffect(ModEffects.QUANTUM_STATE), "M7_T65_PRECONDITION：前提：A 供電、到達者有剩餘藥效");
             Object[] before = new Object[2];
             t.enterFromOutside(List.of(0), () -> t.awaitPassage(label, () -> {
                 // 跨越之前（READY、A 已供電一段時間，registry 的電位欄已反映）記下 A 的方塊、門、容器與 registry 紀錄。
@@ -674,7 +720,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 t.moveInside(0, a, "到達者移到 A 艙內（有藥效、A 供電、門關著）");
                 t.awaitRemoved(label, () -> {
                     var receipt = t.receipt();
-                    c.assertTrue(receipt != null && receipt.home().closeIntent() instanceof Close k && k.reason() == CloseReason.ALL_CROSSED, "前提：全員跨過之後 ALL_CROSSED 收尾：" + receipt);
+                    c.assertTrue(receipt != null && receipt.home().closeIntent() instanceof Close k && k.reason() == CloseReason.ALL_CROSSED, "M7_T65_PRECONDITION：前提：全員跨過之後 ALL_CROSSED 收尾：" + receipt);
                     c.assertTrue(rootBefore.equals(M7HomePassageSupport.chamberSnapshot(a, t.frame)), "ARRIVAL_WROTE_ROOT：A 的方塊、門與容器不變（latch 欄不計）");
                     c.assertTrue(registryBefore.equals(registryRecord(t.server, t.chamber)), "ARRIVAL_WROTE_REGISTRY：A 的 registry 紀錄不變：" + registryRecord(t.server, t.chamber));
                     t.hold(25, () -> {
@@ -724,12 +770,12 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
         var t = trips.get(index);
         var facing = t.frame.outwardFacing();
         c.assertTrue(!c.getWorld().isReceivingRedstonePower(t.frame.controllerPos()) && HomeEndpointAuthority.checkRoot(t.server, t.root, true) == HomeEndpointAuthority.RootStatus.LOW,
-                "前提（" + facing + "）：A 斷電（checkRoot 要求電位時是 LOW）");
+                "M7_T65_PRECONDITION：前提（" + facing + "）：A 斷電（checkRoot 要求電位時是 LOW）");
         t.enterFromOutside(List.of(0), () -> t.awaitPassage(label + "/" + facing, () -> t.stepAcross(0, () -> {
             var player = t.player(0);
             c.assertTrue(M7HomePassageSupport.arrivedAt(t.server, player, t.frame, M7HomePassageSupport.column(0), 1, OUT), "FACING_NOT_CROSSED（" + facing + "）：越過 B 門板中線之後在 A 的同 XYZ："
                     + player.getServerWorld().getRegistryKey().getValue() + " " + player.getPos() + " row=" + t.row());
-            c.assertTrue(HomeEndpointAuthority.checkRoot(t.server, t.root, true) == HomeEndpointAuthority.RootStatus.LOW, "前提（" + facing + "）：跨越時 A 仍斷電");
+            c.assertTrue(HomeEndpointAuthority.checkRoot(t.server, t.root, true) == HomeEndpointAuthority.RootStatus.LOW, "M7_T65_PRECONDITION：前提（" + facing + "）：跨越時 A 仍斷電");
             t.moveInside(0, t.server.getOverworld(), "到達者移到 A 艙內");
             t.awaitRemoved(label + "/" + facing, () -> {
                 var receipt = t.receipt();
@@ -763,7 +809,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
             };
             t.enterFromOutside(List.of(0, 1, 2), () -> t.awaitPassage(label, () -> {
                 ChamberProtectionService.get().authorizedMutation(() -> a.setBlockState(water, Blocks.WATER.getDefaultState(), 3));
-                c.assertTrue(a.getFluidState(water).isIn(FluidTags.WATER), "fixture：A 門外一格放水");
+                c.assertTrue(a.getFluidState(water).isIn(FluidTags.WATER), "M7_T65_FIXTURE：fixture：A 門外一格放水");
                 for (int i = 0; i < 3; i++) t.stand(i, heights[i], IN, velocities[i]);
                 t.nextTick(() -> {
                     for (int i = 0; i < 3; i++) t.stand(i, heights[i], 0.2, velocities[i]);
@@ -776,7 +822,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                             c.assertTrue(expected.equals(seen.get(player.getUuid())), "HAZARD_NOT_CROSSED（" + names.get(i) + "）：passage 的政策不看流體、碰撞與腳下，同 XYZ 同速度到 A：seen="
                                     + seen.get(player.getUuid()) + " expected=" + expected);
                         }
-                        c.assertTrue(a.containsFluid(t.player(0).getBoundingBox()), "前提：水的那位 bbox 伸進 A 門外的水");
+                        c.assertTrue(a.containsFluid(t.player(0).getBoundingBox()), "M7_T65_PRECONDITION：前提：水的那位 bbox 伸進 A 門外的水");
                         c.assertTrue(capture.matching(Level.WARN, "回程跨越的傳送", t.sid.toString()).isEmpty(), "HAZARD_TRANSFER_WARN：沒有傳送失敗的 WARN");
                         // 到達者留在 A 的門口（全員跨過之後幾個 tick 內就收尾）；green-wip3 實測：在水中／半空的到達者以原生移動搬進艙內會被拒，這裡不搬。
                         t.awaitRemoved(label, () -> {
@@ -794,6 +840,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
     /**
      * 設計稿 10.2 I-3（13 節 T6-5 mutation「Crossed 未確認仍續傳」「騎乘者也傳」）：
      * <ol>
+     * <li>T6-6（T6-5 規格 M-2）：兩位同一個 tick 越過中線，同步呼叫期間 Crossed 的寫入被拒（journal 不變）：第一位已在 A、Crossed 沒有記下，第二位這個 tick 不得傳送；兩位回到 B 艙內。</li>
      * <li>兩位同一個 tick 越過中線，第一位的 Crossed 寫出受控失敗（ROLL_FORWARD_PENDING）：第一位已在 A，第二位這個 tick 不得傳送；收斂之後 Crossed＝[第一位]。</li>
      * <li>第二位騎著 armor stand、非參與者，都越過中線：都不傳、沒有傳送失敗的 WARN。</li>
      * <li>第二位下來再越過中線 → 傳送，ALL_CROSSED（Crossed 依順序）。跨越前後投影 ledger、allocation、catalog、discovery 的 hash 與筆數不變，A 的方塊、門與容器不變。</li>
@@ -812,6 +859,38 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
             t.enterFromOutside(List.of(0, 1), () -> t.awaitPassage(label, () -> {
                 var rootBefore = M7HomePassageSupport.chamberSnapshot(a, t.frame);
                 var storesBefore = M7HomePassageSupport.stores(t.server);
+                // T6-6（T6-5 規格 M-2，m5「Crossed 未確認仍續傳」的殺手）：兩位同一個 tick 越過中線，同步呼叫期間 Crossed 的寫入被拒（journal 不變，A 準備票仍授權）：第一位已傳到 A、
+                // Crossed 沒有記下；第二位這個 tick 不得傳送。之後兩位都回到 B 艙內，照原本的步驟。
+                t.stand(0, 1, IN, Vec3d.ZERO);
+                t.stand(1, 1, IN, Vec3d.ZERO);
+                t.nextTick(() -> {
+                    t.stand(0, 1, OUT, Vec3d.ZERO);
+                    t.stand(1, 1, OUT, Vec3d.ZERO);
+                    var rejected = t.row();
+                    var before = t.counts();
+                    rejectingWrites(t.journal, t.sid, () -> HomePassage.tick(t.server, rejected));
+                    c.assertTrue(t.counts().advanced() == before.advanced() + 1 && M7HomePassageSupport.arrivedAt(t.server, first, t.frame, M7HomePassageSupport.column(0), 1, OUT)
+                                    && rejected.equals(t.row()) && rejected.equals(t.journal.allSessions().get(t.sid)),
+                            "M7_T65_PRECONDITION：前提：同步呼叫推進一次、第一位已傳到 A、Crossed 的寫入被拒（列不變）：row=" + t.row() + " " + first.getPos());
+                    c.assertTrue(M7HomePassageSupport.inWorld(second, t.b), "CROSSED_REJECTED_CONTINUED：Crossed 的寫入被拒時，同一個 tick 其他參與者不得傳送：world="
+                            + second.getServerWorld().getRegistryKey().getValue());
+                    t.moveInside(0, t.b, "第一位回到 B 艙內（Crossed 沒有記下）");
+                    t.moveInside(1, t.b, "第二位回到 B 艙內");
+                    t.nextTick(() -> twoPlayersCrossedPending(c, t, label, capture, outsider, rootBefore, storesBefore));
+                });
+            }));
+        });
+    }
+
+    /** {@link #two_players_one_crosses_one_stays_riding_and_outsiders_never_cross} 的第 1～3 步（Crossed 寫出受控失敗、騎乘、非參與者、ALL_CROSSED）。 */
+    private static void twoPlayersCrossedPending(TestContext c, Trip t, String label, LogCapture capture, ConnectedGameTestPlayer outsider, java.util.Map<String, Object> rootBefore,
+            java.util.Map<String, Object> storesBefore) {
+        var a = c.getWorld();
+        var first = t.player(0);
+        var second = t.player(1);
+        // 兩層區塊只為了保留 T6-5 原本的縮排（這一段由原方法整段移入，內容不變）。
+        {
+            {
                 t.writes.failCrossed = 1;
                 t.stand(0, 1, IN, Vec3d.ZERO);
                 t.stand(1, 1, IN, Vec3d.ZERO);
@@ -820,7 +899,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                     t.stand(1, 1, OUT, Vec3d.ZERO);
                     t.nextTick(() -> {
                         c.assertTrue(M7HomePassageSupport.arrivedAt(t.server, first, t.frame, M7HomePassageSupport.column(0), 1, OUT) && t.writes.crossedAttempts >= 1,
-                                "前提：第一位已傳到 A、Crossed 的寫出受控失敗：attempts=" + t.writes.crossedAttempts + " " + first.getPos());
+                                "M7_T65_PRECONDITION：前提：第一位已傳到 A、Crossed 的寫出受控失敗：attempts=" + t.writes.crossedAttempts + " " + first.getPos());
                         c.assertTrue(M7HomePassageSupport.inWorld(second, t.b), "CROSSED_UNCONFIRMED_CONTINUED：Crossed 尚未確認時，同一個 tick 其他參與者不得傳送：world="
                                 + second.getServerWorld().getRegistryKey().getValue());
                         t.moveInside(0, a, "第一位移到 A 艙內");
@@ -832,7 +911,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                             stand.setNoGravity(true);
                             var seat = dev.quantumchamber.chamber.ChamberSpaceCoordinates.position(t.frame, M7HomePassageSupport.column(1), 1, OUT);
                             stand.refreshPositionAndAngles(seat.x, seat.y, seat.z, 0, 0);
-                            c.assertTrue(t.b.spawnEntity(stand), "fixture：B 門口放一個 armor stand");
+                            c.assertTrue(t.b.spawnEntity(stand), "M7_T65_FIXTURE：fixture：B 門口放一個 armor stand");
                             t.hooks.add(stand::discard);
                             move(c, outsider.player(), outsider, t.b, dev.quantumchamber.chamber.ChamberSpaceCoordinates.position(t.frame, 4.5, 1, 3.5), "非參與者原生移動進 B 艙內");
                             t.stand(1, 1, IN, Vec3d.ZERO);
@@ -840,7 +919,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                             var riding = t.counts();
                             t.nextTick(() -> {
                                 t.stand(1, 1, OUT, Vec3d.ZERO);
-                                c.assertTrue(second.startRiding(stand, true) && second.hasVehicle(), "fixture：第二位騎上 armor stand");
+                                c.assertTrue(second.startRiding(stand, true) && second.hasVehicle(), "M7_T65_FIXTURE：fixture：第二位騎上 armor stand");
                                 M5GameTestSupport.standInDoorway(outsider.player(), t.frame, 4.5, 1, OUT, 0, 0, Vec3d.ZERO);
                                 t.nextTick(() -> {
                                     t.requireAdvanced(riding, "騎乘者與非參與者越過中線");
@@ -868,8 +947,8 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                         }), t.step(() -> { throw new GameTestException("CROSSED_NOT_CONVERGED：Crossed 的 roll-forward 沒有收斂：row=" + t.row() + " current=" + t.journal.allSessions().get(t.sid)); }));
                     });
                 });
-            }));
-        });
+            }
+        }
     }
 
     /**
@@ -878,9 +957,10 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
      * <ol>
      * <li>第一位往 A 的原生移動被拒一次（FAILED_ROLLED_BACK）：留在 B、Crossed 不變、WARN 一則；同一個通道再越過中線就傳送，Crossed 確認之後才存 playerdata（Crossed 寫出的當下，
      *     磁碟上的 playerdata 還不是落點）。</li>
-     * <li>第二位的移動與回滾都被拒（FAILED_RECOVERY_REQUIRED），同步呼叫期間 testmod 讓 SEALED(TRR) 的寫入被拒（journal 的已終局集合暫時含這個 SID）：列不變、管理員 ERROR 一則、
-     *     B 門交還一般開門；參與者與非參與者按門都照一般門、不結案（不擁有門）。</li>
-     * <li>退避期滿重試：checked SEALED(TRANSFER_RECOVERY_REQUIRED)、RecoveryRequired＝[第二位]、保留 Crossed 與 timing，ERROR 仍只一則；第二位再越過中線也不重送。</li>
+     * <li>第二位的移動與回滾都被拒（FAILED_RECOVERY_REQUIRED），同步呼叫期間 testmod 讓 SEALED(TRR) 的寫入被拒（journal 的已終局集合暫時含這個 SID）：列不變；T6-6 起（T6-5
+     *     規格 M-1）不記「已進入 SEALED」，改記一則「寫入被拒」的管理員 ERROR；B 門交還一般開門；參與者與非參與者按門都照一般門、不結案（不擁有門）。</li>
+     * <li>退避期滿重試：checked SEALED(TRANSFER_RECOVERY_REQUIRED)、RecoveryRequired＝[第二位]、保留 Crossed 與 timing，這時才記一則進入 SEALED 的管理員 ERROR；第二位再越過中線也不重送；
+     *     T6-6 起 SSM 釋放這一列的 B 來源票（T6-5 品質 M-8）。</li>
      * </ol>
      * SEALED(TRR) 是永久原因，列留在 journal（不歸檔、不刪除）。
      */
@@ -898,7 +978,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 var opened = t.row().home();
                 var rollback = M5GameTestSupport.installNativeMoveFault(c, first.getUuid(), World.OVERWORLD, 1, 0, t.hooks);
                 t.stepAcross(0, () -> {
-                    c.assertTrue(rollback.destinationHits() == 1, "前提：第一位往 A 的原生移動被拒一次（FAILED_ROLLED_BACK）：hits=" + rollback.hits());
+                    c.assertTrue(rollback.destinationHits() == 1, "M7_T65_PRECONDITION：前提：第一位往 A 的原生移動被拒一次（FAILED_ROLLED_BACK）：hits=" + rollback.hits());
                     c.assertTrue(M7HomePassageSupport.inWorld(first, t.b) && t.row().home().crossed().isEmpty(), "ROLLED_BACK_WROTE_CROSSED：回滾之後他留在 B、Crossed 不變：" + t.row());
                     c.assertTrue(capture.matching(Level.WARN, "回程跨越的傳送", t.sid.toString()).size() == 1, "ROLLED_BACK_WARN_MISSING：回滾記一則 WARN");
                     M5TestHooks.NATIVE_MOVE_FAULT.remove(rollback);
@@ -919,15 +999,14 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                             t.stand(1, 1, OUT, Vec3d.ZERO);
                             var row = t.row();
                             var before = t.counts();
-                            @SuppressWarnings("unchecked") var terminated = (java.util.Set<UUID>) M4CandidateTestAccess.get(t.journal, "terminated");
-                            terminated.add(t.sid);
-                            try { HomePassage.tick(t.server, row); }
-                            finally { terminated.remove(t.sid); }
+                            rejectingWrites(t.journal, t.sid, () -> HomePassage.tick(t.server, row));
                             var after = t.counts();
                             c.assertTrue(after.advanced() == before.advanced() + 1 && trr.destinationHits() == 1 && trr.otherHits() == 1,
-                                    "前提：同步呼叫推進一次，第二位的移動與回滾都被拒（FAILED_RECOVERY_REQUIRED）：hits=" + trr.hits() + " before=" + before + " after=" + after);
-                            c.assertTrue(row.equals(t.row()) && row.equals(t.journal.allSessions().get(t.sid)), "前提：SEALED(TRR) 的寫入被拒（journal 沒有改變）：" + t.row());
-                            c.assertTrue(trrErrors(capture, t) == 1, "TRR_ERROR_NOT_ONCE：進入 TRR 時一則管理員 ERROR（帶解除路徑）：" + trrErrors(capture, t));
+                                    "M7_T65_PRECONDITION：前提：同步呼叫推進一次，第二位的移動與回滾都被拒（FAILED_RECOVERY_REQUIRED）：hits=" + trr.hits() + " before=" + before + " after=" + after);
+                            c.assertTrue(row.equals(t.row()) && row.equals(t.journal.allSessions().get(t.sid)), "M7_T65_PRECONDITION：前提：SEALED(TRR) 的寫入被拒（journal 沒有改變）：" + t.row());
+                            // T6-6（T6-5 規格 M-1）：寫入之前不記「已進入 SEALED」；被拒時另記一則「寫入被拒」的管理員 ERROR。
+                            c.assertTrue(trrErrors(capture, t) == 0 && trrRejectedErrors(capture, t) == 1, "TRR_ERROR_BEFORE_WRITE：寫入被拒時不得記「已進入 SEALED」的 ERROR，"
+                                    + "另記一則「寫入被拒」的管理員 ERROR：entered=" + trrErrors(capture, t) + " rejected=" + trrRejectedErrors(capture, t));
                             c.assertTrue(M7HomePassageSupport.doorIs(t.b, t.frame, ChamberDoorService.DoorState.OPEN), "TRR_PENDING_DOOR_NOT_RELEASED：寫入被拒待重試時 B 門交還一般開門："
                                     + M7HomePassageSupport.door(t.b, t.frame));
                             move(c, outsider.player(), outsider, t.b, frontOf(t.frame), "非參與者原生移動到 B 艙外");
@@ -943,11 +1022,15 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                                         && sealed.home().crossed().equals(List.of(first.getUuid())) && sealed.home().passageOpenedAtGameTime() == opened.passageOpenedAtGameTime()
                                         && sealed.home().passageExpiresAtGameTime() == opened.passageExpiresAtGameTime() && sealed.equals(t.journal.allSessions().get(t.sid)),
                                         "TRR_NOT_SEALED：checked SEALED(TRANSFER_RECOVERY_REQUIRED)、RecoveryRequired＝[他]、保留 Crossed 與 timing：" + sealed);
-                                c.assertTrue(trrErrors(capture, t) == 1, "TRR_ERROR_NOT_ONCE：每 instance 一則：" + trrErrors(capture, t));
+                                c.assertTrue(trrErrors(capture, t) == 1 && trrRejectedErrors(capture, t) == 1, "TRR_ERROR_NOT_ONCE：寫入確認之後一則進入 SEALED 的管理員 ERROR（帶解除路徑），"
+                                        + "被拒的那則仍只一則：entered=" + trrErrors(capture, t) + " rejected=" + trrRejectedErrors(capture, t));
                                 c.assertTrue(M7HomePassageSupport.inWorld(second, t.b), "TRR_RESENT：不重送、不拉回");
                                 t.stepAcross(1, () -> {
                                     c.assertTrue(M7HomePassageSupport.inWorld(second, t.b) && trr.hits() == 2, "TRR_RESENT：SEALED(TRR) 之後不自動重送：hits=" + trr.hits() + " world="
                                             + second.getServerWorld().getRegistryKey().getValue());
+                                    // T6-6（T6-5 品質 M-8）：SEALED 之後 SSM 釋放這一列的 B 來源票（永久封存列留在 journal，B 的 Controller chunk 不再被它保持載入）。
+                                    c.assertTrue(M5GameTestSupport.tickets(t.b, "quantumchamber_source", t.sid).isEmpty(), "TRR_SOURCE_TICKET_RETAINED：SEALED(TRR) 之後 B 來源票釋放："
+                                            + M5GameTestSupport.tickets(t.b, "quantumchamber_source", t.sid));
                                     t.finish();
                                 });
                             }), t.step(() -> { throw new GameTestException("TRR_NOT_SEALED：退避期滿之後沒有 checked SEALED(TRR)：row=" + t.row()); }));
@@ -961,6 +1044,9 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
     /**
      * 設計稿 10.2（T4 :261；13 節 T6-5 mutation「READY 期間 B LOW 不呼叫 onEntryStopped」）：READY 期間 B 斷電 → HomePassage 呼叫 {@code onEntryStopped}，回程終局 owner
      * mint ENTRY_STOPPED(LOW) 收尾；同一座艙的下一趟 READY 期間 B 的一格牆被拆掉 → ENTRY_STOPPED(INVALID)。
+     * <p>T6-6 併入：(1) T6-5 規格 M-3（T6-4 規格 M-1 的 CloseIntent 那一半）：第一趟凍結 ENTRY_STOPPED 的 CLOSE（熱列的 checked 移除受控失敗）之後的第一個 callback，HomePassage 還沒
+     * 推進到交回程終局 owner，參與者與非參與者按門都照一般門、沒有 chamber_busy。(2) T6-5 規格 M-5：第三趟 READY，fixture 以 checked roll-forward 記下全員 Crossed、B 同時斷電，
+     * 同步呼叫 HomePassage：不搶先 mint ENTRY_STOPPED，交回程終局 owner 的 ALL_CROSSED（比照 M5 的結束條件順序）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_door_ready_b_low_or_invalid_calls_entry_stopped_windows", tickLimit = 1200)
     public void ready_b_low_or_invalid_calls_entry_stopped(TestContext c) {
@@ -968,38 +1054,75 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
         t.guard(() -> {
             var label = "ready_b_low_or_invalid_calls_entry_stopped";
             var power = t.frame.controllerPos().offset(t.frame.outwardFacing());
+            var outsider = outsider(c, t.hooks);
             t.hooks.add(() -> ChamberProtectionService.get().authorizedMutation(() -> t.b.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState(), 3)));
             t.enterFromOutside(List.of(0), () -> t.awaitPassage(label + "/low", () -> {
                 var low = t.counts();
+                t.writes.failRemoval = true;
+                t.hooks.add(() -> t.writes.failRemoval = false);
                 ChamberProtectionService.get().authorizedMutation(() -> t.b.setBlockState(power, Blocks.AIR.getDefaultState(), 3));
-                t.awaitRemoved(label + "/low", "ENTRY_STOPPED_LOW_NOT_MINTED", () -> {
+                M7HomeClosureGameTests.until(c, label + "/low-latched", 40, () -> t.row() != null && t.row().home().closeIntent() instanceof Close, t.step(() -> {
                     t.requireAdvanced(low, "B 斷電");
-                    requireEntryStopped(c, t, HomeSessionRecord.Signal.LOW, "ENTRY_STOPPED_LOW_NOT_MINTED");
-                    ChamberProtectionService.get().authorizedMutation(() -> t.b.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState(), 3));
-                    t.moveInside(0, c.getWorld(), "參與者回到 A 艙內");
-                    t.next(100, true);
-                    t.enterFromOutside(List.of(0), () -> t.awaitPassage(label + "/invalid", () -> {
-                        var wall = ChamberGeometry.localToWorld(t.frame, 0, 3, 3);
-                        var original = t.b.getBlockState(wall);
-                        t.hooks.add(() -> { if (!t.b.getBlockState(wall).equals(original)) ChamberProtectionService.get().authorizedMutation(() -> t.b.setBlockState(wall, original, 3)); });
-                        var invalid = t.counts();
-                        ChamberProtectionService.get().authorizedMutation(() -> t.b.setBlockState(wall, Blocks.AIR.getDefaultState(), 3));
-                        // B 結構失效時回程終局 owner 凍結 ENTRY_STOPPED(INVALID) 之後保留結案與占用（T4：B 端點不是 exact 合法投影時不收尾），所以先看凍結的 CLOSE，再放回牆收尾。
-                        M7HomeClosureGameTests.until(c, label + "/invalid-latched", 40, () -> t.row() != null && t.row().home().closeIntent() instanceof Close, t.step(() -> {
-                            t.requireAdvanced(invalid, "B 結構失效");
-                            var latched = t.row().home().closeIntent();
-                            c.assertTrue(latched instanceof Close k && k.reason() == CloseReason.ENTRY_STOPPED && k.evidence() instanceof HomeSessionRecord.EntryStopped evidence
-                                    && evidence.signal() == HomeSessionRecord.Signal.INVALID, "ENTRY_STOPPED_INVALID_NOT_MINTED：READY 期間 B 結構失效由回程終局 owner mint ENTRY_STOPPED(INVALID)：" + latched);
-                            ChamberProtectionService.get().authorizedMutation(() -> t.b.setBlockState(wall, original, 3));
-                            t.awaitRemoved(label + "/invalid", () -> {
-                                requireEntryStopped(c, t, HomeSessionRecord.Signal.INVALID, "ENTRY_STOPPED_INVALID_NOT_MINTED");
-                                t.finish();
-                            });
-                        }), t.step(() -> { throw new GameTestException("ENTRY_STOPPED_INVALID_NOT_MINTED：B 結構失效之後 40 tick 內沒有凍結 CLOSE：row=" + t.row()); }));
-                    }));
-                });
+                    // 凍結 CLOSE 的下一個 callback（HomePassage 要到這個 tick 的 END 才交回程終局 owner）：擁有期間由列的 CloseIntent 結束。
+                    requireParticipantPasses(c, t.b, t.frame, t.connection(0), t.journal, t.sid, t.receipts(), "CLOSE_SAME_TICK_OWNED：凍結 CLOSE 之後、HomePassage 交出之前，參與者按門照一般門");
+                    move(c, outsider.player(), outsider, t.b, frontOf(t.frame), "非參與者原生移動到 B 艙外");
+                    requirePasses(c, t.b, t.frame, outsider, "CLOSE_SAME_TICK_OWNED：凍結 CLOSE 之後、HomePassage 交出之前，非參與者按門照一般門");
+                    requireNoBusy(c, outsider, "CLOSE_SAME_TICK_BUSY：期間外不顯示 chamber_busy");
+                    move(c, outsider.player(), outsider, c.getWorld(), frontOf(t.frame), "非參與者回到 A");
+                    t.writes.failRemoval = false;
+                    t.awaitRemoved(label + "/low", "ENTRY_STOPPED_LOW_NOT_MINTED", () -> {
+                        requireEntryStopped(c, t, HomeSessionRecord.Signal.LOW, "ENTRY_STOPPED_LOW_NOT_MINTED");
+                        ChamberProtectionService.get().authorizedMutation(() -> t.b.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState(), 3));
+                        t.moveInside(0, c.getWorld(), "參與者回到 A 艙內");
+                        t.next(100, true);
+                        t.enterFromOutside(List.of(0), () -> t.awaitPassage(label + "/invalid", () -> {
+                            var wall = ChamberGeometry.localToWorld(t.frame, 0, 3, 3);
+                            var original = t.b.getBlockState(wall);
+                            t.hooks.add(() -> { if (!t.b.getBlockState(wall).equals(original)) ChamberProtectionService.get().authorizedMutation(() -> t.b.setBlockState(wall, original, 3)); });
+                            var invalid = t.counts();
+                            ChamberProtectionService.get().authorizedMutation(() -> t.b.setBlockState(wall, Blocks.AIR.getDefaultState(), 3));
+                            // B 結構失效時回程終局 owner 凍結 ENTRY_STOPPED(INVALID) 之後保留結案與占用（T4：B 端點不是 exact 合法投影時不收尾），所以先看凍結的 CLOSE，再放回牆收尾。
+                            M7HomeClosureGameTests.until(c, label + "/invalid-latched", 40, () -> t.row() != null && t.row().home().closeIntent() instanceof Close, t.step(() -> {
+                                t.requireAdvanced(invalid, "B 結構失效");
+                                var latched = t.row().home().closeIntent();
+                                c.assertTrue(latched instanceof Close k && k.reason() == CloseReason.ENTRY_STOPPED && k.evidence() instanceof HomeSessionRecord.EntryStopped evidence
+                                        && evidence.signal() == HomeSessionRecord.Signal.INVALID, "ENTRY_STOPPED_INVALID_NOT_MINTED：READY 期間 B 結構失效由回程終局 owner mint ENTRY_STOPPED(INVALID)：" + latched);
+                                ChamberProtectionService.get().authorizedMutation(() -> t.b.setBlockState(wall, original, 3));
+                                t.awaitRemoved(label + "/invalid", () -> {
+                                    requireEntryStopped(c, t, HomeSessionRecord.Signal.INVALID, "ENTRY_STOPPED_INVALID_NOT_MINTED");
+                                    allCrossedBeforeEntryStop(c, t, label, power);
+                                });
+                            }), t.step(() -> { throw new GameTestException("ENTRY_STOPPED_INVALID_NOT_MINTED：B 結構失效之後 40 tick 內沒有凍結 CLOSE：row=" + t.row()); }));
+                        }));
+                    });
+                }), t.step(() -> { throw new GameTestException("ENTRY_STOPPED_LOW_NOT_MINTED：B 斷電之後 40 tick 內沒有凍結 ENTRY_STOPPED：row=" + t.row()); }));
             }));
         });
+    }
+
+    /** {@link #ready_b_low_or_invalid_calls_entry_stopped} 的第三趟（T6-5 規格 M-5：全員已跨越時 B 的停止訊號不搶先 ALL_CROSSED）。 */
+    private static void allCrossedBeforeEntryStop(TestContext c, Trip t, String label, BlockPos power) {
+        t.moveInside(0, c.getWorld(), "參與者回到 A 艙內");
+        t.next(110, true);
+        t.enterFromOutside(List.of(0), () -> t.awaitPassage(label + "/all-crossed", () -> {
+            var ready = t.row();
+            var h = ready.home();
+            var crossed = new HomeSessionRecord(ready.sessionUuid(), ready.chamberUuid(), ready.rootAnchor(), ready.entryEndpoint(), ready.participants(), ready.spaceLeases(),
+                    SessionState.PASSAGE_READY, new Home(h.selection(), h.committedAtGameTime(), h.passageOpenedAtGameTime(), h.passageExpiresAtGameTime(),
+                    List.of(t.player(0).getUuid()), h.recoveryRequired(), h.stopReason(), h.stoppedAtGameTime(), h.closeIntent(), h.sealedReason()));
+            c.assertTrue(t.pages.exclusiveOperation(t.sid, () -> t.journal.commitHomeRollForward(t.server, ready, crossed)).committed(), "M7_T65_FIXTURE：fixture：全員 Crossed checked roll-forward");
+            ChamberProtectionService.get().authorizedMutation(() -> t.b.setBlockState(power, Blocks.AIR.getDefaultState(), 3));
+            var before = t.counts();
+            HomePassage.tick(t.server, crossed);
+            c.assertTrue(t.counts().advanced() == before.advanced() + 1, "M7_T65_PRECONDITION：前提（R3-M1）：同步呼叫推進一次（全員已跨、B 斷電）：before=" + before + " after=" + t.counts());
+            t.awaitRemoved(label + "/all-crossed", "ALL_CROSSED_PREEMPTED_BY_B_STOP", () -> {
+                var receipt = t.receipt();
+                c.assertTrue(receipt != null && receipt.home().closeIntent() instanceof Close k && k.reason() == CloseReason.ALL_CROSSED,
+                        "ALL_CROSSED_PREEMPTED_BY_B_STOP：全員已跨越時交回程終局 owner 的 ALL_CROSSED，B 的停止訊號不搶先（比照 M5 的結束條件順序）：" + receipt);
+                ChamberProtectionService.get().authorizedMutation(() -> t.b.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState(), 3));
+                t.finish();
+            });
+        }));
     }
 
     /**
@@ -1008,6 +1131,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
      * <li>跨越前同步注入 UNKNOWN（設 registry 的 loadError → 同步呼叫 → 還原；READY 期間票已延到 expires）：推進一次但不跨、不加時、不寫 stop、不釋票。</li>
      * <li>解除之後第一位照常跨越。READY 中 A 停用（registry 正式入口）：停止跨越（第二位越過中線也不傳），ROOT_DISABLED 收尾，已跨者留 A、Crossed 保留。</li>
      * <li>A 重新啟用、同一座艙的下一趟 READY：以 HomePassage 的測試登記入口把 SID 當成開服當下的 READY → HomePassage 持續推進但不跨。</li>
+     * <li>T6-6（T6-5 規格 M-4）：再下一趟 READY 期間 A 結構失效，跨越前的重驗通知原艙停用防線（{@link #rootStructureDuringPassage}）。</li>
      * </ol>
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_door_crossing_reverifies_root_and_startup_ready_never_reopens_windows", tickLimit = 1800)
@@ -1024,19 +1148,19 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 t.nextTick(() -> {
                     t.stand(0, 1, OUT, Vec3d.ZERO);
                     var row = t.row();
-                    c.assertTrue(M7HomePassageSupport.rootTickets(t.server, t.sid) > 0, "前提：READY 期間 A 準備票延到 expires 仍持有");
+                    c.assertTrue(M7HomePassageSupport.rootTickets(t.server, t.sid) > 0, "M7_T65_PRECONDITION：前提：READY 期間 A 準備票延到 expires 仍持有");
                     var before = t.counts();
                     var registry = ChamberRegistryState.get(t.server);
                     var original = M4CandidateTestAccess.get(registry, "loadError");
                     M4CandidateTestAccess.set(registry, "loadError", "M7_T65_ROOT_UNKNOWN：testmod 讓跨越前的 checkRoot 回 UNKNOWN");
                     try {
-                        c.assertTrue(HomeEndpointAuthority.checkRoot(t.server, t.root, false) == HomeEndpointAuthority.RootStatus.UNKNOWN, "前提：注入期間 checkRoot 是 UNKNOWN");
+                        c.assertTrue(HomeEndpointAuthority.checkRoot(t.server, t.root, false) == HomeEndpointAuthority.RootStatus.UNKNOWN, "M7_T65_PRECONDITION：前提：注入期間 checkRoot 是 UNKNOWN");
                         HomePassage.tick(t.server, row);
                     } finally {
                         M4CandidateTestAccess.set(registry, "loadError", original);
                     }
                     var after = t.counts();
-                    c.assertTrue(after.ticks() == before.ticks() + 1 && after.advanced() == before.advanced() + 1, "前提（R3-M1）：同步呼叫真的推進一次：before=" + before + " after=" + after);
+                    c.assertTrue(after.ticks() == before.ticks() + 1 && after.advanced() == before.advanced() + 1, "M7_T65_PRECONDITION：前提（R3-M1）：同步呼叫真的推進一次：before=" + before + " after=" + after);
                     c.assertTrue(M7HomePassageSupport.inWorld(first, t.b) && t.row().home().crossed().isEmpty(), "ROOT_UNKNOWN_CROSSED：跨越前原艙核對 UNKNOWN 時不得跨越（不能以快取放行）："
                             + first.getServerWorld().getRegistryKey().getValue() + " row=" + t.row());
                     c.assertTrue(t.row().home().passageExpiresAtGameTime() == opened.passageExpiresAtGameTime() && t.row().home().stopReason().isEmpty()
@@ -1044,7 +1168,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                     t.moveInside(0, t.b, "第一位回到 B 艙內");
                     t.nextTick(() -> t.stepAcross(0, () -> {
                         c.assertTrue(M7HomePassageSupport.arrivedAt(t.server, first, t.frame, M7HomePassageSupport.column(0), 1, OUT) && t.row().home().crossed().equals(List.of(first.getUuid())),
-                                "前提：UNKNOWN 解除之後第一位照常跨越：row=" + t.row());
+                                "M7_T65_PRECONDITION：前提：UNKNOWN 解除之後第一位照常跨越：row=" + t.row());
                         t.moveInside(0, a, "第一位移到 A 艙內");
                         var lifecycle = new ChamberLifecycleService(ChamberRegistryState.get(t.server).registry());
                         t.hooks.add(() -> lifecycle.setEnabled(t.chamber, true));
@@ -1067,7 +1191,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                                         t.requireAdvanced(startup, "開服集合內的 READY");
                                         c.assertTrue(M7HomePassageSupport.inWorld(first, t.b) && t.row().home().crossed().isEmpty(),
                                                 "STARTUP_READY_REOPENED：開服當下就是 READY 的通道本 instance 不推進、不跨越：" + first.getServerWorld().getRegistryKey().getValue());
-                                        t.closeOut(label + "/startup", t::finish);
+                                        t.closeOut(label + "/startup", () -> rootStructureDuringPassage(c, t, label));
                                     });
                                 }));
                             });
@@ -1076,6 +1200,36 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 });
             }));
         });
+    }
+
+    /**
+     * {@link #crossing_reverifies_root_and_startup_ready_never_reopens} 的第 4 步（T6-6：T6-5 規格 M-4，spec :244「結構失效在實際觀察時通知」）：同一座艙的下一趟 READY，A 艙體的一格牆
+     * 被拆掉（registry 不會自己發這個根事件，PASSAGE 期間唯一的觀察點是跨越前的重驗）。參與者越過中線：跨越前的 {@code checkRoot} 是 INVALID_STRUCTURE，HomePassage 通知原艙停用防線，
+     * 他不傳，回程終局 owner 以 ROOT_INVALID_STRUCTURE 收尾。
+     */
+    private static void rootStructureDuringPassage(TestContext c, Trip t, String label) {
+        var a = c.getWorld();
+        t.moveInside(0, a, "第一位回到 A 艙內");
+        t.moveInside(1, a, "第二位回到 A 艙內");
+        t.next(111, true);
+        t.enterFromOutside(List.of(0), () -> t.awaitPassage(label + "/root-structure", () -> {
+            var wall = ChamberGeometry.localToWorld(t.frame, 0, 3, 3);
+            var original = a.getBlockState(wall);
+            ChamberProtectionService.get().authorizedMutation(() -> a.setBlockState(wall, Blocks.AIR.getDefaultState(), 3));
+            t.hooks.add(() -> { if (!a.getBlockState(wall).equals(original)) ChamberProtectionService.get().authorizedMutation(() -> a.setBlockState(wall, original, 3)); });
+            c.assertTrue(HomeEndpointAuthority.checkRoot(t.server, t.root, false) == HomeEndpointAuthority.RootStatus.INVALID_STRUCTURE, "M7_T65_PRECONDITION：前提：A 艙體結構失效");
+            var first = t.player(0);
+            t.stepAcross(0, () -> {
+                c.assertTrue(M7HomePassageSupport.inWorld(first, t.b), "ROOT_STRUCTURE_CROSSED：A 結構失效時這一位不傳：" + first.getServerWorld().getRegistryKey().getValue());
+                t.awaitRemoved(label + "/root-structure", "PASSAGE_ROOT_STRUCTURE_NOT_NOTIFIED", () -> {
+                    var receipt = t.receipt();
+                    c.assertTrue(receipt != null && receipt.home().closeIntent() instanceof Close k && k.reason() == CloseReason.ROOT_INVALID_STRUCTURE && receipt.home().crossed().isEmpty(),
+                            "PASSAGE_ROOT_STRUCTURE_NOT_NOTIFIED：PASSAGE 期間跨越前觀察到 A 結構失效要通知原艙停用防線（ROOT_INVALID_STRUCTURE 收尾）：" + receipt);
+                    ChamberProtectionService.get().authorizedMutation(() -> a.setBlockState(wall, original, 3));
+                    t.finish();
+                });
+            });
+        }));
     }
 
     /**
@@ -1104,7 +1258,9 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                     var row = t.row();
                     c.assertTrue(M7HomePassageSupport.ready(row, t.journal, t.sid) && row.home().passageExpiresAtGameTime() == opened.passageExpiresAtGameTime() && row.home().stopReason().isEmpty(),
                             "CATALOG_UNCONFIRMED_NOT_WAITING：catalog 未確認時不封存、不停止、不加時：" + row);
-                    c.assertTrue(capture.marked(Level.WARN, MARKER, "B 權威不是 VALID", t.sid.toString()).isEmpty(), "CATALOG_UNCONFIRMED_TREATED_AS_PERSISTENT：未確認的寫入是技術等待");
+                    // T6-6：持久錯配由封存處置（取代 T6-5 的「B 權威不是 VALID」WARN），所以改看沒有任何封存的寫入嘗試。
+                    c.assertTrue(capture.marked(Level.WARN, MARKER, "寫入 SEALED", t.sid.toString()).isEmpty() && capture.marked(Level.INFO, MARKER, "回程進入 SEALED", t.sid.toString()).isEmpty(),
+                            "CATALOG_UNCONFIRMED_TREATED_AS_PERSISTENT：未確認的寫入是技術等待，不封存");
                     M7HomeClosureGameTests.until(c, label + "/converged", 450, () -> authorities.catalogRecord(t.entry.universeId()).status() != CollapseAuthorities.Lookup.Status.WAIT,
                             t.step(() -> {
                                 c.assertTrue(M7HomePassageSupport.ready(t.row(), t.journal, t.sid), "收斂期間仍是 READY：" + t.row());
@@ -1135,9 +1291,9 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
             var first = t.player(0);
             t.enterFromOutside(List.of(0), () -> t.awaitPassage(label, () -> {
                 var opened = t.row().home();
-                c.assertTrue(M7HomePassageSupport.rootTickets(t.server, t.sid) > 0, "前提：READY 期間持有 A 準備票");
+                c.assertTrue(M7HomePassageSupport.rootTickets(t.server, t.sid) > 0, "M7_T65_PRECONDITION：前提：READY 期間持有 A 準備票");
                 M7HomePassageSupport.reload(t.server);
-                c.assertTrue(M7HomePassageSupport.rootTickets(t.server, t.sid) == 0, "前提：/reload 關掉 A 準備票");
+                c.assertTrue(M7HomePassageSupport.rootTickets(t.server, t.sid) == 0, "M7_T65_PRECONDITION：前提：/reload 關掉 A 準備票");
                 int reloadAt = t.server.getTicks();
                 M7HomeClosureGameTests.until(c, label + "/reacquired", 10, () -> M7HomePassageSupport.rootTickets(t.server, t.sid) > 0, t.step(() -> {
                     c.assertTrue(t.server.getTicks() - reloadAt <= 3, "READY_RELOAD_NOT_REACQUIRED：/reload 之後下一個 tick 就重取：reload=" + reloadAt + " now=" + t.server.getTicks());
@@ -1178,7 +1334,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 M7HomeClosureGameTests.until(c, label + "/last-tick", 230, () -> t.server.getTicks() >= acquiredAt + 199, t.step(() -> {
                     c.assertTrue(t.server.getTicks() == acquiredAt + 199 && M7HomePassageSupport.rootTickets(t.server, t.sid) > 0
                             && M7HomePassageSupport.collapsing(t.row(), t.journal, t.sid) && M7HomeProbe.rootFullBlockedLeases(t.sid) == 1,
-                            "前提：A 準備票租期的最後一 tick、票仍在、被延遲 FULL 擋住：now=" + t.server.getTicks() + " acquired=" + acquiredAt + " row=" + t.row());
+                            "M7_T65_PRECONDITION：前提：A 準備票租期的最後一 tick、票仍在、被延遲 FULL 擋住：now=" + t.server.getTicks() + " acquired=" + acquiredAt + " row=" + t.row());
                     long unblockedAt = t.server.getOverworld().getTime();
                     M7HomeProbe.unblockRootFull(t.sid);
                     t.nextTick(() -> {
@@ -1192,10 +1348,10 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                                         + t.server.getTicks() + " acquired=" + acquiredAt);
                         }, () -> {
                             var passable = ChamberDoorService.DoorState.passable(t.frame.outwardFacing());
-                            c.assertTrue(M7HomePassageSupport.doorIs(t.b, t.frame, passable) && t.server.getTicks() > acquiredAt + 205, "前提：passable 量子膜、已過原租期");
+                            c.assertTrue(M7HomePassageSupport.doorIs(t.b, t.frame, passable) && t.server.getTicks() > acquiredAt + 205, "M7_T65_PRECONDITION：前提：passable 量子膜、已過原租期");
                             var ready = t.row();
                             var stopped = M7HomeClosureGameTests.withStop(ready, RootReason.ROOT_DISABLED, t.server.getOverworld().getTime());
-                            c.assertTrue(t.pages.exclusiveOperation(t.sid, () -> t.journal.commitHomeRollForward(t.server, ready, stopped)).committed(), "fixture：READY 列 checked latch 原艙停止");
+                            c.assertTrue(t.pages.exclusiveOperation(t.sid, () -> t.journal.commitHomeRollForward(t.server, ready, stopped)).committed(), "M7_T65_FIXTURE：fixture：READY 列 checked latch 原艙停止");
                             requireParticipantPasses(c, t.b, t.frame, t.connection(0), t.journal, t.sid, t.receipts(), "STOP_SAME_TICK_OWNED：latch 的同一個 callback，參與者按門照一般門、不結案");
                             move(c, outsider.player(), outsider, t.b, frontOf(t.frame), "非參與者原生移動到 B 艙外");
                             requirePasses(c, t.b, t.frame, outsider, "STOP_SAME_TICK_OWNED：latch 的同一個 callback，非參與者按門照一般門");
@@ -1203,7 +1359,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                             move(c, outsider.player(), outsider, c.getWorld(), frontOf(t.frame), "非參與者回到 A");
                             t.awaitRemoved(label, () -> {
                                 var receipt = t.receipt();
-                                c.assertTrue(receipt != null && receipt.home().closeIntent() instanceof Close k && k.reason() == CloseReason.ROOT_DISABLED, "前提：ROOT_DISABLED 收尾：" + receipt);
+                                c.assertTrue(receipt != null && receipt.home().closeIntent() instanceof Close k && k.reason() == CloseReason.ROOT_DISABLED, "M7_T65_PRECONDITION：前提：ROOT_DISABLED 收尾：" + receipt);
                                 t.finish();
                             });
                         });
@@ -1211,6 +1367,408 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 }), t.step(() -> { throw new GameTestException("LEASE_BOUNDARY_WAIT：等不到租期最後一 tick：row=" + t.row()); }));
             }), t.step(() -> { throw new GameTestException("PREPARE_TICKET_NOT_ACQUIRED：DORMANT 續行之後 PREPARE 沒有取 A 準備票：row=" + t.row()); })));
         });
+    }
+
+    // ---------------------------------------------------------------- T6-6：永久封存、AUTHORITY_UNREADABLE 與 Q3（設計稿 7.1–7.5、2.3 SEALED 列、2.5、13 節 T6-6）
+
+    /** {@code HomePassage} 的 AUTHORITY_UNREADABLE 重試：寫入沒有完成或 B 權威不是 VALID 時的 WARN 片段、提交成功的 INFO 片段。 */
+    private static final String UNREADABLE_RETRY = "SEALED(AUTHORITY_UNREADABLE) 的重試", UNREADABLE_RETRIED = "SEALED(AUTHORITY_UNREADABLE) 重試（本 server instance 唯一一次）";
+
+    /**
+     * T6-6 RED（設計稿 7.1、7.3、10.2；spec §9.2 :263；plan :563、v1.6 D；併入 T6-3 規格 M-3「DORMANT 遇持久錯配的端到端」與 T6-4 規格 M-3「封存寫入的同一步進入 SEALED」）：
+     * <ol>
+     * <li>B 的 Controller 換成另一個 Chamber UUID：B 的物理訊號仍 OK，{@code inspectEntry} 是 ENTRY_AUTHORITY_INVALID。參與者由 B 艙外走進 B → DORMANT 照樣提交 COLLAPSING。</li>
+     * <li>PREPARE 閘門那一個 tick 以同步呼叫推進，testmod 讓進入 SEALED 的寫入被拒（journal 的已終局集合暫時含這個 SID）：列維持 COLLAPSING，B 門交還一般開門、沒有 A 準備票。</li>
+     * <li>退避期滿只重試這筆：checked SEALED(ENTRY_AUTHORITY_INVALID)（沒開過通道）。封存寫入的同一步 B 門已關、A 準備票已釋放；參與者這時照一般方式打開的門之後不被關回去。
+     *     一則管理員 ERROR，帶解除路徑與「封存紀錄保留在 journal，不歸檔、不刪除」。之後 owner 與 B 來源票釋放，v1.6 D 的解除前提成立（{@code permanentlySealedOnly}）。</li>
+     * <li>B 端點恢復、以測試登記入口把這個 SID 當成新 instance 的開服集合：永久封存不重試（沒有 SEALED→COLLAPSING 的嘗試），開服時的提醒恰一則。</li>
+     * </ol>
+     * 永久封存列留在 journal（不歸檔、不刪除）。live runtime 的釋放見 {@link #ready_authority_corrupt_seals_and_releases_live_runtime}；寫入被拒期間的擁有與根事件見
+     * {@link #home_b_prepare_pause_releases_door_and_passes} 第 5 步。RED（封存屬 T6-6）：{@code PERMANENT_SEAL_NOT_ATTEMPTED}。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_door_entry_authority_invalid_seals_permanently_with_release_hint_windows", tickLimit = 1200)
+    public void entry_authority_invalid_seals_permanently_with_release_hint(TestContext c) {
+        var d = new M7HomePassageSupport.Dormant(c, 106);
+        d.guard(() -> {
+            var label = "entry_authority_invalid_seals_permanently_with_release_hint";
+            var capture = capture(d.hooks);
+            var participant = d.p.f.players.getFirst();
+            var controller = (ChamberControllerBlockEntity) d.p.b.getBlockEntity(d.p.frame.controllerPos());
+            var chamberUuid = controller.chamberUuid();
+            controller.setChamberUuid(UUID.randomUUID());
+            d.hooks.add(() -> controller.setChamberUuid(chamberUuid));
+            c.assertTrue(HomeEndpointAuthority.inspectEntry(d.server, d.p.entry) == HomeEndpointAuthority.EntryStatus.ENTRY_AUTHORITY_INVALID,
+                    "M7_T65_PRECONDITION：前提：B 的 Controller 換成另一個 Chamber UUID 之後 B 端點是 ENTRY_AUTHORITY_INVALID");
+            d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/collapsing", 20, () -> collapsing(d), d.step(() -> {
+                // DORMANT 遇持久錯配照樣提交 COLLAPSING（T6-3 Step 0）；這個回呼在 PREPARE 閘門那一個 END tick 之前。
+                var row = d.row();
+                var before = d.counts();
+                rejectingWrites(d.journal, d.sid, () -> HomePassage.tick(d.server, row));
+                c.assertTrue(d.counts().advanced() == before.advanced() + 1, "M7_T65_PRECONDITION：前提（R3-M1）：同步呼叫推進一次：before=" + before + " after=" + d.counts());
+                c.assertTrue(!capture.marked(Level.WARN, MARKER, "寫入 SEALED", "REJECTED", d.sid.toString()).isEmpty(),
+                        "PERMANENT_SEAL_NOT_ATTEMPTED：PREPARE 遇 ENTRY_AUTHORITY_INVALID 要寫入 SEALED（這次被拒）：row=" + d.row() + " door=" + door(d));
+                c.assertTrue(row.equals(d.row()) && row.equals(d.journal.allSessions().get(d.sid)), "SEAL_REJECTED_ROW_CHANGED：寫入被拒時列不變：" + d.row());
+                c.assertTrue(doorIs(d, ChamberDoorService.DoorState.OPEN) && tickets(d) == 0,
+                        "SEAL_PENDING_DOOR_NOT_RELEASED：寫入被拒待重試時 B 門交還一般開門、沒有 A 準備票：door=" + door(d) + " refs=" + tickets(d));
+                int rejectedAt = d.server.getTicks();
+                var pending = d.counts();
+                M7HomeClosureGameTests.until(c, label + "/sealed", 260, () -> {
+                    var now = d.row();
+                    if (now != null && now.state() == SessionState.COLLAPSING && sealedDoor(d))
+                        throw new GameTestException("SEAL_PENDING_RESUMED：待重試期間只重試這筆寫入（不再套量子膜）：door=" + door(d));
+                    return now == null || now.state() != SessionState.COLLAPSING;
+                }, d.step(() -> {
+                    var sealed = d.row();
+                    d.requireAdvanced(pending, "進入 SEALED 的寫入的退避期");
+                    c.assertTrue(sealed != null && sealed.state() == SessionState.SEALED && sealed.home().sealedReason().orElse(null) == Seal.ENTRY_AUTHORITY_INVALID
+                                    && sealed.home().passageOpenedAtGameTime() == -1 && sealed.equals(d.journal.allSessions().get(d.sid)) && d.server.getTicks() - rejectedAt >= 199,
+                            "PERMANENT_SEAL_NOT_RETRIED：退避期滿只重試這筆，checked SEALED(ENTRY_AUTHORITY_INVALID)：" + sealed + " rejectedAt=" + rejectedAt + " now=" + d.server.getTicks());
+                    c.assertTrue(doorIs(d, ChamberDoorService.DoorState.CLOSED) && tickets(d) == 0,
+                            "SEALED_DOOR_NOT_SAME_STEP：封存寫入的同一步 B 門改為關門、A 準備票釋放：door=" + door(d) + " refs=" + tickets(d));
+                    requireParticipantPasses(c, d, participant, "SEALED_DOOR_INTERCEPTED：SEALED 的 B 門照一般門（參與者打開）");
+                    c.assertTrue(doorIs(d, ChamberDoorService.DoorState.OPEN), "M7_T65_PRECONDITION：前提：參與者打開了 B 門：door=" + door(d));
+                    c.assertTrue(errors(capture, d.sid, "回程進入 SEALED(ENTRY_AUTHORITY_INVALID)") == 1 && errors(capture, d.sid, "回程進入 SEALED(ENTRY_AUTHORITY_INVALID)", "需要管理員處理",
+                                    "解除佔地", "封存紀錄保留在 journal，不歸檔、不刪除") == 1,
+                            "PERMANENT_SEAL_ERROR_NOT_ONCE：進入永久封存時一則管理員 ERROR，帶解除路徑與「封存紀錄保留」：" + capture.matching(Level.ERROR, d.sid.toString()));
+                    var held = d.counts();
+                    d.hold(3, () -> {
+                        if (!doorIs(d, ChamberDoorService.DoorState.OPEN)) throw new GameTestException("SEALED_DOOR_CLOSED_BACK：封存之後玩家打開的門不得被關回去：door=" + door(d));
+                    }, () -> {
+                        d.requireAdvanced(held, "SEALED 之後");
+                        var gate = (SuperpositionSessionManager) ChamberSessions.gateway();
+                        c.assertTrue(M7HomeCorridorGameTests.ownerType(d.p.chamber) == null && M5GameTestSupport.tickets(d.p.b, "quantumchamber_source", d.sid).isEmpty()
+                                        && gate.permanentlySealedOnly(d.server, d.p.chamber),
+                                "SEALED_OWNER_NOT_RELEASED：進入 SEALED 之後 owner 與 B 來源票釋放，v1.6 D 的解除前提成立：owner=" + M7HomeCorridorGameTests.ownerType(d.p.chamber)
+                                        + " sourceTickets=" + M5GameTestSupport.tickets(d.p.b, "quantumchamber_source", d.sid));
+                        controller.setChamberUuid(chamberUuid);
+                        c.assertTrue(HomeEndpointAuthority.inspectEntry(d.server, d.p.entry) == HomeEndpointAuthority.EntryStatus.VALID, "M7_T65_PRECONDITION：前提：B 端點恢復 VALID");
+                        M7HomePassageSupport.restartAsNewInstance(d.server, d.sid);
+                        var restarted = d.counts();
+                        d.hold(5, () -> {
+                            var now = d.row();
+                            if (now == null || now.state() != SessionState.SEALED || now.home().sealedReason().orElse(null) != Seal.ENTRY_AUTHORITY_INVALID)
+                                throw new GameTestException("PERMANENT_SEAL_RETRIED：永久封存不重試：row=" + now);
+                        }, () -> {
+                            d.requireAdvanced(restarted, "新 instance 的開服集合內");
+                            c.assertTrue(capture.marked(Level.WARN, MARKER, UNREADABLE_RETRY, d.sid.toString()).isEmpty()
+                                            && capture.marked(Level.INFO, MARKER, UNREADABLE_RETRIED, d.sid.toString()).isEmpty()
+                                            && capture.marked(Level.WARN, MARKER, "推進丟出例外", d.sid.toString()).isEmpty(),
+                                    "PERMANENT_SEAL_RETRIED：永久封存沒有 SEALED→COLLAPSING 的嘗試：" + capture.marked(Level.WARN, MARKER, d.sid.toString()).size());
+                            c.assertTrue(errors(capture, d.sid, "開服時的提醒", "SEALED(ENTRY_AUTHORITY_INVALID)", "解除佔地") == 1
+                                            && errors(capture, d.sid, "回程進入 SEALED(ENTRY_AUTHORITY_INVALID)") == 1,
+                                    "PERMANENT_SEAL_REMINDER_NOT_ONCE：新 instance 的開服集合內，永久封存每 instance 一則開服時的提醒：" + capture.matching(Level.ERROR, d.sid.toString()));
+                            c.assertTrue(doorIs(d, ChamberDoorService.DoorState.OPEN), "SEALED_DOOR_CLOSED_BACK：開服之後沒有量子膜的 B 門不改：door=" + door(d));
+                            d.finish();
+                        });
+                    });
+                }), d.step(() -> { throw new GameTestException("PERMANENT_SEAL_NOT_RETRIED：退避期滿之後沒有 checked SEALED：row=" + d.row() + " door=" + door(d)); }));
+            }), d.step(() -> { throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：B 端點持久錯配時 DORMANT 也要提交 COLLAPSING（由 PREPARE 封存）：row=" + d.row()); })));
+        });
+    }
+
+    /**
+     * T6-6 RED（設計稿 7.2、7.5、2.3 AU_RETRY；spec §9.2 :264、:269；plan :357）：兩位參與者、同一座艙兩趟。
+     * <ol>
+     * <li>第一趟 READY、第一位跨越之後，testmod 讓這個 B 端點的 {@code inspectEntry} 回 AUTHORITY_UNREADABLE（7.5 的注入）：HomePassage 收斂之後仍讀不到 → checked
+     *     SEALED(AUTHORITY_UNREADABLE)（保留 opened／expires 與 Crossed）、B 門同一步關上、一則可重試的 WARN、沒有管理員 ERROR。解除注入、把 SID 當成新 instance 的開服集合
+     *     （HomePassage 的測試登記入口與回程終局 owner 的開服集合）：曾開膜的不重開（沒有 SEALED→COLLAPSING 的嘗試），回程終局 owner 核對 B 恢復之後以 RESTART_CLOSED 收尾，收據保留原
+     *     timing 與 Crossed。</li>
+     * <li>第二趟 DORMANT → PREPARE，注入 AU → SEALED(AUTHORITY_UNREADABLE)（沒開過通道）。新 instance 的開服集合內第一次觀察到參與者在 B 艙內、B 權威 VALID → checked SEALED→COLLAPSING
+     *     一次（只清 SealedReason；寫入在 guard 內）。再注入 AU → 又進 SEALED(AU)；解除注入、參與者走出再走進 B：同一個 instance 不再重試。最後原艙停止 latch，ROOT_DISABLED 收尾。</li>
+     * </ol>
+     * RED（封存屬 T6-6）：{@code UNREADABLE_NOT_SEALED}。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_door_unreadable_retries_once_per_instance_and_opened_never_reopens_windows", tickLimit = 1200)
+    public void unreadable_retries_once_per_instance_and_opened_never_reopens(TestContext c) {
+        var t = new Trip(c, 2, Direction.NORTH, BlockPos.ORIGIN, 107, true);
+        t.guard(() -> {
+            var label = "unreadable_retries_once_per_instance_and_opened_never_reopens";
+            var capture = capture(t.hooks);
+            var a = c.getWorld();
+            var first = t.player(0);
+            t.enterFromOutside(List.of(0, 1), () -> t.awaitPassage(label, () -> t.stepAcross(0, () -> {
+                c.assertTrue(M7HomePassageSupport.arrivedAt(t.server, first, t.frame, M7HomePassageSupport.column(0), 1, OUT) && t.row().home().crossed().equals(List.of(first.getUuid())),
+                        "M7_T65_PRECONDITION：前提：第一位跨越：row=" + t.row());
+                t.moveInside(0, a, "第一位移到 A 艙內");
+                var opened = t.row().home();
+                EntryAuthorityFault.arm(c, t.entry, HomeEndpointAuthority.EntryStatus.AUTHORITY_UNREADABLE, t.hooks);
+                M7HomeClosureGameTests.until(c, label + "/opened-sealed", 10, () -> t.row() != null && t.row().state() == SessionState.SEALED, t.step(() -> {
+                    var sealed = t.row();
+                    c.assertTrue(sealed.home().sealedReason().orElse(null) == Seal.AUTHORITY_UNREADABLE && sealed.home().passageOpenedAtGameTime() == opened.passageOpenedAtGameTime()
+                                    && sealed.home().passageExpiresAtGameTime() == opened.passageExpiresAtGameTime() && sealed.home().crossed().equals(List.of(first.getUuid()))
+                                    && sealed.home().recoveryRequired().isEmpty() && sealed.equals(t.journal.allSessions().get(t.sid)),
+                            "UNREADABLE_NOT_SEALED：READY 期間 B 端點讀不到（不是未確認的寫入）時 checked SEALED(AUTHORITY_UNREADABLE)，保留 timing 與 Crossed：" + sealed);
+                    c.assertTrue(M7HomePassageSupport.doorIs(t.b, t.frame, ChamberDoorService.DoorState.CLOSED) && M7HomePassageSupport.rootTickets(t.server, t.sid) == 0,
+                            "SEALED_DOOR_NOT_SAME_STEP：封存寫入的同一步 B 門改為關門、A 準備票釋放：door=" + M7HomePassageSupport.door(t.b, t.frame));
+                    c.assertTrue(capture.marked(Level.WARN, MARKER, "回程進入 SEALED(AUTHORITY_UNREADABLE)", "可重試", t.sid.toString()).size() == 1
+                                    && capture.matching(Level.ERROR, t.sid.toString()).isEmpty(),
+                            "UNREADABLE_LOG：進入 SEALED(AUTHORITY_UNREADABLE) 記一則可重試的 WARN、沒有管理員 ERROR：" + capture.matching(Level.ERROR, t.sid.toString()));
+                    EntryAuthorityFault.disarm(t.entry);
+                    M7HomePassageSupport.restartAsNewInstance(t.server, t.sid);
+                    var instance = M7HomeEntryTicketGameTests.Startup.add(t.server, t.sid, t.hooks);
+                    var restarted = t.counts();
+                    t.awaitRemoved(label + "/restart-closed", "OPENED_UNREADABLE_NOT_RESTART_CLOSED", () -> {
+                        t.requireAdvanced(restarted, "新 instance 的開服集合內（曾開膜）");
+                        var receipt = t.receipt();
+                        c.assertTrue(receipt != null && receipt.home().closeIntent() instanceof Close k && k.reason() == CloseReason.RESTART_CLOSED
+                                        && k.evidence() instanceof HomeSessionRecord.RestartClosed evidence && evidence.startupInstanceUuid().equals(instance)
+                                        && receipt.home().passageOpenedAtGameTime() == opened.passageOpenedAtGameTime() && receipt.home().passageExpiresAtGameTime() == opened.passageExpiresAtGameTime()
+                                        && receipt.home().crossed().equals(List.of(first.getUuid())),
+                                "OPENED_UNREADABLE_NOT_RESTART_CLOSED：曾開膜的 AUTHORITY_UNREADABLE 以 RESTART_CLOSED 收尾、保留原 timing 與 Crossed：" + receipt);
+                        c.assertTrue(capture.marked(Level.WARN, MARKER, UNREADABLE_RETRY, t.sid.toString()).isEmpty()
+                                        && capture.marked(Level.INFO, MARKER, UNREADABLE_RETRIED, t.sid.toString()).isEmpty()
+                                        && capture.marked(Level.WARN, MARKER, "推進丟出例外", t.sid.toString()).isEmpty(),
+                                "OPENED_UNREADABLE_REOPENED：曾開膜的不重開（沒有 SEALED→COLLAPSING 的嘗試）：" + capture.marked(Level.WARN, MARKER, t.sid.toString()));
+                        t.moveInside(1, a, "第二位回到 A 艙內");
+                        unreadableSecondTrip(c, t, label, capture);
+                    });
+                }), t.step(() -> { throw new GameTestException("UNREADABLE_NOT_SEALED：READY 期間 B 端點讀不到時沒有進 SEALED(AUTHORITY_UNREADABLE)：row=" + t.row()); }));
+            })));
+        });
+    }
+
+    /** {@link #unreadable_retries_once_per_instance_and_opened_never_reopens} 的第二趟（沒開過通道的 AUTHORITY_UNREADABLE 每 instance 只重試一次）。 */
+    private static void unreadableSecondTrip(TestContext c, Trip t, String label, LogCapture capture) {
+        t.next(108, true);
+        t.enterFromOutside(List.of(0), () -> M7HomeClosureGameTests.until(c, label + "/collapsing", 20, () -> M7HomePassageSupport.collapsing(t.row(), t.journal, t.sid), t.step(() -> {
+            // 這個回呼在 PREPARE 閘門那一個 END tick 之前。
+            EntryAuthorityFault.arm(c, t.entry, HomeEndpointAuthority.EntryStatus.AUTHORITY_UNREADABLE, t.hooks);
+            M7HomeClosureGameTests.until(c, label + "/prepare-sealed", 10, () -> t.row() != null && t.row().state() == SessionState.SEALED, t.step(() -> {
+                var sealed = t.row();
+                c.assertTrue(sealed.home().sealedReason().orElse(null) == Seal.AUTHORITY_UNREADABLE && sealed.home().passageOpenedAtGameTime() == -1
+                                && M7HomePassageSupport.doorIs(t.b, t.frame, ChamberDoorService.DoorState.CLOSED),
+                        "UNREADABLE_NOT_SEALED：PREPARE 期間 B 端點讀不到時 checked SEALED(AUTHORITY_UNREADABLE)（沒開過通道）、B 門關上：" + sealed + " door=" + M7HomePassageSupport.door(t.b, t.frame));
+                EntryAuthorityFault.disarm(t.entry);
+                M7HomePassageSupport.restartAsNewInstance(t.server, t.sid);
+                var restarted = t.counts();
+                M7HomeClosureGameTests.until(c, label + "/retried", 10, () -> M7HomePassageSupport.collapsing(t.row(), t.journal, t.sid), t.step(() -> {
+                    t.requireAdvanced(restarted, "新 instance 的開服集合內（沒開過通道）");
+                    var retried = t.row();
+                    long collapsingWrites = t.writes.kinds().stream().filter("state:COLLAPSING guard=true"::equals).count();
+                    c.assertTrue(retried.home().sealedReason().isEmpty() && retried.home().passageOpenedAtGameTime() == -1
+                                    && retried.home().committedAtGameTime() == sealed.home().committedAtGameTime() && collapsingWrites == 2
+                                    && t.writes.kinds().stream().allMatch(write -> write.endsWith(" guard=true"))
+                                    && capture.marked(Level.INFO, MARKER, UNREADABLE_RETRIED, t.sid.toString()).size() == 1,
+                            "UNREADABLE_NOT_RETRIED：新 instance 第一次觀察到參與者在 B 艙內、B 權威 VALID 時 checked SEALED→COLLAPSING 一次（只清 SealedReason、在 guard 內）：" + retried
+                                    + " writes=" + t.writes.kinds());
+                    // 這個回呼在重試之後的 PREPARE 閘門那一個 END tick 之前：再注入一次 AU。
+                    EntryAuthorityFault.arm(c, t.entry, HomeEndpointAuthority.EntryStatus.AUTHORITY_UNREADABLE, t.hooks);
+                    M7HomeClosureGameTests.until(c, label + "/resealed", 10, () -> t.row() != null && t.row().state() == SessionState.SEALED, t.step(() -> {
+                        EntryAuthorityFault.disarm(t.entry);
+                        t.moveInside(0, c.getWorld(), "參與者走出 B（到 A 艙內）");
+                        t.nextTick(() -> {
+                            t.moveInside(0, t.b, "參與者再走進 B 艙內");
+                            var reentered = t.counts();
+                            t.hold(5, () -> {
+                                var now = t.row();
+                                if (now == null || now.state() != SessionState.SEALED)
+                                    throw new GameTestException("UNREADABLE_RETRIED_TWICE：AUTHORITY_UNREADABLE 每個 server instance 只重試一次：row=" + now);
+                            }, () -> {
+                                t.requireAdvanced(reentered, "第二次封存之後走出再走進");
+                                c.assertTrue(capture.marked(Level.INFO, MARKER, UNREADABLE_RETRIED, t.sid.toString()).size() == 1, "UNREADABLE_RETRIED_TWICE：重試的 INFO 只有一則");
+                                var row = t.row();
+                                var stopped = M7HomeClosureGameTests.withStop(row, RootReason.ROOT_DISABLED, t.server.getOverworld().getTime());
+                                c.assertTrue(t.pages.exclusiveOperation(t.sid, () -> t.journal.commitHomeRollForward(t.server, row, stopped)).committed(),
+                                        "收尾：SEALED(AUTHORITY_UNREADABLE) checked latch 原艙停止");
+                                t.awaitRemoved(label + "/closed", t::finish);
+                            });
+                        });
+                    }), t.step(() -> { throw new GameTestException("UNREADABLE_NOT_SEALED：重試之後再注入 AU 沒有再進 SEALED：row=" + t.row()); }));
+                }), t.step(() -> { throw new GameTestException("UNREADABLE_NOT_RETRIED：新 instance 的開服集合內沒有 SEALED→COLLAPSING：row=" + t.row()); }));
+            }), t.step(() -> { throw new GameTestException("UNREADABLE_NOT_SEALED：PREPARE 期間 B 端點讀不到時沒有進 SEALED(AUTHORITY_UNREADABLE)：row=" + t.row()); }));
+        }), t.step(() -> { throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：走進 B 之後沒有提交 COLLAPSING：row=" + t.row()); })));
+    }
+
+    /**
+     * T6-6（設計稿 7.4，Q3：使用者 2026-11-29 選「不新增出口，記為已知限制（建議）」；13 節 T6-6 mutation「B 長期失效不退避」）：真入場的走廊期間，B 的 Controller 換成另一個
+     * Chamber UUID（B 端點持久失效）→ live runtime 整組返還（未選定的 RETURNING），返還引擎不動任何人。SSM 釋放 B 來源票、每 instance 一則 ERROR（字句涵蓋「結構被破壞」與
+     * 「ledger／catalog 錯配」兩種原因）；退避 200 tick 期滿之前不重取（列、busy 保留）。重取之後 B 修好 → 返還續做、列移除、B 來源票釋放。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_door_long_invalid_b_backs_off_source_ticket_and_errors_once_windows", tickLimit = 1200)
+    public void long_invalid_b_backs_off_source_ticket_and_errors_once(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, true);
+        e.guard(() -> {
+            e.requireStarted();
+            var label = "long_invalid_b_backs_off_source_ticket_and_errors_once";
+            var capture = capture(hooks);
+            e.awaitSuperposition(label, row -> {
+                var sid = row.sessionUuid();
+                var player = e.player(0);
+                e.assertSourceTicketOnB(sid);
+                var chamberUuid = e.bController.chamberUuid();
+                e.bController.setChamberUuid(UUID.randomUUID());
+                hooks.add(() -> e.bController.setChamberUuid(chamberUuid));
+                c.assertTrue(HomeEndpointAuthority.inspectEntry(e.server, e.entry) == HomeEndpointAuthority.EntryStatus.ENTRY_AUTHORITY_INVALID, "M7_T65_PRECONDITION：前提：B 端點持久失效（ENTRY_AUTHORITY_INVALID）");
+                M7HomeClosureGameTests.until(c, label + "/released", 40, () -> sourceTickets(e, sid) == 0 && e.homeRow() != null && e.homeRow().state() == SessionState.RETURNING,
+                        e.step(() -> {
+                    int releasedAt = e.server.getTicks();
+                    c.assertTrue(q3Errors(capture, sid) == 1, "Q3_ERROR_NOT_ONCE：B 端點持久失效時一則 ERROR（字句涵蓋兩種原因）：" + capture.matching(Level.ERROR, sid.toString()));
+                    M7HomeClosureGameTests.until(c, label + "/reacquired", 260, () -> {
+                        var now = e.homeRow();
+                        if (now == null || now.state() != SessionState.RETURNING || e.inB(player))
+                            throw new GameTestException("Q3_RETURN_NOT_HELD：B 端點失效期間保留列、不返還：row=" + now + " inB=" + e.inB(player));
+                        return sourceTickets(e, sid) > 0;
+                    }, e.step(() -> {
+                        int reacquiredAt = e.server.getTicks();
+                        c.assertTrue(reacquiredAt - releasedAt >= 199, "Q3_TICKET_REACQUIRED_BEFORE_BACKOFF：B 來源票依退避（200 tick）之後才重取：released=" + releasedAt
+                                + " reacquired=" + reacquiredAt);
+                        c.assertTrue(q3Errors(capture, sid) == 1, "Q3_ERROR_NOT_ONCE：每個 server instance 一則");
+                        e.bController.setChamberUuid(chamberUuid);
+                        M7HomeClosureGameTests.until(c, label + "/returned", 300, () -> e.homeRow() == null
+                                && !((SuperpositionSessionManager) ChamberSessions.gateway()).globalChamberBusy(e.server, e.chamber), e.step(() -> {
+                            c.assertTrue(e.inB(player), "Q3_NOT_RESUMED：B 修好之後返還續做，參與者回到 B 艙內");
+                            c.assertTrue(q3Errors(capture, sid) == 1, "Q3_ERROR_NOT_ONCE：修好之後仍只一則");
+                            e.assertNoSourceTicket(sid);
+                            e.finish();
+                        }), e.step(() -> { throw new GameTestException("Q3_NOT_RESUMED：B 修好、重取 B 來源票之後沒有完成返還：row=" + e.homeRow()); }));
+                    }), e.step(() -> { throw new GameTestException("Q3_TICKET_NOT_REACQUIRED：退避期滿之後沒有重取 B 來源票：row=" + e.homeRow()); }));
+                }), e.step(() -> { throw new GameTestException("Q3_TICKET_NOT_RELEASED：返還中的列遇到 B 端點持久失效時要釋放 B 來源票：row=" + e.homeRow() + " tickets="
+                        + sourceTickets(e, sid)); }));
+            });
+        });
+    }
+
+    /**
+     * T6-6（設計稿 7.1、2.6 第 2 點、13 節 T6-6 mutation「SEALED 不釋放 live runtime」「catalog 不健康當成未確認」；併入 T6-5 品質 M-2 的 controller 決定：PENDING 也當場進入 SEALED）：
+     * 真入場（live runtime）選門、返還、PREPARE、READY 之後：
+     * <ol>
+     * <li>catalog 暫時不健康（同步設 loadError → 同步呼叫 → 還原）：{@code inspectEntry} 是 AUTHORITY_CORRUPT，但 exact live B 解析不到（{@code resolveActive} 要求 catalog 健康），
+     *     HomePassage 判成 B 未載入：推進一次、不封存、不跨越、列不變（設計稿 R2-M1 的子情境在「物理先」的判定順序下走不到封存，見 T6-6 報告）。</li>
+     * <li>testmod 讓這個 B 端點的 {@code inspectEntry} 回 AUTHORITY_CORRUPT，而且進入 SEALED 的寫出受控失敗一次（ROLL_FORWARD_PENDING）：current 是 SEALED(AUTHORITY_CORRUPT)、
+     *     flushed 仍是 READY；同一步 B 門關上、A 準備票釋放、一則管理員 ERROR。</li>
+     * <li>收斂之後 live runtime 與 B 來源票釋放，v1.6 D 的解除前提成立。</li>
+     * </ol>
+     * 永久封存列留在 journal。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_door_ready_authority_corrupt_seals_and_releases_live_runtime_windows", tickLimit = 2400)
+    public void ready_authority_corrupt_seals_and_releases_live_runtime(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, true);
+        e.guard(() -> {
+            e.requireStarted();
+            var label = "ready_authority_corrupt_seals_and_releases_live_runtime";
+            var capture = capture(hooks);
+            e.awaitSuperposition(label, row -> {
+                var sid = row.sessionUuid();
+                var player = e.player(0);
+                M7HomePassageSupport.enableHomePassage(sid, hooks);
+                e.walkHome(sid, player, 11.5);
+                M7HomeSelectGameTests.requireAccepted(e, sid, M7HomeSelectGameTests.click(e, player, M7HomeSelectGameTests.doorCell(e, sid)));
+                var passable = ChamberDoorService.DoorState.passable(e.frame.outwardFacing());
+                M7HomeClosureGameTests.until(c, label + "/ready", 1200, () -> M7HomePassageSupport.ready(e.homeRow(), e.journal, sid) && M7HomePassageSupport.doorIs(e.b, e.frame, passable),
+                        e.step(() -> {
+                    c.assertTrue("HomeRuntime".equals(M7HomeCorridorGameTests.ownerType(e.chamber)), "M7_T65_PRECONDITION：前提：live runtime 持有這座艙：" + M7HomeCorridorGameTests.ownerType(e.chamber));
+                    var ready = e.homeRow();
+                    var before = M7HomePassageSupport.counts(sid);
+                    var catalog = UniverseRegistryState.get(e.server);
+                    var loadError = M4CandidateTestAccess.get(catalog, "loadError");
+                    M4CandidateTestAccess.set(catalog, "loadError", "M7_T66_CATALOG_UNHEALTHY：testmod 讓 catalog 暫時不健康");
+                    HomeEndpointAuthority.EntryStatus unhealthy;
+                    try {
+                        unhealthy = HomeEndpointAuthority.inspectEntry(e.server, e.entry);
+                        HomePassage.tick(e.server, ready);
+                    } finally {
+                        M4CandidateTestAccess.set(catalog, "loadError", loadError);
+                    }
+                    var after = M7HomePassageSupport.counts(sid);
+                    c.assertTrue(unhealthy == HomeEndpointAuthority.EntryStatus.AUTHORITY_CORRUPT && after.advanced() == before.advanced() + 1,
+                            "M7_T65_PRECONDITION：前提（R3-M1）：catalog 不健康時 inspectEntry 是 AUTHORITY_CORRUPT、同步呼叫推進一次：" + unhealthy + " before=" + before + " after=" + after);
+                    c.assertTrue(ready.equals(e.homeRow()) && ready.equals(e.journal.allSessions().get(sid)) && capture.marked(Level.WARN, MARKER, "寫入 SEALED", sid.toString()).isEmpty(),
+                            "CATALOG_UNHEALTHY_SEALED_WITHOUT_EXACT_B：exact live B 解析不到時（物理訊號 NOT_LOADED）不封存：" + e.homeRow());
+                    var fault = new M5GameTestSupport.FlushFault(e.server, "T6-6 GameTest 受控：進入 SEALED 的寫出失敗", 1,
+                            state -> state.allSessions().get(sid) instanceof HomeSessionRecord now && now.state() == SessionState.SEALED
+                                    && !(state.allFlushedSessions().get(sid) instanceof HomeSessionRecord flushed && flushed.state() == SessionState.SEALED));
+                    M5GameTestSupport.installFlushProbe(c, fault, hooks);
+                    EntryAuthorityFault.arm(c, e.entry, HomeEndpointAuthority.EntryStatus.AUTHORITY_CORRUPT, hooks);
+                    M7HomeClosureGameTests.until(c, label + "/pending", 10, () -> e.journal.allSessions().get(sid) instanceof HomeSessionRecord now && now.state() == SessionState.SEALED,
+                            e.step(() -> {
+                        var current = (HomeSessionRecord) e.journal.allSessions().get(sid);
+                        c.assertTrue(current.home().sealedReason().orElse(null) == Seal.AUTHORITY_CORRUPT && e.journal.rollForwardPending(sid) && e.homeRow().state() == SessionState.PASSAGE_READY
+                                        && fault.failures() == 1, "M7_T65_PRECONDITION：前提：進入 SEALED(AUTHORITY_CORRUPT) 的寫出受控失敗（ROLL_FORWARD_PENDING）：current=" + current + " flushed=" + e.homeRow()
+                                        + " failures=" + fault.failures());
+                        c.assertTrue(M7HomePassageSupport.doorIs(e.b, e.frame, ChamberDoorService.DoorState.CLOSED) && M7HomePassageSupport.rootTickets(e.server, sid) == 0,
+                                "SEALED_PENDING_NOT_ENTERED：寫出沒有確認時也在同一步進入 SEALED（B 門關上、A 準備票釋放）：door=" + M7HomePassageSupport.door(e.b, e.frame) + " refs="
+                                        + M7HomePassageSupport.rootTickets(e.server, sid));
+                        c.assertTrue(errors(capture, sid, "回程進入 SEALED(AUTHORITY_CORRUPT)", "解除佔地", "封存紀錄保留在 journal，不歸檔、不刪除") == 1,
+                                "PERMANENT_SEAL_ERROR_NOT_ONCE：進入 SEALED(AUTHORITY_CORRUPT) 一則管理員 ERROR：" + capture.matching(Level.ERROR, sid.toString()));
+                        EntryAuthorityFault.disarm(e.entry);
+                        fault.disarm();
+                        e.journal.flush(e.server);
+                        c.assertTrue(!e.journal.rollForwardPending(sid) && e.homeRow() != null && e.homeRow().state() == SessionState.SEALED, "M7_T65_PRECONDITION：前提：寫出收斂：" + e.homeRow());
+                        M7HomeClosureGameTests.until(c, label + "/released", 10, () -> M7HomeCorridorGameTests.ownerType(e.chamber) == null && sourceTickets(e, sid) == 0, e.step(() -> {
+                            c.assertTrue(((SuperpositionSessionManager) ChamberSessions.gateway()).permanentlySealedOnly(e.server, e.chamber),
+                                    "SEALED_LIVE_RUNTIME_NOT_RELEASED：live runtime 釋放之後 v1.6 D 的解除前提成立");
+                            finishSealed(c, e, hooks);
+                        }), e.step(() -> { throw new GameTestException("SEALED_LIVE_RUNTIME_NOT_RELEASED：checked SEALED 之後 live runtime 與 B 來源票要釋放：owner="
+                                + M7HomeCorridorGameTests.ownerType(e.chamber) + " tickets=" + sourceTickets(e, sid)); }));
+                    }), e.step(() -> { throw new GameTestException("READY_CORRUPT_NOT_SEALED：READY 期間 B 端點是 AUTHORITY_CORRUPT 時要進 SEALED：row=" + e.homeRow()); }));
+                }), e.step(() -> { throw new GameTestException("PASSAGE_NOT_READY：真入場選門之後沒有 READY：row=" + e.homeRow() + " door=" + M7HomePassageSupport.door(e.b, e.frame)); }));
+            });
+        });
+    }
+
+    /**
+     * T6-6（設計稿 7.5 I-6、R2-M4）：{@code M7HomeEntryAuthorityFaultMixin} 讀的 arm 表（只在這裡）。key 是完整的 {@code EntryEndpoint}（record，值相等；每個 GameTest 有自己的 B 宇宙
+     * 與艙，不會撞到其他案），值是要換成的回傳值（設計稿的 AUTHORITY_UNREADABLE；T6-6 另用 AUTHORITY_CORRUPT 造 READY 期間的永久封存，因為 catalog 不健康時 exact live B 解析不到）。
+     * arm 時在 hooks 與這個 test 的 {@code TestListener} 兩處登記 disarm（通過、失敗與 tickLimit 逾時都會執行；比照 {@code M5GameTestSupport.installHook}）。mixin 只呼叫
+     * {@link #armed}：一次 {@code ConcurrentHashMap.get}，不丟例外。T6-7 的原生族若要在 crash JVM arm，可沿用或搬到 {@code M7HomeProbe}。
+     */
+    public static final class EntryAuthorityFault {
+        private static final java.util.concurrent.ConcurrentHashMap<HomeSessionRecord.EntryEndpoint, HomeEndpointAuthority.EntryStatus> ARMED = new java.util.concurrent.ConcurrentHashMap<>();
+
+        private EntryAuthorityFault() {}
+
+        /** mixin 用：這個端點 arm 的回傳值；沒有 arm 時為 null。 */
+        public static HomeEndpointAuthority.EntryStatus armed(HomeSessionRecord.EntryEndpoint endpoint) { return ARMED.get(endpoint); }
+
+        static void arm(TestContext c, HomeSessionRecord.EntryEndpoint endpoint, HomeEndpointAuthority.EntryStatus status, M2CorridorGameTests.TestHooks hooks) {
+            hooks.add(() -> disarm(endpoint));
+            M5GameTestSupport.gameTestState(c).addListener(new net.minecraft.test.TestListener() {
+                @Override public void onStarted(net.minecraft.test.GameTestState state) { }
+                @Override public void onPassed(net.minecraft.test.GameTestState state, net.minecraft.test.TestRunContext context) { disarm(endpoint); }
+                @Override public void onFailed(net.minecraft.test.GameTestState state, net.minecraft.test.TestRunContext context) { disarm(endpoint); }
+                @Override public void onRetry(net.minecraft.test.GameTestState last, net.minecraft.test.GameTestState next, net.minecraft.test.TestRunContext context) { }
+            });
+            ARMED.put(endpoint, status);
+        }
+
+        static void disarm(HomeSessionRecord.EntryEndpoint endpoint) { ARMED.remove(endpoint); }
+    }
+
+    /** 同步呼叫期間讓這個 SID 的 HOME 寫入一律被拒（journal 的已終局集合暫時含這個 SID；T6-5 D4 的造法）；呼叫前要求集合不含它（T6-5 品質 M-9），finally 移除。 */
+    private static void rejectingWrites(SessionRecoveryState journal, UUID sid, Runnable call) {
+        @SuppressWarnings("unchecked") var terminated = (java.util.Set<UUID>) M4CandidateTestAccess.get(journal, "terminated");
+        if (terminated.contains(sid)) throw new GameTestException("M7_T65_PRECONDITION：前提：journal 的已終局集合已含這個 SID，不能注入被拒：" + sid);
+        terminated.add(sid);
+        try { call.run(); }
+        finally { terminated.remove(sid); }
+    }
+
+    /** 這個 SID、含全部 {@code fragments} 的 ERROR 則數。 */
+    private static int errors(LogCapture capture, UUID sid, String... fragments) {
+        var all = new ArrayList<>(List.of(fragments));
+        all.add(sid.toString());
+        return capture.matching(Level.ERROR, all.toArray(String[]::new)).size();
+    }
+
+    /** Q3 的 ERROR（SSM；字句涵蓋「結構被破壞」與「ledger／catalog 錯配」兩種原因）的則數。 */
+    private static int q3Errors(LogCapture capture, UUID sid) {
+        return errors(capture, sid, "B 端點的結構或身分紀錄不合法", "結構被破壞", "ledger／catalog 錯配", "B 修好之後會自動續做返還");
+    }
+
+    /** 這個 SID 在 B 的 Entry=B 來源票張數。 */
+    private static int sourceTickets(M7HomeCorridorGameTests.HomeEntry e, UUID sid) { return M5GameTestSupport.tickets(e.b, "quantumchamber_source", sid).size(); }
+
+    /**
+     * 成功路徑的收尾，列是永久封存（不歸檔、不刪除，留在共用 GT server 的 journal）：{@code HomeEntry.finish} 要求沒有殘留，所以照成功路徑收掉 fixture（HomeEntry 的 finishing
+     * 旗標以 testmod 反射設定），留下的列由它記 {@code M7_GT_LEFTOVER_HOME}。
+     */
+    private static void finishSealed(TestContext c, M7HomeCorridorGameTests.HomeEntry e, M2CorridorGameTests.TestHooks hooks) {
+        M4CandidateTestAccess.set(e, "finishing", true);
+        e.close();
+        hooks.release();
+        c.complete();
     }
 
     /** 收據的結案是 ENTRY_STOPPED、DoorGoal OPEN、evidence 的訊號是 {@code signal}。 */
@@ -1221,9 +1779,14 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 + receipt);
     }
 
-    /** TRANSFER_RECOVERY_REQUIRED 的管理員 ERROR（帶解除路徑）的則數。 */
+    /** TRANSFER_RECOVERY_REQUIRED 的管理員 ERROR（進入 SEALED，帶解除路徑）的則數。 */
     private static int trrErrors(LogCapture capture, Trip t) {
         return capture.matching(Level.ERROR, "SEALED(TRANSFER_RECOVERY_REQUIRED)", "解除佔地", t.sid.toString()).size();
+    }
+
+    /** T6-6（T6-5 規格 M-1）：「要進入 SEALED(TRANSFER_RECOVERY_REQUIRED)，但這筆寫入被拒」的管理員 ERROR 的則數。 */
+    private static int trrRejectedErrors(LogCapture capture, Trip t) {
+        return capture.matching(Level.ERROR, "要進入 SEALED(TRANSFER_RECOVERY_REQUIRED)，但這筆寫入被拒", t.sid.toString()).size();
     }
 
     /** A 的 registry 紀錄（testmod 反射讀；只比對、不寫）。 */

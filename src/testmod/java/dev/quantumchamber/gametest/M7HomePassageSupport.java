@@ -82,8 +82,11 @@ import org.apache.logging.log4j.Level;
 
 /**
  * M7 T6 的 Passage 段（{@link M7HomePassageGameTests}）與 HomeDoor 段（{@link M7HomeDoorGameTests}）共用的 fixture 與 helper（T6-5 併入 T6-4 品質 M-7，controller 決定）。
- * T6-5 由 {@code M7HomePassageGameTests} 逐字搬入（只把對 {@code M7HomePassageGameTests} 的限定名改成本類、把原本 private 的 {@code reload}／{@code chamberSnapshot}／
- * {@code healLedger}／{@code stores} 放寬為 package-private），語意不變；兩個測試類別都只依賴本類，不再互相引用成員。
+ * T6-5 由 {@code M7HomePassageGameTests} 搬入：只把對 {@code M7HomePassageGameTests} 的限定名改成本類、把原本 private 的 {@code reload}／{@code chamberSnapshot}／
+ * {@code healLedger}／{@code stores} 放寬為 package-private；同一筆另夾帶 T6-4 品質 M-4 與 T6-5 的改動（{@link Writes} 的 Crossed 分支、{@code failCrossed}、
+ * {@code onCrossedWrite}、{@code probe}／{@link #unwatch}、刪 {@code failRemove}、第二趟先 {@code unwatch} 再裝探針）——T6-5 品質 M-4 指出原本「逐字搬入、語意不變」的說法
+ * 不精確，T6-6 更正。對既有 Passage 案的語意沒有改變。兩個測試類別都只依賴本類，不再互相引用成員。T6-6 另加 {@link Writes#failSeal}、{@link #restartAsNewInstance}，
+ * fixture 原生移動被拒時以 {@code M7_T65_FIXTURE_MOVE_REFUSED} 開頭（T6-5 品質 M-7）。
  */
 final class M7HomePassageSupport {
     private M7HomePassageSupport() {}
@@ -95,7 +98,7 @@ final class M7HomePassageSupport {
         var player = e.player(index);
         var cell = where == INSIDE_B ? ChamberGeometry.localToWorld(e.frame, 1, 1, 3) : ChamberGeometry.localToWorld(e.frame, 3, 1, 0).offset(e.frame.outwardFacing(), 2);
         var spot = Vec3d.ofBottomCenter(cell);
-        e.c.assertTrue(new SessionTransferService().move(player, world, spot, Vec3d.ZERO, 0, 0) && player.getServerWorld() == world, message);
+        e.c.assertTrue(new SessionTransferService().move(player, world, spot, Vec3d.ZERO, 0, 0) && player.getServerWorld() == world, "M7_T65_FIXTURE_MOVE_REFUSED：" + message);
         player.setVelocity(Vec3d.ZERO);
         try { e.f.players.get(index).confirmTeleport(); }
         catch (IllegalStateException none) { /* 沒有待確認的原生傳送封包 */ }
@@ -236,6 +239,11 @@ final class M7HomePassageSupport {
         volatile java.util.function.Consumer<HomeSessionRecord> onCrossedWrite;
         /** T6-5（T6-4 品質 M-4）：裝在 journal flush 位置的探針本身（同一個 Projection 的下一趟換裝自己的探針時移除它）。 */
         private java.util.function.Consumer<SessionRecoveryState> probe;
+        /** T6-6：前 {@code failSeal} 次進入 SEALED 的 roll-forward 寫出在寫出開頭失敗（ROLL_FORWARD_PENDING，current 已是 SEALED）；{@link #sealAttempts} 是嘗試次數。 */
+        volatile int failSeal;
+        int sealAttempts;
+        /** T6-6（T6-5 規格 M-3）：為真時熱列的 checked 移除在寫出開頭失敗（回程終局 owner 凍結的 CLOSE 留在列上、退避重試）。 */
+        volatile boolean failRemoval;
         List<String> kinds() { return List.copyOf(kinds); }
     }
 
@@ -248,12 +256,16 @@ final class M7HomePassageSupport {
                 var flushed = state.allFlushedSessions().get(sid);
                 if (Objects.equals(current, flushed)) return;
                 String kind;
-                if (!(current instanceof HomeSessionRecord now)) kind = "remove";
+                if (!(current instanceof HomeSessionRecord now)) {
+                    kind = "remove";
+                    fail = writes.failRemoval;
+                }
                 else if (!(flushed instanceof HomeSessionRecord before)) kind = "admit";
                 else if (now.state() != before.state()) {
                     kind = "state:" + now.state();
                     if (now.state() == SessionState.COLLAPSING && before.state() == SessionState.MEASURED) fail = ++writes.collapsingAttempts <= failCollapsing;
                     if (now.state() == SessionState.PASSAGE_READY && before.state() == SessionState.COLLAPSING) fail = ++writes.readyAttempts <= writes.failReady;
+                    if (now.state() == SessionState.SEALED) fail = ++writes.sealAttempts <= writes.failSeal;
                 }
                 else if (!now.home().closeIntent().equals(before.home().closeIntent())) kind = "close";
                 else if (!now.home().stopReason().equals(before.home().stopReason())) {
@@ -273,7 +285,8 @@ final class M7HomePassageSupport {
             } catch (RuntimeException failure) {
                 if (writes.error == null) writes.error = String.valueOf(failure);
             }
-            if (fail) throw new IllegalStateException("M7_T62_LIVE_COMMIT_FAULT：testmod 讓這次寫出（MEASURED→COLLAPSING；T6-4 起另有 PASSAGE_READY、StopReason；T6-5 起另有 Crossed）在寫出開頭失敗");
+            if (fail) throw new IllegalStateException("M7_T62_LIVE_COMMIT_FAULT：testmod 讓這次寫出（MEASURED→COLLAPSING；T6-4 起另有 PASSAGE_READY、StopReason；T6-5 起另有 Crossed；"
+                    + "T6-6 起另有 SEALED 與熱列移除）在寫出開頭失敗");
         }, hooks);
         return writes;
     }
@@ -373,7 +386,7 @@ final class M7HomePassageSupport {
         private void move(ServerWorld world, String message) {
             var spot = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(p.frame, 2, 1, 3));
             var player = player();
-            c.assertTrue(new SessionTransferService().move(player, world, spot, Vec3d.ZERO, 0, 0) && player.getServerWorld() == world, message);
+            c.assertTrue(new SessionTransferService().move(player, world, spot, Vec3d.ZERO, 0, 0) && player.getServerWorld() == world, "M7_T65_FIXTURE_MOVE_REFUSED：" + message);
             player.setVelocity(Vec3d.ZERO);
             try { p.f.players.getFirst().confirmTeleport(); }
             catch (IllegalStateException none) { /* 沒有待確認的原生傳送封包 */ }
@@ -547,6 +560,20 @@ final class M7HomePassageSupport {
         } catch (java.lang.reflect.InvocationTargetException failure) {
             throw new GameTestException("STARTUP_REGISTER_FIXTURE：登記丟出：" + failure.getCause());
         } catch (ReflectiveOperationException failure) { throw new GameTestException("STARTUP_REGISTER_FIXTURE：" + failure); }
+    }
+
+    /**
+     * T6-6：{@code HomePassage.restartForTest}（package-private 的測試登記入口）的反射呼叫：同 JVM 模擬「這個 SID 在新的 server instance」（加進開服集合、丟掉本 instance 的
+     * 記憶體簿記）。開服集合本身不以反射改寫。
+     */
+    static void restartAsNewInstance(MinecraftServer server, UUID sid) {
+        try {
+            var method = HomePassage.class.getDeclaredMethod("restartForTest", MinecraftServer.class, UUID.class);
+            method.setAccessible(true);
+            if (!(Boolean) method.invoke(null, server, sid)) throw new GameTestException("STARTUP_RESTART_FIXTURE：這個 server 沒有回程塌縮流程");
+        } catch (java.lang.reflect.InvocationTargetException failure) {
+            throw new GameTestException("STARTUP_RESTART_FIXTURE：登記丟出：" + failure.getCause());
+        } catch (ReflectiveOperationException failure) { throw new GameTestException("STARTUP_RESTART_FIXTURE：" + failure); }
     }
 
     /** 「設定世界時間→同步呼叫 {@code HomePassage.tick}→finally 還原」（I-1；前例 {@code M7HomeAuthorityGameTests} 的 setTime）。只用於已清理的列。 */
@@ -724,9 +751,10 @@ final class M7HomePassageSupport {
             move(index, world, dev.quantumchamber.chamber.ChamberSpaceCoordinates.position(frame, column(index), 1, 3.5), message);
         }
 
+        /** fixture 的原生移動；被拒時以固定 marker {@code M7_T65_FIXTURE_MOVE_REFUSED} 開頭失敗（T6-5 品質 M-7：分得出 fixture 與跨越的失敗）。 */
         void move(int index, ServerWorld world, Vec3d spot, String message) {
             var player = player(index);
-            c.assertTrue(new SessionTransferService().move(player, world, spot, Vec3d.ZERO, 0, 0) && player.getServerWorld() == world, message);
+            c.assertTrue(new SessionTransferService().move(player, world, spot, Vec3d.ZERO, 0, 0) && player.getServerWorld() == world, "M7_T65_FIXTURE_MOVE_REFUSED：" + message);
             player.setVelocity(Vec3d.ZERO);
             try { connection(index).confirmTeleport(); }
             catch (IllegalStateException none) { /* 沒有待確認的原生傳送封包 */ }

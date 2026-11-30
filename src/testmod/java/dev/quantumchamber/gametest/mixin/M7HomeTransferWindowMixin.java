@@ -1,7 +1,9 @@
 package dev.quantumchamber.gametest.mixin;
 
+import dev.quantumchamber.collapse.HomeEndpointAuthority;
 import dev.quantumchamber.collapse.HomePassage;
 import dev.quantumchamber.collapse.HomeRootTickets;
+import dev.quantumchamber.gametest.M7HomeDoorGameTests;
 import dev.quantumchamber.gametest.M7HomeProbe;
 import dev.quantumchamber.persistence.HomeSessionRecord;
 import java.util.UUID;
@@ -23,7 +25,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * <li>{@code HomePassage.advance} 的 HEAD（lastTick 守門之後）：計一次 {@link M7HomeProbe#homePassageAdvanced}。只斷言「沒有發生」的子情境另斷言它增加。</li>
  * </ul>
  * 只計數與取消，不改參數與結果、不吞例外。兩個注入點都是 {@code require=1}、{@code allow=1}：正式程式改名、刪除或多出第二處時，套用 mixin 就失敗。
- * T6-3 起以其他類別為目標的鉤子（延遲 FULL、AU 注入）放同檔另一個 package-private 頂層類，各自列進 mixins.json。
+ * T6-3 起以其他類別為目標的鉤子（T6-3 的延遲 FULL、T6-6 的 {@code inspectEntry} 注入）放同檔另一個 package-private 頂層類，各自列進 mixins.json。
  */
 @Mixin(value=HomePassage.class,remap=false)
 abstract class M7HomeTransferWindowMixin {
@@ -53,5 +55,23 @@ abstract class M7HomeRootFullDelayMixin {
     @Inject(method="full()Z",at=@At("RETURN"),cancellable=true,remap=false,require=1)
     private void quantumchamberTest$delayFull(CallbackInfoReturnable<Boolean> callback) {
         if(callback.getReturnValueZ() && purpose==HomeRootTickets.Purpose.HOME_PREPARE_PASSAGE && M7HomeProbe.rootFullBlocked(sid,this)) callback.setReturnValue(false);
+    }
+}
+
+/**
+ * 僅 testmod（M7 T6-6，T6 設計稿 7.5 I-6、R2-M4）：{@code HomeEndpointAuthority.inspectEntry} 的回傳值注入。每一個回傳點（{@code @At("RETURN")}，含 catch 的回傳）只查一次
+ * {@link M7HomeDoorGameTests.EntryAuthorityFault} 的 {@code ConcurrentHashMap}：testmod 對這個完整的 {@code EntryEndpoint}（record，值相等）arm 了，才把回傳值換成 arm 的狀態
+ * （設計稿的 AUTHORITY_UNREADABLE；T6-6 另以同一個注入點 arm AUTHORITY_CORRUPT，見該類別）。沒有 arm 時不做任何事。
+ * <p>注入程式不能丟例外（R2-M4）：插入點在 {@code inspectEntry} 的 try 範圍內，丟出會被它的 catch 轉成 AUTHORITY_UNREADABLE，等於把沒有 arm 的呼叫也變成 AU。所以只做
+ * null 檢查與一次 {@code get}，不讀 journal、不讀世界、不記 log。{@code inspectEntry} 有多個回傳點，所以不加 {@code allow}；{@code require=1}：正式程式改名或改簽章時套用 mixin 就失敗。
+ */
+@Mixin(value=HomeEndpointAuthority.class,remap=false)
+abstract class M7HomeEntryAuthorityFaultMixin {
+    @Inject(method="inspectEntry(Lnet/minecraft/server/MinecraftServer;Ldev/quantumchamber/persistence/HomeSessionRecord$EntryEndpoint;)Ldev/quantumchamber/collapse/HomeEndpointAuthority$EntryStatus;",
+            at=@At("RETURN"),cancellable=true,remap=false,require=1)
+    private static void quantumchamberTest$injectEntryStatus(MinecraftServer server,HomeSessionRecord.EntryEndpoint endpoint,
+            CallbackInfoReturnable<HomeEndpointAuthority.EntryStatus> callback) {
+        var armed=endpoint==null ? null : M7HomeDoorGameTests.EntryAuthorityFault.armed(endpoint);
+        if(armed!=null) callback.setReturnValue(armed);
     }
 }

@@ -625,7 +625,7 @@ public final class M7HomePassageGameTests implements FabricGameTest {
     /**
      * T6-3 RED（C-1；設計稿 2.4 第 3 步、5.4 X8、10.2）：PREPARE 的閘門 tick 之前，另一座艙在同一個 B 宇宙的投影寫入讀回受控失敗一次（{@code CheckedNbtFileReadFaultMixin}），
      * 投影 ledger 未確認、以權威為單位退避。這段期間 {@code inspectEntry} 回 AUTHORITY_UNREADABLE，HomePassage 收斂未果、當技術等待：不 READY、不封存、不走持久錯配的
-     * 處置（沒有「B 權威不是 VALID」的 WARN），B 膜規則照常。HomePassage 自己的收斂（{@code convergeIfNeeded}）確認 ledger 之後 READY；另一座艙的 PENDING 留在 ledger。
+     * 處置（T6-6 起：沒有任何封存的寫入嘗試），B 膜規則照常。HomePassage 自己的收斂（{@code convergeIfNeeded}）確認 ledger 之後 READY；另一座艙的 PENDING 留在 ledger。
      * RED（no-op）：{@code LEDGER_NOT_CONVERGED_BY_PREPARE}。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_passage_prepare_waits_while_projection_ledger_unconfirmed_windows", tickLimit = 1400)
@@ -655,8 +655,10 @@ public final class M7HomePassageGameTests implements FabricGameTest {
                     String failure = null;
                     if (row == null || row.state() != SessionState.COLLAPSING || row.home().stopReason().isPresent())
                         failure = "LEDGER_UNCONFIRMED_NOT_WAITING：投影 ledger 未確認時不 READY、不封存、不停止：row=" + row;
-                    else if (!capture.marked(Level.WARN, "QUANTUMCHAMBER_COLLAPSE", "B 權威不是 VALID", d.sid.toString()).isEmpty())
-                        failure = "LEDGER_UNCONFIRMED_TREATED_AS_PERSISTENT：未確認的寫入是技術等待，不得走持久錯配的處置";
+                    // T6-6：持久錯配由封存處置（取代 T6-3 的「B 權威不是 VALID」WARN），所以改看沒有任何封存的寫入嘗試（t8 以封存的形式重跑）。
+                    else if (!capture.marked(Level.WARN, "QUANTUMCHAMBER_COLLAPSE", "寫入 SEALED", d.sid.toString()).isEmpty()
+                            || !capture.marked(Level.INFO, "QUANTUMCHAMBER_COLLAPSE", "回程進入 SEALED", d.sid.toString()).isEmpty())
+                        failure = "LEDGER_UNCONFIRMED_TREATED_AS_PERSISTENT：未確認的寫入是技術等待，不得走持久錯配的處置（封存）";
                     if (failure != null) {
                         healLedger(d.server);
                         throw new GameTestException(failure);
