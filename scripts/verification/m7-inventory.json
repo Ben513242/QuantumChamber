@@ -244,7 +244,18 @@
       "quantumchamber:m1_empty|m7homedoorgametests.home_b_door_interception_runs_outside_sid_guard",
       "quantumchamber:m1_empty|m7homedoorgametests.home_b_check_wait_outsider_teleported_in_gets_open_door",
       "quantumchamber:m1_empty|m7homedoorgametests.home_b_prepare_pause_releases_door_and_passes",
-      "quantumchamber:m1_empty|m7homedoorgametests.home_b_waiting_resumes_after_power_and_reentry"
+      "quantumchamber:m1_empty|m7homedoorgametests.home_b_waiting_resumes_after_power_and_reentry",
+      "quantumchamber:m1_empty|m7homedoorgametests.partial_crossing_preserves_deadline",
+      "quantumchamber:m1_empty|m7homedoorgametests.home_arrival_requires_player_reclose_at_a",
+      "quantumchamber:m1_empty|m7homedoorgametests.home_crossing_four_facings_with_root_unpowered",
+      "quantumchamber:m1_empty|m7homedoorgametests.home_crossing_jump_fluid_and_unsupported_feet",
+      "quantumchamber:m1_empty|m7homedoorgametests.two_players_one_crosses_one_stays_riding_and_outsiders_never_cross",
+      "quantumchamber:m1_empty|m7homedoorgametests.rolled_back_crossing_retries_and_unrecoverable_seals_trr_once",
+      "quantumchamber:m1_empty|m7homedoorgametests.ready_b_low_or_invalid_calls_entry_stopped",
+      "quantumchamber:m1_empty|m7homedoorgametests.crossing_reverifies_root_and_startup_ready_never_reopens",
+      "quantumchamber:m1_empty|m7homedoorgametests.passage_waits_while_catalog_unconfirmed",
+      "quantumchamber:m1_empty|m7homedoorgametests.reload_during_ready_reacquires_root_ticket_and_crossing_continues",
+      "quantumchamber:m1_empty|m7homedoorgametests.ready_at_last_lease_tick_keeps_root_ticket"
     ],
     "native": [
       "close-ordinary-before-close",
