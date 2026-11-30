@@ -23,7 +23,8 @@
     },
     "Passage": {
       "classes": [
-        "M7HomePassageGameTests"
+        "M7HomePassageGameTests",
+        "M7HomeDoorGameTests"
       ]
     }
   },
@@ -102,7 +103,10 @@
       "dev.quantumchamber.collapse.M7HomePassageDecisionTest.startupMeasuredWaitsForDormant",
       "dev.quantumchamber.collapse.M7HomePassageDecisionTest.liveMeasuredCommitsOnceThenWaitsForDormant",
       "dev.quantumchamber.collapse.M7HomePassageDecisionTest.dormantCommitsOnPersistentInvalidButWaitsOnTechnicalOrUnknown",
-      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.technicalWaitWarnsOnceAfter600Ticks"
+      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.technicalWaitWarnsOnceAfter600Ticks",
+      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.homeDoorActionMatrix",
+      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.chamberBusyMessageInBothLocales",
+      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.homeDoorWarnTextNamesTheBDoor"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
@@ -228,7 +232,15 @@
       "quantumchamber:m1_empty|m7homepassagegametests.reload_during_preload_reacquires_root_ticket",
       "quantumchamber:m1_empty|m7homepassagegametests.prepare_membrane_yields_to_doorway_entity_and_outsider",
       "quantumchamber:m1_empty|m7homepassagegametests.root_structure_failure_in_prepare_notifies_root_fence",
-      "quantumchamber:m1_empty|m7homepassagegametests.root_disable_during_check_wait_closes_out"
+      "quantumchamber:m1_empty|m7homepassagegametests.root_disable_during_check_wait_closes_out",
+      "quantumchamber:m1_empty|m7homedoorgametests.home_b_door_participant_cancels_during_check_wait",
+      "quantumchamber:m1_empty|m7homedoorgametests.home_b_door_participant_cancels_during_prepare_and_passage",
+      "quantumchamber:m1_empty|m7homedoorgametests.home_b_door_refuses_non_participants_while_owned",
+      "quantumchamber:m1_empty|m7homedoorgametests.home_b_door_passes_outside_owned_window",
+      "quantumchamber:m1_empty|m7homedoorgametests.home_b_door_interception_runs_outside_sid_guard",
+      "quantumchamber:m1_empty|m7homedoorgametests.home_b_check_wait_outsider_teleported_in_gets_open_door",
+      "quantumchamber:m1_empty|m7homedoorgametests.home_b_prepare_pause_releases_door_and_passes",
+      "quantumchamber:m1_empty|m7homedoorgametests.home_b_waiting_resumes_after_power_and_reentry"
     ],
     "native": [
       "close-ordinary-before-close",

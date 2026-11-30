@@ -425,10 +425,10 @@ public final class M7HomePassageGameTests implements FabricGameTest {
     }
 
     /** {@link #moveLive} 的落點：B 艙內（返還的原位，艙體區域座標 (1,1,3)）與 A 艙外（門中央 (3,1,0) 再往外兩格，不進 A 艙）。 */
-    private static final int INSIDE_B = 0, OUTSIDE_A = 1;
+    static final int INSIDE_B = 0, OUTSIDE_A = 1;
 
     /** HomeEntry 的參與者以原生移動到 {@code world} 的落點 {@code spot}（{@link #INSIDE_B}／{@link #OUTSIDE_A}；速度歸零、確認原生傳送封包）。 */
-    private static void moveLive(M7HomeCorridorGameTests.HomeEntry e, int index, ServerWorld world, int where, String message) {
+    static void moveLive(M7HomeCorridorGameTests.HomeEntry e, int index, ServerWorld world, int where, String message) {
         var player = e.player(index);
         var cell = where == INSIDE_B ? ChamberGeometry.localToWorld(e.frame, 1, 1, 3) : ChamberGeometry.localToWorld(e.frame, 3, 1, 0).offset(e.frame.outwardFacing(), 2);
         var spot = Vec3d.ofBottomCenter(cell);
@@ -708,8 +708,11 @@ public final class M7HomePassageGameTests implements FabricGameTest {
             var rootBefore = chamberSnapshot(a, d.p.frame);
             var storesBefore = stores(d.server);
             var firstWrite = M5GameTestSupport.installProjectionWriteFault(c, a.getRegistryKey(), ProjectionWriter.Mode.FIRST_WRITE, Integer.MAX_VALUE, d.hooks);
+            // T6-4 併入 T6-3 品質 M-2：FIRST_WRITE 與 A 艙體的寫入每個 tick 都檢查（第一次看到就以具名 marker 失敗），逾時時另分「列已不在或帶 StopReason」與「仍是 COLLAPSING、沒有 READY」。
             d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/ready", 60, () -> {
                 if (a.isReceivingRedstonePower(d.p.frame.controllerPos())) throw new GameTestException("前提：A 在 PREPARE 期間一直斷電");
+                if (firstWrite.hits() != 0) throw new GameTestException("HOME_PREPARE_FIRST_WRITE：PREPARE 不得對 canonical overworld 做 FIRST_WRITE：hits=" + firstWrite.hits() + " row=" + d.row());
+                if (!rootBefore.equals(chamberSnapshot(a, d.p.frame))) throw new GameTestException("HOME_PREPARE_WROTE_ROOT：PREPARE 到 READY 期間 A 的方塊、門與容器不變：row=" + d.row());
                 return ready(d.row(), d.journal, d.sid);
             }, d.step(() -> {
                 c.assertTrue(HomeEndpointAuthority.checkRoot(d.server, d.p.root, true) == HomeEndpointAuthority.RootStatus.LOW, "前提：READY 時 A 仍斷電");
@@ -717,7 +720,13 @@ public final class M7HomePassageGameTests implements FabricGameTest {
                 c.assertTrue(firstWrite.hits() == 0, "HOME_PREPARE_FIRST_WRITE：PREPARE 不得對 canonical overworld 做 FIRST_WRITE：hits=" + firstWrite.hits());
                 c.assertTrue(storesBefore.equals(stores(d.server)), "HOME_PREPARE_STORES_WRITTEN：catalog／allocation／discovery／projection 不變");
                 d.closeOut(label, d::finish);
-            }), d.step(() -> { throw new GameTestException("HOME_READY_REQUIRES_ROOT_POWER：A 斷電時 PREPARE 沒有 READY：row=" + d.row() + " refs=" + rootTickets(d.server, d.sid)); })));
+            }), d.step(() -> {
+                var row = d.row();
+                if (row == null || row.home().stopReason().isPresent() || !(row.home().closeIntent() instanceof None))
+                    throw new GameTestException("HOME_PREPARE_ROW_CLOSED：PREPARE 期間列不得結案或帶 StopReason（A 斷電不是停止原因）：row=" + row + " current="
+                            + d.journal.allSessions().get(d.sid) + " refs=" + rootTickets(d.server, d.sid));
+                throw new GameTestException("HOME_READY_REQUIRES_ROOT_POWER：A 斷電時 PREPARE 沒有 READY：row=" + row + " refs=" + rootTickets(d.server, d.sid));
+            })));
         });
     }
 
@@ -967,7 +976,7 @@ public final class M7HomePassageGameTests implements FabricGameTest {
     }
 
     /** 列（current 與 checked）沒有 StopReason；否則以 {@code message} 失敗。 */
-    private static void requireNoStop(Dormant d, String message) {
+    static void requireNoStop(Dormant d, String message) {
         var current = d.journal.allSessions().get(d.sid);
         var row = d.row();
         if (row != null && row.home().stopReason().isPresent() || current instanceof HomeSessionRecord now && now.home().stopReason().isPresent())
@@ -1006,20 +1015,20 @@ public final class M7HomePassageGameTests implements FabricGameTest {
     }
 
     /** 這個 SID 在 canonical overworld 的原艙票 refs 數（R3-M2：既有 public helper {@code HomeTicketFaultFixture.count}，不依賴 T6-7 的錄製事件）。 */
-    private static int rootTickets(MinecraftServer server, UUID sid) { return HomeTicketFaultFixture.count(server.getOverworld(), sid); }
+    static int rootTickets(MinecraftServer server, UUID sid) { return HomeTicketFaultFixture.count(server.getOverworld(), sid); }
 
     /** checked（current＝flushed）的 PASSAGE_READY。 */
-    private static boolean ready(HomeSessionRecord row, SessionRecoveryState journal, UUID sid) {
+    static boolean ready(HomeSessionRecord row, SessionRecoveryState journal, UUID sid) {
         return row != null && row.sessionUuid().equals(sid) && row.state() == SessionState.PASSAGE_READY && row.equals(journal.allSessions().get(sid));
     }
 
     /** 全員已返還、租約已清（{@code HomeRootTickets} 的 PREPARE 授權同一條件）。 */
-    private static boolean settledRow(HomeSessionRecord row) {
+    static boolean settledRow(HomeSessionRecord row) {
         return row != null && row.spaceLeases().isEmpty() && row.participants().stream().allMatch(SessionRecoveryRecord.Participant::returned);
     }
 
     /** 列不是 PASSAGE_READY（checked 或 current 都不是）；否則以 {@code message} 失敗。 */
-    private static void requireNoReady(Dormant d, String message) {
+    static void requireNoReady(Dormant d, String message) {
         var current = d.journal.allSessions().get(d.sid);
         var row = d.row();
         if (row != null && row.state() == SessionState.PASSAGE_READY || current instanceof HomeSessionRecord now && now.state() == SessionState.PASSAGE_READY)
@@ -1027,7 +1036,7 @@ public final class M7HomePassageGameTests implements FabricGameTest {
     }
 
     /** B 門 25 格都是 {@code target}（開關與量子膜都相同）。 */
-    private static boolean doorIs(ServerWorld world, ChamberFrame frame, ChamberDoorService.DoorState target) {
+    static boolean doorIs(ServerWorld world, ChamberFrame frame, ChamberDoorService.DoorState target) {
         for (int y = 1; y <= 5; y++) for (int x = 1; x <= 5; x++) {
             var state = world.getBlockState(ChamberGeometry.localToWorld(frame, x, y, 0));
             if (!state.isOf(ModBlocks.QUANTUM_BULKHEAD) || state.get(QuantumBulkheadBlock.OPEN) != target.open() || QuantumBulkheadBlock.membrane(state) != target.membrane())
@@ -1037,7 +1046,7 @@ public final class M7HomePassageGameTests implements FabricGameTest {
     }
 
     /** 門 25 格的狀態：全部相同時是 {@code 開關/膜}，否則 {@code MIXED}（診斷用）。 */
-    private static String door(ServerWorld world, ChamberFrame frame) {
+    static String door(ServerWorld world, ChamberFrame frame) {
         String seen = null;
         for (int y = 1; y <= 5; y++) for (int x = 1; x <= 5; x++) {
             var state = world.getBlockState(ChamberGeometry.localToWorld(frame, x, y, 0));
@@ -1049,7 +1058,7 @@ public final class M7HomePassageGameTests implements FabricGameTest {
     }
 
     /** 延遲 FULL（{@link M7HomeProbe#blockRootFull}）：hooks 釋放時撤銷。 */
-    private static void blockRootFull(UUID sid, int leases, M2CorridorGameTests.TestHooks hooks) {
+    static void blockRootFull(UUID sid, int leases, M2CorridorGameTests.TestHooks hooks) {
         M7HomeProbe.blockRootFull(sid, leases);
         hooks.add(() -> M7HomeProbe.unblockRootFull(sid));
     }
@@ -1077,28 +1086,28 @@ public final class M7HomePassageGameTests implements FabricGameTest {
                 && row.equals(journal.allSessions().get(sid)) && !pages.hasReservation(sid);
     }
 
-    private static Counts counts(UUID sid) { return new Counts(M7HomeProbe.homePassageTicks(sid), M7HomeProbe.homePassageAdvanced(sid)); }
+    static Counts counts(UUID sid) { return new Counts(M7HomeProbe.homePassageTicks(sid), M7HomeProbe.homePassageAdvanced(sid)); }
 
     /** I-5、R3-M1：觀察窗口內 HomePassage 對這個 SID 持續推進（鉤子沒有取消、也通過 lastTick 守門）。 */
-    private static void requireAdvanced(TestContext c, UUID sid, Counts before, String window) {
+    static void requireAdvanced(TestContext c, UUID sid, Counts before, String window) {
         var now = counts(sid);
         c.assertTrue(now.ticks() > before.ticks() && now.advanced() > before.advanced(),
                 "HOME_PASSAGE_NOT_ADVANCED（前提，" + window + "）：負向斷言的窗口內 HomePassage 必須持續推進：before=" + before + " now=" + now);
     }
 
     /** opt-in 鉤子（設計稿 5.1）：登記本案的 SID，hooks 釋放時撤銷登記。 */
-    private static void enableHomePassage(UUID sid, M2CorridorGameTests.TestHooks hooks) {
+    static void enableHomePassage(UUID sid, M2CorridorGameTests.TestHooks hooks) {
         M7HomeProbe.enableHomePassage(sid);
         hooks.add(() -> M7HomeProbe.disableHomePassage(sid));
     }
 
     /** checked（current＝flushed）的 COLLAPSING。 */
-    private static boolean collapsing(HomeSessionRecord row, SessionRecoveryState journal, UUID sid) {
+    static boolean collapsing(HomeSessionRecord row, SessionRecoveryState journal, UUID sid) {
         return row != null && row.sessionUuid().equals(sid) && row.state() == SessionState.COLLAPSING && row.equals(journal.allSessions().get(sid));
     }
 
     /** 已清理的 checked COLLAPSING：全員已返還、租約已清、走廊 space 已釋放。 */
-    private static boolean cleanedCollapsing(HomeSessionRecord row, SessionRecoveryState journal, CorridorPageManager pages, UUID sid) {
+    static boolean cleanedCollapsing(HomeSessionRecord row, SessionRecoveryState journal, CorridorPageManager pages, UUID sid) {
         return collapsing(row, journal, sid) && row.spaceLeases().isEmpty() && row.participants().stream().allMatch(SessionRecoveryRecord.Participant::returned)
                 && !pages.hasReservation(sid);
     }
@@ -1121,14 +1130,21 @@ public final class M7HomePassageGameTests implements FabricGameTest {
      * {@code HomeEntry.guardWitness}，另分出 stop／close。{@code failCollapsing} 大於 0 時，前幾次 MEASURED→COLLAPSING 的寫出在寫出開頭受控失敗
      * （探針丟出、checked restore 還原，等同 production 可以到達的「提交被拒」）。探針自己的例外只記在 {@code error}，不丟進 production。
      */
-    private static final class Writes {
+    static final class Writes {
         private final List<String> kinds = new ArrayList<>();
         int collapsingAttempts;
         String error;
+        /** T6-4：前 {@code failReady} 次 COLLAPSING→PASSAGE_READY 的寫出在寫出開頭受控失敗（READY 提交被拒，checked restore 還原）；{@link #readyAttempts} 是嘗試次數。 */
+        volatile int failReady;
+        int readyAttempts;
+        /** T6-4：為真時 StopReason 的 roll-forward 寫出在寫出開頭失敗（ROLL_FORWARD_PENDING，之後由 production 的唯一重試者收斂）。 */
+        volatile boolean failStops;
+        /** T6-4：為真時這個 SID 的 checked 移除（{@code finishHomeClose}）在寫出開頭失敗（CLOSE 保留、回程終局 owner 退避）。 */
+        volatile boolean failRemove;
         List<String> kinds() { return List.copyOf(kinds); }
     }
 
-    private static Writes watchWrites(TestContext c, CorridorPageManager pages, UUID sid, int failCollapsing, M2CorridorGameTests.TestHooks hooks) {
+    static Writes watchWrites(TestContext c, CorridorPageManager pages, UUID sid, int failCollapsing, M2CorridorGameTests.TestHooks hooks) {
         var writes = new Writes();
         M5GameTestSupport.installFlushProbe(c, state -> {
             boolean fail = false;
@@ -1137,14 +1153,21 @@ public final class M7HomePassageGameTests implements FabricGameTest {
                 var flushed = state.allFlushedSessions().get(sid);
                 if (Objects.equals(current, flushed)) return;
                 String kind;
-                if (!(current instanceof HomeSessionRecord now)) kind = "remove";
+                if (!(current instanceof HomeSessionRecord now)) {
+                    kind = "remove";
+                    fail = writes.failRemove;
+                }
                 else if (!(flushed instanceof HomeSessionRecord before)) kind = "admit";
                 else if (now.state() != before.state()) {
                     kind = "state:" + now.state();
                     if (now.state() == SessionState.COLLAPSING && before.state() == SessionState.MEASURED) fail = ++writes.collapsingAttempts <= failCollapsing;
+                    if (now.state() == SessionState.PASSAGE_READY && before.state() == SessionState.COLLAPSING) fail = ++writes.readyAttempts <= writes.failReady;
                 }
                 else if (!now.home().closeIntent().equals(before.home().closeIntent())) kind = "close";
-                else if (!now.home().stopReason().equals(before.home().stopReason())) kind = "stop:" + now.home().stopReason().map(Enum::name).orElse("NONE");
+                else if (!now.home().stopReason().equals(before.home().stopReason())) {
+                    kind = "stop:" + now.home().stopReason().map(Enum::name).orElse("NONE");
+                    fail = writes.failStops;
+                }
                 else if (!now.spaceLeases().equals(before.spaceLeases())) kind = "leases";
                 else if (!now.participants().equals(before.participants())) kind = "returned";
                 else kind = "other";
@@ -1152,22 +1175,22 @@ public final class M7HomePassageGameTests implements FabricGameTest {
             } catch (RuntimeException failure) {
                 if (writes.error == null) writes.error = String.valueOf(failure);
             }
-            if (fail) throw new IllegalStateException("M7_T62_LIVE_COMMIT_FAULT：testmod 讓這次 MEASURED→COLLAPSING 的寫出在寫出開頭失敗");
+            if (fail) throw new IllegalStateException("M7_T62_LIVE_COMMIT_FAULT：testmod 讓這次寫出（MEASURED→COLLAPSING；T6-4 起另有 PASSAGE_READY、StopReason、移除）在寫出開頭失敗");
         }, hooks);
         return writes;
     }
 
     /** 推進計數的快照（{@link M7HomeProbe#homePassageTicks}、{@link M7HomeProbe#homePassageAdvanced}）。 */
-    private record Counts(int ticks, int advanced) { }
+    record Counts(int ticks, int advanced) { }
 
     /**
      * T6-2 的 HOME DORMANT fixture：{@code M7HomeClosureGameTests.Projection} 經正式 journal 入口造出的已選定、全員已返還、無租約的 MEASURED（參與者是 fixture 的玩家），
      * B 以紅石塊供電，玩家一開始在 A 艙內（B 艙外）。journal 寫出都經 {@link #writes} 記錄。收尾（成功與失敗路徑都一樣）先還原 lifecycle，再釋放 Projection 與 hooks，
      * 只做一次。callback 內的非 GameTestException 一律包成 GameTestException（原版只把它記成測試失敗，其他例外會讓整個 test server 崩潰）。
      */
-    private static final class Dormant {
+    static final class Dormant {
         final TestContext c;
-        final M2CorridorGameTests.TestHooks hooks = new M2CorridorGameTests.TestHooks();
+        final M2CorridorGameTests.TestHooks hooks;
         final M7HomeClosureGameTests.Projection p;
         final MinecraftServer server;
         final SessionRecoveryState journal;
@@ -1180,6 +1203,7 @@ public final class M7HomePassageGameTests implements FabricGameTest {
 
         Dormant(TestContext c, int slot) {
             this.c = c;
+            hooks = new M2CorridorGameTests.TestHooks();
             p = new M7HomeClosureGameTests.Projection(c, hooks);
             try {
                 server = p.f.server;
@@ -1191,6 +1215,28 @@ public final class M7HomePassageGameTests implements FabricGameTest {
                 c.assertTrue(p.b.isReceivingRedstonePower(p.frame.controllerPos()), "前提：B 已供電");
                 c.assertTrue(player().getServerWorld() == c.getWorld(), "前提：參與者在 A（B 艙外）");
                 writes = watchWrites(c, pages, sid, 0, hooks);
+            } catch (RuntimeException | Error failure) {
+                closeAfter(failure);
+                throw failure;
+            }
+        }
+
+        /**
+         * T6-4：同一個 Projection 的下一趟（前一趟已結案移除、參與者已回到 A）：新 SID、新 DORMANT，共用 hooks、Projection 與收尾（收尾都只做一次）。flush 探針的位置由第一趟占用，
+         * 這一趟的 {@link #writes} 不記錄任何寫出（只以列狀態與收據斷言）。
+         */
+        Dormant(Dormant first, int slot) {
+            c = first.c;
+            hooks = first.hooks;
+            p = first.p;
+            server = first.server;
+            journal = first.journal;
+            pages = first.pages;
+            try {
+                c.assertTrue(first.row() == null && !journal.allSessions().containsKey(first.sid), "前提：前一趟已結案移除");
+                c.assertTrue(player().getServerWorld() == c.getWorld(), "前提：參與者在 A（B 艙外）");
+                dormant = p.dormant(sid, slot);
+                writes = new Writes();
             } catch (RuntimeException | Error failure) {
                 closeAfter(failure);
                 throw failure;

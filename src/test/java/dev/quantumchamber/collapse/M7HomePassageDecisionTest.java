@@ -2,6 +2,8 @@ package dev.quantumchamber.collapse;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.quantumchamber.chamber.ChamberInstanceKind;
 import dev.quantumchamber.chamber.ChamberOriginAuthority;
@@ -136,7 +138,74 @@ class M7HomePassageDecisionTest {
                 () -> assertEquals(false, again, "TECHNICAL_WAIT_WARN_NOT_DEDUPED：下一段等待也只記一次"));
     }
 
+    /**
+     * T6-4（設計稿第 4 節、13 節 T6-4；v1.6 B）：回程 B 門的攔截規則，三個輸入的 8 種組合全列。擁有期間外一律 PASS（期間外照一般門，含暫停、B 斷電等待、SEALED、CLOSE 收尾中）；
+     * 期間內 roll-forward 尚未確認時一律 REFUSE（參與者也拒絕、門不變）；之後參與者交回程終局 owner（PARTICIPANT_CLOSE），非參與者 REFUSE_BUSY（拒絕並顯示 chamber_busy）。
+     */
+    @Test void homeDoorActionMatrix() {
+        var checks = new ArrayList<Executable>();
+        for (boolean owned : new boolean[]{false, true})
+            for (boolean rollForwardPending : new boolean[]{false, true})
+                for (boolean participant : new boolean[]{false, true}) {
+                    var expected = !owned ? OriginDoors.HomeDoorAction.PASS : rollForwardPending ? OriginDoors.HomeDoorAction.REFUSE
+                            : participant ? OriginDoors.HomeDoorAction.PARTICIPANT_CLOSE : OriginDoors.HomeDoorAction.REFUSE_BUSY;
+                    var marker = !owned ? "HOME_DOOR_OUTSIDE_WINDOW_INTERCEPTED：擁有期間外照一般門" : rollForwardPending ? "HOME_DOOR_ROLL_FORWARD_NOT_REFUSED：roll-forward 尚未確認時拒絕、門不變"
+                            : participant ? "HOME_DOOR_PARTICIPANT_NOT_CLOSED：期間內參與者交回程終局 owner" : "HOME_DOOR_NON_PARTICIPANT_NOT_BUSY：期間內非參與者拒絕並顯示 chamber_busy";
+                    var label = " owned=" + owned + " rollForwardPending=" + rollForwardPending + " participant=" + participant;
+                    checks.add(() -> assertEquals(expected, OriginDoors.homeDoorAction(owned, rollForwardPending, participant), marker + label));
+                }
+        assertAll(checks);
+    }
+
+    /**
+     * T6-4（plan :554、:383；spec v1.6 B :464）：{@code message.quantumchamber.m7.chamber_busy} 在 zh_tw 與 en_us 是同一個 key；zh_tw 逐字等於 spec 的「這座艙已有旅程進行中」，
+     * en_us 有翻譯；兩份都不帶 UUID、schema、token 或格式化參數。
+     */
+    @Test void chamberBusyMessageInBothLocales() throws Exception {
+        var zh = lang("zh_tw");
+        var en = lang("en_us");
+        var key = OriginDoors.MESSAGE_CHAMBER_BUSY;
+        var uuid = java.util.regex.Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-");
+        assertAll(
+                () -> assertEquals("message.quantumchamber.m7.chamber_busy", key, "key 在 message.quantumchamber.m7.*"),
+                () -> assertEquals("這座艙已有旅程進行中", text(zh, key), "CHAMBER_BUSY_ZH：zh_tw 逐字等於 spec"),
+                () -> assertFalse(text(en, key).isBlank(), "CHAMBER_BUSY_EN：en_us 有翻譯"),
+                () -> {
+                    for (var value : List.of(text(zh, key), text(en, key)))
+                        assertTrue(!uuid.matcher(value).find() && !value.contains("%") && !value.contains("{") && !value.toLowerCase(java.util.Locale.ROOT).contains("schema")
+                                && !value.toLowerCase(java.util.Locale.ROOT).contains("token"), "CHAMBER_BUSY_TOKEN：訊息不帶 UUID／schema／token／格式化參數：" + value);
+                });
+    }
+
+    /**
+     * T6-4（T6-3 報告 D4）：回程 B 門的待套用門（{@code PendingDoor.entry}）的 WARN／INFO 字句標示「回程的 B 門」、不寫「原艙門」，能與原艙門區分；原艙門（M5 與 A）的字句不變。
+     */
+    @Test void homeDoorWarnTextNamesTheBDoor() {
+        var frame = new dev.quantumchamber.chamber.ChamberFrame(POS, Direction.NORTH);
+        var checks = new ArrayList<Executable>();
+        for (var goal : OriginDoors.DoorGoal.values()) {
+            var entry = OriginDoors.PendingDoor.entry(CHAMBER, SID, World.OVERWORLD, frame, 0, goal);
+            var origin = new OriginDoors.PendingDoor(CHAMBER, SID, World.OVERWORLD, frame, 0, goal);
+            checks.add(() -> assertTrue(entry.pendingText().contains("回程的 B 門") && !entry.pendingText().contains("原艙門") && entry.doneText().contains("回程的 B 門")
+                    && !entry.doneText().contains("原艙門"), "HOME_DOOR_WARN_TEXT_SAYS_ORIGIN：回程 B 門的字句不得沿用「原艙門」：" + goal + " " + entry.pendingText() + " / " + entry.doneText()));
+            checks.add(() -> assertTrue(origin.pendingText().equals(goal.pending) && origin.doneText().equals(goal.done), "原艙門的字句不變：" + goal));
+        }
+        assertAll(checks);
+    }
+
     // ---- fixture ----
+
+    private static com.google.gson.JsonObject lang(String name) throws Exception {
+        try (var stream = CollapseService.class.getResourceAsStream("/assets/quantumchamber/lang/" + name + ".json")) {
+            assertTrue(stream != null, "找不到 lang：" + name);
+            return com.google.gson.JsonParser.parseReader(new java.io.InputStreamReader(stream, java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+        }
+    }
+
+    private static String text(com.google.gson.JsonObject lang, String key) {
+        assertTrue(lang.has(key), "CHAMBER_BUSY_KEY_MISSING：缺少 key：" + key);
+        return lang.get(key).getAsString();
+    }
 
     private static Participant person(boolean returned) {
         return new Participant(FIRST, Vec3d.ZERO, Vec3d.ZERO, 0, 0, new NbtCompound(), returned);

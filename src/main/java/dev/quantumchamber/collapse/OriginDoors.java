@@ -431,6 +431,19 @@ final class OriginDoors {
         return DOOR_USE + "（" + (action == null ? "判斷" : action.name()) + "）";
     }
 
+    // ---- M7 T6-4 RED：回程 B 門攔截的 no-op stub（只為了讓 RED 的測試能編譯；GREEN 才接上 door 的 HOME 分支） ----
+
+    /** 回程期間 B 門由 session 管時，非參與者開關門被拒的 actionbar（M7 spec v1.6 B :464、plan :554）。 */
+    static final String MESSAGE_CHAMBER_BUSY = "message.quantumchamber.m7.chamber_busy";
+
+    /** 回程 B 門的攔截對一次開關門的處置（T6-4 RED stub）。 */
+    enum HomeDoorAction { PASS, REFUSE, PARTICIPANT_CLOSE, REFUSE_BUSY }
+
+    /** T6-4 RED stub：一律 PASS（GREEN 依擁有期間、roll-forward、參與者處置）。 */
+    static HomeDoorAction homeDoorAction(boolean owned, boolean rollForwardPending, boolean participant) {
+        return HomeDoorAction.PASS;
+    }
+
     /**
      * SEALED 的原艙門被玩家照一般方式使用（spec §11.2、§7.3 :404「玩家打開之後不會被關回去」；F4b-3 fix round 1，quality Q-M2）：移除這座艙由同一個 session 排入、
      * 還沒套用的關門（{@link DoorGoal#CLOSE_ON_SEALED}：進入 SEALED 時排入，或 chunk 重新載入之後的重新套用；例如還在等門口的 entity storage 載入、chunk 不是 FULL、
@@ -982,6 +995,17 @@ final class OriginDoors {
             this.chamber = chamber; this.session = session; this.world = world; this.frame = frame; this.notBefore = notBefore;
             this.goal = Objects.requireNonNull(goal, "goal");
         }
+
+        /** T6-4 RED stub：回程 B 門的簿記（GREEN 才標示字句）。 */
+        static PendingDoor entry(UUID chamber, UUID session, RegistryKey<World> world, ChamberFrame frame, int notBefore, DoorGoal goal) {
+            return new PendingDoor(chamber, session, world, frame, notBefore, goal);
+        }
+
+        /** T6-4 RED stub：字句照原艙門。 */
+        String pendingText() { return goal.pending; }
+
+        /** T6-4 RED stub：字句照原艙門。 */
+        String doneText() { return goal.done; }
 
         /** 記下這次的原因（沒有原因時保留上一個）與之後的「已立即重試過一次」狀態。 */
         void remember(String reason, boolean retried) {
