@@ -1,8 +1,377 @@
 # M7 正規回程：實作紀錄
 
-本檔記錄 M7（正規回程）的範圍裁示、Step0 與之後各 task 的實際狀態。binding spec 與 plan 已經獨立審查清零採用，T1 已以同 SHA 五 job CI 全綠結案；使用者已授權 T2 起依審查清零連續推進，T2 已以同 SHA 五 required CI 全綠結案，T3曾獲明確授權恢復並通過N1，但完整回歸兩JUnit失敗；2026-11-16 起由 Claude 接手續作 fix2，T3 已於 2026-11-17 以同 SHA 五 required CI 全綠結案，T4 已於 2026-11-18 以同 SHA 十個 required CI 全綠結案（見「最新：T4 CLOSED（2026-11-18）」節）；依 2026-11-18 遊玩條件組合裁示的 spec v1.6 與 plan 修訂已採用（見「最新：spec v1.6 修訂（2026-11-18）」節），T4A 已於 2026-11-18 結案（見「最新：T4A CLOSED（2026-11-18）」節），T4B 已於 2026-11-19 結案（見「最新：T4B CLOSED（2026-11-19）」節）；同日依使用者指示交給 Codex 接手，T5-0 未結案（見「最新：交給 Codex 接手（2026-11-19）」節）；2026-11-24 由 Claude 接回，T5-0 已以 `98036e8` 的 CI 45342810380（Windows 各 job 全 success）結案（見「最新：T5-0 結案（2026-11-24）」節）；T5 分 5 段，T5-1、T5-2 已依段落結案，T5 整體未完成（見「最新：T5-1、T5-2 結案（2026-11-24）」節）；T5-3 於 2026-11-25 依段落結案，同日依使用者裁示把 M7 Main 的 GameTest 拆成兩段（見「最新：T5-3 結案（2026-11-25）」節）；T5-4 的 Step 0 已完成，本體曾暫停等使用者裁示（見「最新：T5-4 進行中，暫停等使用者裁示（2026-11-25）」節），2026-11-26 恢復後本體已實作、本機驗證通過，但兩席審查未過，交給新對話做 fix round（見「最新：T5-4 本體實作完成、兩席審查未過（2026-11-26）」節）；同日新對話完成 fix1 與 CI 卡住自動快照並已 push，兩席複審 C／I 清零，T5-4 已以 `f8ee0bf` 的 CI 45767504067（Windows 各 job 全 success）依段落結案，T5 整體未完成（見「最新：T5-4 結案（2026-11-26）」節）；T5-5 完成後，T5 已於 2026-11-29 以最終 code pin `eedf2fc` 的完整回歸重跑與同 SHA CI 46173905988（Windows 各 job 全 success）結案（見「最新：T5 結案（2026-11-29）」節）。本檔的範圍裁示（含本輪追加與釐清）是 M7 範圍唯一的使用者決策來源，規格據此定義技術契約；流程與授權另見「流程指示」節與 AGENTS。
+本檔記錄 M7（正規回程）的範圍裁示、Step0 與之後各 task 的實際狀態。binding spec 與 plan 已經獨立審查清零採用，T1 已以同 SHA 五 job CI 全綠結案；使用者已授權 T2 起依審查清零連續推進，T2 已以同 SHA 五 required CI 全綠結案，T3曾獲明確授權恢復並通過N1，但完整回歸兩JUnit失敗；2026-11-16 起由 Claude 接手續作 fix2，T3 已於 2026-11-17 以同 SHA 五 required CI 全綠結案，T4 已於 2026-11-18 以同 SHA 十個 required CI 全綠結案（見「最新：T4 CLOSED（2026-11-18）」節）；依 2026-11-18 遊玩條件組合裁示的 spec v1.6 與 plan 修訂已採用（見「最新：spec v1.6 修訂（2026-11-18）」節），T4A 已於 2026-11-18 結案（見「最新：T4A CLOSED（2026-11-18）」節），T4B 已於 2026-11-19 結案（見「最新：T4B CLOSED（2026-11-19）」節）；同日依使用者指示交給 Codex 接手，T5-0 未結案（見「最新：交給 Codex 接手（2026-11-19）」節）；2026-11-24 由 Claude 接回，T5-0 已以 `98036e8` 的 CI 45342810380（Windows 各 job 全 success）結案（見「最新：T5-0 結案（2026-11-24）」節）；T5 分 5 段，T5-1、T5-2 已依段落結案，T5 整體未完成（見「最新：T5-1、T5-2 結案（2026-11-24）」節）；T5-3 於 2026-11-25 依段落結案，同日依使用者裁示把 M7 Main 的 GameTest 拆成兩段（見「最新：T5-3 結案（2026-11-25）」節）；T5-4 的 Step 0 已完成，本體曾暫停等使用者裁示（見「最新：T5-4 進行中，暫停等使用者裁示（2026-11-25）」節），2026-11-26 恢復後本體已實作、本機驗證通過，但兩席審查未過，交給新對話做 fix round（見「最新：T5-4 本體實作完成、兩席審查未過（2026-11-26）」節）；同日新對話完成 fix1 與 CI 卡住自動快照並已 push，兩席複審 C／I 清零，T5-4 已以 `f8ee0bf` 的 CI 45767504067（Windows 各 job 全 success）依段落結案，T5 整體未完成（見「最新：T5-4 結案（2026-11-26）」節）；T5-5 完成後，T5 已於 2026-11-29 以最終 code pin `eedf2fc` 的完整回歸重跑與同 SHA CI 46173905988（Windows 各 job 全 success）結案（見「最新：T5 結案（2026-11-29）」節）；T6 分 T6-0～T6-7 八片完成後，已於 2026-12-01 以最終 code pin `ef9f885` 的完整回歸（依使用者裁示在午夜後重跑）與同 SHA CI 46409488251（12 個 job 全 success）結案（見「最新：T6 結案（2026-12-01）」節）。本檔的範圍裁示（含本輪追加與釐清）是 M7 範圍唯一的使用者決策來源，規格據此定義技術契約；流程與授權另見「流程指示」節與 AGENTS。
 
-## 最新：T5 結案（2026-11-29）
+## 最新：T6 結案（2026-12-01）
+
+狀態：T6（HOME 準備、B 膜與 canonical 原生傳送：由入口量子膜原位返回 canonical 原艙）結案。最終 code pin `ef9f8857bee3a5523cd378fbaba968652f0b273c`；production 的最後一筆是 `30c279b`（`30c279b..ef9f885` 沒有 `src/main` 變更）。T6 分 T6-0～T6-7 八片，T6-7 再拆成 T6-7a（原生 `transfer` 族、CI 第 6 片與驗收驅動）與 T6-7b（W10、完整回歸與採計）。`43a511f..ef9f885` 共 32 筆 commit，分 9 次正常 push。本機完整回歸前兩次 `run-all-84a7e536…`、`run-all-ca3121d4…` 都因真實 Windows AccessDenied FAIL，原判保留；依使用者 2026-11-30 兩次裁示，在 2026-12-01 午夜後重跑 `run-all-dae1fcf8…`，自然 `END ALL exit=0`。同 SHA CI run `46409488251` completed／success，12 個 job 全 success（Windows 10 個；Ubuntu 2 個也 success，未採計）。plan Task 6 的 16 個核取框勾 4 個，12 個依從嚴規則不勾並在行末註明。M7 沒有合併 main，也沒有 tag。結案日期以完整回歸 PASS 的 2026-12-01 為準（controller 決定，本筆起草簡報）。
+
+下文 S 指 `.superpowers/sdd/2026-11-13-m7-return-home/`，V 指 `.superpowers/verification/`（都是 gitignored）。本節的事實讀自 S 的 `STATUS.md`（2026-11-29 03:5x～2026-12-01 02:0x 各條目）與下表各檔。CI 各 run 的 job、step 秒數與輸出行，是起草時（2026-12-01）以 `gh run view <id> -R Ben513242/QuantumChamber --json jobs` 與 `--log --job` 唯讀讀回；S 內沒有 T6 各 run 的 terminal 原件。行號是 `ef9f885` 的（`src/main` 與 `30c279b` 相同），引用審查或報告時另註。設計判定、Minor 處置與後續分派寫在 plan 檔尾「2026-11-29～30 T6 切片與追加（controller）」節的「2026-12-01：T6 結案（controller）」小節。
+
+| 檔 | 內容 | SHA-256 |
+|---|---|---|
+| S `t6-slice-plan.md` | T6 只讀切片規劃（檔尾是 controller 採用決定） | `C588F747410CE3BC3CA5991D2205E9817750956C717B122BA0C42B8BF1E89341` |
+| S `task-6-0-brief.md` | T6-0 簡報 | `8A081C7C4695928BEF641957BA3A765384CD8FF937B274179666C9F6B4BEE03E` |
+| S `t6-design.md` | 設計稿第三版（檔尾是 controller 採用決定） | `A99F39EF372E26C77C2782CCE54C6D2B57D136E091D7D126AD534457031418DA` |
+| S `t6-0-report.md` | T6-0 報告第三版（盤點、交 T6 項、S0-2、Q3 前提） | `51D8834FF68BF648F0E084ABE92369D0416072C0937C9AE63A3BC1C9CDF07FB8` |
+| S `t6-0-design-review.md` | 設計審查（三輪） | `7A252A309073A923428A864715A761C9F655B76EF4CAD1A38273CCC305E2D5DA` |
+| S `task-6-0-fix1-brief.md` | 設計 fix1 簡報 | `F6C995D2D1649200FE9BF464C07B104565F8619BDFC915813B9645E64CCA2464` |
+| S `task-6-1-brief.md` | T6-1 簡報 | `E98270DC233EDCAB97F5B368E91BF1494B9A0072D3EC5DB7E46E75D9B16D8BB2` |
+| S `t6-1-report.md` | T6-1 報告 | `8129483895AECD8FE7BC058572BFC4434DA1D73D937AE236D66518F0C66B3E52` |
+| S `t6-1-review-spec.md` | T6-1 規格審查 | `7B12104C651F074AB8C1ADB526265F17A590600B2DE164354880A6B920D04138` |
+| S `t6-1-review-quality.md` | T6-1 品質審查 | `C5068A875C7FC95B6A4607C73DA90D4E821511AE0C4458B1839BBC99E3DB729C` |
+| S `task-6-2-brief.md` | T6-2 簡報 | `EBBBF3FF90EB94202D9A94F18E1FC01B321EBB4BEA051A755C655BBD5B699603` |
+| S `t6-2-report.md` | T6-2 報告 | `00FCE51AE999E4C4FB3113779E39628EB0157065E2BC28E35B764DE42C2C11E0` |
+| S `t6-2-review-spec.md` | T6-2 規格審查 | `22CE0E7A6646A05476FC627261F28F399546A036772ECB9412BC4069D3677B1A` |
+| S `t6-2-review-quality.md` | T6-2 品質審查 | `B79D15F99EBF83909DE71DE9BC1B3E44F6C3AA46FDCDA73144255B69A2967AAD` |
+| S `task-6-3-brief.md` | T6-3 簡報（含 T6-2 規格 I-1 的 Step 0） | `19797F3498F1BF85C88EC9B1F060D7255168F015E6C09132BFD1EF64BA6B7AC9` |
+| S `t6-3-report.md` | T6-3 報告 | `B490D528EED261749E3F7426F8FA0164FEC1DA2986BF5B18A83D813F05E71204` |
+| S `t6-3-review-spec.md` | T6-3 規格審查 | `1628500F01FD57A1A3D10BDAC9B95AB32C681D0FBCFBC259E3561B4F25E1CD41` |
+| S `t6-3-review-quality.md` | T6-3 品質審查 | `56371A010B83D4FBE9B509F0ED048C9FED788A75AB8830879E5BFFBF8CF35BB0` |
+| S `task-6-4-brief.md` | T6-4 簡報 | `EB921E77F101B9924C5BC15EEBA232299DC4D099311871F380E57FDA6C043D43` |
+| S `t6-4-report.md` | T6-4 報告 | `DAE2B0666945FAB2062E24F43803BFDB37FE0A372A74523D66B3388530768C24` |
+| S `t6-4-review-spec.md` | T6-4 規格審查 | `A43CFAD3C43F6823501A9C5E574F684E0FD6DB5423643BE52877052F10D8FDA6` |
+| S `t6-4-review-quality.md` | T6-4 品質審查 | `32930705E6FE44D1F711AA6895EC5B059D8405965D19C68A97134E700D899909` |
+| S `task-6-5-brief.md` | T6-5 簡報 | `CB8EFCC9ED05D7402FDF804E79D553A1C5817D2341CEFAD3588C13B33F629935` |
+| S `t6-5-report.md` | T6-5 報告 | `9844EC5F03EDD604467D1589AC9B04A18A0640CC080AC41EFFCF2D911AD53CBB` |
+| S `t6-5-review-spec.md` | T6-5 規格審查 | `A5AFD38839ADFF0EEE9FD0758035AF6B791651DBBFC821457291792358C4D2CE` |
+| S `t6-5-review-quality.md` | T6-5 品質審查 | `51A4B9D53513C65DE15B194077BBBE0E0064535C0322F56AA0E7E0A78CB25E53` |
+| S `task-6-6-brief.md` | T6-6 簡報 | `9EA22CA6463287793AC3502F3F410A0028119E58A11F7B968CB719D78DD7FB03` |
+| S `t6-6-carryover.md` | 併入 T6-6 的前片 Minor | `52E0391BBD321F701DCE69203F836B6EFCBEEABA0D6107859AB2EA44553F7C08` |
+| S `t6-6-report.md` | T6-6 報告（含 fix1 節） | `568BB9EB53AD6D16B45B9983C337D58D9B1DE7034ED52101873BE4BFD2F4B9DE` |
+| S `t6-6-review-spec.md` | T6-6 規格審查 | `4B4864533C63DF0F53A3534900F56D6D72D5832DC4B765ED544C38668694DEA1` |
+| S `t6-6-review-quality.md` | T6-6 品質審查 | `8387E62DAF82F44FB873DD2ED8E1AAB4DD9EDD614EFE248769AA800AEAE26AAD` |
+| S `task-6-6-fix1-brief.md` | T6-6 fix1 簡報 | `A35A69053105E91CA9521BA0394F871DD11ECB3559B5D01B1FDC46782BD6D15C` |
+| S `task-6-7-brief.md` | T6-7a 簡報 | `6C1F4A371AC5584376D5857441A8052BE7FEC93B684871CBB0C55AC8B9FFC17D` |
+| S `t6-7a-report.md` | T6-7a 報告（含 fix1 節） | `F2F9E4050346EE40DA2CB9A3AA08CE66407F5D0EBDDF848C141EEE14F00F2103` |
+| S `t6-7a-review-spec.md` | T6-7a 規格審查（含 fix1 窄審） | `C4553D168E133CFEA1ABF6B6351B9B7E436917F1F10E887853F6EBCD17A54A93` |
+| S `t6-7a-review-quality.md` | T6-7a 品質審查（含 fix1 窄審） | `668003217DE6ED547AF447A4E47B03DE9D7C9E93759B159B01236053B86955FC` |
+| S `task-6-7a-fix1-brief.md` | T6-7a fix1 簡報 | `52D1860092F1C8486A63CA983FA88596166A3B1930A8E32A783C392E3964A254` |
+| S `task-6-7b-full-brief.md` | T6-7b 完整回歸簡報 | `269D66FD4A419190667E67E8BCF634FBD46AD3BF50AB4A779D7667D6FE8C2D78` |
+| S `t6-7b-full-report.md` | T6-7b 報告（兩次 FAIL、未啟動的重跑、午夜後重跑 PASS） | `91C64986B667F2EADD87A05069F28E3B7FF7EC722D9A3ED6235C45EBAB39D1D2` |
+| S `t6-7b-w10check-fc192fd0/w10-identity.json` | W10 只讀身分核對 | `2B41134CEDFEA74BC44413D15432F00E96004F5B8D5220AF5E6588D6A8356F40` |
+| S `t6-7b-accept-4107ca19/positive-stdout.log` | accept-check 正例輸出 | `7F50CCEC44283A04690815D5A6EA2F3D3DE926CD6055AC75D477BC57FDE28DE9` |
+| S `t6-7b-accept-4107ca19/negative-old-57-114-516-stdout.log` | accept-check 舊值負控輸出 | `0E88B0890476AD61402BDE85CB7F4AC7625FFA550BD3DE1504DAA453CF76638D` |
+| S `t6-4-ci-fixture-post-26d7b7b9/verified.json` | M7 fixture 最終正例 | `F3B8327B19578D4C7CC4DFFBE556075B4454721E62079377952550753AFB1730` |
+| S `t6-7-m7-fixture-final-3af62b21/manifest.json` | fixture 最終驅動的 manifest | `C2C4B9CFFBD2E83658F99ACD5DFCB5DE8CC1EE606769E6F8D8FF508D0DC1D9D1` |
+| V `run-all-dae1fcf85d7740078107f83486449e77/summary.json` | 完整回歸（PASS）summary | `CDECE82751F50A3D017AB80E593B270DA761D19E7C594DFB90A960132DA219DD` |
+| V `run-all-dae1fcf85d7740078107f83486449e77/console.log` | 完整回歸（PASS）console | `4047A10249CFE62866D532E8BECDA874EB3EFEFC2B4ABEC136941BFC962755EA` |
+| V `run-all-dae1fcf85d7740078107f83486449e77/m7-home-run-22e0f76eac0c.json` | 原生 64 列 summary | `A16FA28FACD0BD1C8219067CD8DBEC39C6D4170B8FC191A093901C880E066DDE` |
+| V `run-all-84a7e5367eb74257ad727ce6c70c8a7f/console.log` | 完整回歸第一次 console（FAIL） | `743B926FD017DF2E9696AC1D259866D866B1A0EA2B91C9D3A9D25CE2D7BE9E33` |
+| V `run-all-ca3121d43ecb4148ae09d3700673b513/console.log` | 完整回歸第二次 console（FAIL） | `F1FA1194482EE37DC7D281693143EF7BD2E549E488B6436BE8E2762F78C08E59` |
+| S `user-t6-slice-ruling-20261129.md` | GameTest 第 5 段與 Q3 的裁示原文 | `A3292717BB04051700BF26A81AF449C5E917ABFEE4B070C3CB8E0DAF3BF02D0E` |
+| S `user-t6-1-ubuntu-passage-ruling-20261129.md` | Ubuntu 略過 Passage 段的裁示原文 | `893D8E90A3E253635BF9F02418392DE8E68759F4F7E3CDC0680EE440BCBBCF2C` |
+| S `user-t6-1-m5-fixture-stop-ruling-20261129.md` | T6-1 M5 fixture 停點的裁示原文 | `D0EF0D67026F31E6669CABA7873101665E5B1FD46B7E9AD6D7CC1C63747AAF2B` |
+| S `user-t6-4-sixth-segment-ruling-20261130.md` | 第 6 段 HomeDoor 的裁示原文 | `96161B73A901A139914A6FCE45BB7DA6D466B1EDE7D80B2D11409A68E8E0C31E` |
+| S `user-t6-5-trr-limitation-ruling-20261130.md` | TRR 已知限制的裁示原文 | `0412ECEA7B5A0BD0FED88BB3CFCF7EB48FC3598D7DDB953E735E4D9055671656` |
+| S `user-t6-7b-accessdenied-rerun-ruling-20261130.md` | 同 pin 第二次 AccessDenied 後重跑的裁示原文 | `65C98F4EE17BC7A80491C026F0C0F48FC608D9B03A82BAF47F3A4C204C1FFFCE` |
+| S `user-t6-7b-rerun-after-midnight-ruling-20261130.md` | 重跑改在午夜後的裁示原文 | `FECFE8AE5060AF28C90AB5ABAA546FE76B2B9C9A379C31CC1CFF3B556B244D40` |
+| S `task-t6-closeout-docs-brief.md` | 本筆結案 docs 起草簡報 | `AB5DD46B0CF800691CD0A0A738FFF0472862F04BD6D6EED6701DE099069B97A5` |
+
+### commit 與 push
+
+每筆一句，內容以 `git log` 的訊息為準；檔數與 +／− 以 `git show --shortstat` 讀回。
+
+- T6-0：沒有 tracked commit（設計稿、報告與設計審查只在 S）。
+- T6-1（`43a511f..2bcde45`，4 筆，12 檔 +1227／−33）：
+  - `1e914f2` test（RED）：canonical 原艙傳送的窄 typed 結果與 target 身分（6 檔 +421／−1）。
+  - `e8724a3` feat（GREEN）：canonical 原艙傳送 `moveToHome` 與 `CatalogUniverseTarget`（4 檔 +208／−25）。
+  - `9551eec` test（commit A）：`M7HomePassageGameTests` 首批 4 案，暫放 Select 段（3 檔 +485／−3）。
+  - `2bcde45` ci（commit B）：M7 GameTest 第五段 Passage，Ubuntu 略過沒有本平台案例的段（5 檔 +127／−18）。
+- T6-2（`2bcde45..c1c5924`，3 筆，10 檔 +1069／−12）：
+  - `4788968` test（RED）：HOME 提交與續行的具名 RED、opt-in 鉤子與 no-op stub（8 檔 +646／−5）。
+  - `cabb864` feat（GREEN）：`HomePassage` 的 HOME 提交與 DORMANT 續行、`adoptHomeSource`、M-5（4 檔 +284／−18）。
+  - `c1c5924` test：HOME 提交被拒、帶 StopReason 的 DORMANT 與排隊根事件三案（2 檔 +158／−8）。
+- T6-3（`c1c5924..cc02cde`，8 筆，8 檔 +1261／−49）：
+  - Step 0：`4d25484` test（RED）DORMANT 遇持久權威失效照樣提交的具名 RED（3 檔 +47／−9）；`9642a1b` fix（GREEN）DORMANT 遇持久權威失效照樣提交 COLLAPSING（1 檔 +10／−21）。
+  - 本體 RED：`ef65f28` HOME 準備與 READY 的三個具名 RED、延遲 FULL 鉤子（5 檔 +350／−14）；`c798f44` RED 修正：A 艙外落點與 DORMANT 先登記再走進（+24／−13）；`74994cf` RED 修正 2：投影 ledger 未確認的案收尾一定收斂（+26／−5）。
+  - GREEN：`e1416a9` feat：HOME 準備、A 準備票、B 膜與 READY 提交、M-4（2 檔 +496／−20）；`947b29c` test：其餘六個 GameTest、`technicalWaitWarnsOnceAfter600Ticks`（3 檔 +343／−3）；`cc02cde` test：UNKNOWN 注入之後先核 StopReason 再核釋票（+2／−1）。
+- T6-4（`cc02cde..7d4cdfd`，4 筆，13 檔 +1156／−64）：
+  - `18a410f` test（RED）：B 門攔截的 8 個具名 GameTest、`homeDoorActionMatrix` 等 JUnit 與 no-op stub（6 檔 +849／−28）。
+  - `0928b30` feat（GREEN）：回程 B 門攔截、擁有期間、SEALED 待關門的取消與 `chamber_busy`（4 檔 +249／−35）。
+  - `e0f7c5a` test：訊息寫「`chamber_busy` 的具名 marker、journal 不健康與隔離同 tick 的子情境」，實際內容只有 `M7HomeDoorGameTests.java` +2 行（隔離同 tick 的 `QUARANTINE_SAME_TICK_OWNED`，也就是 m7b 的殺手）；另兩項早在 `18a410f`。訊息與內容不符，照實記錄，沒有 amend（S `STATUS.md` 2026-11-30 09:3x）。
+  - `7d4cdfd` ci：M7 GameTest 第六段 HomeDoor，Ubuntu 沿用略過沒有本平台案例的段（5 檔 +70／−15）。
+- T6-5（`7d4cdfd..0ad6a9e`，3 筆，6 檔 +2066／−503）：
+  - `32d941f` test（RED）：跨越的 11 個 HomeDoor GameTest、共用 support 類別與 T6-4 Minor 的測試修正（4 檔 +1688／−483）。
+  - `516fee5` feat（GREEN）：回程跨越（READY→A）、Crossed 後才存 playerdata、TRR、A latch、`onEntryStopped` 與租期邊界換票（2 檔 +374／−20）。
+  - `0ad6a9e` test：到期那一 tick 的同步呼叫另核 HomePassage 不碰 A 準備票（+4）。
+- T6-6（`0ad6a9e..30c279b`，5 筆，8 檔 +1315／−177）：
+  - `8639caa` test（RED）：永久封存、AUTHORITY_UNREADABLE 與 Q3 的 4 個 HomeDoor GameTest、`inspectEntry` 注入 mixin 與前片 Minor 的測試子情境（6 檔 +719／−102）。
+  - `4bf5c78` feat（GREEN）：HOME 永久封存與 AUTHORITY_UNREADABLE 每 instance 一次、寫入被拒的暫停與放棄 log、SEALED 釋放 live runtime、Q3 有界處置（2 檔 +455／−64）。
+  - `57237bc` docs：`permanentlySealedOnly` 的 T6 評估 Javadoc 更正見證案名（SSM +2／−1）。
+  - fix1：`5ec37cf` test（RED）AU 重試遇非 VALID 的子情境、開服帶膜改關門與 `yieldToClosure` 放棄的見證、已釋放斷言補前提、原生 AU arm 入口（2 檔 +129／−23）；`30c279b` feat（GREEN）AU 重試遇非 VALID 也用掉本 instance 的驗證、放棄 ERROR 依原因分字句並帶 chamber、`restartForTest` 防呆（+44／−21）。
+- T6-7a（`30c279b..ef9f885`，5 筆，9 檔 +1779／−44）：
+  - `1ec15d7` test：原生 transfer 族七列、HomePassage cut 點與 CI 接線（8 檔 +1687／−29）。
+  - `7b3b3bb` docs：README 加 transfer 族一節、64 列與負控公式（+44／−15）。
+  - `65b999d` test：transfer 族 reopen 擷取 log，補「曾開膜也重試」的見證（3 檔 +36／−4）。
+  - fix1：`ec4a481` test：第 7 列改以開服第一次艙內觀察當 CLOSE 前的 B 端觸發，`timingKept` 成真見證（2 檔 +62／−47）；`ef9f885` docs：fix1 README 第 7 列改寫、RED 殺手照實寫、transfer 族實測秒數（+7／−6）。
+- T6-7b：只在 S、V 留證據，沒有 tracked commit。
+- 整段 `git diff --stat 43a511f ef9f885`：29 檔 +9097／−106。`src/main` 11 檔 +2115／−41：Java 9 檔（新 `HomePassage`、`CanonicalHomeTarget`、`CatalogUniverseTarget`、`HomeTransferResult`；改 `CollapseService`、`OriginDoors`、`CorridorPageManager`、`SuperpositionSessionManager`、`UniverseTransferService`）與兩份 lang。T4 的 production 檔（`HomeRootFence`、`HomeClosure`、`HomeRootTickets`、`HomeEntryTickets`、`HomeEndpointAuthority`）、`SessionRecoveryManager`、`EntryWatch`、`PassageService`、`PassageTransferPolicy`、`build.gradle` 都沒有變更。
+- push（時間見 S `STATUS.md` 各條目）：
+  - 9 次正常 push，依序到 `2bcde45`（11-29 22:5x）、`c1c5924`（11-30 00:3x）、`cc02cde`（S `STATUS.md` 記在 07:5x 條目；同 SHA CI 46293550407 的 created 是 2026-11-29 18:08:52Z，即本機 11-30 02:08）、`7d4cdfd`（09:3x）、`0ad6a9e`（13:4x）、`57237bc`（15:4x）、`30c279b`（16:4x）、`65b999d`（18:3x）、`ef9f885`（19:3x）；每次 push 各有一個同 SHA CI run（見「CI」）。
+  - T6-4 的 4 筆在 11-30 08:44 前後的斷電前都還只在本機，斷電後 `git fsck --connectivity-only` 無錯，之後才 push（S `STATUS.md` 08:5x）。
+  - 結案 docs 起草時（2026-12-01）以 `git ls-remote` 讀回：feature `ef9f8857bee3a5523cd378fbaba968652f0b273c`、main `225502728bd7839809ee5a6e4696ce079aebd42e`。
+  - STATUS 各條目沒有 force push 的紀錄。
+
+### T6 內容
+
+各片的設計依據是設計稿第三版；實作對照見各片報告與規格審查第 1 節。
+
+- T6-0（只寫 S）：
+  - 設計稿三版：第一版審查 ❌ C1／I6／M16（C-1：投影 ledger 未確認時 `inspectEntry` 回 AU，會把準備中與 READY 的 HOME 全封成 SEALED(AU)；改為先收斂、仍未確認當技術等待）；第二版複審 ❌ C0／I1／M7；第三版窄審 ✅ C0／I0／M3，controller 採用（設計稿檔尾）。
+  - 盤點結論：testmod 的 opt-in 鉤子（R1，比照 M5 `CollapseSuspendMixin`）足以讓既有 T4／T5 GameTest 與 57 列原生不改斷言；不需要改 T4 production 檔（T6-0 報告）。
+  - S0-2 前提重驗：T6 不新增已選定列的移除路徑，`CorridorPageManager` 的 Javadoc 不改（T6-0 報告第 3 節、設計稿第 12 節）。
+  - Q3 前提「B 修好之後回程會自動續行」部分成立（T6-0 報告 4.1）：返還中的列成立；DORMANT 或 WAITING 的列要原參與者走出再走進 B（或開服之後第一次觀察）；已選定且已清理的列進永久封存，不自動重試。審查同意不必重問使用者，由 controller 在回報補充說明（S `STATUS.md` 13:2x）。
+- T6-1 canonical 傳送 API：
+  - 新增 `CanonicalHomeTarget`（live 的 server／world 加純值 `Identity`；record 只核 key＝OVERWORLD，D2）、`HomeTransferResult`（四 outcome 的證據不變式；只有 MOVED 帶 target，沒有 receipt）、`CatalogUniverseTarget`（舊 `moveToUniverse` 的 schema 1 Overworld descriptor 核對逐行搬入，`UniverseTransferService.java:90–91`，介面與 non-null receipt 不變）。
+  - `UniverseTransferService.moveToHome`（`UniverseTransferService.java:141`）：共用 native move、exact 玩家／source／target 核對、逐欄 postcheck 與 rollback；移動前、後各核一次 target 仍是 live `server.getOverworld()`。
+  - commit B：Passage 段接線；`m7-ci-gametest.ps1` 新增 `Get-M7PlatformSkip`／`-PlatformSkipOnly`，SelfTest 的 `segment-class-missing` 改用不存在的 `M7SelfTestPhantomGameTests`，另加 5 例略過負控（每個 GameTest 段的 SelfTest 29→34 例）。
+- T6-2 HOME 提交與續行：
+  - 新檔 `HomePassage`，由 `CollapseService` 持有（`CollapseService.java:198`），HOME 迴圈在 legacy 迴圈之後（:282–294）。`tick`（`HomePassage.java:182`）每 SID 每 tick 最多推進一次；`measuredStep`（:244）、`dormant`（:255）、`commit`（:304，guard 內重核 settled）。
+  - live MEASURED 以 checked 提交 COLLAPSING（commit≥selectedAt，保留 Returned／lease 進度）；提交被拒時退回保留式返還、等 DORMANT（D2）。DORMANT 依 B 的進入邊緣觸發（`entrySignal` :1415、`entryCheck` :1436），提交在 `exclusiveOperation` 內。
+  - SSM `adoptHomeSource`（`SuperpositionSessionManager.java:1616`）：沒有 owner 時登記 `HomeResume(convert=false)`、冪等取 B 來源票；`HomeResume` 留著當 B 來源票 owner，T6 契約 Javadoc 改寫（設計稿 2.6）。
+  - 品質 M-5（T5）：已清理、帶 StopReason 的 COLLAPSING 在 attach 時動作為 NONE、不取 B 來源票（`CorridorPageManager.java:857–875`；JUnit `settledCollapsingWithStopTakesNoSourceTicket`）。
+  - opt-in 鉤子：testmod mixin `M7HomeTransferWindowMixin`（目標 `HomePassage`；T6-7a 的 cut 點也在這一類）打 `HomePassage.tick` 的 HEAD，沒有登記的 SID 一律取消；見證 `homePassageAdvanced`（設計審查 R3-M1）。
+  - T6-2 規格 I-1 在 T6-3 Step 0 修：`dormantEntry`（`HomePassage.java:295`）只有 UNKNOWN 或技術等待回 WAIT；ENTRY_AUTHORITY_INVALID、AUTHORITY_CORRUPT 與其他 AUTHORITY_UNREADABLE 照樣提交 COLLAPSING、交 PREPARE 封存（修法 (a)，controller 決定）。
+- T6-3 HOME 準備與 READY：
+  - 閘門：COLLAPSING 已清理、B 閘門成立才 PREPARE（`enterPrepare` :404、`leavePrepare` :417）。A 預載依序：膜 → 權威 → A 準備票（`leaseFull` :440）→ `checkRoot(false)`（選後不看 A 電位）。
+  - UNKNOWN（`rootUnknown` :485）：只停、釋票、進 HOME_CHECK_WAIT（`enterCheckWait` :505，200→12000 退避），不寫 ROOT stop。結構失效呼叫 `HomeRootFence.onRootEvent`（`rootEvent` :492；T4 :257 的結構觀測通知）。
+  - READY 提交（`commitReady` :520）：opened＝now、expires＝`Math.addExact(opened,1200)`，guard 內核 settled；之後 B 門 passable。A 不寫門、容器、投影或 FIRST_WRITE。
+  - B 膜（`prepareDoor` :1106、`applyDoor` :1163、`startupDoor` :1147）：每 tick 依門口 entity 與艙內非參與者判斷，含 A 預載與 HOME_CHECK_WAIT；暫停（`pause` :1319）與交給回程終局 owner（`yieldToClosure` :1336）時交還一般開門。B 門簿記放在 HomePassage 的 per-SID 狀態，不讀寫 `OriginDoors.doors`（R4）。
+  - T5-4 品質 M-4：SSM 的選門票 finally 改以 lease 身分釋放。
+- T6-4 B 門攔截：
+  - `OriginDoors.door` 的舊列找不到 session 時走 `homeDoor`（`OriginDoors.java:475–508`）：journal 不健康最先 PASS；`homeSessionAt`（:519）核 world key、位置、朝向與 exact world；`homeParticipant`（:531）；純函式 `homeDoorAction`（:463）。參與者 → `HomeClosure.onParticipantClose`（:494，帶事件中的 `ServerPlayerEntity`、DoorPhase 與 `getOverworld().getTime()`）；非參與者 → REFUSED，actionbar `message.quantumchamber.m7.chamber_busy`（:444、:497；zh_tw／en_us 各一 key，zh_tw 照 spec :464 逐字）。攔截本身不持同 SID guard。
+  - 擁有期間：`HomePassage.owns`（:1185、:1204；隔離由它自己讀 journal，D4）、`readyPaused`（:1190，依時間判斷）。SEALED 待關門的取消 `cancelSealedClose`（:1225）；SEALED 的 B 門關門（`sealed` :1249、`sealedDoor` :1279）先在 T6-4 做（D5）。
+- T6-5 跨越：
+  - `passage`（:579）：`now<expires` 才跨越；每位跨越者當場重驗 A（`rootAllowsCrossing` :693）；對 A 發起跨越之前，在同一步驟冪等設定 A 的 latch（v1.6 A 事件 3；`OriginDoors` 只放寬 `latchRearm` 的可見性）；`moveToHome`＋`PassageTransferPolicy.INSTANCE`。
+  - `commitCrossed`（:726）單步 roll-forward Crossed，COMMITTED 才呼叫 `saveCrossedPlayerData`（:766）。FAILED_ROLLED_BACK 留在 B、原期限內可重試；FAILED_RECOVERY_REQUIRED 進 `recoveryRequired`（:798）→ SEALED(TRANSFER_RECOVERY_REQUIRED)、RecoveryRequired 恰一位，不重送、不拉回。
+  - READY 期間 B 的 LOW／INVALID 呼叫 `HomeClosure.onEntryStopped`（T4 :261 的正式 caller）。開服時就是 READY 的列不推進；同 JVM 的見證經 testmod 入口 `registerStartupForTest`（:148）。
+  - `renewLeaseAtBoundary`（:557）：A 準備票在租期最後一 tick 換票（T6-3 規格 M-1 實證成立）。
+  - testmod 抽出 `M7HomePassageSupport`（T6-4 品質 M-7）。
+- T6-6 封存與 AUTHORITY_UNREADABLE：
+  - `sealReason`（:848）、`seal`（:867）、`sealCommitted`（:921）、`sealedLog`（:945）：PREPARE／READY 時 `inspectEntry` 回 ENTRY_AUTHORITY_INVALID 或 AUTHORITY_CORRUPT 就進永久 SEALED；管理員 ERROR 帶 `CollapseService.PERMANENT_RELEASE_HINT`（`CollapseService.java:1142–1143`）；開服每 instance 一則提醒（`HomePassage.java:1261`）。
+  - AUTHORITY_UNREADABLE：`unreadableRetryAllowed`（:999）、`unreadableRetry`（:1010）每 instance 一次驗證；未開膜、無 stop、當次 VALID 才 restore 回 COLLAPSING；曾 READY 的交 T4B 的 RESTART_VERIFY→RESTART_CLOSED。fix1：重試遇非 VALID 也用掉本 instance 的驗證。
+  - 寫入被拒的暫停與放棄：待寫入期間 `owns` 為假（B 門交還一般開門）；`abandonPending`（:977）放棄時依原因記 ERROR（fix1 分字句並帶 chamber）。
+  - SSM `releaseDormantHomeRuntimes`（`SuperpositionSessionManager.java:1052`）加 SEALED 分支，釋放 live runtime 與 B 來源票；`HomeResume` 走 T5 的 `finishResumedHomes` 第 3 款。
+  - Q3 有界處置（SSM:217–221 的狀態、:1077 起）：返還中的列 exact B 端點持久失效時釋放 B 來源票，per-SID 200→12000 tick 退避後重取，每 instance 每 SID 一則 ERROR。
+- T6-7a 原生 transfer 族與 CI 第 6 片：
+  - 新 `M7HomeTransferPhases.java`，7 列 14 phase：`move-before-crossed`、`crossed-before-player-save`、`move-and-save`、`ready-unreadable-early`、`ready-unreadable-late`、`late-full-prepare`、`b-reentry-after-enable`。cut 點都在 `M7HomeTransferWindowMixin`（`commitCrossed` 的 HEAD、`saveCrossedPlayerData` 的 HEAD 與 RETURN、`sealCommitted` 的 RETURN、`enterCheckWait` 的 RETURN），`quantumchamber-test.mixins.json` 不變。列表、終局與 runner 判定見 README「transfer 族（T6-7a…）」節。
+  - 原生合計 57 → 64 列、114 → 128 phase，分片 `13,13,13,4,4,10,7`；CI `m7-home-native` 第 6 片 `transfer`，aggregate 改核 `summaries=7 rows=64 phases=128`；`run-all.ps1` 64／128；`M7HomeClosurePhases.rows()` 接上 transfer。
+  - SDD 驗收驅動：`t6-7-accept-check.ps1`（fix1 加 `fixture.present`、`fixture.rootsFromRunAll`，fixture 綁定 run-all 五段 root）、`t6-7-m7-fixture-final.ps1`（呼叫 T6-4 的五段版 `t6-4-ci-fixture.ps1 -Phase post`）、`t6-7-final-step-harness.ps1`（`main-root-missing` 改由 fixture 帶腳本）。
+- GameTest：Passage 段 18 案（`M7HomePassageGameTests`：T6-1 4、T6-2 5、T6-3 9），HomeDoor 段 23 案（`M7HomeDoorGameTests`：T6-4 8、T6-5 11、T6-6 4）。Main 的 JUnit 64 → 77（T6-1 `M7HomeTransferTest` 5 案；T6-2～T6-4 新檔 `M7HomePassageDecisionTest`）；完整 JUnit 1213 → 1226。
+
+### 門檻與證據（Windows）
+
+各片都照 plan :54 的 production 門檻（具名 RED、GREEN、直接變異 production owner、逐位元還原、focused 兩輪、兩席審查、push 與同 SHA CI）；只改 testmod／腳本／CI 的 commit 走 B+C。mutation 都在拋棄式 clone 執行、逐位元還原（各片報告）。
+
+- T6-1：
+  - RED（乾淨 `1e914f2`，root `t6-1-junit-red-9194251e`）：`M7HomeTransferTest` 5/5 失敗；`canonicalHomeNeverCreatesCatalogOrWritesRoot` 6 項、`failedNativeRollbackNeedsActualObservation` 11 項以「沒有丟出 IllegalArgumentException」或 RED stub 的 `UnsupportedOperationException` 失敗（T6-1 報告 :78–81）。
+  - commit A gate（`9551eec`）：Main、Select PASS；Corridor 第一次 FAIL，唯一失敗案 `home_retirement_write_pending_returns_to_b_with_reason` 的起點是 `UniverseCatalogStore.write:50` 的真實 AccessDenied，新 nonce 只重跑 Corridor PASS，`9551eec` 的額度用掉。
+  - mutation（clone `t61m`，pin `2bcde45`）：m1 canonical 換同 key 外來實例（`CANONICAL_FOREIGN_INSTANCE_ACCEPTED`）、m2 postcheck 拿掉 pitch（`homeMovedRequiresExactPostcheck`）、m3 假 rollback 成功、m5 REJECTED 仍呼叫 native（`PREFLIGHT_NATIVE_MOVE`）、m6 MOVED 允許帶 rollback 都 KILLED。m4「移動後不再核 overworld」等價存活：implementer 推導、規格席獨立重推成立；前提「vanilla `getOverworld()` 等同 `getWorld(OVERWORLD)`」規格席沒有以原始碼核實，只核到專案沒有 mixin 改寫這兩個方法（規格 M-2）。m7「拿掉 schema 核對」由 JUnit `catalogUniverseTargetKeepsSchemaOneOverworldCheck` 殺（controller 採用）；同一 clone 那一輪 M5 GameTest 記為無效（見「使用者裁示」第 3 點）。
+  - focused 兩輪（`2bcde45`）：Main（junit 69＋gametest 36）147.9／165.9、Corridor 100.7／101.9、Select 101.4／102.1、Passage（4）35.8／36.1 秒；各段 SelfTest 34 例。
+  - 一次性：M5 GameTest 60/60（`t6-1-gate-m5-clean-e6460468`，206 秒）；完整 JUnit 1218、skip 2；ci-fixture post 10 例；clone 負控 5 例。
+  - 兩席：規格 ✅ C0／I0／M3、品質 Approved C0／I0／M10。
+- T6-2：
+  - RED（`4788968`）：JUnit 3/3（`settledCollapsingWithStopTakesNoSourceTicket` 實際 `TICKET_ONLY`，其餘兩案 RED stub 的 UOE）；GameTest 2/2（`HOME_LIVE_NOT_COMMITTED`、`DORMANT_EDGE_NOT_COMMITTED`）。
+  - mutation（clone `t62m`，pin `c1c5924`）8/8 KILLED。m8「有 StopReason 仍提交」原預期等價存活（切片規劃第 3 節），實際由 `dormant_with_stop_never_commits` 的「不得記提交 WARN」斷言以 `STOPPED_DORMANT_COMMITTED` 殺掉（資料層 `HomeSessionRecord.java:174` 會拒絕寫出；兩席都判 KILLED 成立）。
+  - focused 兩輪：Main（junit 72）145.1／144.7、Corridor 101.9／101.4、Select 114.6／98.4、Passage（9）46.9／46.1 秒。
+  - 一次性：原生 corridor（363 秒，負控 124）、restart（133 秒，55）、receipt（131 秒，51）都是 `M7_HOME_VERIFIED_SHARD PASS`；完整 JUnit 1221。
+  - 兩席：規格 ❌ C0／I1／M5、品質 Approved C0／I0／M11。I-1（DORMANT 要求 B 權威 VALID 才提交，ENTRY_AUTHORITY_INVALID／AUTHORITY_CORRUPT 永遠封存不到）由 T6-3 Step 0 修；T6-3 規格席判定關閉，T6-2 至此結案（S `STATUS.md` 07:5x）。
+- T6-3：
+  - Step 0：RED（`4d25484`）4 案 1 案以 `DORMANT_PERSISTENT_INVALID_NOT_COMMITTED`×2、`DORMANT_OTHER_UNREADABLE_NOT_COMMITTED` 失敗；GREEN 4/4；變異 s0（恢復 VALID 閘門）KILLED。
+  - 本體 RED（`74994cf`，root `t6-3-red3-b97d4c0e`）：`HOME_READY_NOT_COMMITTED`、`PREPARE_TICKET_NOT_ACQUIRED`、`LEDGER_NOT_CONVERGED_BY_PREPARE`；先前兩個 RED root（`t6-3-red-f8275f4d`、`t6-3-red2-1064013a`）不採計、保留。
+  - mutation 16/16 被殺：s0、m2b（`backoff.failed`）、t1（選後查 A 電位，`HOME_READY_REQUIRES_ROOT_POWER`）、t2（PREPARE 先開 B 膜，`PREPARE_MEMBRANE_BEFORE_CLEANED`）、t3～t5（UNKNOWN 寫 STOP、不釋票、退避不加倍）、t6、t9（`/reload`）、t7（READY 不要求 FULL）、t8、t10（結構失效不通知）、t11、t12（finally 不以 lease 釋放，`SELECT_CHECK_NOT_RELEASED`）、t13（PREPARE 寫 A 門，`HOME_PREPARE_WROTE_ROOT`）；t14（PREPARE 寫 FIRST_WRITE）記「KILLED（其他斷言）」：實際由 `HOME_READY_REQUIRES_ROOT_POWER` 殺，批次腳本因 marker 不符標 FAIL，兩席都判成立。`releaseHomeSelect` 改回 SID 釋放記為可達狀態下等價存活、沒有執行（設計稿 11.1 R2-M2 的 controller 決定）。
+  - focused 兩輪：Main（junit 74）145.2／148.8、Corridor 99.9／104.0、Select 99.5／94.9、Passage（18）86.6／85.5 秒。
+  - 一次性：原生 corridor（364 秒，124）、restart（136 秒，55）、receipt（133 秒，51）；完整 JUnit 1223。
+  - 兩席：規格 ✅ C0／I0／M9、品質 Approved C0／I0／M8。D5（PREPARE 遇持久錯配只記 WARN）、t14、`M7HomeProbe` 追認、`OriginDoors` 未改四項兩席都判成立。
+- T6-4：
+  - RED（`18a410f`）：8 個 GameTest 都以指定 marker 失敗（`CHECK_WAIT_PARTICIPANT_NOT_CLOSED` 等），JUnit 8 案 3 案失敗；GREEN（`e0f7c5a`）8/8。
+  - mutation 15/15 以指定 marker 被殺，沒有存活：plan :573 的 7 項（m1～m7）與 m7b（隔離同 tick）、m8（攔截包進同 SID guard，`GUARD_HELD_DURING_INTERCEPTION`）、m9（journal 不健康仍攔截，改由 GameTest 殺，D2）、m10（`CHAMBER_BUSY_NOT_SENT`）、m11（不取消 SEALED 待關門）、m12（readyPaused 回到旗標）、m13、m14（JUnit）。m7 的實際殺手是緊接著的「不結案」斷言（T6-4 品質 M-2）。
+  - focused 兩輪：Main（junit 77）153.2／151.4、Corridor 105.2／104.3、Select 99.2／97.9、Passage 81.6／83.7、HomeDoor（8）61.9／59.2 秒。
+  - 一次性：M5 GameTest 60/60（205 秒）；原生 corridor（366 秒，124）；完整 JUnit 1226；ci-fixture post 11 例（`t6-4-ci-fixture-post-94fbf189`）；clone 負控 5 例。restart／receipt 兩族沒有跑（T6-4 報告 :166）。
+  - 兩席：規格 ✅ C0／I0／M4、品質 Approved C0／I0／M8。D2、D4、D5、D7、zh_tw 逐字兩席都判成立。
+- T6-5：
+  - RED（`32d941f`，root `t6-5-red-56e9059b`）：`partial_crossing_preserves_deadline` 以 `PARTIAL_CROSSING_NOT_MOVED`、`home_arrival_requires_player_reclose_at_a` 以 `ARRIVAL_NOT_MOVED` 失敗；GREEN HomeDoor 19/19（105 秒）。
+  - mutation（最終 pin 重跑）21 項 20 KILLED，例如 m1 先存 player 再寫 Crossed（`PLAYERDATA_SAVED_BEFORE_CROSSED`）、m2 開服 READY 重開（`STARTUP_READY_REOPENED`）、m3 拿掉 A latch（`ARRIVAL_A_NOT_LATCHED`）、m4 查 A 電位、m6 回滾也寫 Crossed、m7 TRR 重送（`TRR_RESENT`）、m8 LOW 不呼叫 `onEntryStopped`、m9 騎乘者也傳、m10 A 重驗用快取、m14 frame 固定 NORTH、m16 租期邊界失票。m5（Crossed 未確認仍續傳）存活：implementer 判等價；規格席判「只一半成立」（只對 ROLL_FORWARD_PENDING 成立，寫入被拒與 null 的分支不等價，補殺手交 T6-6，之後由 T6-6 c8 `CROSSED_REJECTED_CONTINUED` 殺）；品質席建議用詞改「現行授權下不可觀察」。m11 第一輪（`516fee5`）存活，殺手改成「到期 tick 不碰 A 票」（`EXPIRY_TICK_TOUCHED_PASSAGE`，`0ad6a9e`），規格席判成立。
+  - focused 兩輪（`0ad6a9e`）：Main 149.8／152.5、Corridor 108.5／111.7、Select 98.7／100.5、Passage 89.7／90.5、HomeDoor（19）108.5／101.8 秒。
+  - 一次性：M5 GameTest 60/60（208 秒）；原生 corridor（372 秒）、restart（139 秒）、receipt（131 秒）；完整 JUnit 1226。
+  - 兩席：規格 ❌ C0／I1／M5、品質 Approved C0／I0／M9。I-1（TRR 寫入被拒待重試時被根事件或到期蓋過）依使用者裁示記為已知限制、關閉（見「使用者裁示」第 5 點）。
+- T6-6：
+  - RED（`8639caa`，root `t6-6-red-249f40a8`）：`PERMANENT_SEAL_NOT_ATTEMPTED`、`UNREADABLE_NOT_SEALED`；GREEN HomeDoor 23/23（116 秒）。
+  - mutation（pin `4bf5c78`）23 次（22 項）22 次 KILLED，例如 u1（`UNREADABLE_RETRIED_TWICE`）、u2（`OPENED_UNREADABLE_REOPENED`）、u3（`PERMANENT_SEAL_RETRIED`）、u4（開服提醒去重）、u5（`SEALED_LIVE_RUNTIME_NOT_RELEASED`）、u6（Q3 退避前重取）、c1（`SEAL_PENDING_OWNED`）、c8、c9（`CLOSE_SAME_TICK_OWNED`）、c10（READY 的 A 結構失效通知）、c11（`ALL_CROSSED_PREEMPTED_BY_B_STOP`）。u8 等價存活：D3（catalog `loadError` 時 HOME 判 B 未載入而等待，見「已知限制與交後續」），規格席判成立。
+  - fix1（`5ec37cf`、`30c279b`）：RED `UNREADABLE_REFUSED_NOT_LOGGED`、`SEAL_ABANDON_NOT_LOGGED`；f1（拿掉非 VALID 分支的 `restartRetryConsumed=true`）、f2、f3 都 KILLED。依 controller 落實的「Minor 不送複審」，fix1 沒有再審（見「使用者裁示」最後一段）。
+  - focused 兩輪（`57237bc`）：Main 152.2／157.0、Corridor 98.9／109.6、Select 98.6／99.5、Passage 81.8／89.2、HomeDoor（23）114.8／122.5 秒；fix1 一輪五段（Main 148.5、Corridor 102.9、Select 99.0、Passage 85.0、HomeDoor 122.2），HomeDoor 第二輪 120.6 秒。
+  - 一次性：原生 corridor（372 秒）、restart（143 秒）、receipt（134 秒）；完整 JUnit 1226；fix1 另跑 restart（140 秒）。
+  - 兩席：規格 ✅ C0／I0／M6、品質 Approved C0／I0／M10。D2、D3、D4、D9、D14、D17 兩席都判成立，D11 規格席判大致成立。
+- T6-7a：
+  - 族 RED（最終 pin）12 項：9 KILLED、3 個預期存活。m2（開服重開 READY）只由第 1 列 `neverReplayed` 殺，第 2、3 列存活：全員已跨越時 `passage()` 在套 passable 與取票之前就 return；m3（AU 開服後對曾 READY 的列 restore）只由第 4 列 `noReopen` 殺，第 5 列存活：收尾之後才登入，重試的進入觸發不會出現。兩席都判理由成立。第一次 pin `7b3b3bb` 的 m3 在第 4 列 NOT_KILLED，`65b999d` 補 reopen 的 log 擷取之後全部 RED 重跑。fix1 新增 m8（拿掉 `HomePassage.advance` 開頭的 StopReason 交出）以第 7 列 `noCollapsingAfterTrigger` KILLED，m6（T4 rm1）以 `scanLatchedStop` KILLED。
+  - GREEN：`-Family transfer` 兩輪 247.5／250.2 秒（fix1 255.8／250.3），SelfTest 負控 103；族負控 P＝35。同 pin 另跑 restart／receipt／corridor（負控 55／51／124）、M7 五段（Main 77＋36、Corridor 37、Select 28、Passage 18、HomeDoor 23）、完整 JUnit 1226（skip 2）。
+  - 前片交 T6-7 的見證（`t6-7a-report.md` 1.7 節）：T6-3 D10（開服之後 B 門正規化）由第 6 列 `startupDoorNormalized` 見證（開服時磁碟門態 `OPEN/SEALED_X`，第 1 tick 之後 `OPEN/NONE`）；T6-2 品質 M-2（開服集合接線沒有殺手）由族 RED m7（`CollapseService.onStarted` 傳空的 HOME 開服集合）殺掉，第 1 列 `neverReplayed`、第 6 列 `startupDoorNormalized`；T6-6 的「開服之後 SEALED 帶膜改關門」走不到（第 4、5 列的 cut 在 `sealCommitted` 的 RETURN，磁碟上已是關門，`bDoorClosedOnDisk`）；切片規劃第 5 節 #24 的止損分類提醒：transfer 族沒有「下一 tick」型斷言，本片也沒有非預期失敗。
+  - 兩席：規格 ❌ C0／I1／M5（I-1：第 7 列的 B 端進出在 CLOSE 凍結之後才被看到，plan :270「再操作 B」未完全達成）、品質 ❌ C0／I1／M8（I-1：accept-check 的 fixture 沒綁定 run-all root）。controller 決定規格 I-1 採 (a)、品質 I-1 綁定五段 root，fix1 交原 implementer。fix1 窄審：規格 I-1 關閉、新發現 C0／I0（兩則觀察）；品質 I-1 關閉、新發現 C0／I0／M2。
+- 審查檔與報告的 SHA-256 見上表。
+
+### 完整回歸
+
+- W10：2026-11-30 19:3x 只讀身分核對 `W10_IDENTITY PASS locks=1875 runtimeOwners=0`（S `t6-7b-w10check-fc192fd0/w10-identity.json`；可獨占的 `session.lock` 從 T5-5 的 1506 增加，原因是持續累積的 owned root）。三次 run-all 自己的 `w10-preflight` 都是 `exit=0`。午夜後重跑之前沒有另做只讀身分核對（同一個 pin，T6-7b 報告沒有記）。
+- 第一次：`V/run-all-84a7e5367eb74257ad727ce6c70c8a7f`（`START 2026-11-30T19:33:26.4682517+08:00 HEAD=ef9f885…`）。前 6 個 step `exit=0`；`END m6-gametest FAIL GameTest gate exit=1`：M6 既有案 `m6universerespawngametests.canonical_death_without_spawn_point_stays_vanilla`，`run/gametest-m6/world/data/quantumchamber_universes.dat` 的 tmp→dat 原子搬移 `AccessDeniedException`（`UniverseCatalogStore.write:50`，非注入路徑），其他 34 案 PASS。符合 AccessDenied 單次重跑規則，用掉 `ef9f885` 的額度，原判保留。
+- 第二次：`V/run-all-ca3121d43ecb4148ae09d3700673b513`（19:54:33 起）。到 m7-corridor 都 PASS（Main `junit=77 gametest=36`、Corridor 37）；`END m7-select FAIL M7_RUNTIME_EXIT 1`：20:16:21 `quantumchamber_projections.dat` 的 tmp→dat `AccessDeniedException`（PROJECTION_LEDGER 未確認，200 ticks 後重試），28 案 20 失敗（起點 1 案 `WRITE_FAILED`，其後 19 案 `UNCONFIRMED`；連坐是執行者從 log 的時間與訊息推論，沒有讀程式碼核實）。同一 pin 第二次真實 AccessDenied，依規則停下、不再重跑，原判保留。controller 核兩份 console 的 START／END 行與兩個失敗 gate 的原件相符（S `STATUS.md` 20:2x）。
+- 使用者選「今晚再重跑一次（建議）」；執行者 21:00:31 才開始處理，超過「21:00 前啟動」，以 `PRESTART_AFTER_2100`／`PRESTART_CROSSES_MIDNIGHT` 拒絕、沒有啟動（授權未用）。使用者再選「午夜過後立刻跑（建議）」（見「使用者裁示」第 6、7 點）。
+- 午夜後重跑：`V/run-all-dae1fcf85d7740078107f83486449e77`（`START 2026-12-01T00:02:02.4659103+08:00`，`END summary` 01:56:13，約 1 小時 54 分，沒有跨午夜）。
+  - `END ALL` 原文（console 第 515 行，恰一行；`END … FAIL` 0 行）：`END ALL exit=0 HEAD=ef9f8857bee3a5523cd378fbaba968652f0b273c`。holder `exit.txt`＝0。
+  - `summary.json` SHA-256 `CDECE82751F50A3D017AB80E593B270DA761D19E7C594DFB90A960132DA219DD`（`status=PASS`、`m7HomeNative` COMPLETE／64／128）。
+  - SUMMARY 行原文（console 第 513 行）：`SUMMARY default=166/166 windows=76 legacy=1/1 m5=60/60 m6=35/35 m6pace=38.4 normal=13/13 perTest=43+13+1 junit=1226 failures=0 errors=0 skipped=2 windowsCheckpoint=17 release=671entries/623classes sources=283 testmodHits=0 mainOnly=PASS m3=4+5 recovery=25 m5collapse=69 m6native=DIAGNOSTIC:2,FUNCTIONAL:25 ci=win:PASS,ubuntu:PASS m7native=COMPLETE:64 m7scale=PASS:11 m7game=Main:36,Corridor:37,Select:28,Passage:18,HomeDoor:23`
+  - 原生（console 第 486 行）：`M7_HOME_VERIFIED_COMPLETE PASS rows=64 phases=128 negativeChecks=607 selfTestSeconds=3.7 selection=all HEAD=ef9f8857bee3a5523cd378fbaba968652f0b273c（T4 完整 PASS）`。單份 SelfTest 負控實測 607，等於推算（2＋8＋8×64＋18＋32＋35）。原生 summary `m7-home-run-22e0f76eac0c.json` 的 `totalSeconds=2174.3`。
+  - M7 fixture 最終正例（`t6-7-m7-fixture-final.ps1`，乾淨 pin，driver SHA-256 `E790766A…3D65C7B`）：`T67_M7_FIXTURE_FINAL exit=0`；fixture root `t6-4-ci-fixture-post-26d7b7b9` 的 `status=PASS phase=post inputsUnchanged=True`、11 例，五段正例與 `final-positive` PASS，`homedoor-drop`、`homedoor-given-passage-root`、`homedoor-step-mismatch`、`final-missing-homedoor`、`final-missing-corridor` 都 KILLED；各 case 的 `workflowSha256` 是 `0962E11C…`，等於乾淨 pin 工作樹 `build.yml` 的 bytes。
+  - accept-check 正例（`-Rows 64 -Phases 128 -NegCount 607 -RecoveryPhases 25 -CollapsePhases 69 -M7FixtureRoot …26d7b7b9`）：`ACCEPT_FAILS=0`（47 項）。舊值負控（同一 root，只換成 `-Rows 57 -Phases 114 -NegCount 516`）：`ACCEPT_FAILS=5 native.rows,native.phases,native.verifyLine,native.neg,summaryLine.native`，恰好是預期的 5 項。controller 核原件相符（S `STATUS.md` 2026-12-01 02:0x）。
+  - 本機各 step 秒數（BEGIN→END；括號是 T5 結案的 `run-all-a366fc3e…`）：w10-preflight 1.2（1.6）、full 597.6（727.9）、m4-normal 52.9（52.2）、legacy 27.5（27.2）、m5-gametest 204.7（205.9）、m6-oracle-and-safety 45.2（47.3）、m6-gametest 51.2（51.0）、m7-home（Main）165.3（163.8）、m7-corridor 108.7（110.3）、m7-select 103.8（101.0）、m7-passage 94.3（—）、m7-homedoor 128.2（—）、m7-scale 48.3（47.6）、main 51.2（50.5）、main-oracle 0.1（0.1）、m3 163.0（161.9）、recovery 407.9（401.7）、m5-collapse 1168.4（1156.9）、m6-native 474.8（475.5）、m7-home-native 2178.7（1930.9，57 列）、ci-rule 411.8（421.3）、summary 363.0（360.6）。
+  - 原生 64 列每列 31.0～39.8 秒、合計 2174 秒；corridor 10 列合計 356.0 秒；transfer 7 列合計 246.7 秒（`move-before-crossed` 34.8、`crossed-before-player-save` 34.8、`move-and-save` 33.9、`ready-unreadable-early` 33.4、`ready-unreadable-late` 34.1、`late-full-prepare` 39.8、`b-reentry-after-enable` 35.9）。
+  - M7 各段 Gradle 區間（`execution.json`）約 Main 143、Corridor 101、Select 96、Passage 86、HomeDoor 121、Scale 47 秒。
+  - 這次 0 個 FAIL、沒有 AccessDenied、沒有跨午夜；使用者授權的那一次重跑已用（就是這次）。
+- family 五份彙總（推算 657）：本機 run-all 不產生分片，CI 只跑 doorState 組合，未驗。
+
+### CI
+
+- 最終 `46409488251`（head `ef9f885`，push，attempt 1，created 2026-11-30 11:27:22Z、updated 12:18:51Z）completed／success，gh 讀回 12 個 job，全 success。秒數是 step 的起訖時間差。
+  - `windows-native` success：「Windows 原生建置與 GameTest」（default）1877 秒（`All 166 required tests passed`；45 分上限 2700 秒的約 70%，T6 期間最高）、normal 113 秒（13）、M5 407 秒（60）、M6 JUnit 與獨立 GameTest 579 秒（`All 35 required tests passed`）、Main-only 68 秒。
+  - `m6-native` success：原生鏈 1254 秒、收據驗證 529 秒。
+  - `m7-validation (windows-latest, Windows)` success：執行 Main 384、Corridor 311、Select 320、Passage 237、HomeDoor 332、Scale 197 秒，都低於約 450 秒回報線（最接近的是 Main，約 85%）；最後 step「確認 M7 各 GameTest 段都已執行」13 秒。
+  - `m7-home-native` 六片 success，執行 step：ordinary 1220、sealed 1252、passable 753、restart-receipt 767、corridor 1192、transfer 709 秒（執行 step 上限 60 分）。分片驗證行都是 `M7_HOME_VERIFIED_SHARD PASS`，SelfTest 負控：門態三片各 116、restart 55、receipt 51、corridor 124、transfer 103。
+  - `m7-home-native-aggregate` success：`M7_HOME_AGGREGATE_COMPLETE PASS combination=doorState summaries=7 rows=64 phases=128 negativeChecks=677 selfTestSeconds=9.7 HEAD=ef9f8857bee3a5523cd378fbaba968652f0b273c`（677 實測＝推算）。
+  - Ubuntu（只照錄一行）：`build`、`m7-validation (ubuntu-latest, Ubuntu)` success，Passage、HomeDoor 兩段各一行 `M7_SEGMENT_PLATFORM_SKIP … platform=Ubuntu reason=本平台沒有本段類別的案例 HEAD=ef9f885…`。Ubuntu 未採計（暫停雙平台驗證）。
+- T6 期間的其他 CI（都是 push、attempt 1、completed／success；Windows M7 各段依序 Main／Corridor／Select／Passage／HomeDoor／Scale 秒）：
+  - `46182596192`（`43a511f`，T5 結案 docs，T6 開工前）：11 job 全 success；346／307／307／—／—／221。
+  - `46275150772`（`2bcde45`，T6-1）：11 job，Windows 9 個全 success；362／350／314／132／—／165；Passage `M7_VERIFIED PASS platform=Windows segment=Passage junit=0 gametest=4`。Ubuntu：`m7-validation (ubuntu-latest, Ubuntu)` failure（Main 段既有案 `close_ticket_releases_at_full_with_invalid_entry`，最後重驗丟 `M7_CI_SEGMENT_FINAL_PROOF：Main root 沒有 summary.json`），`build` success；Ubuntu 未採計（暫停雙平台驗證），依 11-24 裁示只記一行、不追查。案名讀自 S `STATUS.md` 23:1x 條目（gh 的 job log 沒有讀到案名）。
+  - `46283768723`（`c1c5924`，T6-2）：11 job 全 success；258／215／199／96／—／163。Ubuntu 第一次經 CI 走略過路徑：恰一行 `M7_SEGMENT_PLATFORM_SKIP segment=Passage platform=Ubuntu reason=本平台沒有本段類別的案例 HEAD=c1c5924773a800697f148811e9fac8073312cf80`。
+  - `46293550407`（`cc02cde`，T6-3）：11 job 全 success；269／235／220／180／—／152。
+  - `46335026164`（`7d4cdfd`，T6-4）：11 job 全 success；400／332／304／236／172／174（Main 是回報線的約 89%，T6 期間最高）。
+  - `46360219486`（`0ad6a9e`，T6-5）：11 job 全 success；291／250／261／198／220／154。
+  - `46375510512`（`57237bc`，T6-6）：11 job 全 success；237／184／203／151／206／180。
+  - `46384313231`（`30c279b`，T6-6 fix1）：11 job 全 success；308／254／242／196／265／207。
+  - `46400986320`（`65b999d`，T6-7a）：12 job 全 success（第一次有 `m7-home-native (transfer)` 片，執行 step 538 秒）；295／265／250／188／285／206；aggregate `M7_HOME_AGGREGATE_COMPLETE PASS combination=doorState summaries=7 rows=64 phases=128 negativeChecks=677 selfTestSeconds=6.6 HEAD=65b999ddcfd4fbd26a15c4202cceafd1d51cf9ca`；transfer 片驗證行 `negativeChecks=103`。
+- T6 期間 default GameTest step 的秒數（同一順序）：1102、1357、1835、1442、1533、1472、1186、1389、1432，最終 1877；都在 45 分上限內。
+- 各片依段落結案的 CI：T6-1 → 46275150772、T6-2 → 46283768723（I-1 待 T6-3 Step 0 關閉）、T6-3 → 46293550407、T6-4 → 46335026164、T6-5 → 46360219486、T6-6 → 46384313231（fix1 之後）、T6-7a → 46409488251（S `STATUS.md` 各條目）。
+- 本筆結案 docs 自己的 CI 另外讀回，不影響 T6 判定。
+
+### 使用者裁示與原話
+
+第 1～7 點是 AskUserQuestion，題目與選項由 controller 撰寫；這裡只引選項標籤，題目與選項說明原文見各原文檔。哪些寫成 AGENTS 常駐段、哪些只記在本節，是 controller 的決定（本筆起草簡報），不是使用者裁示。
+
+1. T6 的 GameTest 分段與 B 長期失效出口（2026-11-29 12:1x）：第 1 題選「加第 5 段 Passage（建議）」；第 2 題選「不新增出口，記為已知限制（建議）」。原文檔 S `user-t6-slice-ruling-20261129.md`。第 1 題成為 AGENTS 常駐段「M7 驗證分段與新案放段」的一部分；第 2 題是範圍裁示，記在本節與「已知限制與交後續」。
+2. Passage 段在 Ubuntu 沒有案例（2026-11-29 14:5x）：選「Ubuntu 跳過 Passage 段（建議）」。原文檔 S `user-t6-1-ubuntu-passage-ruling-20261129.md`。成為 AGENTS 常駐段「Ubuntu 平台略過沒有本平台案例的 GameTest 段（使用者 2026-11-29）」；T6-4 起 HomeDoor 段同樣適用。
+3. T6-1 mutation clone 中 M5 既有案的非預期失敗（2026-11-29 18:4x）：選「不重跑，繼續其他門檻（建議）」。原文檔 S `user-t6-1-m5-fixture-stop-ruling-20261129.md`。一次性裁示：原 root `t6-1-gate-mut-m7-catalog-no-schema-m5-e64673b6` 的 `m5universedoorgametests.prepare_seals_the_membrane_only_with_a_clear_doorway_and_no_non_participant_inside` FAIL 原判保留、該輪 M5 記為無效，m7 只採 JUnit 殺手；之後乾淨 pin 的 M5 GameTest 60/60。
+4. T6-4 起新 GameTest 放第 6 段（2026-11-30 07:4x）：選「T6-4 起新案放第 6 段（建議）」。原文檔 S `user-t6-4-sixth-segment-ruling-20261130.md`。段名 `HomeDoor`、類別 `M7HomeDoorGameTests` 是 controller 的決定；成為 AGENTS 常駐段「M7 驗證分段與新案放段」的一部分。
+5. T6-5 規格 I-1 的處置（2026-11-30 13:5x）：選「記為已知限制（建議）」。原文檔 S `user-t6-5-trr-limitation-ruling-20261130.md`。一次性裁示：不改 T4 檔；spec §9.2 優先序之後加一則已知限制（本筆 docs）；T6-6 修 log 字句、放棄時記 ERROR，`pendingSeal` 同樣處理。
+6. 完整回歸同 pin 第二次 AccessDenied（2026-11-30 20:2x）：選「今晚再重跑一次（建議）」。原文檔 S `user-t6-7b-accessdenied-rerun-ruling-20261130.md`。一次性裁示：只限 `ef9f885` 一次重跑（新 nonce），再有任何 FAIL 就停下；不改防毒或索引設定。
+7. 重跑改時段（2026-11-30 21:0x）：選「午夜過後立刻跑（建議）」。原文檔 S `user-t6-7b-rerun-after-midnight-ruling-20261130.md`。仍是第 6 點的同一次授權，只改啟動時段（12-01 00:00 之後、加 3 小時不跨午夜）；已在 00:02 啟動並用掉。第 6、7 點是一次性裁示，不寫成常駐規則。
+- 主 chat 的使用者原話（不是選項題；出處 S `STATUS.md` 各條目）：
+  - 「不要一直鬼打牆了能夠該快下一步」（2026-11-29 22:2x）。controller 的落實（不是使用者裁示）：權限內自己決定並記錄、不問；Minor 不送複審（同輪修或併下一片 Step 0）；每片規格與品質兩席並行；push 後不等同 SHA CI 就開下一片，CI 背景讀回；結案 docs 只在 T6-7 做一次；安全底線（不假造、原判保留、git 規則、額度、權限）不變。成為 AGENTS 常駐段「M7 執行節奏（使用者 2026-11-29）」。S `STATUS.md` 16:4x 條目寫「依使用者「Minor 不送複審」不再審」，那是 controller 落實的說法，不是使用者原話。
+  - 「繼續，T6-3 好了直接往下」（2026-11-30 00:4x）。controller 落實：T6-3 交回即 push、兩席並行，審查清零就直接派 T6-4。
+  - 「繼續剛剛電腦斷電重啟」（2026-11-30 08:5x）。controller 核對斷電後的狀態，讓 T6-4 implementer 續跑。
+  - 「繼續，T6-5 好了直接往下，看一下背景任務」（2026-11-30 13:3x）。controller 查背景，發現 T6-5 implementer 卡在等 Gradle daemon 結束的背景命令，請它 `gradle --stop` 後交回、不重跑已 PASS 的門檻。
+
+### 止損與額度（只計 Windows）
+
+- `ef9f885`（最終 pin）：真實 AccessDenied 2 次（第一次用掉一次額度並重跑；重跑時第二次發生，停下）；使用者另授權的那一次重跑已用（午夜後，PASS）；熔岩 0 次、額度未用；完整回歸啟動器失敗 0 次（歷史維持 2/3）；跨午夜 0 次。
+- 其他 pin 的 AccessDenied：`9551eec` 1／1 已用（T6-1 commit A 的 Corridor）；`2bcde45`、`c1c5924`、`cc02cde`、`7d4cdfd`、`0ad6a9e`、T6-6（`57237bc`、`30c279b`）、T6-7a 都未用（各片報告）。熔岩額度只用在本機完整 run-all，T6 期間只有 T6-7b 跑完整 run-all；CI 的熔岩忽略讀法也沒有動用（各 run 的 `windows-native` 都 success）。
+- 既有 fixture：T6-1 mutation clone 的 M5 既有案 1 次（見「使用者裁示」第 3 點）；完整回歸的 M6、M7 選門段各 1 次（都是真實 AccessDenied，見「完整回歸」）。
+- T6 新案的非預期失敗：
+  - T6-1：1 次（WIP 自己的 fixture bug）。T6-2：0。T6-3：live 2、late_full 2、cleaned 1、ledger 1、root_structure 1，都未到 3 次。T6-4：0。T6-6：prepare_pause 1 次（起點在 production，D8）；fix1 0。T6-7a：0。
+  - **T6-5 的字面止損違反**：jump 案開發中 3 次非預期失敗沒有停（WIP1 Trip fixture 一次寫多位返還被資料層拒、WIP2 local 座標超出 0..6、WIP3 測試事後對水中／半空到達者原生搬移）。implementer 自述三次都是測試寫法錯、production 沒變，照字面已達停點但繼續。品質席核原件：三次起點都在測試端；但「production 沒有變」的全稱說法不被完全支持（WIP1 之後才加 `renewLeaseAtBoundary`，WIP root 的 `launch.json` 只記 porcelain、沒有逐檔 hash）。controller 先接受並告知使用者，之後照 T5-4 前例據實記為止損違反、不重跑；T6-6 簡報重申「第 3 次即停下交 controller 判斷，不得自行放行」（S `STATUS.md` 13:4x、13:5x）。
+- T6-4 期間的斷電（約 08:44）與更正：controller 原先把空目錄 `t6-4-ci-fixture-post-55586b6c` 記為斷電中斷；之後依 implementer 自述與品質席核對（log 08:43:48 找不到 `gate-stderr.log\m7\inputs.json`、系統事件 6008 意外關機 08:44:27），更正為 implementer 給錯段 root（`ls -d …/gate-*` 撿到 `gate-stderr.log`）的工具問題第 1 次，不是斷電中斷、不計止損；新 nonce 重跑 `t6-4-ci-fixture-post-94fbf189` PASS；斷電後 Gradle 正常、沒有清快取。
+- 工具問題：T6-1 1 次（`-ExpectedHead` 填錯）；T6-4 1 次（上述）；T6-5 PowerShell 重新導向被拒，另有外層背景命令等 Gradle daemon（PID 9340）約 1.5 小時；T6-6 1 次（`-ExpectedHead`），fix1 2 次；T6-7a 2 次（同一類），fix1 3 件各不相同；T6-7b 0 次（午夜後重跑另有兩則只影響執行者自己列印與 hash 計算時機的小問題，不涉驗證程序）。沒有同一個問題連續第 3 次。
+- 證據不符：T6-5 報告 :170 的 M5 XML SHA `52C29502…` 是 `prior-build/` 的舊檔，本次實際是 `9D856F76…`（與 `verified.json` 一致；品質席發現）。
+
+### T4、T5 交給 T6 的事項
+
+plan Task 4、Task 5 的核取框不改（controller 決定）。
+
+- T4 :257「結構觀測」的通知：**已處理**。production caller 是 `HomePassage.rootEvent`（`HomePassage.java:492`），PREPARE 時以 `root_structure_failure_in_prepare_notifies_root_fence`＋t10 見證，READY 跨越時以 T6-6 c10 見證；不改 `HomeRootFence`。
+- T4 :261 ENTRY_STOPPED 的 LOW／INVALID 正式 mint：**已處理**。READY 期間 HomePassage 以 B 當下訊號呼叫 `HomeClosure.onEntryStopped`；`ready_b_low_or_invalid_calls_entry_stopped`＋T6-5 m8（`ENTRY_STOPPED_LOW_NOT_MINTED`）。INVALID 凍結到放回牆才收尾（T6-5 D11）。
+- T4 :270「再操作 B」（B2a-M3）：**已處理，有偏離**。controller 決定採 Q2 (b)：不改 T4 testmod 的 `M7HomeChainPhases` 與既有斷言，在 transfer 族另加第 7 列 `b-reentry-after-enable`；T4 testmod 只有 `M7HomeClosurePhases.rows()` 在 `1ec15d7` 加 2 行登記 transfer 族（依設計稿授權，比照 T5-5 的 corridor 族）。fix1 的重跑方式（controller 決定的偏離，不是使用者裁示）：參與者依真檔登入在 B 艙內、不移動；這個 SID 在開服集合內，開服之後第一次觀察到原參與者在艙內就是 B 端進入觸發（取代設計稿 9.1 第 7 列字面的「走出又走進」，`t6-7a-report.md` fix1 節）。證據：`participantInsideAtStart`；第 1 個 END tick 的 HomePassage 推進早於回程終局 owner 凍結 CLOSE（`startupTriggerBeforeClose`），列是「stop 已 latch、CloseIntent 仍是 NONE」；之後每 tick 沒有 COLLAPSING、沒有 A 準備票、沒有 MEASURED→COLLAPSING 的提交嘗試或被拒（`noCollapsingAfterTrigger`）；第二次 enable 成功；`ROOT_DISABLED` 收尾，收據的 committedAt／opened／expires 仍是 −1（`timingKept`）。殺手：fix1 m8 與 m6（T4 rm1，`scanLatchedStop`）。規格席 fix1 窄審判 I-1 關閉。
+- T4B 待驗：RESTART_VERIFY 的真重啟由第 5 列 `ready-unreadable-late` 覆蓋（`entryTicketTaken`；fix1 加 runner 判定 `M7_HOME_TRANSFER_RESTART_VERIFY`：CLOSE 凍結當下已持 B 收尾票，這一項沒有 SelfTest 負控）；真停服釋票由第 6 列 `late-full-prepare` 見證（SERVER_STOPPING 的預設 phase 之後 A 準備票 lease 與 refs 歸零）；Ubuntu relatch 變異不屬 T6，交 T8（Windows 優先，不新增 Ubuntu 專屬案）。
+- T5 結案列給 T6 的項目（plan 檔尾「2026-11-29：T5 結案（controller）」段）：
+  - `resumeHomes` 與防禦分支只有讀碼的三條路徑：SEALED 防禦（T5 note 的 SSM:706，`finishResumedHomes` 第 3 款）在 T6 變成 production 可達，由 T6-6 `entry_authority_invalid_seals_permanently_with_release_hint`（owner 是 `HomeResume` 的列，T6-6 報告 :41）的 `permanentlySealedOnly` 與 TRR 案的 B 來源票斷言（fix1 補前提：注入前 1 張、SEALED 之後 0 張）見證。另兩條（開服時 exact B 不是 live 的托管、開服轉 RETURNING 寫出失敗後的退避）是 T5 attach 的失敗路徑，**仍交 T8**（T6-0 報告第 15 項，controller 採用）。
+  - B 來源票與 B 收尾票同時持有（品質 M-5）：**已處理**。已清理、帶 StopReason 的 COLLAPSING 在 attach 時動作為 NONE、不取 B 來源票（`CorridorPageManager.java:857–875`），JUnit `settledCollapsingWithStopTakesNoSourceTicket`＋T6-2 m6；跨 JVM 見證交 T8（設計稿 11.2）。
+  - `HomeResume` 的 T6 契約：**已處理**。保留 `HomeResume` 當 B 來源票 owner、不取代 `sessions` 的值，Javadoc 改寫（T6-2 `cabb864`）。
+  - 已清理的 COLLAPSING 由 PREPARE 接手：**已處理**（T6-3 `prepare_waits_until_cleaned_then_ready_opens_b_passable`，沿用同一張 B 來源票）。
+  - B 長期 `ENTRY_AUTHORITY_INVALID` 的出口：使用者選「不新增出口，記為已知限制（建議）」；T6-6 只做有界處置（SSM:1077 起），`long_invalid_b_backs_off_source_ticket_and_errors_once`。
+  - AUTHORITY_UNREADABLE 未開膜的重試：**已處理**（T6-6，見上方「T6 內容」）。
+  - 新增選定列的移除路徑時重驗 `settleConfirmedHomeMeasuredRelease` 的前提（S0-2）：**已處理**。T6 不新增移除路徑，前提成立、Javadoc 不改（T6-0 報告第 3 節）。
+  - DORMANT 的 B 端續行：**已處理**（T6-2 `dormant_resumes_only_on_b_entry_edge`）。
+  - T5-4 品質 M-4（選門票以 SID 釋放）：**已處理**（T6-3 t12 殺 finally 那一處；`releaseHomeSelect` 那一處記為等價存活）。COLLAPSING 列在 PREPARE／SEALED 的 runtime 生命週期：T6-2 `adoptHomeSource`、T6-6 SEALED 釋放（u5）。
+  - 「選定後 B 的 `returnToEntry` 維持不動（選定後的 B 端操作屬 T6）」（plan :783）：不屬 T6，**交 T7**（T6 的 B 端操作是門攔截與通道，不經 gateway 的 `returnToOrigin`；切片規劃第 5 節第 17 項）。
+  - T4 :255「UNKNOWN 不 mint ROOT」沒有具名證據：T6-3 t3 驗的是 HomePassage PREPARE 的 `rootUnknown`（`HomePassage.java:485`，UNKNOWN 不寫 StopReason、不呼叫 `onRootEvent`），沒有經過 :255 行末指的 `HomeRootFence.onRootEvent` 的 UNKNOWN 分支（`HomeRootFence.java:116`，`case READY, LOW, UNKNOWN -> null`），不能引用（起草者的判讀，不是使用者裁示；開服掃描是另一個方法 `bootstrap`，:86–106）。
+
+### plan Task 6 核取框
+
+判定規則（controller 的派工要求，不是使用者裁示；比照 T4、T5）：條件全部有具名證據才勾；有部分沒達成、改由別的方式證明、只有讀碼或交後續，就不勾，在該行末註明。逐行判定依 `t6-slice-plan.md` 第 1 節「對應的既有核取行」與各片報告、審查，由起草者提出，待一席 docs 審查與 controller 採用。
+
+- 勾（4）：:345、:361、:363、:556。
+- 不勾（12）：
+  - :347：PREPARE／READY 時 exact A 身分失效（IDENTITY_MISMATCH）與 DESTROYED 沒有具名案；enabled 只有 X2 案、沒有 mutation；跨越時 UNKNOWN 照 spec :259 只停跨、不釋票，與字面「釋票退避」不同。
+  - :349：比較器值交 T7 :381，T6 以 `localPresence`＝PASSAGE 加門 passable 代證（設計稿 11.4，R5）；另 opened／expires 的 long 溢位只有讀碼。
+  - :351：三階段 PASSAGE safety 的各項沒有逐項的 HOME 具名案；T6-1 m4 等價存活。
+  - :353：off-thread／raw observation 只有讀碼；TRR 的 ERROR 分成兩種字句各一則（T6-6 D9），與字面「一次」不同。
+  - :355：傳給 `onParticipantClose` 的觀測時間只有讀碼。
+  - :357：restore 條件中的「無 stop」沒有查到獨立具名案。
+  - :359：「所有 HOME A-write hooks=0」只有 PREPARE 階段有 hook 計數，跨越案改以前後比對見證。
+  - :365：沒有用候選 commit（其餘結案條件都已完成，比照 T5 :331）。
+  - :557：擁有期間包含「未到期的 READY」，但「已到期的 READY 在期間外、照一般門」沒有具名案，`owns` 的「世界時間 < expires」只有 T6-4 規格審查的讀碼（一席 docs 審查 C-1；controller 決定從嚴不勾）。其餘條件都有具名殺手，見 plan 行末。
+  - :558：第 3 點後半「mint 前的其他暫時條件拒絕、之後可再按」沒有查到具名證據。
+  - :563：TRR 的 ERROR 案只比對「解除佔地」，「封存紀錄保留」只靠同一個常數的讀碼。
+  - :564：`home_b_door_passes_outside_owned_window` 的「CLOSE 收尾中」做在 SEALED 列上，沒有分辨力；真正的 CLOSE 凍結窗口改由另一案的 `CLOSE_SAME_TICK_OWNED` 見證。
+
+### 已知限制與交後續
+
+本小節的分派是 controller 的決定，不是使用者裁示（本筆起草簡報第 H 項；起草者補的項目另標）；標「推論」的沒有查證。plan 檔尾「2026-12-01：T6 結案（controller）」小節有同一份分派。
+
+- 使用者裁示的兩項已知限制：
+  - TRR／永久封存的「寫入被拒」被蓋過（使用者裁示的範圍）：只有這個正常遊戲走不到的防禦分支（規格席判斷 production 不可達、只能反射造；寫入遇 IO 失敗時 current 已是 SEALED、不受影響）下，根事件或到期可能蓋過 spec :270 的優先序，證據留在 ERROR log（使用者所選選項說明原文：「根事件或到期可能蓋過 TRR，證據留在 ERROR log」）。對應的程式：根事件 latch 經 `yieldToClosure`（`HomePassage.java:1336`），到期是 `passage` 的到期分支（:579–582）與 `HomeClosure.java:171` mint EXPIRED。T6-6 起放棄待寫入時另記 ERROR（`abandonPending`，:977），`pendingSeal` 同樣處理。spec §9.2 已加同一段，只寫這個範圍（使用者所選選項說明原文：「在 spec 與 M7 note 寫明」）。
+  - Q3：B 長期失效不新增出口。B 修好之前回程停著、A 艙保持佔用；有界處置是 B 來源票 200→12000 tick 退避後重取、每 instance 每 SID 一則 ERROR；已選定且已清理的列進永久封存。「B 修好之後回程會自動續行」只對返還中的列成立（見「T6 內容」T6-0）。
+- TRR 已知限制的 controller 補充（不是使用者裁示；出處 T6-6 報告 :234、:210 的 D8 與 T6-6 fix1 f3；本筆起草簡報原把這一種寫進 spec 那段，是 controller 起草簡報寫錯，依一席 docs 審查 I-1 更正）：實際蓋過的方式比使用者選項說明寫的寬。`advance` 在 CloseIntent 不是 NONE、有 StopReason 或有排隊中的原艙根事件時一律呼叫 `yieldToClosure`（`HomePassage.java:210–212`），所以 CloseIntent 等其他回程終局 owner 的收尾也會蓋過；另外回程終局 owner 可能在 HomePassage 看到 stop 之前就收尾移除列，這時由 `retainAll` 丟掉仍有待重試寫入的簿記（D8）。三處（`yieldToClosure`、到期、`retainAll`）都記放棄的 ERROR。spec 沒有收這一種；要寫進 spec 需另問使用者。
+- D3 與設計稿勘誤（T6-6 規格審查 D3、M-1；controller 決定記在結案 docs）：catalog `loadError`（只在載入時產生）時 `resolveActive` 回 empty，HOME 判 B 未載入而等待；執行期磁碟基準不符（`verifyIfSchemaTwo`→`requireDiskBaseline`）仍判 CORRUPT、永久封存。設計稿 2.4 第 2 步（「catalog 不健康也落在這裡…`inspectEntry` 因此回 AUTHORITY_CORRUPT」）、u8 殺手的說法（設計稿 :860）與 10.2 R2-M1（:671）要以此為準；設計稿是 SDD 檔，本筆不改。
+- 設計偏離（controller 決定；第 1 項另有使用者裁示）：
+  - T6-4 起新案放 HomeDoor 段（使用者選「T6-4 起新案放第 6 段（建議）」），取代設計稿 10.2「T6-4～T6-6 放 `M7HomePassageGameTests`」；Passage 段停在 18 案。
+  - T6-6 新增 4 個 HomeDoor GameTest（設計稿原估 T6-6 3 案）。
+  - T6-7a 第 7 列改寫（見「T4、T5 交給 T6 的事項」）。
+  - 第 6 列 `late-full-prepare` 不收尾：設計稿 9.1 只要求續行到 READY；停在 READY 換到「停服當下仍持票」的見證（T6-7a D2，兩席都判成立）。
+- 等價存活與不可觀察（都有理由與判定者，見「門檻與證據」）：T6-1 m4；T6-3 `releaseHomeSelect` 改回 SID 釋放（可達狀態下等價，沒有執行）；T6-5 m5 的 ROLL_FORWARD_PENDING 分支（現行授權下不可觀察；被拒與 null 分支由 T6-6 c8 殺）；T6-6 u8（D3）；T6-7a m2 對第 2、3 列、m3 對第 5 列。T6-2 m8「有 StopReason 仍提交」原預期等價存活，實際被殺（起草者依原件更正，簡報原列為等價存活）。
+- 沒有具名案（未驗）：Q3 第二次釋放與退避加倍；到期放棄待重試寫入的 ERROR；`recoveryRequired`／`commitCrossed` 回 null 的分支；family 五份 aggregate 657；上方「plan Task 6 核取框」各不勾行所列的缺口。
+- 與 M5 的差異（T6-6 品質 M-8、M-9，只記錄）：寫出未確認（ROLL_FORWARD_PENDING）期間 B 門關門第一次沒套上就不再重試（雙重故障）；`adoptHomeSource` 可繞過 Q3 退避一次（有界）。
+- 驗證腳本只讀 `latest.log`，跨本機午夜會誤判；這次靠開始時間避開（第一次授權的重跑因此改到午夜後），沒有修 → T8。
+- 交 T7：:349 的比較器 15（T7 :381）；到達 title、`transfer_failed`、到達者不再收到通道關閉 actionbar（plan :383；T6-5 報告交後續）；plan :783 的 B `returnToEntry`。
+- 交 T8：
+  - T6-1 品質 M-6（`Get-M7PlatformSkip` 不看段名，Main 段若在 Ubuntu 沒有 GameTest 會連 JUnit 一起略過）、M-7（略過紀錄行印的 HEAD 沒有與 checkout 比對）。原本交 T6-7，T6-6 期間 controller 改交 T8（S `STATUS.md` 16:0x）。
+  - T6-7a 品質 M-6（`walkHome`、`click` 等 helper 照抄自 corridor／chain phases）；品質 M-4（`M7_HOME_TRANSFER_CLOSE`、`M7_HOME_TRANSFER_CROSSED` 沒有 SelfTest 負控，fix1 簡報判定不做）與 `M7_HOME_TRANSFER_RESTART_VERIFY` 沒有 SelfTest 負控（fix1 窄審觀察）。
+  - 設計稿 11.2 的 M-5 跨 JVM 見證。
+  - 切片規劃採用決定 R2（`t6-slice-plan.md:365`，controller 決定，不是使用者裁示）：選門後立即 COLLAPSING 是 spec §9 既有要求，T5 結案時「選定後停在 DORMANT」的觀察行為已由 T6 改變（選定後立即 COLLAPSING、返還、準備）；T8 的人工清單與發行說明要照新行為寫。
+  - accept-check `out.log` 的中文亂碼（既有問題，判定不受影響；T6-7a fix1 品質窄審 N-2）。
+  - T6-2 報告 :186：`adoptHomeSource` 登記的 `HomeResume` 在 exact B 不是 live 時沿用 T5-5 開服接手的 WARN 字句；原件中未查到 T6-6 的處置（起草者建議交 T8，不是使用者裁示）。
+  - T5 留下的 T8 項照舊（`latest.log` 跨午夜、`Invoke-CiRuleStep`、mixin 同檔、log 文字耦合、`$input`、S0-15／S0-17、`secondReturnedNextTick` 註解、corridor fixture 重複程式等，見「最新：T5 結案（2026-11-29）（歷史）」節）。
+- 各片只記錄、記入 T6 結案的 Minor（不另開 fix round；出處是各片審查與 S `STATUS.md` 的處置）：
+  - T6-1：規格 M-1（m7 被 `CatalogUniverseTarget` 建構子的同等核對遮蔽，M5／M3 的既有測試原理上殺不到，只有拒絕文字不同）、M-2（m4 推導前提要寫明，見上）、M-3（報告措辭）；品質 M-1～M-5、M-8～M-10（重複的不變式、`notAttempted` 重複、MOVED 缺玩家 id 約束、factory 與命名、冗餘檢查要加註解、部分斷言沒有 marker、`assertThrows` 沒釘訊息、m7-M5 那個 root 的 `verified.json` 仍標 KILLED）。
+  - T6-2：規格 M-3（m8 依賴 WARN 字句）、M-4（D17 的寫法）、M-5（X1 造法）；品質 M-3（重複程式）、M-4（整筆記錄手寫複製）、M-5（WARN 字首不一致）、M-8（部分斷言沒有 marker）、M-9（mixin Javadoc 與命名）、M-10（兩組 SHA 沒說明）、M-11（分支中途的試玩包限制）。另外品質 M-2（開服集合接線沒有殺手）交 T6-7，已由 T6-7a 族 RED m7 殺掉（見「門檻與證據」T6-7a）；M-1、M-7 併入 T6-3，M-6 交 T6-5。
+  - T6-3：規格 M-4（D5 的「不困人」說法不精確）、M-8（兩個負向窗口沒有窗口內的推進見證）、M-9（SID 離開 journal 時 HomePassage 沒有自己關閉 A 準備票）；品質 M-4（X2 案 `/closed` 窗口的負向斷言沒有推進見證，這個性質本來就由 `HomeRootTickets` 的授權保證）、M-5（具名 marker 仍有缺漏）、M-8（措辭與小改善，其中 D4 字句併入 T6-4）。已知限制：D5 的持久錯配列在 T6-6 之前停在 PREPARE（sealed 量子膜有碰撞），T6-3～T6-6 之間的 HEAD 不出試玩包（T6-6 解除）。
+  - T6-4：規格 M-4（設計稿 :816、:653–660、:806 的舊說法沒有更正）；品質 M-3（部分斷言缺 marker）、M-5（HomePassage 的 Javadoc 與 INFO 字句沒有跟上 D5）、M-6（`homeDoor` 例外路徑沒有測試）、M-8（措辭與小改善）。
+  - T6-5：品質 M-4（support 類別「逐字搬入」說法不精確）、M-5（報告證據錯，見「止損與額度」）；品質 M-9（注入前先斷言）在 S `STATUS.md` 沒有寫處置，T6-6 implementer 順手收進 `rejectingWrites`。
+  - T6-6：規格 M-4（TRR 兩則 ERROR 與「一次」的字面差異；審查建議結案 docs 寫明「各字句一則」，本節照寫）；品質 M-8、M-9（見「與 M5 的差異」）。
+  - T6-7a：fix1 窄審兩則觀察（報告 :395 一行錯置；accept-check `out.log` 中文亂碼），controller 決定只記錄不修（S `STATUS.md` 19:3x）。
+
+### U1
+
+- 本機（完整回歸的 step 秒數）：Main 165.3、Corridor 108.7、Select 103.8、Passage 94.3、HomeDoor 128.2、Scale 48.3。
+- CI：最終 46409488251 Main 384、Corridor 311、Select 320、Passage 237、HomeDoor 332、Scale 197 秒；T6 期間最高是 46335026164 的 Main 400 秒（約 450 秒回報線的 89%）。都沒有超過回報線。
+- 原生 transfer 族：本機整族 246.7～255.8 秒；CI transfer 片 538（`65b999d`）、709（`ef9f885`）秒。
+- 任一段 Windows CI 步驟超過約 450 秒，先報使用者，不自行放寬。Main 段的 CI 秒數在慢 runner 下貼近回報線（controller 在 S `STATUS.md` 10:1x 的推算，未驗）。
+
+### 下一步
+
+1. T6 已結案。本筆結案 docs 自己的 CI 另外讀回，不影響 T6 判定。
+2. T7（開放正常 B 操作、在地提示與端到端回歸）→ T8。分給 T7、T8 的項目見上方與 plan 檔尾「2026-12-01：T6 結案（controller）」小節。
+3. 完整 run-all 的開始時間要讓整份不跨本機午夜（controller 的執行規則，不是使用者裁示），直到 `latest.log` 的限制修好。
+4. main 合併、tag `m7`、人工代操作、worktree 退役，各自另問使用者。
+
+## 最新：T5 結案（2026-11-29）（歷史）
 
 狀態：T5（從 B 入走廊、唯一 HOME 選擇與保留式返 B）結案。最終 code pin `eedf2fc968e14ff7240f53f09c791d3eb3871315`；production 的最後一筆是 `48b25db`（`48b25db..eedf2fc` 沒有 `src/main` 變更）。本機完整回歸第一次 `run-all-9126ed32…` 因 phase 跨本機午夜 FAIL，原判保留；依使用者裁示換 nonce 重跑 `run-all-a366fc3e…`，自然 `END ALL exit=0`。`05e6b1c..eedf2fc` 已正常 push。同 SHA CI run `46173905988` completed／success，Windows 9 個 job 全 success（Ubuntu 2 個也 success，未採計）。plan Task 5 的 12 個核取框勾 4 個，8 個依從嚴規則不勾並在行末註明。M7 沒有合併 main，也沒有 tag。
 

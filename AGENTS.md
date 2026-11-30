@@ -121,7 +121,18 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-11-29 最新：T5 已結案（最終 code pin `eedf2fc`；完整回歸重跑 `run-all-a366fc3e…` 自然 `END ALL exit=0`；同 SHA CI 46173905988 的 Windows 各 job 全 success）；下一步 T6。** 先讀 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「最新：T5 結案（2026-11-29）」節，以及 plan 檔尾「T5-4 的追加」小節最後的「2026-11-29：T5 結案（controller）」段（Minor 與交接事項分派到 T6／T8）。
+**2026-12-01 最新：T6 已結案（最終 code pin `ef9f885`；完整回歸依使用者裁示在午夜後重跑 `run-all-dae1fcf8…`，自然 `END ALL exit=0`；同 SHA CI 46409488251 的 12 個 job 全 success）；下一步 T7。** 先讀 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「最新：T6 結案（2026-12-01）」節，以及 plan 檔尾「2026-11-29～30 T6 切片與追加（controller）」節最後的「2026-12-01：T6 結案（controller）」小節（Minor 與交接事項分派到 T7／T8）。
+- 狀態：T6 共 32 筆 commit（`43a511f..ef9f885`，T6-1～T6-7a；T6-0、T6-7b 只寫 SDD），分 9 次正常 push；`ls-remote` 讀回 feature `ef9f8857bee3a5523cd378fbaba968652f0b273c`、main `2255027`。production 最後一筆是 `30c279b`。M7 沒有合併 main、沒有 tag。
+- 完整回歸：第一次 `run-all-84a7e536…`（M6 GameTest）與重跑 `run-all-ca3121d4…`（M7 選門段）都是同 pin 的真實 AccessDenied FAIL，原判保留；使用者選「今晚再重跑一次（建議）」，因 21:00 前沒有啟動，再選「午夜過後立刻跑（建議）」；`run-all-dae1fcf8…`（12-01 00:02～01:56）自然 `END ALL exit=0`，`m7native=COMPLETE:64`、`m7game=Main:36,Corridor:37,Select:28,Passage:18,HomeDoor:23`、`m6=35/35`、`junit=1226`、單份 SelfTest 負控 607；accept-check 正例 `ACCEPT_FAILS=0`、舊值負控 `ACCEPT_FAILS=5`、M7 fixture 最終正例 PASS。
+- CI run `46409488251`（head `ef9f885`，push，attempt 1）completed／success，12 個 job：Windows 10 個全 success（default GameTest step 1877 秒，45 分上限的約 70%；M7 Main 384、Corridor 311、Select 320、Passage 237、HomeDoor 332、Scale 197 秒；原生六片與 aggregate `negativeChecks=677`）。Ubuntu 只照錄：`build`、`m7-validation` Ubuntu success，Passage、HomeDoor 依略過規則各留一行紀錄（Ubuntu 未採計，暫停雙平台驗證）。
+- 審查：T6-1～T6-7a 各片兩席 C／I 清零（T6-2 規格 I-1 在 T6-3 Step 0 關閉；T6-5 規格 I-1 依使用者選「記為已知限制（建議）」關閉；T6-7a 兩席的 I-1 在 fix1 關閉）。
+- plan Task 6 的 16 個核取框勾 4 個（:345、:361、:363、:556），其餘 12 個依從嚴規則不勾並在行末註明（:349 的比較器交 T7 :381）。
+- 止損與額度（只計 Windows）：`ef9f885` 的 AccessDenied 額度已用，同 pin 第二次發生後使用者另授權的一次重跑也已用；熔岩額度未用；完整回歸啟動器歷史 2/3；`9551eec` 的 AccessDenied 額度已用。T6-5 jump 案 3 次非預期失敗未停，記為止損違反。
+- 本輪的常駐裁示：Ubuntu 平台略過沒有本平台案例的 GameTest 段、M7 驗證分段與新案放段、M7 執行節奏，見下方三段；T6-1 M5 fixture 停點、TRR 已知限制、Q3 不新增出口、完整回歸重跑與改時段是一次性或範圍裁示，見 note。
+- 已知限制：驗證腳本只讀 `latest.log`，跨本機午夜會誤判；修好之前，完整 run-all 的開始時間要讓整份不跨本機午夜（controller 執行規則，不是使用者裁示）。TRR／永久封存的「寫入被拒」可能被蓋過、B 長期失效不新增出口，見 note 與 spec §9.2。
+- 下一步：T7（開放正常 B 操作、在地提示與端到端回歸）→ T8。main 合併、tag `m7`、人工代操作、worktree 退役仍各自另問。
+
+**（歷史）2026-11-29：T5 已結案（最終 code pin `eedf2fc`；完整回歸重跑 `run-all-a366fc3e…` 自然 `END ALL exit=0`；同 SHA CI 46173905988 的 Windows 各 job 全 success）；下一步 T6。** 先讀 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「最新：T5 結案（2026-11-29）」節，以及 plan 檔尾「T5-4 的追加」小節最後的「2026-11-29：T5 結案（controller）」段（Minor 與交接事項分派到 T6／T8）。
 - 狀態：T5-5 共 12 筆 commit（`05e6b1c..eedf2fc`），已正常 push：`05e6b1c..42877e8`（2026-11-26）、`42877e8..eedf2fc`（2026-11-29）；`ls-remote` 讀回 feature `eedf2fc968e14ff7240f53f09c791d3eb3871315`、main `2255027`。production 最後一筆是 `48b25db`。M7 沒有合併 main、沒有 tag。
 - 完整回歸：第一次 `run-all-9126ed32…` 在原生第 45 列 `receipt-player-closed` 的 reopen FAIL（phase 跨本機午夜，log4j 把 `latest.log` 依日期輪替，`m7-home-probe.ps1:748` 只讀 `latest.log`），原判保留；使用者選「現在換新 nonce 重跑（建議）」；重跑 `run-all-a366fc3e…` 自然 `END ALL exit=0`，`m7native=COMPLETE:57`、`m7game=Main:36,Corridor:37,Select:28`、`m6=35/35`、單份 SelfTest 負控 516；accept-check 正例 `ACCEPT_FAILS=0`、舊值負控 `ACCEPT_FAILS=5`、M7 fixture 最終正例 PASS。
 - CI run `46173905988`（head `eedf2fc`，push，attempt 1）completed／success，11 個 job：Windows 9 個全 success（default GameTest step 1198 秒，上限 45 分；M7 Main 299、Corridor 253、Select 247、Scale 189 秒；原生五片與 aggregate `negativeChecks=576`）。Ubuntu 只照錄：`build`、`m7-validation` Ubuntu success（Ubuntu 未採計，暫停雙平台驗證）。
@@ -318,6 +329,31 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
   - 不新增 Ubuntu 專屬的測試案例，平台相依的行為以 Windows 上的模擬（例如 `CheckpointPlatformFault`）驗證；既有 Ubuntu 案照留、照跑、不擋。（14:02 追加；第一步原寫 Ubuntu 專屬行為的測試照寫、照跑，14:02 追加改為不新增）
   - 目前不從 CI 移除 Ubuntu job，使用者要求時再移除。（14:02 追加）Ubuntu 若持續只產生雜訊，是否完全移除、M7 結束前要不要補一次雙平台驗證，之後另問使用者。（原文檔「之後的步驟」）
   - 判讀 CI 時逐 job 看 Windows 各 job（`m7-validation (windows-latest, Windows)`、`m6-native`、四片 `m7-home-native`、`m7-home-native-aggregate`、`windows-native`）的 conclusion，不看 run 層的 conclusion：Ubuntu job 失敗時，run 仍可能是 success。（不在原文檔；冷 B 審查第 7 節的建議，controller 採用）
+
+**Ubuntu 平台略過沒有本平台案例的 GameTest 段（使用者 2026-11-29）：** 題目「新的 Passage GameTest 段（你選的「加第 5 段」）裡，案例依設計全部只在 Windows 跑（依你 11-24「以 Windows 為主」的裁示，不加 Ubuntu 專屬案）。這樣 Ubuntu 在這段沒有案例，現行的分段守門會讓 CI 的 Ubuntu M7 job 每次都以「段是空的」失敗。這個 job 本來就不擋 workflow，整體仍是綠燈，只是以後每次都會有一個紅的 Ubuntu job。要怎麼處理？」，使用者選「Ubuntu 跳過 Passage 段（建議）」。選項說明原文：「CI 的 Passage 執行與驗證 step 只在 Windows 跑；最後重驗各段的 step 在 Ubuntu 略過 Passage，並留一行具名紀錄。Windows 少了 Passage 段仍然會失敗。只改 CI 與腳本，一席審查。Ubuntu 維持綠燈。」原文檔：M7 SDD `user-t6-1-ubuntu-passage-ruling-20261129.md`，題目與選項由 controller 撰寫。
+- controller 的執行說明（不是使用者裁示；原文檔「controller 的決定」節、`scripts/verification/README.md`「M7 GameTest 第五段 Passage」節）：
+  - 只略過「平台是 Ubuntu，而且該平台宣告集合中沒有任何屬於該段類別的案例」的段，並輸出一行 `M7_SEGMENT_PLATFORM_SKIP segment=<段> platform=Ubuntu reason=本平台沒有本段類別的案例 HEAD=<SHA>`。Windows 對任何段都不略過；Windows 少了該段或該段為空，仍以具名 marker 失敗，並有對應負控。
+  - 規則對任何段通用（T6-1 規格審查的觀察）；T6-4 起的 HomeDoor 段同樣適用。CI 46283768723（`c1c5924`）第一次經 CI 走這條路徑；最終 CI 46409488251 的 Ubuntu 有 Passage、HomeDoor 各一行。
+  - SelfTest 的 `segment-class-missing` 改成把最後一個類別換成不存在的 `M7SelfTestPhantomGameTests`，錯因 `M7_GAME_SEGMENT_CLASS_UNLISTED：<原最後一個類別>` 不變。
+  - 已知缺口交 T8：`Get-M7PlatformSkip` 不看段名，Main 段若在 Ubuntu 沒有 GameTest 會連 JUnit 一起略過（T6-1 品質 M-6）；略過紀錄行印的 HEAD 沒有與 checkout 比對（T6-1 品質 M-7）。
+
+**M7 驗證分段與新案放段（使用者 2026-11-29、2026-11-30）：** M7 驗證現為六段：GameTest 五段 `Main`、`Corridor`、`Select`、`Passage`、`HomeDoor`，加上只跑 JUnit 的 `Scale`；各自一次 Gradle 呼叫、各自的 root，約 450 秒的回報線逐段計算。`Main`／`Corridor` 來自 2026-11-25「拆成兩段（建議）」，`Select` 來自 2026-11-25「加第三段（建議）」（見上方「（歷史）2026-11-25」各段與 plan 檔尾 T5-3、T5-4 小節），`Scale` 依 2026-11-18 的規模測試裁示（plan Task 4 擴檔段）。T6 的兩段，題目與選項都由 controller 撰寫：
+- 第五段 `Passage`：題目「T6（從入口量子膜回原艙）預估會新增約 27～32 個 M7 GameTest。照現在 CI 的速度，放進既有任何一段（Main 299 秒、Corridor 253 秒、Select 247 秒）都會超過約 450 秒的回報線。之前兩次加段都是你裁示的。T6 的新 GameTest 要怎麼放？」，使用者選「加第 5 段 Passage（建議）」。選項說明原文：「T6 新案都放進新的 Passage 段，自己的 Gradle 呼叫與 root，CI 估 250～330 秒。要改 m7-inventory、build.yml、ci-rule-check 與 README，經一席審查。CI 多一個 step，約 5 分鐘。」原文檔：M7 SDD `user-t6-slice-ruling-20261129.md` 第 1 題。
+- 第六段 `HomeDoor`：題目「T6 新的 GameTest 都放在你選的 Passage 段。做完 T6-3 後，Passage 有 18 案，本機 86 秒。T6 全部做完預估約 39 案、本機約 180 秒，照最近兩次 CI 的快慢 runner 推算，CI 約 320～620 秒，慢的時候會超過你定的 450 秒回報線。按之前的規則，加 CI 段要問你。T6-4 開工前要怎麼處理？」，使用者選「T6-4 起新案放第 6 段（建議）」。選項說明原文：「T6-4～T6-6 的新案放進新的第 6 段（例如 HomeDoor），Passage 段停在約 18 案。兩段各約 90～100 秒本機，CI 都遠低於 450 秒。接線沿用 T6-1 的做法（inventory、build.yml、ci-rule-check、README 一筆 CI commit，一席審查），Ubuntu 略過規則已經通用。CI 多一個 step，約 2～3 分鐘。」原文檔：M7 SDD `user-t6-4-sixth-segment-ruling-20261130.md`。
+- controller 的執行說明（不是使用者裁示）：
+  - 段名 `HomeDoor`、類別 `M7HomeDoorGameTests` 是 controller 的決定（第 6 段原文檔「controller 的決定」節）；`Passage` 停在 T6-3 的 18 案、不搬；T6-5、T6-6 的新案也放 `HomeDoor`。
+  - 新案放段的原則：新案放進所屬類別的段。某段的 Windows CI 實測超過約 450 秒，或外推會超過，先停下問使用者，不自行加段或放寬時限（加段一向由使用者裁示）。
+  - 加段的接線比照 T6-1／T6-4：test commit 先把新類別暫放既有段，再以獨立一筆 CI commit 建段並搬移（`m7-inventory.json` 的 `gametestSegments`、`build.yml` 的執行／驗證／artifact step 與段名守門、`ci-rule-check.ps1`、`m7-ci-gametest.ps1` 註解、README），一席審查；不得用空段 PASS（切片規劃檔尾的 Q1 採用決定）。
+  - T6 結案時的實測：本機完整回歸 Main 165.3、Corridor 108.7、Select 103.8、Passage 94.3、HomeDoor 128.2 秒；CI 46409488251 Main 384、Corridor 311、Select 320、Passage 237、HomeDoor 332 秒；T6 期間最高是 CI 46335026164 的 Main 400 秒（回報線的約 89%）。
+
+**M7 執行節奏（使用者 2026-11-29）：** 22:2x 使用者原話（主 chat，非選項題）：「不要一直鬼打牆了能夠該快下一步」。出處：M7 SDD `STATUS.md` 2026-11-29 22:2x 條目（沒有另立原文檔）。之後的原話「繼續，T6-3 好了直接往下」（2026-11-30 00:4x）、「繼續，T6-5 好了直接往下，看一下背景任務」（2026-11-30 13:3x）照同一方式落實。
+- controller 的落實（不是使用者裁示；`STATUS.md` 同一條目）：
+  - 權限內自己決定並記錄，不問。權限的界線不變：改 spec、縮小驗收、放寬時限、加 CI 段、改 T4 檔仍要問使用者（`t6-slice-plan.md` 第 6 節的分類）；止損停點另照上方的 AccessDenied、熔岩等止損常駐規則與 plan 的止損條款處理（不在切片規劃的分類內；這份界線清單是結案 docs 起草者依兩處出處整理，不是 22:2x 條目的原文）。T6 期間的加段、改 T4 檔與止損停點都照此問過使用者。
+  - Minor 不送複審：同輪修或併下一片 Step 0。
+  - 每片的規格與品質兩席並行。
+  - push 後不等同 SHA CI 就開下一片，CI 在背景讀回；各片依段落結案仍以自己的同 SHA CI 為準。
+  - 結案 docs 只在 task 結束做一次（T6 是 T6-7 之後）。
+  - 安全底線不變：不假造、原判保留、git 規則、額度、權限。
 
 **（歷史）2026-11-18：T4 Phase B 與 P1／P2 完成，各段審查清零（B2b-5 C0/I0/M2）；下一步 T4 完整回歸與同 SHA CI。** 先讀 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「T4 Phase B 與 P1／P2 完成，待完整回歸與同 SHA CI」節。
 - HEAD `e28784c`（已 push）；`926425c` 的 CI 44117707536 與 `e28784c` 的 CI 44198806056，十個 job 都全部 success（都是過程中的 CI，T4 結案以最終 SHA 為準）。Phase B 拆成 B0、B1、B2a、B2b-1～B2b-5，P1、P2 是期間插入的 production 修正輪；這個切分是 controller 的決定，不是使用者裁示。

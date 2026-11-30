@@ -268,6 +268,7 @@ provisional檢查 → checked ARMING → checked SUPERPOSITION
 - ROOT_DISABLED／結構失效發生於READY時，先停止尚未跨越者，已跨者留A；checked歸檔後修復root也不清Crossed、不再傳一次。
 - AUTHORITY_UNREADABLE僅重啟後每instance一次驗證：未開膜、無stop則checked SEALED→COLLAPSING，只清SealedReason；曾READY者禁止在新instance重開，清讀取問題後走RESTART_CLOSED並保原timing／Crossed。永久SEALED無retry／正常close邊。
 - 優先序：不確定move／TRR永久最高→未確認寫入收斂→既有CLOSE→StopReason／排隊root事件→普通allCrossed／expiry／B事件。root事件不能清TRR、RecoveryRequired或永久authority證據；無法驗證exact B即技術pending，不能改判root毀壞。
+- 已知限制（使用者2026-11-30裁示）：只有TRR／永久封存的「寫入被拒」這個正常遊戲走不到的防禦分支下，根事件或到期可能蓋過上一點的優先序；這個永久原因沒有落盤，證據留在ERROR log（T6-6起，放棄待寫入時另記ERROR）。
 - 部分返還時無法解析exact B，沿既有pending託管／凍結；不改回A、spawn或其他U。未知／損壞不授權刪收據。[Ne]
 
 下表是CLOSE與receipt **同一份**原因驗證表；全部要求Selection=HOME、全Returned、lease空、RecoveryRequired空，永久SEALED一律拒絕。ClosedAt≥選定／commit／opened中所有非負時間；NONE→CLOSE只接受server owner在該事件guard內mint的Evidence，reader再核shape／相互時序，不能以任意NBT自稱事件已發生。
