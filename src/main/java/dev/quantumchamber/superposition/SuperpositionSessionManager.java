@@ -72,7 +72,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
      * <ul>
      * <li>{@link #adoptHomeSource}：HomePassage 提交 COLLAPSING 之後呼叫。已有同一個 SID 的 owner（live 的 {@link HomeRuntime} 或本類）時沿用，沒有時登記本類；exact live B
      *     已存在就立刻取票。{@link #homeTickets} 裡以 SID 為 key 的票原地沿用，不先釋放再取（spec §7 :203「不雙重取得」）。</li>
-     * <li>釋放沿用現行：列移除、選定的 MEASURED DORMANT、SEALED 時由 {@link #finishResumedHomes} 收尾（live runtime 在 SEALED 時的釋放屬 T6-6）。</li>
+     * <li>釋放沿用現行：列移除、選定的 MEASURED DORMANT、SEALED 時由 {@link #finishResumedHomes} 收尾；T6-6 起 live runtime 在 SEALED 時也釋放（{@link #releaseDormantHomeRuntimes}）。</li>
+     * <li>T6-6（設計稿 7.4）：返還中的列遇到 B 端點持久失效時，{@link #boundInvalidHomeEntries} 釋放 B 來源票並依退避重取（{@link #resumeHomes} 在那段期間不取）。</li>
      * </ul>
      */
     static final class HomeResume implements Owner {
@@ -212,6 +213,13 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
     private final Map<UUID,dev.quantumchamber.collapse.CollapseBackoff> homeReturnRetries=new HashMap<>();
     /** HOME 的 WARN 去重鍵（SID → 最近一次的原因）。 */
     private final Map<UUID,String> homeWarnings=new HashMap<>();
+    /**
+     * M7 T6-6（T6 設計稿 7.4，Q3 的有界處置）：返還中的 HOME 列，exact B 的端點持久失效而釋放 B 來源票之後的 per-SID 退避（200→12000 tick）；B 端點再次 VALID 或沒有 owner 時移除。
+     * 有這筆時 B 來源票只由 {@link #boundInvalidHomeEntries} 在退避期滿時重取（{@link #resumeHomes} 不取）。
+     */
+    private final Map<UUID,dev.quantumchamber.collapse.CollapseBackoff> homeEntryInvalid=new HashMap<>();
+    /** 本 server instance 已為 Q3 記過 ERROR 的 SID（每 instance 每 SID 一則）。 */
+    private final Set<UUID> homeEntryInvalidReported=new HashSet<>();
     /** HOME tick 段的意外例外去重（T5-3 Step 0，品質 M-10）：段名 → 最近一次的 {@link FailureText#dedupeKey}；該段之後成功一次就清除。 */
     private final Map<String,String> homeTickFailures=new HashMap<>();
 
@@ -299,6 +307,11 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
      * {@link #cancelProvisional} 遇到 journal 仍有這座艙的列而保留的暫占記號也算在內，這時不放行，要等重啟（記號是 process 狀態）才解除。暫占只在這座艙沒有任何 journal 列時取得
      * （{@link #globalChamberBusy}），所以能留下失效記號的只有同一個 SID 的 HOME 列；它要變成永久封存才會走到這裡，而 HOME 永久封存的產生點屬 T6，T4A／T4B 只由測試 fixture
      * 造出。屬 fail-closed（只延後解除），T6 加入產生點時再評估。
+     * <p>T6-6 的評估（產生點已加入：HomePassage 的 PREPARE／PASSAGE 封存與 T6-5 的 TRANSFER_RECOVERY_REQUIRED）：維持現行、不改判斷。理由：(1) HOME 列能走到永久封存，先經
+     * {@code startHome} 的暫占、checked ARMING 之後由 {@link #finishProvisional} 移除暫占記號；失效記號只在 {@link #cancelProvisional} 遇到走廊 reservation 或 journal 仍有這座艙的列時
+     * 留下（讀碼推論，沒有以測試見證「永久封存列與失效記號並存」不可達）。(2) live {@link HomeRuntime} 與 {@link HomeResume} 在 checked 列進入 SEALED 之後的下一個 tick
+     * 由 {@link #releaseDormantHomeRuntimes}／{@link #finishResumedHomes} 移除，之後 {@code sessions.containsKey(chamber)} 為假，解除路徑成立（GameTest
+     * {@code entry_authority_invalid_seals_permanently_with_release_hint} 以 live runtime 見證）。仍保留 fail-closed：記號若因其他原因殘留，只延後到重啟才解除。
      */
     @Override public boolean permanentlySealedOnly(MinecraftServer owner,UUID chamber) {
         if(owner==null || owner!=server || !owner.isOnThread() || chamber==null) return false;
@@ -682,7 +695,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
                     }
                 }
             }
-            if(homeTickets.containsKey(sid)) continue;
+            // T6-6（7.4）：B 端點持久失效而釋放過 B 來源票的列，重取只在退避期滿時由 boundInvalidHomeEntries 做。
+            if(homeTickets.containsKey(sid) || homeEntryInvalid.containsKey(sid)) continue;
             var entry=exactEntry(resume.entry);
             if(entry!=null) homeSourceTicket(sid,entry,resume.entry.controllerPos());
             else if(!resume.pendingWarned) {
@@ -697,7 +711,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
      * <ol>
      * <li>列已從 current、flushed、pending 消失，不在隔離，也沒有 reservation：有完成收據就 ack（以 {@code releaseComplete} 守門），釋放 B 票，移除自己；</li>
      * <li>選定的 MEASURED、租約空、current＝flushed、沒有 reservation（DORMANT，有沒有 stop 都一樣）：釋放 B 票，移除自己；有 stop 時之後由 T4 {@code HomeClosure} 獨立 CLOSE；</li>
-     * <li>列變成 SEALED（任何原因）：釋放 B 票，移除自己（比照 {@link #releaseOnSealed}；T5 不會產生）。</li>
+     * <li>列變成 SEALED（任何原因）：釋放 B 票，移除自己（比照 {@link #releaseOnSealed}；T5 不會產生，T6 起由 HomePassage 產生）。</li>
      * </ol>
      * COLLAPSING 只在第 1 或第 3 款時釋放（已清理的 COLLAPSING 持票，交 T6 的 PREPARE 原地接手）。移除時一併清 per-SID 的退避與 WARN 狀態。
      */
@@ -1028,7 +1042,12 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         for(var runtime : homeRuntimes()) releaseHomeSelect(runtime);
     }
 
-    /** 選定之後的保留式清理已完成、列是 MEASURED DORMANT：釋放 HOME runtime 與 Entry=B 來源票（比照 legacy DORMANT）；艙仍由 journal 持鎖（spec §6）。 */
+    /**
+     * 選定之後的保留式清理已完成、列是 MEASURED DORMANT：釋放 HOME runtime 與 Entry=B 來源票（比照 legacy DORMANT）；艙仍由 journal 持鎖（spec §6）。
+     * <p>M7 T6-6（T6 設計稿 2.6 第 2 點）：checked 列進入 SEALED（任何原因）時同樣釋放 live runtime 與 B 來源票，比照 {@link #finishResumedHomes} 第 3 款與 {@link #releaseOnSealed}：
+     * 永久封存不讓 B 的 Controller chunk 一直被載入，也滿足 v1.6 D {@link #permanentlySealedOnly} 的「沒有 runtime」前提。SEALED(AUTHORITY_UNREADABLE) 之後的重試由 HomePassage
+     * 提交 COLLAPSING、再經 {@link #adoptHomeSource} 登記（HomeResume），不需要原本的 runtime。
+     */
     private void releaseDormantHomeRuntimes(MinecraftServer owner) {
         var pages=CorridorPageManager.forServer(owner);
         for(var runtime : homeRuntimes()) {
@@ -1036,14 +1055,80 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             // 選定之後的列已由回程終局 owner（HomeClosure）checked 移除（例如 COLLAPSING 清理之後的原艙停止）：runtime 不再有列可跟隨，一併釋放。
             boolean removed=runtime.state!=SessionState.ARMING && runtime.state!=SessionState.SUPERPOSITION && runtime.state!=SessionState.RETURNING
                     && !homeResidue(sid) && !pages.hasReservation(sid);
-            if(!removed && (!(journal.allFlushedSessions().get(sid) instanceof HomeSessionRecord row) || row.state()!=SessionState.MEASURED
-                    || !pages.homeMeasuredReleaseComplete(sid))) continue;
+            var row=journal.allFlushedSessions().get(sid) instanceof HomeSessionRecord home ? home : null;
+            boolean sealed=row!=null && row.state()==SessionState.SEALED;
+            if(!removed && !sealed && (row==null || row.state()!=SessionState.MEASURED || !pages.homeMeasuredReleaseComplete(sid))) continue;
             releaseHomeSelect(runtime);
             releaseHomeRuntime(runtime);
             homeReturnRetries.remove(sid); homeWarnings.remove(sid);
-            org.slf4j.LoggerFactory.getLogger("quantumchamber").info("HOME 選定之後全員已返回 B、走廊已清理，MEASURED DORMANT 持鎖、釋放 runtime 與 B 來源票：chamber={} session={}",
+            if(sealed) org.slf4j.LoggerFactory.getLogger("quantumchamber").info("HOME 列已進入 SEALED（{}），釋放 live runtime 與 B 來源票（封存列留在 journal、艙仍由 journal 持鎖）：chamber={} session={}",
+                    row.home().sealedReason().map(Enum::name).orElse("?"),runtime.initial.chamberUuid(),sid);
+            else org.slf4j.LoggerFactory.getLogger("quantumchamber").info("HOME 選定之後全員已返回 B、走廊已清理，MEASURED DORMANT 持鎖、釋放 runtime 與 B 來源票：chamber={} session={}",
                     runtime.initial.chamberUuid(),sid);
         }
+    }
+
+    /**
+     * M7 T6-6（T6 設計稿 7.4；使用者 2026-11-29 選「不新增出口，記為已知限制（建議）」）：返還中的 HOME 列遇到 B 端點長期失效時的有界處置。對象是本 manager 持有 Entry=B 來源票的
+     * owner（live {@link HomeRuntime} 與 {@link HomeResume}），而且 checked 列還在返還中（{@link #homeReturnInProgress}：未選定的 RETURNING，或選定的 MEASURED／
+     * COLLAPSING 而租約非空）；已清理的選定列交 HomePassage 的封存（7.1）。
+     * <ul>
+     * <li>觸發：持有 B 來源票、exact live B 存在、B 的 Controller chunk 已載入，而且 {@code inspectEntry} 是 ENTRY_AUTHORITY_INVALID 或 AUTHORITY_CORRUPT（不套 HomePassage 的物理分類：
+     *     B 結構被破壞與持久錯配都算；UNKNOWN、AUTHORITY_UNREADABLE 不觸發）。</li>
+     * <li>處置：釋放 B 來源票，per-SID 退避（{@link dev.quantumchamber.collapse.CollapseBackoff}，200→12000 tick）期滿之後由這裡重取（取到的那個 tick 不判斷）；每個 server instance
+     *     每個 SID 只記一則 ERROR（字句涵蓋兩種原因）。列、busy 與 A 的保護都保留，不改送 A、出生點或其他宇宙，不新增出口（spec §9.2 :271）。</li>
+     * <li>B 修好之後：返還引擎每 tick 重判 B 的端點（{@code SessionRecoveryManager.recoverHome}），退避期滿重取票之後返還續做；持票時 B 端點 VALID 就清掉退避。</li>
+     * </ul>
+     * 只讀 journal 與世界，不寫 journal；查詢丟出時本 tick 略過這個 SID。
+     */
+    private void boundInvalidHomeEntries(MinecraftServer owner) {
+        var owners=new LinkedHashMap<UUID,HomeSessionRecord.EntryEndpoint>();
+        for(var value : sessions.values()) {
+            if(value instanceof HomeRuntime runtime) owners.put(runtime.initial.sessionUuid(),runtime.initial.entryEndpoint());
+            else if(value instanceof HomeResume resume) owners.put(resume.sid,resume.entry);
+        }
+        homeEntryInvalid.keySet().retainAll(owners.keySet());
+        int now=owner.getTicks();
+        var logger=org.slf4j.LoggerFactory.getLogger("quantumchamber");
+        for(var entry : owners.entrySet()) {
+            var sid=entry.getKey(); var endpoint=entry.getValue();
+            var backoff=homeEntryInvalid.get(sid);
+            if(!homeTickets.containsKey(sid)) {
+                if(backoff==null || !backoff.ready(now)) continue;
+                var world=exactEntry(endpoint);
+                if(world==null) continue;
+                homeSourceTicket(sid,world,endpoint.controllerPos());
+                logger.info("HOME 返還中 B 端點失效的退避期滿，重取 B 來源票（下一個 tick 起重新核對 B 端點）：session={} entry={}",sid,endpoint.worldKey());
+                continue;
+            }
+            if(!(journal.allFlushedSessions().get(sid) instanceof HomeSessionRecord row) || !homeReturnInProgress(row)) continue;
+            var world=exactEntry(endpoint);
+            var pos=endpoint.controllerPos();
+            if(world==null || world.getChunkManager().getWorldChunk(pos.getX()>>4,pos.getZ()>>4)==null) continue;
+            dev.quantumchamber.collapse.HomeEndpointAuthority.EntryStatus status;
+            try { status=dev.quantumchamber.collapse.HomeEndpointAuthority.inspectEntry(owner,endpoint); }
+            catch(RuntimeException unreadable) { continue; }
+            if(status==dev.quantumchamber.collapse.HomeEndpointAuthority.EntryStatus.VALID) {
+                if(homeEntryInvalid.remove(sid)!=null) logger.info("HOME 返還中的 B 端點已恢復 VALID，返還續做：session={} entry={}",sid,endpoint.worldKey());
+                continue;
+            }
+            if(status!=dev.quantumchamber.collapse.HomeEndpointAuthority.EntryStatus.ENTRY_AUTHORITY_INVALID
+                    && status!=dev.quantumchamber.collapse.HomeEndpointAuthority.EntryStatus.AUTHORITY_CORRUPT) continue;
+            releaseHomeTicket(sid);
+            var delay=homeEntryInvalid.computeIfAbsent(sid,ignored -> new dev.quantumchamber.collapse.CollapseBackoff());
+            delay.failed(now);
+            if(homeEntryInvalidReported.add(sid)) {
+                logger.error("HOME 返還中，B 端點的結構或身分紀錄不合法（{}：結構被破壞，或 ledger／catalog 錯配）：保留這趟回程（不改送 A、出生點或其他宇宙），A 維持保護、艙維持占用；"
+                        +"已釋放 B 來源票，依退避（200→12000 tick）重取，B 修好之後會自動續做返還。已知限制：B 修好之前這趟回程不會結束（每個 server instance 每個 session 只記這一則）："
+                        +"chamber={} session={} entry={} 下一次重取 tick {}",status,row.chamberUuid(),sid,endpoint.worldKey(),delay.retryAtTick());
+            } else logger.info("HOME 返還中 B 端點仍不合法（{}），再次釋放 B 來源票，{} tick 後重取：session={}",status,delay.delayTicks(),sid);
+        }
+    }
+
+    /** 返還還在進行（{@link #boundInvalidHomeEntries} 的對象）：未選定的 RETURNING，或選定的 MEASURED／COLLAPSING 而租約非空。 */
+    private static boolean homeReturnInProgress(HomeSessionRecord row) {
+        if(!(row.home().selection() instanceof HomeSessionRecord.Selected)) return row.state()==SessionState.RETURNING;
+        return (row.state()==SessionState.MEASURED || row.state()==SessionState.COLLAPSING) && !row.spaceLeases().isEmpty();
     }
 
     /**
@@ -1283,6 +1368,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         isolateHome("completeHomeReturns",() -> completeHomeReturns(owner));
         isolateHome("finishResumedHomes",() -> finishResumedHomes(owner));
         isolateHome("releaseDormantHomeRuntimes",() -> releaseDormantHomeRuntimes(owner));
+        isolateHome("boundInvalidHomeEntries",() -> boundInvalidHomeEntries(owner));
         // 只有 DORMANT 的 MEASURED 在保留式清理完成後釋放 runtime 與來源 ticket。COLLAPSING 的清理收尾走 CorridorPageManager 延伸後的同一路徑，
         // runtime 與來源 ticket 保留到塌縮流程的終局或進入 SEALED 才釋放（spec §5：releaseAfterTerminal、releaseOnSealed）。
         for(var record : journal.flushedRecords().values()) if(record.state()==SessionState.MEASURED
@@ -1589,6 +1675,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         recovery=null; reposition=null; sessions.clear(); tickets.clear(); journal=null; server=null; lastTick=Integer.MIN_VALUE; checkpointWarning=null;
         abandonWarnings.clear(); abandonPending.clear(); retiredInitial.clear();
         homeTickets.clear(); homeAbandons.clear(); homeReturnRetries.clear(); homeWarnings.clear(); homeTickFailures.clear();
+        homeEntryInvalid.clear(); homeEntryInvalidReported.clear();
     }
     private void requireServer(MinecraftServer owner) {
         if(owner!=server || server==null || !owner.isOnThread()) throw new IllegalStateException("session 必須在 attached server thread");
