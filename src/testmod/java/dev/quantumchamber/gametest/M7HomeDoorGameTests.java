@@ -620,6 +620,10 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                                 + " after=" + after);
                         c.assertTrue(M7HomePassageSupport.inWorld(second, t.b) && t.row().home().crossed().size() == 1, "CROSSED_AT_EXPIRY：世界時間已到 expires 時不得跨越："
                                 + second.getServerWorld().getRegistryKey().getValue() + " row=" + t.row());
+                        // T6-5 mutation m11 的第一輪存活（t6-5-mutations-run-a319f039）：到期之後 A 準備票的授權也不成立（HomeRootTickets 要求 READY 且未到期），被變異的程式在跨越前的
+                        // lease.full() 就被拒，所以只看「不跨」分不出來。到期那一 tick HomePassage 不得推進通道：連 A 準備票都不碰（正確的程式在第一行就 return）。
+                        c.assertTrue(M7HomePassageSupport.rootTickets(t.server, t.sid) > 0, "EXPIRY_TICK_TOUCHED_PASSAGE：世界時間已到 expires 時 HomePassage 不推進通道（不碰 A 準備票）：refs="
+                                + M7HomePassageSupport.rootTickets(t.server, t.sid));
                         t.moveInside(1, t.b, "第二位回到 B 艙內");
                         var waiting = t.counts();
                         M7HomeClosureGameTests.until(c, label + "/expired", 1400, () -> t.row() == null || t.row().home().closeIntent() instanceof Close, t.step(() -> {
