@@ -23,7 +23,11 @@
     },
     "Passage": {
       "classes": [
-        "M7HomePassageGameTests",
+        "M7HomePassageGameTests"
+      ]
+    },
+    "HomeDoor": {
+      "classes": [
         "M7HomeDoorGameTests"
       ]
     }

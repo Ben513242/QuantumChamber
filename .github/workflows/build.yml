@@ -47,11 +47,11 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # 拆段 fix1（審查 I1）：CI 只執行下面寫死的 Main、Corridor、Select 與 Passage 四段（T5-4 加 Select，使用者 2026-11-25「加第三段（建議）」；T6-1 加 Passage，
-          # 使用者 2026-11-29「加第 5 段 Passage（建議）」）。m7-inventory.json gametestSegments 的段名依清單順序以逗號串接，必須恰為 Main,Corridor,Select,Passage（區分大小寫）；
-          # 加段、改名或改順序時，要同時改這裡並新增該段的執行、驗證、上傳 step，否則以 M7_CI_SEGMENT_SET 失敗。
+          # 拆段 fix1（審查 I1）：CI 只執行下面寫死的 Main、Corridor、Select、Passage 與 HomeDoor 五段（T5-4 加 Select，使用者 2026-11-25「加第三段（建議）」；T6-1 加 Passage，
+          # 使用者 2026-11-29「加第 5 段 Passage（建議）」；T6-4 加 HomeDoor，使用者 2026-11-30「T6-4 起新案放第 6 段（建議）」）。m7-inventory.json gametestSegments 的段名
+          # 依清單順序以逗號串接，必須恰為 Main,Corridor,Select,Passage,HomeDoor（區分大小寫）；加段、改名或改順序時，要同時改這裡並新增該段的執行、驗證、上傳 step，否則以 M7_CI_SEGMENT_SET 失敗。
           $m7CiSegments=@((Get-Content -LiteralPath ./scripts/verification/m7-inventory.json -Raw | ConvertFrom-Json).gametestSegments.PSObject.Properties.Name) -join ','
-          if ($m7CiSegments -cne 'Main,Corridor,Select,Passage') { throw "M7_CI_SEGMENT_SET：m7-inventory.json gametestSegments=[$m7CiSegments]，CI 只執行 Main,Corridor,Select,Passage" }
+          if ($m7CiSegments -cne 'Main,Corridor,Select,Passage,HomeDoor') { throw "M7_CI_SEGMENT_SET：m7-inventory.json gametestSegments=[$m7CiSegments]，CI 只執行 Main,Corridor,Select,Passage,HomeDoor" }
           # m7_home：同一份不可覆寫原XML/JUnit/log/JAR，不借另一root。
           & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Main -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-own
       - name: 執行 M7 走廊段 GameTest
@@ -100,6 +100,22 @@ jobs:
         run: |
           # m7_home／Passage：同一份不可覆寫的原 XML/log，不借另一 root。
           & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Passage -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-passage
+      - name: 執行 M7 HomeDoor 段 GameTest
+        # T6-4（使用者 2026-11-30「T6-4 起新案放第 6 段（建議）」；段名 HomeDoor 是 controller 的決定）：gametestSegments.HomeDoor 的 GameTest 獨立一段，自己的 Gradle 呼叫與 root；
+        # 前一段失敗時照跑（!cancelled()），互不連坐。案例全是 _windows，比照 Passage 只在 Windows 執行；Ubuntu 由最後一個 step 以 M7_SEGMENT_PLATFORM_SKIP 具名略過。
+        # step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒、idle 90 秒）。
+        if: ${{ !cancelled() && matrix.platform == 'Windows' }}
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment HomeDoor -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-homedoor
+      - name: 確認 M7 HomeDoor 段精確集合與隔離
+        if: ${{ !cancelled() && matrix.platform == 'Windows' }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          # m7_home／HomeDoor：同一份不可覆寫的原 XML/log，不借另一 root。
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment HomeDoor -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-homedoor
       - name: 執行 M7 規模測試
         # T5 Step 0（T4 B2b-5 審查 M2）：前面的 Main 段失敗時規模段照跑（!cancelled()），兩段互不連坐；step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒）。
         if: ${{ !cancelled() }}
@@ -126,7 +142,7 @@ jobs:
         shell: pwsh
         run: |
           $m7CiSegments=@((Get-Content -LiteralPath ./scripts/verification/m7-inventory.json -Raw | ConvertFrom-Json).gametestSegments.PSObject.Properties.Name)
-          if (($m7CiSegments -join ',') -cne 'Main,Corridor,Select,Passage') { throw "M7_CI_SEGMENT_SET：m7-inventory.json gametestSegments=[$($m7CiSegments -join ',')]，CI 只執行 Main,Corridor,Select,Passage" }
+          if (($m7CiSegments -join ',') -cne 'Main,Corridor,Select,Passage,HomeDoor') { throw "M7_CI_SEGMENT_SET：m7-inventory.json gametestSegments=[$($m7CiSegments -join ',')]，CI 只執行 Main,Corridor,Select,Passage,HomeDoor" }
           foreach ($m7CiSegment in $m7CiSegments) {
             $m7CiRoot = if ($m7CiSegment -ceq 'Main') { '.superpowers/m7-own' } else { '.superpowers/m7-' + $m7CiSegment.ToLowerInvariant() }
             if (-not (Test-Path -LiteralPath $m7CiRoot -PathType Container)) {
@@ -170,6 +186,15 @@ jobs:
           include-hidden-files: true
           path: |
             .superpowers/m7-passage/**
+      - name: 上傳 M7 HomeDoor 段證據
+        # T6-4：HomeDoor 段只在 Windows 執行，所以只在 Windows 上傳。
+        if: ${{ always() && matrix.platform == 'Windows' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: m7-homedoor-${{ matrix.platform }}
+          include-hidden-files: true
+          path: |
+            .superpowers/m7-homedoor/**
       - name: 上傳 M7 規模測試證據
         if: always()
         uses: actions/upload-artifact@v4
