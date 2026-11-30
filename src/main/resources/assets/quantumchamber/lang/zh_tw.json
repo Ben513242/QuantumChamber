@@ -14,5 +14,6 @@
   "message.quantumchamber.m5.passage_closed": "量子通道已關閉。",
   "message.quantumchamber.m5.passage_opened": "量子通道已開啟：穿過門口的量子膜即可前往。",
   "message.quantumchamber.m5.passage_transfer_failed": "通道傳送失敗，你仍在原世界。",
-  "message.quantumchamber.m5.sealed": "量子通道無法開啟，已封存。"
+  "message.quantumchamber.m5.sealed": "量子通道無法開啟，已封存。",
+  "message.quantumchamber.m7.chamber_busy": "這座艙已有旅程進行中"
 }

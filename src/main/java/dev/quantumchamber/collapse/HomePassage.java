@@ -58,6 +58,8 @@ import org.slf4j.LoggerFactory;
  * <li>PASSAGE_READY（T6-3 只到 READY 之後）：passable 量子膜套上之前每 tick 重試，A 準備票遺失時重取；跨越與 B 停止訊號由 T6-5 起加入。</li>
  * <li>每一筆 journal 寫入都在該 SID 的 session operation guard 內，寫入前核 current＝flushed＝傳入的列（2.7，I-4）。</li>
  * <li>B 門只以 {@link ChamberDoorService#applyTarget} 改，結果交 {@link OriginDoors#applyOutcome}，簿記在本類的 per-SID 狀態（第 3 節 R4：不碰 {@code OriginDoors} 的待套用門）。</li>
+ * <li>B 門的攔截（T6-4；第 4 節）：{@link OriginDoors#door} 在舊列找不到所屬 session 時查 exact Entry 相符的 HOME 列，擁有期間由 {@link #owns(HomeSessionRecord)} 提供；
+ *     SEALED 的門被照一般方式使用時取消還沒套用的關門（{@link #cancelSealedClose}）。</li>
  * </ul>
  * 封存與 AUTHORITY_UNREADABLE 的重試由 T6-6 起加入（T6-3 的 PREPARE 遇持久錯配只記 WARN、不提交 READY）。只在 server thread 執行；每一則 log 都帶
  * {@link CollapseService#LOG_MARKER}。
@@ -141,6 +143,7 @@ public final class HomePassage {
             }
             case COLLAPSING -> collapsing(row, state, journal, pages, now);
             case PASSAGE_READY -> passage(row, state, now);
+            case SEALED -> sealed(row, state, now);
             default -> { }
         }
     }
@@ -243,8 +246,11 @@ public final class HomePassage {
 
     // ---- T6-3：COLLAPSING 的準備與 READY（設計稿 2.3、2.4、2.8、第 3 節） ----
 
-    /** COLLAPSING 已清理之後的階段（2.3；只在記憶體）。RETURNING、MEASURED 時是 NONE；PREPARE 涵蓋 A_PRELOAD 與 HOME_CHECK_WAIT（{@link Row#checkWaiting}）。 */
-    enum Stage { NONE, WAITING, PREPARE, PASSAGE }
+    /**
+     * COLLAPSING 已清理之後的階段（2.3；只在記憶體）。RETURNING、MEASURED 時是 NONE；PREPARE 涵蓋 A_PRELOAD 與 HOME_CHECK_WAIT（{@link Row#checkWaiting}）。
+     * SEALED（T6-4）：本 SID 擁有 B 門時看到列進入 SEALED，之後只處理進入 SEALED 的關門（第 3 節）。
+     */
+    enum Stage { NONE, WAITING, PREPARE, PASSAGE, SEALED }
 
     /**
      * COLLAPSING 的一個 tick（設計稿 2.3 RETURNING／WAITING／PREPARE／READY 提交）。
@@ -319,7 +325,7 @@ public final class HomePassage {
     private void leavePrepare(HomeSessionRecord row, Row state, int now) {
         state.stage = Stage.WAITING;
         state.checkWaiting = false;
-        state.readyPaused = false;
+        // T6-4（T6-3 品質 M-1／規格 M-2）：readyPaused 跨過 leavePrepare 保留（比照 M5 readyRetryPending）：READY 被拒之後的退避期內離開又回到 PREPARE，仍不擁有門。
         state.wait.end();
         state.entry(false).prime(inside(row));
         closeLease(row, state);
@@ -400,14 +406,18 @@ public final class HomePassage {
     }
 
     /**
-     * 進入 HOME_CHECK_WAIT（設計稿 2.3、2.8；T6-7 的 cut 點）：PREPARE 中、A 準備票逾時、取不到或 FULL 之後原艙核對 UNKNOWN。仍擁有 B 門、膜規則照常；之後依自身退避與
-     * {@code HomeRootTickets} 的 retry 重取。已在 HOME_CHECK_WAIT 時不重記。
+     * 進入 HOME_CHECK_WAIT（設計稿 2.3、2.8；T6-7 的 cut 點）：PREPARE 中、A 準備票逾時、取不到或 FULL 之後原艙核對 UNKNOWN；通道期間 A 準備票遺失而取不到也走這裡。仍擁有 B 門、
+     * 膜規則照常；之後依自身退避與 {@code HomeRootTickets} 的 retry 重取。回傳這一次是否真的轉入（T6-3 品質 M-6：已在 HOME_CHECK_WAIT、或這個 SID 沒有簿記時回 false、不重記），
+     * 讓 T6-7 的 cut 點只在第一次進入時觸發；log 字句依階段標示 PREPARE 或 PASSAGE。
      */
-    void enterCheckWait(HomeSessionRecord row, String why) {
+    boolean enterCheckWait(HomeSessionRecord row, String why) {
         var state = rows.get(row.sessionUuid());
-        if (state == null || state.checkWaiting) return;
+        if (state == null || state.checkWaiting) return false;
         state.checkWaiting = true;
-        LOGGER.info(LOG_MARKER, "回程 PREPARE 進入 HOME_CHECK_WAIT（{}）：B 門維持 PREPARE 的規則，之後重取 A 準備票：session={} chamber={}", why, row.sessionUuid(), row.chamberUuid());
+        var phase = state.stage == Stage.PASSAGE ? "PASSAGE" : "PREPARE";
+        LOGGER.info(LOG_MARKER, "回程 {} 進入 HOME_CHECK_WAIT（{}）：B 門維持 {} 的規則，之後重取 A 準備票：session={} chamber={}", phase, why, phase, row.sessionUuid(),
+                row.chamberUuid());
+        return true;
     }
 
     /**
@@ -529,12 +539,13 @@ public final class HomePassage {
 
     /**
      * 套用 B 門（{@link ChamberDoorService#applyTarget}）：簿記在 {@link Row#door}（只當簿記用的 {@link OriginDoors.PendingDoor}），結果交 {@link OriginDoors#applyOutcome}／
-     * {@link OriginDoors#applyFailure}（依原因去重 WARN、必要時退避；字句沿用 OriginDoors 的待套用門）。套上（APPLIED 或 UNCHANGED）時回傳結果，還沒套上時回 null。
+     * {@link OriginDoors#applyFailure}（依原因去重 WARN、必要時退避；T6-4 起字句標示是回程的 B 門，{@link OriginDoors.PendingDoor#entry}）。套上（APPLIED 或 UNCHANGED）時回傳結果，
+     * 還沒套上時回 null。
      */
     private ChamberDoorService.ApplyResult.Outcome applyDoor(HomeSessionRecord row, Row state, ServerWorld world, ChamberFrame frame, ChamberDoorService.DoorState target,
             OriginDoors.DoorGoal goal, int now) {
         if (state.door == null || state.door.goal != goal)
-            state.door = new OriginDoors.PendingDoor(row.chamberUuid(), row.sessionUuid(), world.getRegistryKey(), frame, now, goal);
+            state.door = OriginDoors.PendingDoor.entry(row.chamberUuid(), row.sessionUuid(), world.getRegistryKey(), frame, now, goal);
         var door = state.door;
         if (!door.backoff.ready(now)) return null;
         ChamberDoorService.ApplyResult result;
@@ -549,14 +560,109 @@ public final class HomePassage {
         return result.outcome();
     }
 
-    /** 本 SID 目前擁有 B 門（2.3 擁有期間：PREPARE 而且不在暫停，或 PASSAGE）。T6-4 的攔截另看到期與 pendingRecovery。 */
-    private static boolean owns(Row state) {
-        return !state.paused && (state.stage == Stage.PREPARE && !state.readyPaused || state.stage == Stage.PASSAGE);
+    /**
+     * 本 SID 的記憶體狀態擁有 B 門（2.3 擁有期間：PREPARE 而且不在暫停，或 PASSAGE）。暫停：隔離中交還過門（{@link Row#paused}），或提交 PASSAGE_READY 被拒之後的退避期內
+     * （{@link #readyPaused}；T6-3 品質 M-1：比照 M5 依時間判斷，不是旗標）。
+     */
+    private static boolean owns(Row state, int now) {
+        return !state.paused && (state.stage == Stage.PREPARE && !readyPaused(state, now) || state.stage == Stage.PASSAGE);
+    }
+
+    /** READY_PAUSED（2.3 READY 提交被拒）：被拒過、還沒恢復，而且仍在退避期內（比照 M5 {@code readyPaused(now)}；{@link Row#readyPaused} 跨過 {@link #leavePrepare} 保留）。 */
+    private static boolean readyPaused(Row state, int now) {
+        return state.readyPaused && !state.backoff.ready(now);
+    }
+
+    /**
+     * T6-4：回程 B 門攔截的擁有期間（v1.6 B :450–454；設計稿 2.3 末段、第 4 節）。{@code row} 是 {@link OriginDoors#door} 依 exact Entry 查到的 flushed HOME 列。只讀本類的記憶體
+     * 與 journal，不寫入、不持 guard；這個 SID 沒有 per-SID 狀態（HomePassage 沒有推進過它）時是 false。
+     * <ul>
+     * <li>列本身：已選定、CloseIntent＝NONE、沒有 StopReason、沒有隔離；COLLAPSING 已清理，或 PASSAGE_READY、不在開服集合、世界時間 &lt; expires。</li>
+     * <li>記憶體：COLLAPSING 時是 PREPARE（含 A 預載、HOME_CHECK_WAIT、B 的 PREPARE 膜），PASSAGE_READY 時是 PASSAGE；都不在暫停（隔離、READY 被拒之後的退避）。
+     *     WAITING（B 斷電等待）、RETURNING、DORMANT、SEALED 都在期間外。</li>
+     * </ul>
+     */
+    boolean owns(HomeSessionRecord row) {
+        var sid = row.sessionUuid();
+        var state = rows.get(sid);
+        if (state == null) return false;
+        var h = row.home();
+        if (!(h.selection() instanceof Selected) || !(h.closeIntent() instanceof None) || h.stopReason().isPresent()
+                || SessionRecoveryState.get(server).quarantinedSessions().contains(sid)) return false;
+        int now = server.getTicks();
+        return switch (row.state()) {
+            case COLLAPSING -> cleaned(row) && state.stage == Stage.PREPARE && owns(state, now);
+            case PASSAGE_READY -> state.stage == Stage.PASSAGE && owns(state, now) && !startupReady.contains(sid)
+                    && server.getOverworld().getTime() < h.passageExpiresAtGameTime();
+            default -> false;
+        };
+    }
+
+    /**
+     * T6-4（第 3 節、7.1 末；照 M5 {@code OriginDoors.cancelSealedClose}）：SEALED 的 B 門被玩家照一般方式使用（攔截 PASS）時，取消本 SID 還沒套用的進入 SEALED 的關門，
+     * 之後的門由玩家照一般方式開關，不會被關回去。門還帶著量子膜時不取消：之後的門切換若被拒，門仍是量子膜，排著的關門照樣把它清掉。在門切換之前呼叫，不改門、不寫 journal。
+     */
+    void cancelSealedClose(HomeSessionRecord row, ServerWorld world, ChamberFrame frame, net.minecraft.entity.player.PlayerEntity player) {
+        var state = rows.get(row.sessionUuid());
+        if (state == null || !state.sealing) return;
+        if (ChamberPowerCoordinator.doorHasMembrane(world, frame)) {
+            LOGGER.debug(LOG_MARKER, "SEALED 的 B 門被玩家使用，但門還帶著量子膜：保留還沒套用的關門，門切換被拒時由它清掉量子膜：session={} chamber={} 玩家={}", row.sessionUuid(),
+                    row.chamberUuid(), player.getUuid());
+            return;
+        }
+        state.sealing = false;
+        state.door = null;
+        LOGGER.info(LOG_MARKER, "SEALED 的 B 門被玩家照一般方式使用：取消還沒套用的關門，玩家開關的門不會被關回去：session={} chamber={} 玩家={}", row.sessionUuid(), row.chamberUuid(),
+                player.getUuid());
+    }
+
+    /**
+     * T6-4（第 3 節「HomePassage 自己封存（任何原因）」、7.1）：列已是 SEALED。上一次推進時本 SID 擁有 B 門（PREPARE 或 PASSAGE）的，進入 SEALED：釋放 A 準備票，B 門改為
+     * 關門（門口有 entity 時一般開門，{@code OriginDoors.sealedDoor}），套上之前每 tick 重試；玩家照一般方式用門就取消（{@link #cancelSealedClose}）。封存的寫入本身由 T6-6 起加入，
+     * 這裡只處理已 checked 的 SEALED 列的門。其他（開服當下就是 SEALED、本 instance 沒擁有過門）不改門。
+     */
+    private void sealed(HomeSessionRecord row, Row state, int now) {
+        if (state.stage == Stage.PREPARE || state.stage == Stage.PASSAGE) {
+            closeLease(row, state);
+            state.stage = Stage.SEALED;
+            state.sealing = true;
+            state.door = null;
+            state.releasing = false;
+            state.passable = false;
+            state.checkWaiting = false;
+            state.readyPaused = false;
+            state.wait.end();
+            LOGGER.info(LOG_MARKER, "回程進入 SEALED（{}）：A 準備票已釋放，B 門改為關門（門口有 entity 時一般開門），套上之前每 tick 重試；玩家照一般方式用門即取消：session={} chamber={}",
+                    row.home().sealedReason().map(Enum::name).orElse("?"), row.sessionUuid(), row.chamberUuid());
+        }
+        if (!state.sealing) return;
+        var world = HomeClosure.exactEntry(server, row.entryEndpoint());
+        if (world == null) return;
+        var frame = frame(row);
+        if (!OriginDoors.doorwayEntitiesLoaded(world, frame)) return;
+        var target = OriginDoors.sealedDoor(OriginDoors.doorwayOccupied(world, frame));
+        if (applyDoor(row, state, world, frame, target, OriginDoors.DoorGoal.CLOSE_ON_SEALED, now) == null) return;
+        state.sealing = false;
+        LOGGER.info(LOG_MARKER, "回程 SEALED：B 門已套用進入 SEALED 的目標（{}）：session={} chamber={}", target.open() ? "門口有 entity，一般開門" : "關門", row.sessionUuid(),
+                row.chamberUuid());
+    }
+
+    /** T6-4：回程 B 門的攔截在處置途中丟出例外（{@link OriginDoors#door} 的 HOME 分支拒絕、不改門）：依（SID、處置、原因）去重記 WARN；這個 SID 沒有簿記時照記。 */
+    void doorUseFailed(UUID sid, String what, RuntimeException failure) {
+        var state = rows.get(sid);
+        if (state != null && !CollapseService.firstWarning(state.warnings, what, failure)) return;
+        LOGGER.warn(LOG_MARKER, "{}丟出例外，這次拒絕、不改門（之後的開關門重新判斷）：session={}：{}", what, sid, FailureText.describe(failure), failure);
+    }
+
+    /** T6-4：同一個處置沒有例外地完成時，只清這個處置的去重鍵（比照 {@code OriginDoors.doorUseKey}）。 */
+    void doorUseSucceeded(UUID sid, String what) {
+        var state = rows.get(sid);
+        if (state != null) state.warnings.remove(what);
     }
 
     /** 隔離中（2.2 第 3 步）：PREPARE／PASSAGE 暫停，本 SID 擁有的 B 門交還一般開門一次（套上之前每 tick 重試）；隔離解除之後依原進度續做（passable 重新套用）。 */
     private void pause(HomeSessionRecord row, Row state, int now) {
-        if (owns(state)) {
+        if (owns(state, now)) {
             state.paused = true;
             state.passable = false;
             state.door = null;
@@ -573,7 +679,7 @@ public final class HomePassage {
      */
     private void yieldToClosure(HomeSessionRecord row, Row state, int now) {
         closeLease(row, state);
-        if (owns(state) && !(row.home().closeIntent() instanceof Close)) {
+        if (owns(state, now) && !(row.home().closeIntent() instanceof Close)) {
             var world = HomeClosure.exactEntry(server, row.entryEndpoint());
             if (world != null) applyDoor(row, state, world, frame(row), ChamberDoorService.DoorState.OPEN, OriginDoors.DoorGoal.OPEN_ON_LEAVE, now);
         }
@@ -586,6 +692,7 @@ public final class HomePassage {
         state.passable = false;
         state.checkWaiting = false;
         state.readyPaused = false;
+        state.sealing = false;
         state.wait.end();
     }
 
@@ -751,8 +858,13 @@ public final class HomePassage {
         int acquiredAt;
         /** FULL 之後原艙核對 UNKNOWN 的自身退避（200→12000；{@code HomeRootTickets} 的 retry 另計）。 */
         final CollapseBackoff checkWait = new CollapseBackoff();
-        /** 提交 PASSAGE_READY 被拒之後的退避期內（READY_PAUSED：B 門交還、不擁有）；退避期滿恢復時記一則 INFO 並清除。 */
+        /**
+         * 提交 PASSAGE_READY 被拒過、還沒恢復（T6-4 起跨過 {@link HomePassage#leavePrepare} 保留，比照 M5 {@code readyRetryPending}）。READY_PAUSED（B 門交還、不擁有）是它加上
+         * 退避期內（{@link HomePassage#readyPaused(Row, int)}）；退避期滿、PREPARE 恢復時記一則 INFO 並清除。
+         */
         boolean readyPaused;
+        /** T6-4：進入 SEALED 的 B 門關門還沒套上（{@link HomePassage#sealed}）；玩家照一般方式用門時取消（{@link HomePassage#cancelSealedClose}）。 */
+        boolean sealing;
         /** 隔離中的暫停：B 門已交還一次（之後照一般門，不再改門）。 */
         boolean paused;
         /** B 門的簿記（只當簿記用的 {@link OriginDoors.PendingDoor}；第 3 節）。 */

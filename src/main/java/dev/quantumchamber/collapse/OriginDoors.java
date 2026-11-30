@@ -16,6 +16,7 @@ import dev.quantumchamber.chamber.ChamberSessionGateway;
 import dev.quantumchamber.collapse.CollapseService.Prepare;
 import dev.quantumchamber.collapse.CollapseService.Track;
 import dev.quantumchamber.persistence.FailureText;
+import dev.quantumchamber.persistence.HomeSessionRecord;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.persistence.SessionRecoveryState.TerminalOrigin;
@@ -29,7 +30,9 @@ import java.util.UUID;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.ChunkPos;
@@ -67,6 +70,8 @@ import org.slf4j.LoggerFactory;
  * <p>每個 session 的門狀態（{@code doorLoaded}、{@code doorSeenLoaded}、{@code membrane}、{@code doorReleased}）留在 {@link CollapseService.Track}：它們的生命週期（第一次
  * 推進時建立、只保留 journal 裡的 session、終局時移除、{@code resetGate} 重設 PREPARE 的部分）就是 Track 的，而這裡本來就要讀 Track 的 {@code preparing}、
  * {@code pendingSeal}、{@code backoff} 與 {@code warnings}。
+ * <p><b>回程的 B 門</b>（M7 T6-4，T6 設計稿第 4 節）：舊列找不到所屬 session 時，攔截改查 exact Entry 相符的 HOME 列（{@link #homeDoor}），處置由純函式 {@link #homeDoorAction}
+ * 決定，擁有期間由 {@code HomePassage} 提供。B 門的簿記在 {@code HomePassage} 的 per-SID 狀態（R4），不在 {@link #doors}（以 Chamber UUID 為 key，A 與 B 同一個 UUID）。
  * <p>這裡的每一則 log 都帶 {@link CollapseService#LOG_MARKER}；不屬於任何 session 的（攔截讀不到 journal、找出所屬 session 之前的例外）帶子 marker
  * {@link CollapseService#TICK_LOG_MARKER}（{@code CollapseLogMarkerGuardTest}）。
  */
@@ -366,6 +371,7 @@ final class OriginDoors {
      * </ul>
      * SEALED 的門照一般門的邏輯時（§11.2：任何玩家都可以照一般方式開門），同時取消這座艙還沒套用的關門（{@link #cancelSealedClose}，F4b-3 fix round 1，quality Q-M2；
      * 門還帶著量子膜時不取消，F5-0，spec m-2）。
+     * <p>M7 T6-4：舊列找不到所屬 session 時，改查 exact Entry 相符的 HOME 列（{@link #homeDoor}；回程的 B 門）。journal 不健康時照樣在最前面照一般門。
      */
     ChamberCollapsePort.DoorUse door(ServerWorld world, ChamberFrame frame, PlayerEntity player) {
         if (!service.server.isOnThread()) return ChamberCollapsePort.DoorUse.PASS;
@@ -380,7 +386,8 @@ final class OriginDoors {
         DoorAction action = null;
         try {
             view = sessionAt(world, frame);
-            if (view == null) return ChamberCollapsePort.DoorUse.PASS;
+            // M7 T6-4（設計稿第 4 節）：舊列找不到所屬 session 時，查 exact Entry 相符的 HOME 列（回程的 B 門）。
+            if (view == null) return homeDoor(world, frame, player);
             // 沒有 SuperpositionSessionManager 時這個 server 沒有塌縮流程（tick 也不推進）。
             if (!service.refreshContext()) return ChamberCollapsePort.DoorUse.PASS;
             var sid = view.sessionUuid();
@@ -431,17 +438,100 @@ final class OriginDoors {
         return DOOR_USE + "（" + (action == null ? "判斷" : action.name()) + "）";
     }
 
-    // ---- M7 T6-4 RED：回程 B 門攔截的 no-op stub（只為了讓 RED 的測試能編譯；GREEN 才接上 door 的 HOME 分支） ----
+    // ---- M7 T6-4：回程 B 門的攔截（T6 設計稿第 4 節；M7 spec v1.6 B；plan :557） ----
 
-    /** 回程期間 B 門由 session 管時，非參與者開關門被拒的 actionbar（M7 spec v1.6 B :464、plan :554）。 */
+    /** 回程期間 B 門由 session 管時，非參與者開關門被拒的 actionbar（M7 spec v1.6 B :464、plan :554；zh_tw 與 en_us 同 key）。 */
     static final String MESSAGE_CHAMBER_BUSY = "message.quantumchamber.m7.chamber_busy";
 
-    /** 回程 B 門的攔截對一次開關門的處置（T6-4 RED stub）。 */
-    enum HomeDoorAction { PASS, REFUSE, PARTICIPANT_CLOSE, REFUSE_BUSY }
+    /** 回程 B 門的攔截對一次開關門的處置（{@link #homeDoorAction}）。 */
+    enum HomeDoorAction {
+        /** 擁有期間外：照一般門的邏輯切換。 */
+        PASS,
+        /** roll-forward 尚未確認：拒絕、門不變。 */
+        REFUSE,
+        /** 參與者：交回程終局 owner 的 {@link HomeClosure#onParticipantClose}（Phase PREPARE／PASSAGE）。 */
+        PARTICIPANT_CLOSE,
+        /** 非參與者（艙內或艙外）：拒絕、門不變，actionbar 顯示 {@link #MESSAGE_CHAMBER_BUSY}。 */
+        REFUSE_BUSY
+    }
 
-    /** T6-4 RED stub：一律 PASS（GREEN 依擁有期間、roll-forward、參與者處置）。 */
+    /**
+     * 回程 B 門的攔截規則（純函式；設計稿第 4 節、v1.6 B）：{@code owned}（{@link HomePassage#owns(HomeSessionRecord)}）為假 → PASS；roll-forward 尚未確認 → REFUSE；
+     * 參與者（凍結 cohort 的成員、在線、存活、非旁觀、位於 exact live B；不要求在艙內）→ PARTICIPANT_CLOSE；否則 → REFUSE_BUSY。journal 不健康時 {@link #door} 在最前面就照一般門，
+     * 不會走到這裡。
+     */
     static HomeDoorAction homeDoorAction(boolean owned, boolean rollForwardPending, boolean participant) {
-        return HomeDoorAction.PASS;
+        if (!owned) return HomeDoorAction.PASS;
+        if (rollForwardPending) return HomeDoorAction.REFUSE;
+        return participant ? HomeDoorAction.PARTICIPANT_CLOSE : HomeDoorAction.REFUSE_BUSY;
+    }
+
+    /**
+     * 回程 B 門的攔截（{@link #door} 在舊列找不到所屬 session 時；設計稿第 4 節）。查 flushed HOME 列中 Entry 的 world key、Controller 位置與朝向都和這扇門相符、這個 world
+     * 就是 exact live B 的列（{@link #homeSessionAt}），依 {@link #homeDoorAction} 處置。不包進同 SID 的 session operation guard（v1.6 B :468；參與者關門由
+     * {@link HomeClosure#onParticipantClose} 自己取 guard）。找到列之後的例外一律拒絕、不改門，依（SID、處置、原因）去重記 WARN（{@link HomePassage#doorUseFailed}）。
+     * PASS 而且列是 SEALED 時，取消本 SID 還沒套用的關門（{@link HomePassage#cancelSealedClose}）。
+     */
+    private ChamberCollapsePort.DoorUse homeDoor(ServerWorld world, ChamberFrame frame, PlayerEntity player) {
+        var home = homeSessionAt(world, frame);
+        if (home == null) return ChamberCollapsePort.DoorUse.PASS;
+        var server = service.server;
+        var passage = service.homePassage;
+        var sid = home.sessionUuid();
+        HomeDoorAction action = null;
+        try {
+            boolean participant = homeParticipant(home, world, player);
+            action = homeDoorAction(passage.owns(home), service.journal.rollForwardPending(sid), participant);
+            var use = switch (action) {
+                case PASS -> {
+                    if (home.state() == SessionState.SEALED) passage.cancelSealedClose(home, world, frame, player);
+                    yield ChamberCollapsePort.DoorUse.PASS;
+                }
+                case REFUSE -> {
+                    LOGGER.debug(LOG_MARKER, "回程 B 門的開關被拒、不改門（roll-forward 尚未確認）：session={} chamber={} 玩家={}", sid, home.chamberUuid(), player.getUuid());
+                    yield ChamberCollapsePort.DoorUse.REFUSED;
+                }
+                case PARTICIPANT_CLOSE -> HomeClosure.onParticipantClose(server, home, (ServerPlayerEntity) player,
+                        home.state() == SessionState.PASSAGE_READY ? HomeClosure.DoorPhase.PASSAGE : HomeClosure.DoorPhase.PREPARE, server.getOverworld().getTime());
+                case REFUSE_BUSY -> {
+                    player.sendMessage(Text.translatable(MESSAGE_CHAMBER_BUSY), true);
+                    LOGGER.debug(LOG_MARKER, "回程 B 門的開關被拒、不改門（非參與者；這座艙已有旅程進行中）：session={} chamber={} 玩家={}", sid, home.chamberUuid(), player.getUuid());
+                    yield ChamberCollapsePort.DoorUse.REFUSED;
+                }
+            };
+            passage.doorUseSucceeded(sid, homeDoorUseKey(action));
+            return use;
+        } catch (RuntimeException failure) {
+            passage.doorUseFailed(sid, homeDoorUseKey(action), failure);
+            return ChamberCollapsePort.DoorUse.REFUSED;
+        }
+    }
+
+    /** 回程 B 門的攔截失敗的 WARN 去重鍵（也是 WARN 的開頭字句）：依處置區分，判斷途中是「判斷」（比照 {@link #doorUseKey}）。 */
+    static String homeDoorUseKey(HomeDoorAction action) {
+        return "回程 B 門的攔截（" + (action == null ? "判斷" : action.name()) + "）";
+    }
+
+    /**
+     * 以這扇門為 exact Entry 的 HOME 列（flushed）：Entry 的 world key、Controller 位置與朝向都相符，而且 {@code world} 就是該 universe 目前的 active world
+     * （{@link HomeClosure#exactEntry}）。沒有時為 null。
+     */
+    private HomeSessionRecord homeSessionAt(ServerWorld world, ChamberFrame frame) {
+        var key = world.getRegistryKey().getValue();
+        for (var row : service.journal.allFlushedSessions().values()) {
+            if (!(row instanceof HomeSessionRecord home)) continue;
+            var entry = home.entryEndpoint();
+            if (entry.worldKey().equals(key) && entry.controllerPos().equals(frame.controllerPos()) && entry.facing() == frame.outwardFacing()
+                    && HomeClosure.exactEntry(service.server, entry) == world) return home;
+        }
+        return null;
+    }
+
+    /** v1.6 B :461 的參與者：該 SID 凍結 cohort 的成員、在線、存活、非旁觀、位於 exact live B world（{@code world}）；不要求在艙內。 */
+    private boolean homeParticipant(HomeSessionRecord row, ServerWorld world, PlayerEntity player) {
+        if (!(player instanceof ServerPlayerEntity actor) || row.participants().stream().noneMatch(person -> person.playerUuid().equals(actor.getUuid()))) return false;
+        return service.server.getPlayerManager().getPlayer(actor.getUuid()) == actor && !actor.isRemoved() && actor.isAlive() && !actor.isSpectator()
+                && actor.getServerWorld() == world;
     }
 
     /**
@@ -883,8 +973,8 @@ final class OriginDoors {
         if (step.done()) {
             if (door.warned != null) {
                 // F5-2：沒有所屬 session 的門（NORMALIZE_OWNERLESS）帶 tick 層級的子 marker。
-                if (door.session == null) LOGGER.info(TICK_LOG_MARKER, "{}（先前：{}）：chamber={}", door.goal.done, door.warned, door.chamber);
-                else LOGGER.info(LOG_MARKER, "{}（先前：{}）：chamber={}", door.goal.done, door.warned, door.chamber);
+                if (door.session == null) LOGGER.info(TICK_LOG_MARKER, "{}（先前：{}）：chamber={}", door.doneText(), door.warned, door.chamber);
+                else LOGGER.info(LOG_MARKER, "{}（先前：{}）：chamber={}", door.doneText(), door.warned, door.chamber);
             }
             return true;
         }
@@ -903,9 +993,9 @@ final class OriginDoors {
      */
     private static void recordDoorStep(PendingDoor door, DoorStep step, Throwable failure, int now) {
         // F5-2：沒有所屬 session 的門（NORMALIZE_OWNERLESS）沒有 session= 可帶，帶 tick 層級的子 marker。
-        if (step.warn() && door.session == null) LOGGER.warn(TICK_LOG_MARKER, "{}，之後重試：chamber={}（沒有所屬 session）：{}", door.goal.pending, door.chamber,
+        if (step.warn() && door.session == null) LOGGER.warn(TICK_LOG_MARKER, "{}，之後重試：chamber={}（沒有所屬 session）：{}", door.pendingText(), door.chamber,
                 step.reason(), failure);
-        else if (step.warn()) LOGGER.warn(LOG_MARKER, "{}，之後重試：chamber={} session={}：{}", door.goal.pending, door.chamber, door.session,
+        else if (step.warn()) LOGGER.warn(LOG_MARKER, "{}，之後重試：chamber={} session={}：{}", door.pendingText(), door.chamber, door.session,
                 step.reason(), failure);
         door.remember(step.reason(), step.retried());
         if (step.backOff()) door.backoff.failed(now);
@@ -968,6 +1058,9 @@ final class OriginDoors {
         DoorGoal(String pending, String done) { this.pending = pending; this.done = done; }
     }
 
+    /** M7 T6-4：回程 B 門的字句裡取代「原艙門」的稱呼（{@link PendingDoor#entry}）。 */
+    static final String ENTRY_DOOR = "回程的 B 門";
+
     /**
      * 還沒套用成功的原艙門（{@link DoorGoal}）。只記下狀態（最近一次記下的原因、是否已立即重試過一次、退避）；要不要記 WARN 由 {@link #recordDoorStep}
      * 依 {@link DoorStep#warn} 決定。
@@ -985,6 +1078,8 @@ final class OriginDoors {
         boolean retried;
         /** 由 {@link #watchDoor} 排入或延後，或由 {@link #normalizeAfterRetry} 取代封存關門；實際改門時另記 INFO。 */
         boolean reapplied;
+        /** M7 T6-4（T6-3 報告 D4）：回程的 B 門（{@code HomePassage} 的簿記）；WARN／INFO 的字句以「回程的 B 門」取代「原艙門」（{@link #pendingText}、{@link #doneText}）。 */
+        final boolean entry;
 
         /** 終局之後的一般開門。 */
         PendingDoor(UUID chamber, UUID session, RegistryKey<World> world, ChamberFrame frame, int notBefore) {
@@ -992,20 +1087,25 @@ final class OriginDoors {
         }
 
         PendingDoor(UUID chamber, UUID session, RegistryKey<World> world, ChamberFrame frame, int notBefore, DoorGoal goal) {
+            this(chamber, session, world, frame, notBefore, goal, false);
+        }
+
+        private PendingDoor(UUID chamber, UUID session, RegistryKey<World> world, ChamberFrame frame, int notBefore, DoorGoal goal, boolean entry) {
             this.chamber = chamber; this.session = session; this.world = world; this.frame = frame; this.notBefore = notBefore;
             this.goal = Objects.requireNonNull(goal, "goal");
+            this.entry = entry;
         }
 
-        /** T6-4 RED stub：回程 B 門的簿記（GREEN 才標示字句）。 */
+        /** M7 T6-4：回程 B 門的簿記（{@code HomePassage}；只當簿記，不排入 {@code doors}）。字句標示是回程的 B 門，能與原艙門（A 或 M5 的原艙）區分。 */
         static PendingDoor entry(UUID chamber, UUID session, RegistryKey<World> world, ChamberFrame frame, int notBefore, DoorGoal goal) {
-            return new PendingDoor(chamber, session, world, frame, notBefore, goal);
+            return new PendingDoor(chamber, session, world, frame, notBefore, goal, true);
         }
 
-        /** T6-4 RED stub：字句照原艙門。 */
-        String pendingText() { return goal.pending; }
+        /** 還沒套用時的 WARN 字句：原艙門照 {@link DoorGoal#pending}；回程的 B 門把「原艙門」換成「回程的 B 門」。 */
+        String pendingText() { return entry ? goal.pending.replace("原艙門", ENTRY_DOOR) : goal.pending; }
 
-        /** T6-4 RED stub：字句照原艙門。 */
-        String doneText() { return goal.done; }
+        /** 套用完成（先前記過 WARN）時的 INFO 字句：同 {@link #pendingText} 的規則。 */
+        String doneText() { return entry ? goal.done.replace("原艙門", ENTRY_DOOR) : goal.done; }
 
         /** 記下這次的原因（沒有原因時保留上一個）與之後的「已立即重試過一次」狀態。 */
         void remember(String reason, boolean retried) {
