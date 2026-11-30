@@ -1,23 +1,26 @@
 # M7 T4 Phase B1／B2a／P1：Windows 原生跨 JVM 鏈。close 矩陣 close-{ordinary|sealed|passable}-{cut}（39 列，B1）與 B2a 的其餘鏈（restart-*、receipt-*，5 列），
 # 以及 T4 P1 的 receipt-mismatch-stop（收據不符時正常停服；halt 點在停服完成之後）、T4 P2 的 receipt-write-fail-stop（journal 正式寫出故障期間正常停服）
 # 與 T4B 的 restart-close-unloaded-b（reopen 時 B 無人無票，由正式 B 收尾票收尾）；T5-5 起另有 corridor 族 10 列（corridor-*：開服接手與走廊恢復，plan :327，
-# M7HomeCorridorPhases；crash 在入場、選門、返還與清理的各切點 halt，reopen 由正式 attach／返還引擎從磁碟續做），合計 57 列。
+# M7HomeCorridorPhases；crash 在入場、選門、返還與清理的各切點 halt，reopen 由正式 attach／返還引擎從磁碟續做），合計 57 列；T6-7a 起另有 transfer 族 7 列
+# （M7HomeTransferPhases；HomePassage 真的推進：跨越窗口的三個 cut、READY 之後 AUTHORITY_UNREADABLE 封存的期限前／後、HOME_CHECK_WAIT 之後的續行、開服掃描之後的 B 端再操作），
+# 合計 64 列。
 # 每列一個全新 owned root（永久保留），兩個 phase 各一個獨立 JVM：crash 在預定點 halt(77)，reopen 以新 JVM 重開、正常停服 exit 0。沿 probe-common.ps1 的 owned phase 機制
 # （PID＋啟動時間身分、逾時停止、log 收集）與 m6-universe-probe.ps1 的 readonly summary＋VerifySummary＋SelfTest 做法。
 # 參數：
 #   -Only <列名,...>     只跑指定列（manifest 順序）；-DoorState ordinary|sealed|passable 只跑 close 矩陣該門態的 13 列（B2 CI 分片）；
-#   -Family close|restart|receipt|corridor 只跑該族的列（close＝39 列、corridor＝10 列）。三個 -DoorState 分片與 restart、receipt、corridor 三族的聯集恰為全部列、互不重疊。
-#   -VerifySummary <檔>  唯讀重驗已存 summary（逐列、逐 phase、逐退出碼與 receipt hash／內容）；-SelfTest 另跑負控（不改原件）。只有選擇 all、恰為 windows.native 全部 57 列（T5-5 起）、
+#   -Family close|restart|receipt|corridor|transfer 只跑該族的列（close＝39 列、corridor＝10 列、transfer＝7 列）。三個 -DoorState 分片與 restart、receipt、corridor、transfer 四族的聯集
+#                        恰為全部列、互不重疊。
+#   -VerifySummary <檔>  唯讀重驗已存 summary（逐列、逐 phase、逐退出碼與 receipt hash／內容）；-SelfTest 另跑負控（不改原件）。只有選擇 all、恰為 windows.native 全部 64 列（T6-7a 起）、
 #                        treeClean=true 的那一份才輸出 M7_HOME_VERIFIED_COMPLETE PASS（T4 完整 PASS）；其他（-Only、-DoorState、-Family）只輸出 M7_HOME_VERIFIED_SHARD PASS
 #                        （分片 PASS）。-RequireComplete 時分片以 M7_HOME_NOT_COMPLETE 失敗。treeClean 不是 true 的 summary 一律以 M7_HOME_SAVED_TREE_DIRTY 拒絕。
 #   -VerifyAggregate <檔,...>  唯讀彙總多份分片 summary（T4 B2b-2）：成員全部 treeClean、同一個 HEAD、各自通過單份驗證，列的聯集恰為 windows.native、沒有重疊；
-#                        合法組合只有「三個 -DoorState 分片＋restart＋receipt＋corridor」與「close＋restart＋receipt＋corridor」。PASS 輸出 M7_HOME_AGGREGATE_COMPLETE PASS（T4 完整 PASS）。
+#                        合法組合只有「三個 -DoorState 分片＋restart＋receipt＋corridor＋transfer」與「close＋restart＋receipt＋corridor＋transfer」。PASS 輸出 M7_HOME_AGGREGATE_COMPLETE PASS（T4 完整 PASS）。
 #                        -SelfTest 另跑彙總負控與每一份成員的單份負控。
 #   SelfTest 預算（使用者 2026-11-19 11:5x 裁示「上限改 1000 個＋時限 120 秒」）：每一次 -VerifySummary -SelfTest 或 -VerifyAggregate -SelfTest 呼叫各自最多
 #                        1000 個負控、SelfTest 計時 120 秒；超過個數以 M7_HOME_SELFTEST_BUDGET、超過時限以 M7_HOME_SELFTEST_TIME 失敗，不抽樣、不略過負控。
 #   -ExpectedHead <sha>  summary 的 HEAD；未給時用目前 HEAD
 # phase receipt 位置由 testmod M7HomeProbe 固定為 <repo>/.superpowers/verification/m7-home-<nonce>/<phase>/（halt.json 或 final.json）。
-param([string[]]$Only=@(),[ValidateSet('','ordinary','sealed','passable')][string]$DoorState='',[ValidateSet('','close','restart','receipt','corridor')][string]$Family='',
+param([string[]]$Only=@(),[ValidateSet('','ordinary','sealed','passable')][string]$DoorState='',[ValidateSet('','close','restart','receipt','corridor','transfer')][string]$Family='',
       [string]$VerifySummary='',[string[]]$VerifyAggregate=@(),[switch]$RequireComplete,[string]$ExpectedHead='',[switch]$SelfTest,
       [string]$EvidenceRoot='',[string]$Gradle='',
       [int]$IdleSeconds=90,[int]$PhaseMinutes=5,[int]$BlockMinutes=240,
@@ -107,11 +110,42 @@ $corridors=@(foreach($cut in $corridorSpecs.Keys){
         crash=@($s[2]);reopen=@(@($cpHead,$cpReturn)+$(if($cut -ceq 'measured-stopped'){$cuts}else{@()}))
         crashObserved=@($corridorCrashSetup+$s[0]);reopenObserved=@($corridorReopen+$s[1])}
 })
-$manifest=@(@(foreach($door in $doors){for($i=0;$i -lt $cuts.Count;$i++){[pscustomobject]@{row="close-$door-$($cuts[$i])";family='close';door=$door;cut=$cuts[$i];index=$i}}})+$extras+$corridors)
+# T6-7a：transfer 族（M7HomeTransferPhases；T6 設計稿 9.1）。列名就是 cut 名。crash 的事件序列是 HomePassage 的錄製事件（root-ticket-acquired、ready-committed）與 cut 點；
+# reopen 是回程終局 owner 的 close 13 cut（第 6 列續行到 READY、不收尾：root-ticket-acquired、ready-committed）。crashObserved／reopenObserved 是兩個 phase 必須成立的 Java 斷言。
+$transferCrashCommon=@('freshJournal','freshCatalog','freshReceipts','originRegistered','projectionWritten','entryValid','bDoorClosed','bPowered','transferBaselineSaved','cutReached')
+$transferEntry=@('participantsInB','baselineSaved','homeStarted','selectAccepted','collapsingCommitted','returnedToB','readyCommitted')
+$transferDormant=@('checkedDormant','participantOutsideB','baselineSaved','dormantObservedOutside','participantEnteredB')
+$transferUnreadable=@('collapsingCommitted','readyCommitted','authorityUnreadableArmed','sealedUnreadableChecked')
+$transferReopenCommon=@('crashReceiptMatches','journalBytesFromCrash','bMaterializedAtStart','busyAtStart','loginPose','crossedFromDisk','neverReplayed','homePassageTicks','closedBy',
+    'rootTicketReleased','rootTicketReleasedAtStop','quietKept')
+$transferReady=@('root-ticket-acquired','ready-committed')
+$transferSpecs=[ordered]@{
+    'move-before-crossed'=@(@($transferEntry+@('crossedNotWritten','movedToA','playerDataStillB')),@('journalRowFromCrash','timingKept','stayedInB','bDoorOpenAtEnd'),
+        @($transferReady+@('move-before-crossed')))
+    'crossed-before-player-save'=@(@($transferEntry+@('crossedChecked','movedToA','savePlayerDataNotReached')),@('journalRowFromCrash','timingKept','stayedInB','bDoorOpenAtEnd'),
+        @($transferReady+@('move-before-crossed','crossed-before-player-save')))
+    'move-and-save'=@(@($transferEntry+@('crossedChecked','playerDataSavedAtCut')),@('journalRowFromCrash','timingKept','arrivedInA'),
+        @($transferReady+@('move-before-crossed','crossed-before-player-save','move-and-save')))
+    'ready-unreadable-early'=@(@($transferDormant+$transferUnreadable),@('journalRowFromCrash','timingKept','restartVerified','noReopen','bDoorClosedOnDisk'),@($transferReady+@('sealed-unreadable')))
+    'ready-unreadable-late'=@(@($transferDormant+$transferUnreadable+@('timeSetPastExpiry')),
+        @('journalRowFromCrash','timingKept','restartVerified','noReopen','expiredAtStart','bNotLoadedAtStart','entryTicketTaken'),@($transferReady+@('sealed-unreadable')))
+    'late-full-prepare'=@(@($transferDormant+@('rootFullArmed','checkWaitEntered','rootFullWasBlocked','prepareMembraneAtCut')),
+        @('journalRowFromCrash','bDoorMembraneOnDisk','startupDoorNormalized','reacquiredAfterCheckWait','openedAfterReacquire','noStopReason','readyTicketHeldBeforeStop'),
+        @('root-ticket-acquired','check-wait'))
+    'b-reentry-after-enable'=@(@('checkedDormant','participantInB','baselineEnabled','disableNotAcked','registryDisabledInMemory','stopNotWritten','eventQueued','journalFileUnchanged',
+        'registryFileRewritten'),@('earlyRowFromCrash','earlyRegistryDisabled','enableBeforeScanPending','scanLatchedStop','registryStillDisabled','participantExitedAndReentered',
+        'noCollapsingAfterTrigger','repairAfterReentry','timingKept'),@())
+}
+$transfers=@(foreach($cut in $transferSpecs.Keys){
+    $s=$transferSpecs[$cut]
+    [pscustomobject]@{row=$cut;family='transfer';door='ordinary';cut=$cut;index=-1;players=1;crash=@($s[2]);reopen=@($(if($cut -ceq 'late-full-prepare'){$transferReady}else{$cuts}))
+        crashObserved=@($transferCrashCommon+$s[0]);reopenObserved=@($transferReopenCommon+$s[1])}
+})
+$manifest=@(@(foreach($door in $doors){for($i=0;$i -lt $cuts.Count;$i++){[pscustomobject]@{row="close-$door-$($cuts[$i])";family='close';door=$door;cut=$cuts[$i];index=$i}}})+$extras+$corridors+$transfers)
 $inventory=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'm7-inventory.json') -Raw | ConvertFrom-Json
 if(@($inventory.windows.native).Count -ne $manifest.Count -or (@($inventory.windows.native) -join ',') -cne ($manifest.row -join ',')){throw 'M7_HOME_INVENTORY：m7-inventory.json windows.native 與固定矩陣不符'}
-$shards=@(@(foreach($door in $doors){,@($manifest | Where-Object {$_.family -ceq 'close' -and $_.door -ceq $door} | ForEach-Object row)})+@(foreach($name in 'restart','receipt','corridor'){,@($manifest | Where-Object family -CEQ $name | ForEach-Object row)}))
-if(((@($shards | ForEach-Object {$_.Count})) -join ',') -cne '13,13,13,4,4,10' -or ((@($shards | ForEach-Object {$_}) | Sort-Object) -join ',') -cne (($manifest.row | Sort-Object) -join ',') -or @($shards | ForEach-Object {$_} | Sort-Object -Unique).Count -ne $manifest.Count){throw 'M7_HOME_SHARDS：三個 -DoorState 分片與 restart、receipt、corridor 三族的聯集必須恰為全部列且互不重疊'}
+$shards=@(@(foreach($door in $doors){,@($manifest | Where-Object {$_.family -ceq 'close' -and $_.door -ceq $door} | ForEach-Object row)})+@(foreach($name in 'restart','receipt','corridor','transfer'){,@($manifest | Where-Object family -CEQ $name | ForEach-Object row)}))
+if(((@($shards | ForEach-Object {$_.Count})) -join ',') -cne '13,13,13,4,4,10,7' -or ((@($shards | ForEach-Object {$_}) | Sort-Object) -join ',') -cne (($manifest.row | Sort-Object) -join ',') -or @($shards | ForEach-Object {$_} | Sort-Object -Unique).Count -ne $manifest.Count){throw 'M7_HOME_SHARDS：三個 -DoorState 分片與 restart、receipt、corridor、transfer 四族的聯集必須恰為全部列且互不重疊'}
 
 function Get-M7Group($spec) {
     if($spec.family -cne 'close'){return $spec.family.ToUpperInvariant()}
@@ -417,10 +451,84 @@ function Assert-M7CorridorReopen($receipt,$spec,$crash,[string]$Nonce,[string]$S
     if($receipt.quiet.ticks -ne 40){throw "M7_HOME_REOPEN_QUIET：$($spec.row)"}
     Assert-M7Observed $receipt $spec 'reopen' $spec.reopenObserved 'M7_HOME_REOPEN_OBSERVED'
 }
+# T6-7a transfer 族的 crash：halt 乾淨、事件序列恰為預定、cut 當下的 checked 列、Crossed、磁碟上的 playerdata（＝reopen 的預期登入位置）與各列狀態（設計稿 9.1），以及 Java 斷言。
+function Assert-M7TransferCrash($receipt,$spec,[string]$Nonce,[string]$StartupNonce) {
+    Assert-M7Identity $receipt $spec 'crash' $Nonce $StartupNonce
+    if($receipt.status -cne 'HALT' -or $receipt.ending -cne 'HALT' -or $receipt.hit -ne 1 -or @($receipt.refused).Count){throw "M7_HOME_HALT_NOT_CLEAN：$($spec.row)"}
+    $names=@($receipt.events | ForEach-Object event)
+    if(($names -join ',') -cne (@($spec.crash) -join ',')){throw "M7_HOME_CRASH_EVENTS：$($spec.row) $($names -join ',')"}
+    $h=$receipt.atHalt;$f=$h.flushed;$pd=$h.playerData;$e=$receipt.expectedLogin;$bWorld=$receipt.setup.entryWorld;$a='minecraft:overworld'
+    $crossed=@($f.crossed) -join ','
+    $expectedCrossed=if($spec.cut -cin @('crossed-before-player-save','move-and-save')){$receipt.setup.participant}else{''}
+    # Crossed、checked（current＝flushed、沒有待寫出）、沒有 stop／CLOSE／收據、仍 busy；磁碟上的 playerdata 就是預期登入位置。
+    $common=$f.present -and $h.current.present -and $h.current.text -ceq $f.text -and -not $h.pending -and -not $h.rollForwardPending -and -not $h.quarantined -and
+        $f.stopReason -ceq 'NONE' -and $f.close.kind -ceq 'NONE' -and @($h.receipts).Count -eq 0 -and $h.busy -eq $true -and $crossed -ceq $expectedCrossed -and
+        [int]$f.participants -eq 1 -and $null -ne $e -and $pd.exists -eq $true
+    $ok=$common -and $pd.world -ceq $e.world -and $pd.x -ceq $e.x -and $pd.y -ceq $e.y -and $pd.z -ceq $e.z -and $(switch($spec.cut){
+        {$_ -cin @('move-before-crossed','crossed-before-player-save')} {$f.state -ceq 'PASSAGE_READY' -and [long]$f.opened -ge 0 -and $h.pose.world -ceq $a -and $e.world -ceq $bWorld -and $h.rootTicket -eq $true}
+        'move-and-save' {$f.state -ceq 'PASSAGE_READY' -and [long]$f.opened -ge 0 -and $h.pose.world -ceq $a -and (Test-M7Json $e $h.pose)}
+        {$_ -cin @('ready-unreadable-early','ready-unreadable-late')} {
+            $f.state -ceq 'SEALED' -and $f.sealed -ceq 'AUTHORITY_UNREADABLE' -and [long]$f.opened -ge 0 -and $h.rootTicket -eq $false -and $h.bDoor -ceq 'CLOSED/NONE' -and $e.world -ceq $bWorld -and
+            $(if($spec.cut -ceq 'ready-unreadable-late'){[long]$h.gameTime -ge [long]$f.expires}else{[long]$h.gameTime -lt [long]$f.expires})}
+        'late-full-prepare' {$f.state -ceq 'COLLAPSING' -and [long]$f.opened -eq -1 -and $h.rootTicket -eq $false -and $h.bDoor -ceq 'OPEN/SEALED_X' -and $e.world -ceq $bWorld}
+        'b-reentry-after-enable' {$f.state -ceq 'MEASURED' -and [int]$f.leases -eq 0 -and $h.registryEnabled -eq $false -and $h.queued -eq $true -and $h.bDoor -ceq 'CLOSED/NONE' -and $e.world -ceq $bWorld}
+        default {$false}
+    })
+    if(-not $ok){throw "M7_HOME_TRANSFER_CRASH_STATE：$($spec.row) state=$($f.state) crossed=$crossed playerData=$(if($pd.exists){$pd.world}else{'ABSENT'})"}
+    Assert-M7Observed $receipt $spec 'crash' $spec.crashObserved 'M7_HOME_CRASH_OBSERVED'
+}
+# T6-7a transfer 族的 reopen：沒有補傳（跨越事件、換世界）、從磁碟續做的事件序列、依真檔登入、HomePassage 真的推進、A 準備票（終局與停服之後，方案 #19）、收尾原因與證據、
+# Crossed 與 timing、各列的見證（不重開、期限已過、opened 不早於重取、B 端再操作不復活），以及 Java 斷言。
+function Assert-M7TransferReopen($receipt,$spec,$crash,[string]$Nonce,[string]$StartupNonce) {
+    Assert-M7Identity $receipt $spec 'reopen' $Nonce $StartupNonce
+    if($receipt.status -cne 'PASS' -or $receipt.ending -cne 'STOP' -or $receipt.stopRequested -ne $true -or $receipt.stoppingSeen -ne $true -or $receipt.stoppedSeen -ne $true){throw "M7_HOME_REOPEN_FAILED：$($spec.row)"}
+    if(-not (Test-M7Json $receipt.setup $crash.setup)){throw "M7_HOME_REOPEN_SETUP：$($spec.row)"}
+    $names=@($receipt.events | ForEach-Object event)
+    $replay=@($names | Where-Object {$_ -cin @('move-before-crossed','crossed-before-player-save','move-and-save','crossed')})
+    $worlds=@(@($receipt.trace) | ForEach-Object world | Sort-Object -Unique)
+    if($replay.Count -or $worlds.Count -ne 1){throw "M7_HOME_TRANSFER_REPLAY：$($spec.row) events=$($names -join ',') worlds=$($worlds -join ',')"}
+    if(($names -join ',') -cne (@($spec.reopen) -join ',')){throw "M7_HOME_REOPEN_EVENTS：$($spec.row) $($names -join ',')"}
+    if($receipt.startFiles.journalSha256 -cne $crash.atHalt.journalSha256){throw "M7_HOME_REOPEN_START_FILES：$($spec.row)"}
+    $loginWorld=if($spec.cut -ceq 'move-and-save'){'minecraft:overworld'}else{$crash.setup.entryWorld}
+    if($receipt.loginPose.world -cne $loginWorld -or -not (Test-M7Json $receipt.loginPose $crash.expectedLogin) -or $worlds[0] -cne $loginWorld){throw "M7_HOME_TRANSFER_LOGIN：$($spec.row) login=$($receipt.loginPose.world)"}
+    if([int]$receipt.passage.ticks -le 0){throw "M7_HOME_TRANSFER_PASSAGE_IDLE：$($spec.row)"}
+    $e=$receipt.end;$ready=$spec.cut -ceq 'late-full-prepare';$st=$receipt.stop
+    if($e.rootTicket -ne $ready -or ($ready -and [int]$e.rootRefs -le 0) -or (-not $ready -and [int]$e.rootRefs -ne 0) -or $st.after.rootTicket -ne $false -or [int]$st.after.rootRefs -ne 0 -or
+        ($ready -and ($st.before.rootTicket -ne $true -or [int]$st.before.rootRefs -le 0))){throw "M7_HOME_TRANSFER_END：$($spec.row) end=$($e.rootTicket)/$($e.rootRefs) stop=$($st.before.rootTicket)/$($st.after.rootTicket)/$($st.after.rootRefs)"}
+    $close=if($e.receipt.present){$e.receipt.close}else{$null}
+    $closeOk=switch($spec.cut){
+        'late-full-prepare' {$e.receipt.present -eq $false -and $e.flushed.present -and $e.flushed.state -ceq 'PASSAGE_READY' -and $e.flushed.close.kind -ceq 'NONE' -and $e.flushed.stopReason -ceq 'NONE'}
+        {$_ -cin @('move-before-crossed','ready-unreadable-early','ready-unreadable-late')} {$null -ne $close -and $close.reason -ceq 'RESTART_CLOSED' -and $close.evidence -ceq "RestartClosed[startupInstanceUuid=$($receipt.startupInstance), observedAtGameTime=$($close.closedAt)]"}
+        {$_ -cin @('crossed-before-player-save','move-and-save')} {$null -ne $close -and $close.reason -ceq 'ALL_CROSSED' -and $close.evidence -ceq 'AllCrossed[]'}
+        'b-reentry-after-enable' {$null -ne $close -and $close.reason -ceq 'ROOT_DISABLED' -and $close.evidence -ceq "RootStop[reason=ROOT_DISABLED, observedAtGameTime=$($receipt.early.gameTime)]"}
+        default {$false}
+    }
+    if(-not $closeOk -or (-not $ready -and ($e.flushed.present -or $e.current.present -or $e.pending))){throw "M7_HOME_TRANSFER_CLOSE：$($spec.row) close=$(if($close){$close.reason}else{'NONE'})"}
+    $cf=$crash.atHalt.flushed
+    $endCrossed=if($ready){@($e.flushed.crossed)}else{@($e.receipt.crossed)}
+    $timingOk=if($ready -or $spec.cut -ceq 'b-reentry-after-enable'){$true}else{$e.receipt.opened -ceq $cf.opened -and $e.receipt.expires -ceq $cf.expires}
+    if((@($cf.crossed) -join ',') -cne (@($receipt.start.row.crossed) -join ',') -or (@($cf.crossed) -join ',') -cne ($endCrossed -join ',') -or -not $timingOk){throw "M7_HOME_TRANSFER_CROSSED：$($spec.row)"}
+    if($spec.cut -cin @('ready-unreadable-early','ready-unreadable-late') -and ($receipt.reopened -ne $false -or $e.rootTicketSeen -ne $false)){throw "M7_HOME_TRANSFER_REOPENED：$($spec.row)"}
+    if($spec.cut -ceq 'ready-unreadable-late' -and ($receipt.start.expiredAtStart -ne $true -or [long]$receipt.start.gameTime -lt [long]$receipt.start.expires -or $e.entryTicketSeen -ne $true)){throw "M7_HOME_TRANSFER_EXPIRY：$($spec.row)"}
+    if($ready){
+        $r=$receipt.ready
+        if([long]$r.opened -lt [long]$r.reacquiredGameTime -or [long]$r.expires -ne ([long]$r.opened+1200) -or [long]$r.committedAt -ne [long]$r.crashCommittedAt){throw "M7_HOME_TRANSFER_TIMING：$($spec.row) opened=$($r.opened) reacquired=$($r.reacquiredGameTime)"}
+    }
+    if($spec.cut -ceq 'b-reentry-after-enable'){
+        $w=$receipt.window
+        if($w.collapsingSeen -ne $false -or $w.rootTicketSeen -ne $false -or $w.exited -ne $true -or $w.reentered -ne $true -or [int]$w.ticksAtReentry -le [int]$w.ticksAtExit -or [int]$w.ticksAtEnd -le [int]$w.ticksAtReentry){throw "M7_HOME_TRANSFER_REVIVED：$($spec.row)"}
+    }
+    if($receipt.quiet.ticks -ne 40){throw "M7_HOME_REOPEN_QUIET：$($spec.row)"}
+    Assert-M7Observed $receipt $spec 'reopen' $spec.reopenObserved 'M7_HOME_REOPEN_OBSERVED'
+}
 function Assert-M7PhaseReceipt($receipt,$spec,[string]$Phase,$crash,[string]$Nonce,[string]$StartupNonce) {
     $close=$spec.family -ceq 'close'
     if($spec.family -ceq 'corridor'){
         if($Phase -ceq 'crash'){Assert-M7CorridorCrash $receipt $spec $Nonce $StartupNonce}else{Assert-M7CorridorReopen $receipt $spec $crash $Nonce $StartupNonce}
+        return
+    }
+    if($spec.family -ceq 'transfer'){
+        if($Phase -ceq 'crash'){Assert-M7TransferCrash $receipt $spec $Nonce $StartupNonce}else{Assert-M7TransferReopen $receipt $spec $crash $Nonce $StartupNonce}
         return
     }
     if($Phase -ceq 'crash'){if($close){Assert-M7Crash $receipt $spec $Nonce $StartupNonce}else{Assert-M7ExtraCrash $receipt $spec $Nonce $StartupNonce}}
@@ -458,7 +566,7 @@ function Assert-M7SavedGlobal($summary) {
     $expected=@(switch -CaseSensitive ($summary.selection.mode){
         'all' {@($manifest.row)}
         'doorState' {if($summary.selection.doorState -cnotin $doors){throw 'M7_HOME_SAVED_SELECTION'};@($manifest | Where-Object {$_.family -ceq 'close' -and $_.door -ceq $summary.selection.doorState} | ForEach-Object row)}
-        'family' {if($summary.selection.family -cnotin @('close','restart','receipt','corridor')){throw 'M7_HOME_SAVED_SELECTION'};@($manifest | Where-Object family -CEQ $summary.selection.family | ForEach-Object row)}
+        'family' {if($summary.selection.family -cnotin @('close','restart','receipt','corridor','transfer')){throw 'M7_HOME_SAVED_SELECTION'};@($manifest | Where-Object family -CEQ $summary.selection.family | ForEach-Object row)}
         'only' {@($manifest | Where-Object {$_.row -cin @($summary.selection.only)} | ForEach-Object row)}
         default {throw 'M7_HOME_SAVED_SELECTION'}
     })
@@ -483,8 +591,8 @@ function Assert-M7Complete($summary) {
 # 多份分片的彙總：只接受 -DoorState 與 -Family 分片；成員全部 treeClean、同一個 HEAD、各自通過單份驗證；列的聯集恰為 windows.native、沒有重疊。
 # 在這些條件下合法組合只有兩種（下表）；最後仍明確比對，防止日後加了新的分片種類卻漏改這裡。
 $aggregateCombinations=[ordered]@{
-    doorState=@('doorState:ordinary','doorState:sealed','doorState:passable','family:restart','family:receipt','family:corridor')
-    family=@('family:close','family:restart','family:receipt','family:corridor')
+    doorState=@('doorState:ordinary','doorState:sealed','doorState:passable','family:restart','family:receipt','family:corridor','family:transfer')
+    family=@('family:close','family:restart','family:receipt','family:corridor','family:transfer')
 }
 function Get-M7ShardKey($summary) {
     switch -CaseSensitive ($summary.selection.mode){
@@ -621,6 +729,42 @@ function Invoke-M7SummarySelfTest($summary) {
                     $close[0].$flag=$true
                     Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "corridor-close-$flag-$i" 'M7_HOME_CORRIDOR_B_TICKET'
                 }
+            }
+        }
+        if($spec.family -ceq 'transfer'){
+            # T6-7a（T6 設計稿 9.4，族負控 P＝35）：每列 4 個——終局 A 準備票翻轉、crash 當下 Crossed 竄改、reopen 登入世界 A／B 翻轉、reopen homePassageTicks＝0。
+            $bad=Copy-M7Json $reopenReceipt;$bad.end.rootTicket=-not [bool]$bad.end.rootTicket
+            Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-end-root-ticket-$i" 'M7_HOME_TRANSFER_END'
+            $bad=Copy-M7Json $crashReceipt;$bad.atHalt.flushed.crossed=@($(if(@($bad.atHalt.flushed.crossed).Count){}else{$bad.setup.participant}))
+            Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/crash"=$bad}} "transfer-crash-crossed-$i" 'M7_HOME_TRANSFER_CRASH_STATE'
+            $bad=Copy-M7Json $reopenReceipt;$bad.loginPose.world=$(if($bad.loginPose.world -ceq 'minecraft:overworld'){$crashReceipt.setup.entryWorld}else{'minecraft:overworld'})
+            Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-login-world-$i" 'M7_HOME_TRANSFER_LOGIN'
+            $bad=Copy-M7Json $reopenReceipt;$bad.passage.ticks=0
+            Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-passage-idle-$i" 'M7_HOME_TRANSFER_PASSAGE_IDLE'
+            # 列專屬 7 個：第 2 列 halt 時已存 playerdata；第 3 列 reopen 補傳事件；第 4、5 列 reopen 出現 READY；第 5 列 expiredAtStart=false；第 6 列 opened 早於重取；第 7 列觸發後出現 COLLAPSING。
+            if($spec.cut -ceq 'crossed-before-player-save'){
+                $bad=Copy-M7Json $crashReceipt;$bad.atHalt.playerData.world='minecraft:overworld'
+                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/crash"=$bad}} "transfer-player-saved-at-halt-$i" 'M7_HOME_TRANSFER_CRASH_STATE'
+            }
+            if($spec.cut -ceq 'move-and-save'){
+                $bad=Copy-M7Json $reopenReceipt;$bad.events=@(@($bad.events)+@([pscustomobject]@{event='move-before-crossed';serverTick=0;gameTime=0;detail='PASSAGE_READY'}))
+                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-replayed-$i" 'M7_HOME_TRANSFER_REPLAY'
+            }
+            if($spec.cut -cin @('ready-unreadable-early','ready-unreadable-late')){
+                $bad=Copy-M7Json $reopenReceipt;$bad.reopened=$true
+                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-reopened-$i" 'M7_HOME_TRANSFER_REOPENED'
+            }
+            if($spec.cut -ceq 'ready-unreadable-late'){
+                $bad=Copy-M7Json $reopenReceipt;$bad.start.expiredAtStart=$false
+                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-expiry-$i" 'M7_HOME_TRANSFER_EXPIRY'
+            }
+            if($spec.cut -ceq 'late-full-prepare'){
+                $bad=Copy-M7Json $reopenReceipt;$bad.ready.opened=[string]([long]$bad.ready.reacquiredGameTime-1)
+                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-opened-before-reacquire-$i" 'M7_HOME_TRANSFER_TIMING'
+            }
+            if($spec.cut -ceq 'b-reentry-after-enable'){
+                $bad=Copy-M7Json $reopenReceipt;$bad.window.collapsingSeen=$true
+                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-revived-$i" 'M7_HOME_TRANSFER_REVIVED'
             }
         }
     }

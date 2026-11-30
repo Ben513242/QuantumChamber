@@ -318,7 +318,14 @@
       "corridor-cleanup-before",
       "corridor-cleanup-after",
       "corridor-collapsing-partial",
-      "corridor-measured-stopped"
+      "corridor-measured-stopped",
+      "move-before-crossed",
+      "crossed-before-player-save",
+      "move-and-save",
+      "ready-unreadable-early",
+      "ready-unreadable-late",
+      "late-full-prepare",
+      "b-reentry-after-enable"
     ]
   },
   "ubuntu": {

@@ -135,6 +135,8 @@ final class M7HomeClosurePhases {
         rows.addAll(M7HomeChainPhases.NAMES);
         // T5-5：開服接手與走廊恢復的 corridor 族（M7HomeCorridorPhases）。
         rows.addAll(M7HomeCorridorPhases.NAMES);
+        // T6-7a：HomePassage 跨越窗口與封存、HOME_CHECK_WAIT、B 端再操作的 transfer 族（M7HomeTransferPhases）。
+        rows.addAll(M7HomeTransferPhases.NAMES);
         return List.copyOf(rows);
     }
 

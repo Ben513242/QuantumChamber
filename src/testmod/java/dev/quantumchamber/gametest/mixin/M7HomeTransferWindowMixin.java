@@ -3,15 +3,19 @@ package dev.quantumchamber.gametest.mixin;
 import dev.quantumchamber.collapse.HomeEndpointAuthority;
 import dev.quantumchamber.collapse.HomePassage;
 import dev.quantumchamber.collapse.HomeRootTickets;
+import dev.quantumchamber.corridor.CorridorPageManager;
 import dev.quantumchamber.gametest.M7HomeDoorGameTests;
 import dev.quantumchamber.gametest.M7HomeProbe;
 import dev.quantumchamber.persistence.HomeSessionRecord;
+import dev.quantumchamber.persistence.SessionRecoveryState;
 import java.util.UUID;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -26,6 +30,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * </ul>
  * 只計數與取消，不改參數與結果、不吞例外。兩個注入點都是 {@code require=1}、{@code allow=1}：正式程式改名、刪除或多出第二處時，套用 mixin 就失敗。
  * T6-3 起以其他類別為目標的鉤子（T6-3 的延遲 FULL、T6-6 的 {@code inspectEntry} 注入）放同檔另一個 package-private 頂層類，各自列進 mixins.json。
+ * T6-7a 的 cut 點與錄製事件（設計稿第 8 節）目標也是 {@link HomePassage}，所以放在本類（不另成頂層類，mixins.json 不變）；只通知 {@link M7HomeProbe#transferReached}。
  */
 @Mixin(value=HomePassage.class,remap=false)
 abstract class M7HomeTransferWindowMixin {
@@ -38,6 +43,88 @@ abstract class M7HomeTransferWindowMixin {
     @Inject(method="advance(Ldev/quantumchamber/persistence/HomeSessionRecord;I)V",at=@At("HEAD"),remap=false,require=1,allow=1)
     private void quantumchamberTest$advanced(HomeSessionRecord row,int now,CallbackInfo callback) {
         M7HomeProbe.homePassageAdvancing(row.sessionUuid());
+    }
+
+    // ---- T6-7a：原生 transfer 族的 cut 點與錄製事件（T6 設計稿第 8 節）。只呼叫 M7HomeProbe.transferReached（沒有 transfer runner 時不做任何事、runner 自己吞例外），
+    // 不改參數、結果與流程。私有的 Row 與 package-private 的 SourceSignal 以 @Coerce 收成 Object。每個注入點 require=1：正式程式改名或改簽章時套用 mixin 就失敗。 ----
+
+    private static final String COMMIT_CROSSED="commitCrossed(Ldev/quantumchamber/persistence/HomeSessionRecord;Ldev/quantumchamber/collapse/HomePassage$Row;"
+            +"Lnet/minecraft/server/network/ServerPlayerEntity;)Ldev/quantumchamber/persistence/HomeSessionRecord;";
+    private static final String SAVE_CROSSED="saveCrossedPlayerData(Ljava/util/UUID;Ldev/quantumchamber/collapse/HomePassage$Row;Lnet/minecraft/server/network/ServerPlayerEntity;)V";
+
+    /** {@code move-before-crossed}：MOVED 之後、Crossed 寫入之前（{@code commitCrossed} 的 HEAD）。 */
+    @Inject(method=COMMIT_CROSSED,at=@At("HEAD"),remap=false,require=1,allow=1)
+    private void quantumchamberTest$moveBeforeCrossed(HomeSessionRecord current,@Coerce Object state,ServerPlayerEntity player,
+            CallbackInfoReturnable<HomeSessionRecord> callback) {
+        M7HomeProbe.transferReached("move-before-crossed",current.sessionUuid(),current);
+    }
+
+    /** 錄製 {@code crossed}：{@code commitCrossed} 回傳新的 checked 列（Crossed 已確認）時；沒有確認（回 null）不錄。 */
+    @Inject(method=COMMIT_CROSSED,at=@At("RETURN"),remap=false,require=1)
+    private void quantumchamberTest$crossed(HomeSessionRecord current,@Coerce Object state,ServerPlayerEntity player,
+            CallbackInfoReturnable<HomeSessionRecord> callback) {
+        var next=callback.getReturnValue();
+        if(next!=null) M7HomeProbe.transferReached("crossed",current.sessionUuid(),next);
+    }
+
+    /** {@code crossed-before-player-save}：Crossed 已確認、playerdata 存檔之前（{@code saveCrossedPlayerData} 的 HEAD）。 */
+    @Inject(method=SAVE_CROSSED,at=@At("HEAD"),remap=false,require=1,allow=1)
+    private void quantumchamberTest$crossedBeforeSave(UUID sid,@Coerce Object state,ServerPlayerEntity player,CallbackInfo callback) {
+        M7HomeProbe.transferReached("crossed-before-player-save",sid,player);
+    }
+
+    /** {@code move-and-save}：{@code saveCrossedPlayerData} 的 RETURN（存檔失敗也會到這裡；runner 在 cut 時讀磁碟上的 playerdata 排除）。 */
+    @Inject(method=SAVE_CROSSED,at=@At("RETURN"),remap=false,require=1,allow=1)
+    private void quantumchamberTest$moveAndSave(UUID sid,@Coerce Object state,ServerPlayerEntity player,CallbackInfo callback) {
+        M7HomeProbe.transferReached("move-and-save",sid,player);
+    }
+
+    /**
+     * {@code sealed-unreadable}：{@code sealCommitted} 的 RETURN，只在 reason＝AUTHORITY_UNREADABLE、列曾開膜（opened ≥ 0）而且寫入 COMMITTED 時（T6-6 品質席第 4 節的篩選）；
+     * 其他原因、ROLL_FORWARD_PENDING 不錄。
+     */
+    @Inject(method="sealCommitted(Ldev/quantumchamber/persistence/HomeSessionRecord;Ldev/quantumchamber/collapse/HomePassage$Row;"
+            +"Ldev/quantumchamber/persistence/HomeSessionRecord$Seal;Ljava/lang/RuntimeException;Ldev/quantumchamber/persistence/SessionRecoveryState$CommitResult;I)V",
+            at=@At("RETURN"),remap=false,require=1,allow=1)
+    private void quantumchamberTest$sealedUnreadable(HomeSessionRecord sealedRow,@Coerce Object state,HomeSessionRecord.Seal reason,RuntimeException cause,
+            SessionRecoveryState.CommitResult result,int now,CallbackInfo callback) {
+        if(reason==HomeSessionRecord.Seal.AUTHORITY_UNREADABLE && sealedRow.home().passageOpenedAtGameTime()>=0 && result.committed())
+            M7HomeProbe.transferReached("sealed-unreadable",sealedRow.sessionUuid(),sealedRow);
+    }
+
+    /** {@code check-wait}：{@code enterCheckWait} 的 RETURN，只在這一次真的轉入（回 true）時。 */
+    @Inject(method="enterCheckWait(Ldev/quantumchamber/persistence/HomeSessionRecord;Ljava/lang/String;)Z",at=@At("RETURN"),remap=false,require=1)
+    private void quantumchamberTest$checkWait(HomeSessionRecord row,String why,CallbackInfoReturnable<Boolean> callback) {
+        if(callback.getReturnValueZ()) M7HomeProbe.transferReached("check-wait",row.sessionUuid(),why);
+    }
+
+    /** 錄製 {@code root-ticket-acquired}：HomePassage 取得 A 準備票（{@code acquired} 的 RETURN）。 */
+    @Inject(method="acquired(Ldev/quantumchamber/persistence/HomeSessionRecord;Ldev/quantumchamber/collapse/HomePassage$Row;"
+            +"Ldev/quantumchamber/collapse/HomeRootTickets$Lease;ILjava/lang/String;)V",at=@At("RETURN"),remap=false,require=1,allow=1)
+    private void quantumchamberTest$rootTicketAcquired(HomeSessionRecord row,@Coerce Object state,HomeRootTickets.Lease lease,int now,String why,CallbackInfo callback) {
+        M7HomeProbe.transferReached("root-ticket-acquired",row.sessionUuid(),why);
+    }
+
+    /** 錄製 {@code ready-committed}：{@code commitReady} 的每一個 RETURN；runner 只在 journal 的 checked 列已是 PASSAGE_READY 時錄（被拒或沒有執行不錄）。 */
+    @Inject(method="commitReady(Ldev/quantumchamber/persistence/HomeSessionRecord;Ldev/quantumchamber/collapse/HomePassage$Row;"
+            +"Ldev/quantumchamber/persistence/SessionRecoveryState;Ldev/quantumchamber/corridor/CorridorPageManager;I)V",at=@At("RETURN"),remap=false,require=1)
+    private void quantumchamberTest$readyCommitted(HomeSessionRecord row,@Coerce Object state,SessionRecoveryState journal,CorridorPageManager pages,int now,
+            CallbackInfo callback) {
+        M7HomeProbe.transferReached("ready-committed",row.sessionUuid(),row);
+    }
+
+    /** 錄製 {@code entry-stopped}：READY 期間 B 的 LOW／INVALID 交回程終局 owner（{@code entryStopped} 的每一個 RETURN）。 */
+    @Inject(method="entryStopped(Ldev/quantumchamber/persistence/HomeSessionRecord;Ldev/quantumchamber/collapse/HomePassage$Row;"
+            +"Ldev/quantumchamber/collapse/SourceSignal;)V",at=@At("RETURN"),remap=false,require=1)
+    private void quantumchamberTest$entryStopped(HomeSessionRecord row,@Coerce Object state,@Coerce Object signal,CallbackInfo callback) {
+        M7HomeProbe.transferReached("entry-stopped",row.sessionUuid(),String.valueOf(signal));
+    }
+
+    /** 錄製 {@code root-event}：原艙失效通知 {@code HomeRootFence.onRootEvent}（{@code rootEvent} 的每一個 RETURN）。 */
+    @Inject(method="rootEvent(Ldev/quantumchamber/persistence/HomeSessionRecord;Ldev/quantumchamber/collapse/HomePassage$Row;"
+            +"Ldev/quantumchamber/collapse/HomeEndpointAuthority$RootStatus;)V",at=@At("RETURN"),remap=false,require=1)
+    private void quantumchamberTest$rootEvent(HomeSessionRecord row,@Coerce Object state,HomeEndpointAuthority.RootStatus status,CallbackInfo callback) {
+        M7HomeProbe.transferReached("root-event",row.sessionUuid(),status);
     }
 }
 
