@@ -236,6 +236,11 @@ final class M7HomeTransferPhases {
         private boolean finished, passed, collapsingSeen, readySeen, reopenedSeen, rootTicketSeen, entryTicketSeen, exited, reentered, loggedIn, firstReopenTick = true;
         private volatile boolean stoppingSeen;
         private JsonObject crash;
+        /**
+         * reopen：{@code quantumchamber} logger 的擷取（沿 T6-6 GameTest 的見證）。HomePassage 對本 SID 的推進丟出例外（{@code stepFailed} 的 WARN），或第 4、5 列出現
+         * SEALED(AUTHORITY_UNREADABLE) 的重試（INFO／WARN）都算回程被推進或嘗試重開：資料層會拒絕帶通道時間的 COLLAPSING，嘗試本身只留在 log。
+         */
+        private LogCapture logs;
         private Map<String, Object> expectedLogin, loginPose, endPose;
         private final Map<String, String> lastWorld = new LinkedHashMap<>();
         private int eventsBeforeQuiet;
@@ -400,6 +405,10 @@ final class M7HomeTransferPhases {
 
         private void stopped(MinecraftServer owner) {
             if (owner != server) return;
+            if (logs != null) {
+                try { logs.close(); }
+                catch (RuntimeException failure) { failures.add("closeLogCapture：" + failure); }
+            }
             proof.put("stoppedSeen", true);
             proof.put("ending", "STOP");
             proof.put("events", events);
@@ -886,6 +895,7 @@ final class M7HomeTransferPhases {
 
         private void setupReopen() throws Exception {
             require(crash != null, "M7_HOME_CRASH_RECEIPT_MISSING");
+            logs = new LogCapture("quantumchamber");
             expect("crashReceiptMatches", "HALT".equals(text(crash, "status")) && "crash".equals(text(crash, "phase")) && row.rowName.equals(text(crash, "row"))
                     && config.nonce().equals(text(crash, "nonce")) && !config.startupNonce().equals(text(crash, "startupNonce"))
                     && crash.getAsJsonArray("refused").isEmpty() && crash.get("hit").getAsInt() == 1, () -> "crash=" + crash);
@@ -992,6 +1002,8 @@ final class M7HomeTransferPhases {
             switch (row) {
                 case READY_UNREADABLE_EARLY, READY_UNREADABLE_LATE -> {
                     if (reopenedNow) { reopenedSeen = true; throw new AssertionError("noReopen：曾 READY 的 SEALED(AU) 在 reopen 回到 " + (current == null ? flushed : current)); }
+                    // 曾開膜的不重開：連 SEALED→COLLAPSING 的嘗試都不得有（沿 T6-6 GameTest 的 OPENED_UNREADABLE_REOPENED）。
+                    if (!reopenAttempts().isEmpty()) { reopenedSeen = true; throw new AssertionError("noReopen：曾 READY 的 SEALED(AU) 在 reopen 有重試的嘗試：" + reopenAttempts()); }
                 }
                 case B_REENTRY_AFTER_ENABLE -> {
                     if (reopenedNow || rootTicketSeen) {
@@ -1086,8 +1098,9 @@ final class M7HomeTransferPhases {
                 case READY_UNREADABLE_EARLY, READY_UNREADABLE_LATE -> {
                     expect("restartVerified", receipt.state() == SessionState.SEALED && h.sealedReason().equals(Optional.of(Seal.AUTHORITY_UNREADABLE)),
                             () -> "receipt=" + receipt);
-                    expect("noReopen", !reopenedSeen && !rootTicketSeen && events.stream().noneMatch(event -> event.get("event").equals(ROOT_TICKET)),
-                            () -> "reopened=" + reopenedSeen + " rootTicket=" + rootTicketSeen);
+                    var attempts = reopenAttempts();
+                    expect("noReopen", !reopenedSeen && !rootTicketSeen && events.stream().noneMatch(event -> event.get("event").equals(ROOT_TICKET)) && attempts.isEmpty(),
+                            () -> "reopened=" + reopenedSeen + " rootTicket=" + rootTicketSeen + " attempts=" + attempts);
                     if (row == Row.READY_UNREADABLE_LATE) expect("entryTicketTaken", entryTicketSeen && !entryLeasePresent(), () -> "RESTART_VERIFY 的 B 收尾票沒有出現或沒有釋放");
                 }
                 case B_REENTRY_AFTER_ENABLE -> {
@@ -1134,6 +1147,8 @@ final class M7HomeTransferPhases {
             int ticks = M7HomeProbe.homePassageTicks(sid);
             proof.put("passage", Map.of("ticks", ticks, "advanced", M7HomeProbe.homePassageAdvanced(sid)));
             expect("homePassageTicks", ticks > 0, () -> "HomePassage 在 reopen 沒有推進這個 SID");
+            var stepFailures = stepFailures();
+            expect("passageStepsClean", stepFailures.isEmpty(), () -> "HomePassage 對這個 SID 的推進丟出例外：" + stepFailures);
             proof.put("end", endSnapshot(journal));
             endPose = pose(participant.player());
             eventsBeforeQuiet = events.size();
@@ -1341,6 +1356,22 @@ final class M7HomeTransferPhases {
                 var owner = ((Map<?, ?>) field(Class.forName(type), null, "servers")).get(server);
                 return owner != null && ((Map<?, ?>) field(Class.forName(type), owner, "leases")).containsKey(sid);
             } catch (ReflectiveOperationException failure) { throw new IllegalStateException("M7_TRANSFER_TICKETS_UNREADABLE " + type, failure); }
+        }
+
+        /** reopen：HomePassage 對本 SID 的推進丟出例外（{@code HomePassage.stepFailed} 的 WARN）。 */
+        private List<String> stepFailures() {
+            if (logs == null || sid == null) return List.of("LOG_CAPTURE_MISSING");
+            return logs.matching(org.apache.logging.log4j.Level.WARN, "推進丟出例外", sid.toString()).stream().map(LogCapture.Entry::message).toList();
+        }
+
+        /** reopen 第 4、5 列：SEALED(AUTHORITY_UNREADABLE) 的重試（成功的 INFO、被拒的 WARN）或推進丟出例外（資料層拒絕帶通道時間的 COLLAPSING）。 */
+        private List<String> reopenAttempts() {
+            if (logs == null || sid == null) return List.of("LOG_CAPTURE_MISSING");
+            var attempts = new ArrayList<>(stepFailures());
+            for (var entry : logs.entries())
+                if (entry.message().contains(sid.toString()) && (entry.message().contains("SEALED(AUTHORITY_UNREADABLE) 重試") || entry.message().contains("SEALED(AUTHORITY_UNREADABLE) 的重試")))
+                    attempts.add(entry.level() + " " + entry.message());
+            return attempts;
         }
 
         /** 本 SID 在 canonical overworld 的原艙票 refs 數（既有 public helper {@code HomeTicketFaultFixture.count}）。 */

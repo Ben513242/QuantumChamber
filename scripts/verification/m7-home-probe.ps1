@@ -116,8 +116,8 @@ $transferCrashCommon=@('freshJournal','freshCatalog','freshReceipts','originRegi
 $transferEntry=@('participantsInB','baselineSaved','homeStarted','selectAccepted','collapsingCommitted','returnedToB','readyCommitted')
 $transferDormant=@('checkedDormant','participantOutsideB','baselineSaved','dormantObservedOutside','participantEnteredB')
 $transferUnreadable=@('collapsingCommitted','readyCommitted','authorityUnreadableArmed','sealedUnreadableChecked')
-$transferReopenCommon=@('crashReceiptMatches','journalBytesFromCrash','bMaterializedAtStart','busyAtStart','loginPose','crossedFromDisk','neverReplayed','homePassageTicks','closedBy',
-    'rootTicketReleased','rootTicketReleasedAtStop','quietKept')
+$transferReopenCommon=@('crashReceiptMatches','journalBytesFromCrash','bMaterializedAtStart','busyAtStart','loginPose','crossedFromDisk','neverReplayed','homePassageTicks',
+    'passageStepsClean','closedBy','rootTicketReleased','rootTicketReleasedAtStop','quietKept')
 $transferReady=@('root-ticket-acquired','ready-committed')
 $transferSpecs=[ordered]@{
     'move-before-crossed'=@(@($transferEntry+@('crossedNotWritten','movedToA','playerDataStillB')),@('journalRowFromCrash','timingKept','stayedInB','bDoorOpenAtEnd'),
