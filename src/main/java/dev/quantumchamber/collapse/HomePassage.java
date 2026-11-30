@@ -122,8 +122,8 @@ public final class HomePassage {
 
     private final MinecraftServer server;
     /**
-     * 開服當下 journal 的全部 HOME SID（2.5）：DORMANT 的首次觀察算觸發、開服當下非 DORMANT 的選定 MEASURED 等返還到 DORMANT。只在建構時與 {@link #registerStartupForTest}
-     * 加入，不移除。
+     * 開服當下 journal 的全部 HOME SID（2.5）：DORMANT 的首次觀察算觸發、開服當下非 DORMANT 的選定 MEASURED 等返還到 DORMANT。只在建構時與 {@link #registerStartupForTest}、
+     * {@link #restartForTest}（僅測試）加入，不移除。
      */
     private final Set<UUID> startupHome = new LinkedHashSet<>();
     /** 開服當下 CloseIntent＝NONE 的 PASSAGE_READY（2.5）：整個 instance 不推進、不重套 passable、不跨越。加入規則同 {@link #startupHome}。 */
@@ -159,12 +159,17 @@ public final class HomePassage {
      * 僅測試（T6-6）：同 JVM 模擬「這個 SID 在新的 server instance」：加進開服集合（{@link #startupHome}，不加 {@link #startupReady}），並丟掉它在本 instance 的記憶體簿記
      * （{@link Row}：退避、進入觀察、{@code restartRetryConsumed}、ERROR 去重等，新 instance 本來就沒有）。讓 GameTest 見證 AUTHORITY_UNREADABLE 每 instance 只重試一次、
      * 曾開膜的不重開、永久封存的開服提醒。開服集合不以反射改寫；production 不呼叫。回傳這個 server 有沒有回程塌縮流程。只在 server thread 呼叫。
+     * <p>T6-6 fix1（品質 M-5）：只在列已 SEALED、A 準備票與待重試的封存寫入都已處理之後呼叫；簿記還持有 A 準備票、待重試的寫入（{@code pendingSeal}、{@code pendingRecovery}）或
+     * 還沒套上的進入 SEALED 關門時丟 {@link IllegalStateException}、不改任何狀態（丟掉它們會讓 A 準備票失去 owner、或靜默放棄封存寫入）。
      */
     static boolean restartForTest(MinecraftServer server, UUID sid) {
         Objects.requireNonNull(sid, "sid");
         if (!server.isOnThread()) throw new IllegalStateException("開服集合只在 server thread 登記");
         var passage = CollapseService.homePassage(server);
         if (passage == null) return false;
+        var state = passage.rows.get(sid);
+        if (state != null && (state.lease != null || state.pendingSeal != null || state.pendingRecovery != null || state.sealing))
+            throw new IllegalStateException("restartForTest 只在 SEALED 之後呼叫：這個 SID 仍持有 A 準備票、待重試的封存寫入或還沒套上的關門：session=" + sid);
         passage.startupHome.add(sid);
         passage.rows.remove(sid);
         return true;
@@ -181,6 +186,7 @@ public final class HomePassage {
         if (passage == null) return;
         int now = server.getTicks();
         var state = passage.rows.computeIfAbsent(row.sessionUuid(), ignored -> new Row());
+        state.chamber = row.chamberUuid();
         if (state.lastTick == now) return;
         state.lastTick = now;
         passage.advance(row, now);
@@ -573,7 +579,7 @@ public final class HomePassage {
     private void passage(HomeSessionRecord row, Row state, int now) {
         if (startupReady.contains(row.sessionUuid())) return;
         if (server.getOverworld().getTime() >= row.home().passageExpiresAtGameTime()) {
-            abandonPending(row.sessionUuid(), row.chamberUuid(), state, "通道已到期，交回程終局 owner 以 EXPIRED 收尾");
+            abandonPending(row.sessionUuid(), state, "通道已到期，交回程終局 owner 以 EXPIRED 收尾");
             return;
         }
         if (state.stage != Stage.PASSAGE) {
@@ -783,7 +789,8 @@ public final class HomePassage {
      * <li>COMMITTED 與 ROLL_FORWARD_PENDING：交 {@link #sealCommitted}，當場進入 SEALED（釋放 A 準備票、B 門改為關門；T6-6 起 PENDING 也一樣，比照 M5 {@code sealCommitted}，
      *     T6-5 品質 M-2 的 controller 決定），並在拿到寫入結果之後才記每 instance 一則的管理員 ERROR（帶移動與回滾的證據與 {@link CollapseService#PERMANENT_RELEASE_HINT}；
      *     T6-5 規格 M-1：寫入之前不記「已進入 SEALED」）。</li>
-     * <li>被拒（journal 沒有改變；防禦性，比照 M5 {@code PendingRecovery}）：另記每 instance 一則的管理員 ERROR「要進入 SEALED(TRANSFER_RECOVERY_REQUIRED)，但寫入被拒」
+     * <li>被拒，或寫入前核對（current＝flushed＝這一列、沒有待寫出）不成立而沒有執行（journal 沒有改變；防禦性，比照 M5 {@code PendingRecovery}；T6-6 fix1 起兩者字句分開）：另記每 instance 一則的
+     *     管理員 ERROR「要進入 SEALED(TRANSFER_RECOVERY_REQUIRED)，但這筆寫入被拒／沒有執行」
      *     （比照 M5 {@code PassageService} 被拒時的專用 ERROR）；通道在記憶體內關閉（{@link Row#pendingRecovery}：不跨越、不擁有 B 門、B 門交還一般開門），依 per-SID 退避只重試
      *     這筆寫入（{@link #retryRecovery}）。待重試期間若根事件或到期先由回程終局 owner 收尾，這筆寫入放棄並記 ERROR（{@link #abandonPending}；已知限制，使用者 2026-11-30 裁示）。</li>
      * </ul>
@@ -802,13 +809,16 @@ public final class HomePassage {
         boolean first = state.pendingRecovery == null;
         state.pendingRecovery = new PassageService.PendingRecovery(player, cause);
         state.backoff.failed(now);
+        // T6-6 fix1（品質 M-1）：result 為 null 是寫入前的核對（settled：current＝flushed＝這一列、沒有待寫出）不成立、沒有執行，不是 journal 拒絕（guard 被占時
+        // exclusiveOperation 直接丟出，不會走到這裡）；字句照實分開。與 seal 不同，這裡仍記待重試：傳送無法回滾是一次性的事件，下一個 tick 不會再判出來，丟掉就失去證據。
+        String outcome = result == null ? "這筆寫入沒有執行（寫入前核對 current＝flushed＝這一列、沒有待寫出不成立）" : "這筆寫入被拒";
         if (!state.recoveryRejectedReported) {
             state.recoveryRejectedReported = true;
-            LOGGER.error(LOG_MARKER, "回程跨越的傳送無法回滾，要進入 SEALED(TRANSFER_RECOVERY_REQUIRED)，但這筆寫入被拒（journal 沒有改變，還沒有封存）：通道在記憶體內關閉（不跨越、B 門改為一般開門、"
-                    + "不擁有），依 per-SID 退避只重試這筆寫入；需要管理員處理（不自動重送、不拉回這位玩家）：session={} chamber={} 玩家={}：{}", sid, current.chamberUuid(), player,
-                    FailureText.describe(cause), cause);
+            LOGGER.error(LOG_MARKER, "回程跨越的傳送無法回滾，要進入 SEALED(TRANSFER_RECOVERY_REQUIRED)，但" + outcome + "（journal 沒有改變，還沒有封存）：通道在記憶體內關閉（不跨越、"
+                    + "B 門改為一般開門、不擁有），依 per-SID 退避只重試這筆寫入；需要管理員處理（不自動重送、不拉回這位玩家）：session={} chamber={} 玩家={}：{}", sid, current.chamberUuid(),
+                    player, FailureText.describe(cause), cause);
         }
-        warn(sid, state, RECOVERY_WRITE, result == null ? new IllegalStateException("session operation guard 被占或列已改變") : result.failure().orElseThrow(),
+        warn(sid, state, RECOVERY_WRITE, result == null ? new IllegalStateException("寫入前核對 current＝flushed＝這一列、沒有待寫出不成立，沒有執行") : result.failure().orElseThrow(),
                 result == null ? null : result.status().name(), "通道在記憶體內關閉（不跨越、B 門改為一般開門、不擁有），依 per-SID 退避只重試這筆寫入；" + state.backoff.delayTicks()
                         + " tick 後重試");
         if (first) {
@@ -961,16 +971,20 @@ public final class HomePassage {
     /**
      * 待重試的 SEALED 寫入（{@link Row#pendingRecovery}、{@link Row#pendingSeal}）在確認之前，回程已交給回程終局 owner（根事件或其他原因的 CloseIntent／StopReason）、通道已到期，
      * 或列已被回程終局 owner 收尾移除（例如原艙停用防線在本類之後的同一個 END tick latch，回程終局 owner 當場收尾；{@link #retainAll} 時發現）：放棄這筆寫入，記一則管理員 ERROR
-     * （T6-5 規格 M-1）——這個永久原因沒有落盤，證據只剩 log，收尾的收據不帶它（已知限制，使用者 2026-11-30 裁示「記為已知限制（建議）」，不改 T4 檔）。沒有待重試的寫入時不做任何事。
-     * {@code chamber} 在列已移除時為 null。
+     * （T6-5 規格 M-1）——這個原因沒有落盤，證據只剩 log，收尾的收據不帶它（已知限制，使用者 2026-11-30 裁示「記為已知限制（建議）」，不改 T4 檔）。沒有待重試的寫入時不做任何事。
+     * chamber 取簿記記下的（{@link Row#chamber}，T6-6 fix1 品質 M-1：列已移除時也有）。字句依原因分開（fix1 規格 M-3）：AUTHORITY_UNREADABLE 是可重試原因，不寫「永久原因」。
      */
-    private static void abandonPending(UUID sid, UUID chamber, Row state, String why) {
+    private static void abandonPending(UUID sid, Row state, String why) {
+        var chamber = state.chamber;
         if (state.pendingRecovery != null) {
             LOGGER.error(LOG_MARKER, "回程 SEALED(TRANSFER_RECOVERY_REQUIRED) 的寫入被拒之後一直沒有確認，{}：這筆永久原因沒有落盤（已知限制：證據只剩這則與先前的 ERROR log，收據不帶 "
                     + "RecoveryRequired），需要管理員處理：session={} chamber={} 玩家={}：{}", why, sid, chamber, state.pendingRecovery.player(),
                     FailureText.describe(state.pendingRecovery.cause()));
         }
-        if (state.pendingSeal != null) {
+        if (state.pendingSeal != null && state.pendingSeal.reason() == Seal.AUTHORITY_UNREADABLE) {
+            LOGGER.error(LOG_MARKER, "回程 SEALED(AUTHORITY_UNREADABLE) 的寫入被拒之後一直沒有確認，{}：這筆 SEALED(AUTHORITY_UNREADABLE)（可重試，只在重啟之後）沒有落盤（已知限制：證據只剩"
+                    + "這則 log 與先前的 WARN，B 權威當時是 {}）：session={} chamber={}", why, state.pendingSeal.status(), sid, chamber);
+        } else if (state.pendingSeal != null) {
             LOGGER.error(LOG_MARKER, "回程 SEALED({}) 的寫入被拒之後一直沒有確認，{}：這筆永久原因沒有落盤（已知限制：證據只剩這則 log 與先前的 WARN，B 權威當時是 {}），需要管理員處理："
                     + "session={} chamber={}", state.pendingSeal.reason(), why, state.pendingSeal.status(), sid, chamber);
         }
@@ -979,8 +993,8 @@ public final class HomePassage {
     }
 
     /**
-     * SEALED(AUTHORITY_UNREADABLE) 的重試（設計稿 2.3 AU_RETRY；spec §9.2 :264、:269；plan :357），純函式：沒開過通道、開服當下就在 journal、本 instance 還沒重試過（或不是本 instance
-     * 自己封存的）才可以。開過通道的不重開（回程終局 owner 開服核對 B 恢復之後以 RESTART_CLOSED 收尾）。
+     * SEALED(AUTHORITY_UNREADABLE) 的重試（設計稿 2.3 AU_RETRY；spec §9.2 :264、:269；plan :357），純函式：沒開過通道、開服當下就在 journal、本 instance 還沒驗證過（沒重試過、沒判定過非 VALID）而且不是
+     * 本 instance 自己封存的才可以。開過通道的不重開（回程終局 owner 開服核對 B 恢復之後以 RESTART_CLOSED 收尾）。
      */
     static boolean unreadableRetryAllowed(boolean opened, boolean startup, boolean restartRetryConsumed) {
         return !opened && startup && !restartRetryConsumed;
@@ -989,7 +1003,8 @@ public final class HomePassage {
     /**
      * SEALED(AUTHORITY_UNREADABLE) 每個 server instance 只重試一次（{@link #unreadableRetryAllowed}）：原參與者由 B 艙外進入 B 艙內的邊緣（開服之後第一次觀察到在艙內也算），
      * B 的物理訊號 OK、當次 B 權威 VALID 時，在 guard 內 checked restore SEALED→COLLAPSING（只清 SealedReason）。B 還沒載入、B 權威 UNKNOWN 或只是有未確認的寫入時不提交、
-     * 不消耗觸發；持久錯配或仍讀不到時這次觸發消耗、記一次 WARN，維持 SEALED(AUTHORITY_UNREADABLE)（下一次邊緣再判斷）。提交成功之後記 {@link Row#restartRetryConsumed}，
+     * 不消耗觸發；持久錯配或仍讀不到時（T6-6 fix1，規格 M-2）用掉本 instance 的這次驗證（{@link Row#restartRetryConsumed}）、記一次 WARN，維持 SEALED(AUTHORITY_UNREADABLE)，
+     * 下一個 instance 再判斷。提交成功之後記 {@link Row#restartRetryConsumed}，
      * 請 SSM 登記 B 來源票的 owner（2.6），PREPARE 的閘門第一次以位準評估（比照 M5 {@code retrySealed} 的 {@code resetGate}）。提交被拒時退避，之後的邊緣再試。
      */
     private void unreadableRetry(HomeSessionRecord row, Row state, int now) {
@@ -1014,9 +1029,11 @@ public final class HomePassage {
             return;
         }
         if (check.status() != EntryStatus.VALID) {
+            // T6-6 fix1（規格 M-2；spec §9.2 :269「每instance一次驗證」、比照 M5 的一次重試）：持久錯配或仍讀不到也算用掉本 instance 的這次驗證。
+            state.restartRetryConsumed = true;
             if (!check.status().name().equals(state.warnings.put(UNREADABLE_RETRY_REFUSED, check.status().name())))
-                LOGGER.warn(LOG_MARKER, "SEALED(AUTHORITY_UNREADABLE) 的重試：B 權威是 {}，這次不回到 COLLAPSING（維持封存；下一次原參與者由 B 艙外進入時再判斷）：session={} chamber={}",
-                        check.status(), sid, row.chamberUuid());
+                LOGGER.warn(LOG_MARKER, "SEALED(AUTHORITY_UNREADABLE) 的重試：B 權威是 {}，不回到 COLLAPSING、維持封存；本 server instance 不再重試，下一個 instance 開服之後再判斷："
+                        + "session={} chamber={}", check.status(), sid, row.chamberUuid());
             return;
         }
         state.warnings.remove(UNREADABLE_RETRY_REFUSED);
@@ -1317,7 +1334,7 @@ public final class HomePassage {
      * 已知限制）。
      */
     private void yieldToClosure(HomeSessionRecord row, Row state, int now) {
-        abandonPending(row.sessionUuid(), row.chamberUuid(), state, "回程已交回程終局 owner（CloseIntent、StopReason 或排隊中的原艙根事件），由它以那個原因收尾");
+        abandonPending(row.sessionUuid(), state, "回程已交回程終局 owner（CloseIntent、StopReason 或排隊中的原艙根事件），由它以那個原因收尾");
         closeLease(row, state);
         if (owns(state, now) && !(row.home().closeIntent() instanceof Close)) {
             var world = HomeClosure.exactEntry(server, row.entryEndpoint());
@@ -1411,7 +1428,8 @@ public final class HomePassage {
     record EntryCheck(EntryStatus status, boolean technicalWait) { }
 
     /**
-     * B 權威（設計稿 2.4 第 2、3 步）：先 {@link HomeEndpointAuthority#inspectEntry}（catalog 不健康時在這一步就是 AUTHORITY_CORRUPT）；只在回 AUTHORITY_UNREADABLE 時，
+     * B 權威（設計稿 2.4 第 2、3 步）：先 {@link HomeEndpointAuthority#inspectEntry}（catalog 執行期的磁碟基準不符在這一步就是 AUTHORITY_CORRUPT，照常永久封存；
+     * T6-6 fix1 規格 M-1：catalog 帶 {@code loadError}——只在載入時產生——時 exact B 解析不到，第 1 步的物理訊號就是 NOT_LOADED，到不了這裡）；只在回 AUTHORITY_UNREADABLE 時，
      * 收斂投影 ledger 與 catalog 再重判一次（C-1）。重判仍是 AUTHORITY_UNREADABLE 時，投影 ledger 未確認、或 catalog 健康但未確認（{@code catalogRecord} 回 WAIT）是技術等待，
      * 其他是其他來源的 AUTHORITY_UNREADABLE。不改 {@code HomeEndpointAuthority}。
      */
@@ -1459,7 +1477,7 @@ public final class HomePassage {
     /** 只留仍在 journal（flushed）的 HOME SID 的簿記；丟掉的簿記若還有待重試的 SEALED 寫入，先記放棄的 ERROR（{@link #abandonPending}）。 */
     void retainAll(Set<UUID> sids) {
         for (var entry : rows.entrySet())
-            if (!sids.contains(entry.getKey())) abandonPending(entry.getKey(), null, entry.getValue(), "列已由回程終局 owner 收尾移除（根事件、到期或其他結案）");
+            if (!sids.contains(entry.getKey())) abandonPending(entry.getKey(), entry.getValue(), "列已由回程終局 owner 收尾移除（根事件、到期或其他結案）");
         rows.keySet().retainAll(sids);
         stepFailures.keySet().retainAll(sids);
     }
@@ -1533,8 +1551,13 @@ public final class HomePassage {
         PendingSeal pendingSeal;
         /** T6-6（2.5）：永久原因的管理員 ERROR（進入時或開服時的提醒）已在本 instance 記過；開服時的提醒只在它為假時記。 */
         boolean sealedReported;
-        /** T6-6（2.3 AU_RETRY、2.5）：AUTHORITY_UNREADABLE 在本 instance 已重試過，或本 instance 自己封存了它（每 instance 只重試一次；新 instance 沒有這個簿記）。 */
+        /**
+         * T6-6（2.3 AU_RETRY、2.5）：AUTHORITY_UNREADABLE 在本 instance 已重試過（含 fix1 規格 M-2：重試時 B 權威非 VALID、非技術等待也算），或本 instance 自己封存了它
+         * （每 instance 只驗一次；新 instance 沒有這個簿記）。
+         */
         boolean restartRetryConsumed;
+        /** T6-6 fix1（品質 M-1）：這個 SID 的 chamber（每次 {@link HomePassage#tick} 從 journal 列記下），列已由終局 owner 移除之後放棄 ERROR 仍能帶 chamber。 */
+        UUID chamber;
         /** T6-6：AUTHORITY_UNREADABLE 重試的進入觀察（開服集合內第一次觀察到在艙內也算；封存時另開一份不算已在艙內的人）。 */
         EntryWatch retryEntry;
 
