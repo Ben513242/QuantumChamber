@@ -11,31 +11,45 @@ import dev.quantumchamber.chamber.ChamberInstanceKind;
 import dev.quantumchamber.chamber.ChamberOccupantService;
 import dev.quantumchamber.chamber.ChamberPowerCoordinator;
 import dev.quantumchamber.chamber.ChamberSessions;
+import dev.quantumchamber.chamber.ChamberSpaceCoordinates;
 import dev.quantumchamber.chamber.WorldChamberBlockView;
 import dev.quantumchamber.collapse.HomeEndpointAuthority.EntryStatus;
 import dev.quantumchamber.collapse.HomeEndpointAuthority.RootStatus;
 import dev.quantumchamber.corridor.CorridorPageManager;
+import dev.quantumchamber.mixin.PlayerManagerSaveInvoker;
 import dev.quantumchamber.persistence.FailureText;
 import dev.quantumchamber.persistence.HomeSessionRecord;
 import dev.quantumchamber.persistence.HomeSessionRecord.Close;
 import dev.quantumchamber.persistence.HomeSessionRecord.Home;
 import dev.quantumchamber.persistence.HomeSessionRecord.None;
+import dev.quantumchamber.persistence.HomeSessionRecord.Seal;
 import dev.quantumchamber.persistence.HomeSessionRecord.Selected;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.superposition.SessionState;
 import dev.quantumchamber.superposition.SuperpositionSessionManager;
+import dev.quantumchamber.transfer.SessionTransferService;
+import dev.quantumchamber.universe.CanonicalHomeTarget;
+import dev.quantumchamber.universe.DynamicDimensionBackend;
+import dev.quantumchamber.universe.HomeTransferResult;
+import dev.quantumchamber.universe.MaterializeResult;
+import dev.quantumchamber.universe.UniverseTransferService;
+import dev.quantumchamber.universe.UniverseWorldDescriptor;
+import dev.quantumchamber.universe.UnloadResult;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,7 +69,12 @@ import org.slf4j.LoggerFactory;
  *     B 膜規則、B 權威（技術等待不 READY、不封存）、A 準備票（取票與判 FULL 分在不同 tick；逾時只依 {@code HomeRootTickets} 的 retry，FULL 之後原艙核對 UNKNOWN 走自身退避，
  *     其他原艙失效通知 {@link HomeRootFence#onRootEvent}）；FULL、原艙核對 READY、B 權威 VALID 時在 guard 內提交 PASSAGE_READY，之後 B 門改為 passable 量子膜。
  *     B 物理訊號失效退回 WAITING（釋放 A 準備票、B 門交還一般開門）。</li>
- * <li>PASSAGE_READY（T6-3 只到 READY 之後）：passable 量子膜套上之前每 tick 重試，A 準備票遺失時重取；跨越與 B 停止訊號由 T6-5 起加入。</li>
+ * <li>PASSAGE_READY（T6-5；設計稿 2.3 PASSAGE 列、6.2）：開服當下就是 READY 的不推進、到期交 HomeClosure；passable 量子膜套上之前每 tick 重試，A 準備票遺失時重取。
+ *     B 的物理訊號 LOW／INVALID 時呼叫 {@link HomeClosure#onEntryStopped}（T4 :261）；B 權威是技術等待時本 tick 不跨越。跨越沿 M5 的判定（{@link PassageService#crosses}，B 的
+ *     frame），每一位要跨的人當場重驗 A（{@code checkRoot(false)}＝READY、A 準備票 FULL；不查 A 電位、不用快取），冪等設定 A 的 latch（v1.6 A 事件 3），再以
+ *     {@link UniverseTransferService#moveToHome} 傳送：MOVED 在 guard 內 roll-forward 加入 Crossed，確認之後才存 playerdata；FAILED_ROLLED_BACK／REJECTED_BEFORE_MOVE 留 B、
+ *     可在原期限內重試；FAILED_RECOVERY_REQUIRED 進 SEALED(TRANSFER_RECOVERY_REQUIRED)（每 instance 一則管理員 ERROR，不自動重送、不拉回；寫入被拒時通道在記憶體內關閉、
+ *     B 門一般開門、不擁有，依退避只重試這筆）。</li>
  * <li>每一筆 journal 寫入都在該 SID 的 session operation guard 內，寫入前核 current＝flushed＝傳入的列（2.7，I-4）。</li>
  * <li>B 門只以 {@link ChamberDoorService#applyTarget} 改，結果交 {@link OriginDoors#applyOutcome}，簿記在本類的 per-SID 狀態（第 3 節 R4：不碰 {@code OriginDoors} 的待套用門）。</li>
  * <li>B 門的攔截（T6-4；第 4 節）：{@link OriginDoors#door} 在舊列找不到所屬 session 時查 exact Entry 相符的 HOME 列，擁有期間由 {@link #owns(HomeSessionRecord)} 提供；
@@ -68,6 +87,23 @@ public final class HomePassage {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
     /** WARN 的寫入種類（{@link #warn}）與附帶動作（{@link CollapseService#sideEffect}）。 */
     private static final String COMMIT = "提交 MEASURED→COLLAPSING", ADOPT = "登記 B 來源票 owner", READY = "提交 PASSAGE_READY", LEASE_CLOSE = "釋放 A 準備票";
+    /** T6-5 的寫入種類與附帶動作：跨越的傳送沒有完成（成功時清除）、Crossed 的寫入、SEALED(TRANSFER_RECOVERY_REQUIRED) 的寫入、Crossed 確認之後的 playerdata 存檔。 */
+    private static final String TRANSFER = "回程跨越的傳送", CROSSED_WRITE = "寫入 Crossed", RECOVERY_WRITE = "寫入 SEALED(TRANSFER_RECOVERY_REQUIRED)",
+            PLAYER_DATA_SAVE = "回程跨越之後的 playerdata 存檔";
+    /** T6-5：跨越前重驗 A 是 UNKNOWN 的 WARN 去重鍵（值是那次的 {@link RootStatus}）。 */
+    private static final String ROOT_UNKNOWN_CROSSING = "跨越前原艙核對不是 READY";
+    /** {@code moveToHome} 不讀 backend（設計稿 6.1）：永遠回 empty，物化與卸載直接丟出。 */
+    private static final DynamicDimensionBackend NO_BACKEND = new DynamicDimensionBackend() {
+        @Override public MaterializeResult materialize(MinecraftServer server, UniverseWorldDescriptor descriptor) {
+            throw new UnsupportedOperationException("回程跨越不物化");
+        }
+
+        @Override public UnloadResult unload(MinecraftServer server, UniverseWorldDescriptor descriptor, ServerWorld expectedWorld) {
+            throw new UnsupportedOperationException("回程跨越不卸載");
+        }
+
+        @Override public Optional<ServerWorld> resolveActive(MinecraftServer server, UniverseWorldDescriptor descriptor) { return Optional.empty(); }
+    };
     /** PREPARE 的 B 權威不是 VALID（持久錯配或其他來源的 AUTHORITY_UNREADABLE）的 WARN 去重鍵（值是那次的 {@link EntryStatus}）。 */
     private static final String ENTRY_INVALID = "B 權威不是 VALID";
     /** A 準備票的租期（{@code HomeRootTickets}：取得之後這麼多 tick 內沒有 READY，就由它釋放並排 retry）。 */
@@ -76,23 +112,38 @@ public final class HomePassage {
     static final int PASSAGE_TICKS = 1200;
 
     private final MinecraftServer server;
-    /** 開服當下 journal 的全部 HOME SID（2.5）：DORMANT 的首次觀察算觸發、開服當下非 DORMANT 的選定 MEASURED 等返還到 DORMANT。 */
-    final Set<UUID> startupHome;
-    /** 開服當下 CloseIntent＝NONE 的 PASSAGE_READY（2.5）：整個 instance 不推進、不重套 passable（T6-5 起使用）。 */
-    final Set<UUID> startupReady;
+    /**
+     * 開服當下 journal 的全部 HOME SID（2.5）：DORMANT 的首次觀察算觸發、開服當下非 DORMANT 的選定 MEASURED 等返還到 DORMANT。只在建構時與 {@link #registerStartupForTest}
+     * 加入，不移除。
+     */
+    private final Set<UUID> startupHome = new LinkedHashSet<>();
+    /** 開服當下 CloseIntent＝NONE 的 PASSAGE_READY（2.5）：整個 instance 不推進、不重套 passable、不跨越。加入規則同 {@link #startupHome}。 */
+    private final Set<UUID> startupReady = new LinkedHashSet<>();
     private final Map<UUID, Row> rows = new HashMap<>();
     private final Map<UUID, String> stepFailures = new HashMap<>();
+    /** 跨越的原生移動（{@code UniverseTransferService} 的 NativeMove）；它自己以 entity 去重原生例外的 WARN。 */
+    private final SessionTransferService transfers = new SessionTransferService();
 
     HomePassage(MinecraftServer server, Collection<HomeSessionRecord> startupRows) {
         this.server = Objects.requireNonNull(server, "server");
-        var home = new LinkedHashSet<UUID>();
-        var ready = new LinkedHashSet<UUID>();
         for (var row : startupRows) {
-            home.add(row.sessionUuid());
-            if (row.state() == SessionState.PASSAGE_READY && row.home().closeIntent() instanceof None) ready.add(row.sessionUuid());
+            startupHome.add(row.sessionUuid());
+            if (row.state() == SessionState.PASSAGE_READY && row.home().closeIntent() instanceof None) startupReady.add(row.sessionUuid());
         }
-        startupHome = Set.copyOf(home);
-        startupReady = Set.copyOf(ready);
+    }
+
+    /**
+     * 僅測試（T6-2 品質 M-6；T6-5 起）：把 {@code sid} 當成這個 server instance 開服當下就在 journal 的 HOME 列（{@code ready} 為真時另當成開服當下的 PASSAGE_READY），讓同 JVM 的
+     * GameTest 見證「開服 READY 不重開」。開服集合不以反射改寫；production 不呼叫。回傳這個 server 有沒有回程塌縮流程。只在 server thread 呼叫。
+     */
+    static boolean registerStartupForTest(MinecraftServer server, UUID sid, boolean ready) {
+        Objects.requireNonNull(sid, "sid");
+        if (!server.isOnThread()) throw new IllegalStateException("開服集合只在 server thread 登記");
+        var passage = CollapseService.homePassage(server);
+        if (passage == null) return false;
+        passage.startupHome.add(sid);
+        if (ready) passage.startupReady.add(sid);
+        return true;
     }
 
     /**
@@ -401,8 +452,8 @@ public final class HomePassage {
         boolean latched = HomeRootFence.onRootEvent(server, row.rootAnchor(), status, server.getOverworld().getTime());
         if (state.rootEventLogged) return;
         state.rootEventLogged = true;
-        LOGGER.info(LOG_MARKER, "回程 PREPARE 觀察到原艙 {}，已通知原艙停用防線（{}；之後由回程終局 owner 以原艙停止收尾）：session={} chamber={}", status,
-                latched ? "已 checked latch" : "排隊中", row.sessionUuid(), row.chamberUuid());
+        LOGGER.info(LOG_MARKER, "回程 {} 觀察到原艙 {}，已通知原艙停用防線（{}；之後由回程終局 owner 以原艙停止收尾）：session={} chamber={}",
+                state.stage == Stage.PASSAGE ? "PASSAGE" : "PREPARE", status, latched ? "已 checked latch" : "排隊中", row.sessionUuid(), row.chamberUuid());
     }
 
     /**
@@ -452,22 +503,313 @@ public final class HomePassage {
         state.door = null;
         state.passable = false;
         LOGGER.info(LOG_MARKER, "回程通道已開啟（COLLAPSING→PASSAGE_READY，opened={} expires={}）：session={} chamber={}", opened, expires, sid, row.chamberUuid());
+        if (now - state.acquiredAt >= LEASE_TICKS - 1) renewLeaseAtBoundary(next, state, now);
         passable(next, state, now);
     }
 
     /**
-     * PASSAGE_READY 的一個 tick（2.3 PASSAGE 列；T6-3 只到 READY 之後）：開服集合內的 READY 不推進（HomeClosure 以 RESTART_CLOSED 收尾），到期交 HomeClosure。期間 passable
-     * 量子膜套上之前每 tick 重試；A 準備票遺失或還沒 FULL 時照 2.8 探測重取（READY 而且 FULL 時由 {@code HomeRootTickets} 延到 expires）。跨越、B 停止訊號與跨越的技術等待由
-     * T6-5 起加入。
+     * T6-5（T6-3 規格 M-1）：READY 在 A 準備票租期的最後一 tick（取得＋{@value #LEASE_TICKS}−1）提交時，{@code HomeRootTickets} 下一個 START tick 的 refresh 已看到租期到了，
+     * 不會把票延到 expires，而是收回並排 200 tick 的 retry（實測：T6-5 green-wip1 的租期邊界案在取得＋201 看到 refs＝0），通道期間最多 200 tick 沒有 A 票而不能跨越。
+     * 所以在提交成功的同一步換一張新票（{@code Lease.close()} 不排 retry，再 {@code acquire}；READY 且未到期時授權），下一個 refresh 就以 READY 且 FULL 把它延到 expires。
+     * 只用 public 的 {@code acquire}／{@code close}；取不到時照 2.8 的規則在之後的 tick 重取（PASSAGE 期間可以重取）。
+     */
+    private void renewLeaseAtBoundary(HomeSessionRecord row, Row state, int now) {
+        closeLease(row, state);
+        var renewed = HomeRootTickets.acquire(server, row.sessionUuid(), row.rootAnchor(), HomeRootTickets.Purpose.HOME_PREPARE_PASSAGE);
+        if (renewed.isPresent()) acquired(row, state, renewed.get(), now, "READY 在原票租期最後一 tick 提交，換新票讓它延到 expires");
+        else LOGGER.info(LOG_MARKER, "回程 READY 在 A 準備票租期最後一 tick 提交，換票時取不到新票，之後的 tick 重取：session={} chamber={}", row.sessionUuid(), row.chamberUuid());
+    }
+
+    /**
+     * PASSAGE_READY 的一個 tick（2.3 PASSAGE 列、6.2；spec §8 :209–220、§9.2 :268）。
+     * <ol>
+     * <li>開服集合內的 READY 不推進（HomeClosure 以 RESTART_CLOSED 收尾）；世界時間已到 expires 不推進、不跨越（交 HomeClosure 的 EXPIRED）。</li>
+     * <li>記下每位參與者這個 tick 在 B 的 local z（{@link #observe}；跨越只認上一個 tick 的觀察）。</li>
+     * <li>SEALED(TRANSFER_RECOVERY_REQUIRED) 的寫入被拒待重試（{@link Row#pendingRecovery}）：通道在記憶體內關閉，只依退避重試這筆寫入。</li>
+     * <li>passable 量子膜套上之前每 tick 重試；A 準備票遺失或還沒 FULL 時照 2.8 探測重取（READY 而且 FULL 時由 {@code HomeRootTickets} 延到 expires）。</li>
+     * <li>B 的物理訊號 LOW／INVALID：呼叫 {@link HomeClosure#onEntryStopped}（T4 :261；它在 guard 內重算訊號，相同才 mint ENTRY_STOPPED）。B 未載入：本 tick 不跨越。</li>
+     * <li>B 權威（2.4）不是 VALID 時本 tick 不跨越、不加時、不封存（技術等待照 C-1；持久錯配的封存屬 T6-6，這裡只記 WARN）。</li>
+     * <li>跨越（{@link #cross}）。</li>
+     * </ol>
      */
     private void passage(HomeSessionRecord row, Row state, int now) {
         if (startupReady.contains(row.sessionUuid()) || server.getOverworld().getTime() >= row.home().passageExpiresAtGameTime()) return;
         if (state.stage != Stage.PASSAGE) {
             state.stage = Stage.PASSAGE;
             state.passable = false;
+            state.passageZ.clear();
+        }
+        var previous = observe(row, state, now);
+        if (state.pendingRecovery != null) {
+            retryRecovery(row, state, now);
+            return;
         }
         if (!state.passable) passable(row, state, now);
         leaseFull(row, state, now);
+        var signal = entrySignal(row);
+        if (signal == SourceSignal.LOW || signal == SourceSignal.INVALID) {
+            state.wait.end();
+            entryStopped(row, state, signal);
+            return;
+        }
+        if (signal != SourceSignal.OK) {
+            state.wait.end();
+            return;
+        }
+        var check = entryCheck(row);
+        technicalWait(row, state, now, check, "PASSAGE");
+        if (check.status() != EntryStatus.VALID) {
+            if (check.status() != EntryStatus.UNKNOWN && !check.technicalWait()) entryInvalid(row, state, check.status());
+            return;
+        }
+        state.warnings.remove(ENTRY_INVALID);
+        cross(row, state, previous, now);
+    }
+
+    // ---- T6-5：跨越（設計稿 6.2；spec §8 :209–220） ----
+
+    /**
+     * 記下每位參與者這個 tick（{@code now}）的腳在 B 艙的 local z（B 的 frame；不在 exact B、或不是在線的 exact 玩家時移除），回傳上一個 tick（now−1）記下的值
+     * （{@link PassageService#previousTick}：更舊的觀察不算，比照 M5 F5-1 fix round 1）。只讀世界、只寫記憶體。
+     */
+    private Map<UUID, Double> observe(HomeSessionRecord row, Row state, int now) {
+        var previous = PassageService.previousTick(state.passageZ, now);
+        var world = HomeClosure.exactEntry(server, row.entryEndpoint());
+        var frame = frame(row);
+        for (var person : row.participants()) {
+            var id = person.playerUuid();
+            var player = online(id);
+            if (player != null && inWorld(player, world)) state.passageZ.put(id, new PassageService.ObservedZ(ChamberSpaceCoordinates.localPosition(frame, player.getPos()).z, now));
+            else state.passageZ.remove(id);
+        }
+        return previous;
+    }
+
+    /**
+     * 逐一檢查參與者（凍結 cohort 的順序），M5 §10.3 的七個條件全部成立才跨越（{@link PassageService#crosses}；騎乘者、旁觀者、已跨者、不在 exact B 的人與非參與者都不傳）。
+     * 對要跨的人在同一個 server-thread 步驟依序：重驗 A（{@link #rootAllowsCrossing}；不成立就本 tick 停止跨越）→ 冪等設定 A 的 latch（v1.6 A 事件 3）→ {@code moveToHome}。
+     * MOVED 之後以新的 checked 列為之後的人的寫入前提；Crossed 沒有確認或進入 TRR 時本 tick 不再檢查其他參與者（spec §8 :219）。
+     */
+    private void cross(HomeSessionRecord row, Row state, Map<UUID, Double> previous, int now) {
+        var world = HomeClosure.exactEntry(server, row.entryEndpoint());
+        if (world == null) return;
+        var frame = frame(row);
+        var journal = SessionRecoveryState.get(server);
+        var current = row;
+        for (var person : row.participants()) {
+            var id = person.playerUuid();
+            var player = online(id);
+            boolean exact = player != null && player.isAlive();
+            boolean inEntry = exact && inWorld(player, world);
+            var candidate = PassageService.Candidate.builder()
+                    .participant(true)
+                    .alreadyCrossed(current.home().crossed().contains(id))
+                    .exactOnlineAlive(exact)
+                    .spectator(exact && player.isSpectator())
+                    .inSourceWorld(inEntry)
+                    .riding(exact && player.hasVehicle())
+                    .occupiedElsewhere(!journal.participantsAvailable(List.of(id)))
+                    .local(inEntry ? ChamberSpaceCoordinates.localPosition(frame, player.getPos()) : null)
+                    .previousLocalZ(previous.get(id))
+                    .build();
+            if (!PassageService.crosses(candidate)) continue;
+            if (!rootAllowsCrossing(current, state, now)) return;
+            OriginDoors.latchRearm(server.getOverworld(), rootFrame(current), current.chamberUuid());
+            var result = transfer(current, player);
+            switch (result.outcome()) {
+                case MOVED -> {
+                    var next = commitCrossed(current, state, player);
+                    if (next == null) return;
+                    current = next;
+                }
+                case FAILED_RECOVERY_REQUIRED -> {
+                    recoveryRequired(current, state, id, recoveryCause(id, result), now);
+                    return;
+                }
+                case FAILED_ROLLED_BACK, REJECTED_BEFORE_MOVE -> transferFailed(current, state, player, result);
+            }
+        }
+    }
+
+    /**
+     * 每一位真正跨越之前重驗 A（spec §8 :209、§9.2 :259；設計稿 6.2 第 3.1 步）：{@code checkRoot(false)}＝READY（不查 A 電位、不用快取），而且 A 準備票活著、不是這個 tick 取的、
+     * FULL（2.8）。UNKNOWN：本 tick 停止跨越，不加時、不釋票（去重 WARN）。原艙失效：通知 {@link HomeRootFence#onRootEvent}，停止跨越（之後列帶 StopReason，交 HomeClosure）。
+     */
+    private boolean rootAllowsCrossing(HomeSessionRecord row, Row state, int now) {
+        var root = HomeEndpointAuthority.checkRoot(server, row.rootAnchor(), false);
+        switch (root) {
+            case READY -> state.warnings.remove(ROOT_UNKNOWN_CROSSING);
+            case UNKNOWN, LOW -> {
+                if (!root.name().equals(state.warnings.put(ROOT_UNKNOWN_CROSSING, root.name())))
+                    LOGGER.warn(LOG_MARKER, "回程跨越前原艙核對是 {}：本 tick 停止跨越（不加時、不釋放 A 準備票），之後每次跨越前重驗：session={} chamber={}", root,
+                            row.sessionUuid(), row.chamberUuid());
+                return false;
+            }
+            case DISABLED, INVALID_STRUCTURE, DESTROYED, IDENTITY_MISMATCH -> {
+                rootEvent(row, state, root);
+                return false;
+            }
+        }
+        return state.lease != null && state.acquiredAt != now && state.lease.full();
+    }
+
+    /** 以 passage 的政策（{@link PassageTransferPolicy#INSTANCE}）把玩家傳到 canonical A 的同 XYZ、yaw、pitch 與速度（{@link UniverseTransferService#moveToHome}；不經 catalog）。 */
+    private HomeTransferResult transfer(HomeSessionRecord row, ServerPlayerEntity player) {
+        var root = row.rootAnchor();
+        var entry = row.entryEndpoint();
+        var identity = new CanonicalHomeTarget.Identity(row.chamberUuid(), root.controllerPos(), root.facing(), RegistryKey.of(RegistryKeys.WORLD, entry.worldKey()),
+                entry.universeId());
+        return new UniverseTransferService(NO_BACKEND, transfers).moveToHome(player, new CanonicalHomeTarget(server, server.getOverworld(), identity),
+                PassageTransferPolicy.INSTANCE);
+    }
+
+    /**
+     * MOVED（spec §8 :219；T6-7 的 cut 點 {@code move-before-crossed}）：在這個 SID 的 session operation guard 內 checked（roll-forward）把他加入 Crossed（恰加一位、保序；
+     * opened／expires 不變）。確認（COMMITTED）之後才存 playerdata；ROLL_FORWARD_PENDING 只收斂（之後的推進由 journal 的 roll-forward 守門擋下），被拒時記 WARN。
+     * 回傳新的 checked 列；沒有確認時回 null（本 tick 不傳送其他人）。
+     */
+    HomeSessionRecord commitCrossed(HomeSessionRecord current, Row state, ServerPlayerEntity player) {
+        var sid = current.sessionUuid();
+        var id = player.getUuid();
+        var h = current.home();
+        state.warnings.remove(TRANSFER);
+        LOGGER.info(LOG_MARKER, "回程參與者已穿過 B 的量子通道，傳送到原艙 A 的同 XYZ、yaw、pitch 與速度：session={} chamber={} 玩家={} 位置={} yaw={} pitch={}", sid,
+                current.chamberUuid(), id, player.getPos(), player.getYaw(), player.getPitch());
+        var crossed = new ArrayList<>(h.crossed());
+        crossed.add(id);
+        var next = withHome(current, SessionState.PASSAGE_READY, new Home(h.selection(), h.committedAtGameTime(), h.passageOpenedAtGameTime(), h.passageExpiresAtGameTime(),
+                crossed, h.recoveryRequired(), h.stopReason(), h.stoppedAtGameTime(), h.closeIntent(), h.sealedReason()));
+        var journal = SessionRecoveryState.get(server);
+        var result = CorridorPageManager.forServer(server).exclusiveOperation(sid, () -> settled(journal, current) ? journal.commitHomeRollForward(server, current, next) : null);
+        if (result == null) {
+            warn(sid, state, CROSSED_WRITE, new IllegalStateException("session operation guard 被占或列已改變，Crossed 沒有寫入"), null,
+                    "玩家已在 A，但 Crossed 沒有記下；通道之後依原期限結束：玩家=" + id);
+            return null;
+        }
+        switch (result.status()) {
+            case COMMITTED -> {
+                state.warnings.remove(CROSSED_WRITE);
+                saveCrossedPlayerData(sid, state, player);
+                return next;
+            }
+            case ROLL_FORWARD_PENDING -> {
+                warn(sid, state, CROSSED_WRITE, result.failure().orElseThrow(), result.status().name(),
+                        "Crossed 已依 current 生效；寫出由 recovery 帶退避重試，確認之前只收斂（不傳送其他參與者、不終局）：玩家=" + id);
+                return null;
+            }
+            default -> {
+                warn(sid, state, CROSSED_WRITE, result.failure().orElseThrow(), result.status().name(), "玩家已在 A，但 Crossed 沒有記下；通道之後依原期限結束：玩家=" + id);
+                return null;
+            }
+        }
+    }
+
+    /**
+     * Crossed 確認（COMMITTED）之後立即存下這位玩家的 playerdata（比照 M5 {@code PassageService.saveCrossedPlayerData}，spec §8 :219、§10 :303；T6-7 的 cut 點
+     * {@code crossed-before-player-save}／{@code move-and-save}）。先寫 journal、再寫 playerdata；失敗只記 WARN（依原因去重），不重試、不往外丟。
+     */
+    void saveCrossedPlayerData(UUID sid, Row state, ServerPlayerEntity player) {
+        CollapseService.sideEffect(state.warnings, () -> state.warnings, sid, PLAYER_DATA_SAVE,
+                "不重試；他已在 A、Crossed 已確認，crash 時以最後一次存下的 playerdata 為準（spec §10 :303）：玩家=" + player.getUuid(),
+                () -> ((PlayerManagerSaveInvoker) server.getPlayerManager()).quantumchamber$savePlayerData(player));
+    }
+
+    /** FAILED_ROLLED_BACK、REJECTED_BEFORE_MOVE（spec §8 :220）：玩家仍在 B，通道仍開著、可以在原期限內再試；依原因去重記 WARN（成功傳送時清除）。玩家訊息屬 T7。 */
+    private void transferFailed(HomeSessionRecord row, Row state, ServerPlayerEntity player, HomeTransferResult result) {
+        var failure = new IllegalStateException("回程跨越的傳送沒有完成，玩家仍在 B：" + result.outcome() + " decision=" + result.decision() + " move=" + result.move().outcome()
+                + " rollback=" + result.rollback().outcome());
+        warn(row.sessionUuid(), state, TRANSFER, failure, null, "通道仍開著，可以在原期限內再試：玩家=" + player.getUuid() + " 位置=" + player.getPos() + " detail=" + result.detail());
+    }
+
+    /** FAILED_RECOVERY_REQUIRED 的 root cause：移動與回滾的實際證據（source、move、rollback、detail）。 */
+    private static IllegalStateException recoveryCause(UUID player, HomeTransferResult result) {
+        return new IllegalStateException("回程跨越的傳送無法回滾（FAILED_RECOVERY_REQUIRED）：玩家=" + player + " 的實際位置未確認，不再自動移動他、也不拉回；decision="
+                + result.decision() + " source=" + result.source() + " move=" + result.move() + " rollback=" + result.rollback() + " detail=" + result.detail());
+    }
+
+    /**
+     * FAILED_RECOVERY_REQUIRED（spec §8 :220、§9.2 :265；plan :353）：guard 內 checked（roll-forward）PASSAGE_READY→SEALED(TRANSFER_RECOVERY_REQUIRED)，RecoveryRequired＝[他]
+     * （保留 Crossed 與 timing）。進入時每 instance 一則管理員 ERROR（帶移動與回滾的證據與 {@link CollapseService#PERMANENT_RELEASE_HINT}）。
+     * <ul>
+     * <li>COMMITTED：當場進入 SEALED（{@link #sealed}：釋放 A 準備票、B 門改為關門），不留到下一個 tick。</li>
+     * <li>ROLL_FORWARD_PENDING：current 已是 SEALED，之後的推進由 roll-forward 守門擋下、只收斂；確認之後由 {@link #sealed} 接手。</li>
+     * <li>被拒（journal 沒有改變；防禦性，比照 M5 {@code PendingRecovery}）：通道在記憶體內關閉（{@link Row#pendingRecovery}：不跨越、不擁有 B 門、B 門交還一般開門），
+     *     依 per-SID 退避只重試這筆寫入（{@link #retryRecovery}）。</li>
+     * </ul>
+     * 不重送、不拉回這位玩家。
+     */
+    private void recoveryRequired(HomeSessionRecord current, Row state, UUID player, IllegalStateException cause, int now) {
+        var sid = current.sessionUuid();
+        var h = current.home();
+        if (!state.recoveryReported) {
+            state.recoveryReported = true;
+            LOGGER.error(LOG_MARKER, "回程跨越的傳送無法回滾：回程進入 SEALED(TRANSFER_RECOVERY_REQUIRED)，永久原因，需要管理員處理（不自動重送、不拉回這位玩家；" + CollapseService.PERMANENT_RELEASE_HINT
+                    + "）：session={} chamber={} 玩家={}：{}", sid, current.chamberUuid(), player, FailureText.describe(cause), cause);
+        }
+        var next = withHome(current, SessionState.SEALED, new Home(h.selection(), h.committedAtGameTime(), h.passageOpenedAtGameTime(), h.passageExpiresAtGameTime(), h.crossed(),
+                List.of(player), h.stopReason(), h.stoppedAtGameTime(), h.closeIntent(), Optional.of(Seal.TRANSFER_RECOVERY_REQUIRED)));
+        var journal = SessionRecoveryState.get(server);
+        var result = CorridorPageManager.forServer(server).exclusiveOperation(sid, () -> settled(journal, current) ? journal.commitHomeRollForward(server, current, next) : null);
+        if (result != null && result.status() != SessionRecoveryState.CommitResult.Status.REJECTED) {
+            state.pendingRecovery = null;
+            if (result.status() == SessionRecoveryState.CommitResult.Status.COMMITTED) {
+                state.warnings.remove(RECOVERY_WRITE);
+                sealed(next, state, now);
+            } else {
+                warn(sid, state, RECOVERY_WRITE, result.failure().orElseThrow(), result.status().name(), "SEALED 已依 current 生效；寫出由 recovery 帶退避重試，確認之前只收斂");
+            }
+            return;
+        }
+        boolean first = state.pendingRecovery == null;
+        state.pendingRecovery = new PassageService.PendingRecovery(player, cause);
+        state.backoff.failed(now);
+        warn(sid, state, RECOVERY_WRITE, result == null ? new IllegalStateException("session operation guard 被占或列已改變") : result.failure().orElseThrow(),
+                result == null ? null : result.status().name(), "通道在記憶體內關閉（不跨越、B 門改為一般開門、不擁有），依 per-SID 退避只重試這筆寫入；" + state.backoff.delayTicks()
+                        + " tick 後重試");
+        if (first) {
+            state.passable = false;
+            state.door = null;
+            state.releasing = true;
+        }
+        releaseDoor(current, state, now);
+    }
+
+    /** 被拒而待重試的 SEALED(TRANSFER_RECOVERY_REQUIRED) 寫入（{@link Row#pendingRecovery}）：退避期內只確保 B 門交還一般開門；期滿以同一位玩家、同一份證據重試。 */
+    private void retryRecovery(HomeSessionRecord row, Row state, int now) {
+        if (!state.backoff.ready(now)) {
+            releaseDoor(row, state, now);
+            return;
+        }
+        var pending = state.pendingRecovery;
+        recoveryRequired(row, state, pending.player(), pending.cause(), now);
+    }
+
+    /**
+     * READY 期間 B 的物理訊號 LOW（斷電）或 INVALID（結構失效）：呼叫 {@link HomeClosure#onEntryStopped}（T4 :261；plan :355）。它在 guard 內重算 B 當下的訊號，與傳入的相同才
+     * mint ENTRY_STOPPED、交接收尾；之後列帶 CloseIntent，HomePassage 交回程終局 owner。
+     */
+    private void entryStopped(HomeSessionRecord row, Row state, SourceSignal signal) {
+        var stop = signal == SourceSignal.LOW ? HomeClosure.EntrySignal.LOW : HomeClosure.EntrySignal.INVALID;
+        HomeClosure.onEntryStopped(server, row, HomeClosure.exactEntry(server, row.entryEndpoint()), stop, server.getOverworld().getTime());
+        if (state.entryStopLogged) return;
+        state.entryStopLogged = true;
+        LOGGER.info(LOG_MARKER, "回程通道期間 B 的訊號是 {}：已交回程終局 owner 的 B 停止訊號入口（ENTRY_STOPPED）：session={} chamber={}", stop, row.sessionUuid(), row.chamberUuid());
+    }
+
+    /** A 的艙體 frame（RootAnchor 的 Controller 位置與朝向）。 */
+    private static ChamberFrame rootFrame(HomeSessionRecord row) {
+        return new ChamberFrame(row.rootAnchor().controllerPos(), row.rootAnchor().facing());
+    }
+
+    /** {@code id} 在線的玩家 instance（不在線或已移除時為 null）。 */
+    private ServerPlayerEntity online(UUID id) {
+        var player = server.getPlayerManager().getPlayer(id);
+        return player != null && !player.isRemoved() ? player : null;
+    }
+
+    /** {@code player} 位在 exact 的 {@code world} instance（他所在的世界就是它，而且它依 UUID 找到的 entity 就是他；{@code world} 為 null 時為假）。 */
+    private static boolean inWorld(ServerPlayerEntity player, ServerWorld world) {
+        return world != null && player.getServerWorld() == world && world.getEntity(player.getUuid()) == player;
     }
 
     /** passable 量子膜（READY 提交成功之後；spec §8 :211）：套上時記 INFO，還沒套上時下一個 tick 再試。 */
@@ -578,7 +920,8 @@ public final class HomePassage {
      * 與 journal，不寫入、不持 guard；這個 SID 沒有 per-SID 狀態（HomePassage 沒有推進過它）時是 false。
      * <ul>
      * <li>列本身：已選定、CloseIntent＝NONE、沒有 StopReason、沒有隔離；COLLAPSING 已清理，或 PASSAGE_READY、不在開服集合、世界時間 &lt; expires。</li>
-     * <li>記憶體：COLLAPSING 時是 PREPARE（含 A 預載、HOME_CHECK_WAIT、B 的 PREPARE 膜），PASSAGE_READY 時是 PASSAGE；都不在暫停（隔離、READY 被拒之後的退避）。
+     * <li>記憶體：COLLAPSING 時是 PREPARE（含 A 預載、HOME_CHECK_WAIT、B 的 PREPARE 膜），PASSAGE_READY 時是 PASSAGE；都不在暫停（隔離、READY 被拒之後的退避、
+     *     SEALED(TRANSFER_RECOVERY_REQUIRED) 的寫入被拒待重試）。
      *     WAITING（B 斷電等待）、RETURNING、DORMANT、SEALED 都在期間外。</li>
      * </ul>
      */
@@ -592,7 +935,8 @@ public final class HomePassage {
         int now = server.getTicks();
         return switch (row.state()) {
             case COLLAPSING -> cleaned(row) && state.stage == Stage.PREPARE && owns(state, now);
-            case PASSAGE_READY -> state.stage == Stage.PASSAGE && owns(state, now) && !startupReady.contains(sid)
+            // T6-5（T6-4 規格 M-2 跨越的一半）：SEALED(TRANSFER_RECOVERY_REQUIRED) 的寫入被拒待重試時暫停，不擁有門（spec :455）。
+            case PASSAGE_READY -> state.stage == Stage.PASSAGE && owns(state, now) && state.pendingRecovery == null && !startupReady.contains(sid)
                     && server.getOverworld().getTime() < h.passageExpiresAtGameTime();
             default -> false;
         };
@@ -693,6 +1037,8 @@ public final class HomePassage {
         state.checkWaiting = false;
         state.readyPaused = false;
         state.sealing = false;
+        state.pendingRecovery = null;
+        state.passageZ.clear();
         state.wait.end();
     }
 
@@ -879,6 +1225,14 @@ public final class HomePassage {
         boolean sealedLogged, openLogged, rootEventLogged;
         /** 長時間技術等待的 WARN（2.4 R2-M7）。 */
         final TechnicalWait wait = new TechnicalWait();
+        /** T6-5：每位參與者最近一次在 B 的 local z 與觀察的 server tick（跨越只認上一個 tick，{@link PassageService#previousTick}）。 */
+        final Map<UUID, PassageService.ObservedZ> passageZ = new HashMap<>();
+        /** T6-5：被拒而待重試的 SEALED(TRANSFER_RECOVERY_REQUIRED) 寫入（通道在記憶體內關閉、不擁有 B 門）。 */
+        PassageService.PendingRecovery pendingRecovery;
+        /** T6-5：TRANSFER_RECOVERY_REQUIRED 的管理員 ERROR 已在本 instance 記過（每 instance 一則）。 */
+        boolean recoveryReported;
+        /** T6-5：B 停止訊號交回程終局 owner 的 INFO 已記過。 */
+        boolean entryStopLogged;
 
         EntryWatch entry(boolean armedAtStartup) {
             if (entry == null) entry = new EntryWatch(armedAtStartup);

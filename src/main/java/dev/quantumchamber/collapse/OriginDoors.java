@@ -685,9 +685,9 @@ final class OriginDoors {
 
     /**
      * M7 spec v1.6 A：設定原艙 Controller 的 latch（{@link ChamberControllerBlockEntity#requireRearmPlayerClose}；已設定時不重寫）。只查詢、不載入 chunk；Controller 不在、
-     * 已移除，或不是這座艙（UUID 不符、不是 ORIGIN）時不設定。
+     * 已移除，或不是這座艙（UUID 不符、不是 ORIGIN）時不設定。T6-5 起 {@link HomePassage} 在每次對 A 發起 HOME 跨越之前也呼叫（v1.6 A 事件 3），所以是 package-private。
      */
-    private static void latchRearm(ServerWorld world, ChamberFrame frame, UUID chamber) {
+    static void latchRearm(ServerWorld world, ChamberFrame frame, UUID chamber) {
         if (world == null) return;
         var pos = frame.controllerPos();
         var chunk = world.getChunkManager().getWorldChunk(pos.getX() >> 4, pos.getZ() >> 4);
