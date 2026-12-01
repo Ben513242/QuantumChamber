@@ -133,6 +133,10 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                         };
                         kept.run();
                         c.assertTrue(comparator(t.b, t.frame) == 11, "選定之後 B 斷電：B 11：" + comparator(t.b, t.frame));
+                        // T7-3（carryover 第 1 節，CI 46595652974 ENTRY_NOT_EVALUATED，B Controller chunk ticking=false；controller 決定）：參與者剛進 B 的下一個 tick 就提交
+                        // COLLAPSING，窗口緊接著開始時 B 的 Controller chunk 可能還沒有 block ticking（鄰居 chunk 仍在非同步產生），排程刷新不會執行。比照 formal 案的
+                        // b_ticking：窗口開始前先等它 block ticking（等待期間每 tick 照樣核 kept），窗口本身（至少 21 tick、至少再評估 1 次、上限 100）不變。
+                        M7HomeClosureGameTests.until(c, label + "/b_ticking", 200, () -> { kept.run(); return M7HomePassageSupport.entryTicking(t.b, t.frame); }, t.step(() ->
                         M7HomePassageSupport.entryWindow(c, t.b, t.frame, 21, 1, 100, "選定之後 B 斷電", t::nextTick, kept, () -> {
                             c.assertTrue(comparator(t.b, t.frame) == 11, "選定之後 B 斷電的刷新窗口：B 11");
                             M7HomePassageSupport.power(t.b, t.frame, true);
@@ -143,7 +147,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                                         t.step(() -> t.closeOut(label, t::finish)),
                                         t.step(() -> { throw new GameTestException("ENTRY_COMPARATOR：續行到 READY 時 B 15：" + comparator(t.b, t.frame)); })));
                             });
-                        });
+                        })), t.step(() -> { throw new GameTestException("ENV_B_NOT_TICKING：參與者進 B、B 斷電之後 200 tick 內 B 的 Controller chunk 沒有開始 block ticking"); }));
                     }), t.step(() -> { throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：走進 B 之後沒有提交 COLLAPSING：row=" + t.row()); })));
         });
     }
