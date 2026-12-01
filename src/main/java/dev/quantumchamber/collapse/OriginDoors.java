@@ -696,6 +696,19 @@ final class OriginDoors {
             controller.requireRearmPlayerClose();
     }
 
+    /**
+     * M7 spec v1.6 A 上鎖事件 4（T7-1，T7 設計稿第 6 節）：回程收尾（{@link HomeClosure} 的 converge）在改 B 門之前設定 B Controller 的 latch。只查詢、不載入 chunk；
+     * Controller 不在、已移除、不在這個 world、不是 PROJECTION，或 chamber UUID 既不是 null 也不是本艙時不設定。已設定時不重寫（冪等）。
+     */
+    static void latchEntryRearm(ServerWorld world, ChamberFrame frame, UUID chamber) {
+        if (world == null) return;
+        var pos = frame.controllerPos();
+        var chunk = world.getChunkManager().getWorldChunk(pos.getX() >> 4, pos.getZ() >> 4);
+        if (chunk != null && chunk.getBlockEntity(pos) instanceof ChamberControllerBlockEntity controller && !controller.isRemoved() && controller.getWorld() == world
+                && controller.instanceKind() == ChamberInstanceKind.PROJECTION && (controller.chamberUuid() == null || chamber.equals(controller.chamberUuid())))
+            controller.requireRearmPlayerClose();
+    }
+
     // ---- 待套用的門（F3d 起；F4a 加上 SEALED 的關門，F4b-3 加上 PREPARE 期間的目標與重新套用） ----
 
     /**

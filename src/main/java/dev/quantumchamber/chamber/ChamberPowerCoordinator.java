@@ -18,6 +18,8 @@ public final class ChamberPowerCoordinator {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
     private static final ThreadLocal<Deferred> DEFERRED = new ThreadLocal<>();
     private static final ThreadLocal<Set<RefreshTarget>> REFRESHING = ThreadLocal.withInitial(LinkedHashSet::new);
+    /** T7-1：B 分支協調失敗的 WARN 去重（這座 B → 最近一次的原因）；成功一次就移除。只在 server thread 使用。 */
+    private static final java.util.Map<RefreshTarget, String> ENTRY_FAILURES = new java.util.HashMap<>();
     private final ChamberActivationService activation = new ChamberActivationService();
 
     public void refresh(ServerWorld world, BlockPos controllerPos) {
@@ -54,9 +56,10 @@ public final class ChamberPowerCoordinator {
         controller.markDirty();
         var role = DimensionRole.fromVanillaKey(world.getRegistryKey());
         if (role.isEmpty() && ChamberCollapsePort.projections().projectionControllerAt(world.getServer(), world.getRegistryKey(), controllerPos)) {
-            // M5 spec §9.3：動態世界的 Controller 依投影保護索引判定（經 ChamberCollapsePort，F4b-3 Step 0），不看 block entity 的 instanceKind。在索引裡 → inert 的 PROJECTION：
-            // 比較器 0（INVALID）、不 registerOrigin、不啟動、不記 log。instanceKind 寫回 PROJECTION 只是把判定結果記在 block entity 上
-            // （與 M1 走廊投影的 Controller 一致；ORIGIN 專屬的發光、維護手勢與 session 守門因此一併不適用），不是判定依據。
+            // M5 spec §9.3：動態世界的 Controller 依投影保護索引判定（經 ChamberCollapsePort，F4b-3 Step 0），不看 block entity 的 instanceKind。instanceKind 寫回 PROJECTION
+            // 只是把判定結果記在 block entity 上（與 M1 走廊投影的 Controller 一致；ORIGIN 專屬的發光、維護手勢與 session 守門因此一併不適用），不是判定依據。
+            // M7 T7-1：在索引裡（含 PENDING）→ B 分支（refreshEntry）：只有已核實的入口 B 會啟動回程，未核實的仍是比較器 0；不 registerOrigin、不寫 registry、
+            // 不寫 B 的 chamber UUID、不做 ORIGIN 尾段的量子膜正規化、正常路徑不記 log。
             if (controller.instanceKind() != ChamberInstanceKind.PROJECTION) {
                 controller.setInstanceKind(ChamberInstanceKind.PROJECTION);
                 controller.markDirty();
@@ -271,24 +274,96 @@ public final class ChamberPowerCoordinator {
         }
     }
 
-    /** M7 T7-1 RED stub：B 分支尚未接線，一律 INVALID（現行 inert 行為）。 */
+    /**
+     * M7 T7-1（T7 設計稿第 2 節）：已確認投影 B 的 Controller 的協調（{@link #refreshNow} 在投影索引認得這個位置時呼叫）。組 {@link EntryActions} 交給純函式
+     * {@link #reconcileEntry}；不呼叫 {@link #reconcile}、不讀寫 registry、不 registerOrigin、不寫 B 的 chamber UUID、不做 ORIGIN 尾段的量子膜正規化。
+     * 協調丟出例外時回 ARMED（比較器 11），以這座 B 的位置加原因去重記一則 WARN；正常路徑不記 log（M5 的 recognition 與 W4／W6 斷言沒有提到投影 Controller 的 log）。
+     * <p>重試記號（使用者 2026-12-01 選「要玩家重新開關門才重試（建議）」；controller 決定持久化）沿用 B 的 Controller block entity 閒置的 {@code candidateRetryRequiresLow}
+     * （NBT {@code CandidateRetryRequiresLow}）：START_CHECK 受理時由 session manager 設，checked ARMING 時由 {@link #releaseEntryRetry} 清；B 斷電時這裡清（{@link #reconcileEntry}
+     * 開頭）、玩家親手關門時由門 adapter 清（只限 PROJECTION）。A 的候選旗標語意不變。
+     */
     private static ChamberState refreshEntry(ServerWorld world, ChamberControllerBlockEntity controller, boolean powered) {
-        return ChamberState.INVALID;
+        var key = new RefreshTarget(world, controller.getPos().toImmutable());
+        try {
+            var gateway = ChamberSessions.gateway();
+            var next = reconcileEntry(powered, new EntryActions() {
+                @Override public ChamberSessionGateway.Presence presence() { return ChamberSessions.localPresence(world, controller.getPos()); }
+                @Override public boolean verified() { return gateway.entryVerified(world, controller); }
+                @Override public boolean retryRequiresReclose() { return controller.candidateRetryRequiresLow(); }
+                @Override public void clearRetry() { controller.clearCandidateRetryRequiresLow(); }
+                @Override public boolean latched() { return controller.rearmRequiresPlayerClose(); }
+                @Override public boolean activationBlocked() { return controller.activationBlocked(); }
+                @Override public ArmAttemptResult readiness() { return new ChamberActivationService().evaluateEntryReadiness(world, controller); }
+                @Override public ChamberSessionGateway.StartResult start(List<UUID> participants) { return entryStart(world, controller, participants); }
+                @Override public boolean returnToEntry() { return entryReturn(world, controller); }
+            });
+            ENTRY_FAILURES.remove(key);
+            return next;
+        } catch (RuntimeException failure) {
+            var reason = failure.getClass().getName() + ":" + failure.getMessage();
+            if (!reason.equals(ENTRY_FAILURES.put(key, reason)))
+                LOGGER.warn("投影 B 的 Controller 協調失敗，比較器暫時顯示 11、不啟動也不取消：world={} pos={}", world.getRegistryKey().getValue(), controller.getPos(), failure);
+            return ChamberState.ARMED;
+        }
     }
 
-    /** M7 T7-1 RED stub：一律 INVALID。 */
+    /**
+     * M7 T7-1（T7 設計稿 2.3，spec §6 :190、§11 :323、plan :381）：B 的 local 比較器對照表（純函式）。開頭先依實際 LOW 清重試記號（比照 A 的 {@link #reconcile}）。
+     * <ul>
+     * <li>UNKNOWN：已核實 11、未核實 0（M-1），不啟動。</li>
+     * <li>ARMING（自己的列 ARMING 或自己的 STAGING）：有電 7；沒電時 {@link EntryActions#returnToEntry}（取消），回 true 時 0、否則 11。</li>
+     * <li>ACTIVE（SUPERPOSITION、MEASURED）：有電 11；沒電時同上（選定的列 {@code returnToEntry} 不寫、回 false）。</li>
+     * <li>RETURNING、COLLAPSE：11，不取消（收尾與 B 端續行屬 session manager 與 HomePassage）。PASSAGE：有電 15、沒電 11，不取消。</li>
+     * <li>BUSY（同艙其他端）：已核實 11、未核實 0，不啟動。</li>
+     * <li>NONE：未核實或沒電 0；之後依序：重試記號 3 → latch 3 → 資格預覽不通過回預覽的狀態 → {@code activationBlocked} 3 → start（STAGING、REJECTED 7；ARMED_ONLY、
+     *     STARTED 11）。</li>
+     * </ul>
+     */
     static ChamberState reconcileEntry(boolean powered, EntryActions actions) {
-        return ChamberState.INVALID;
+        if (!powered) actions.clearRetry();
+        var presence = Objects.requireNonNull(actions.presence(), "presence");
+        return switch (presence) {
+            case UNKNOWN, BUSY -> actions.verified() ? ChamberState.ARMED : ChamberState.INVALID;
+            case ARMING -> powered ? ChamberState.READY : lowCancel(actions);
+            case ACTIVE -> powered ? ChamberState.ARMED : lowCancel(actions);
+            case RETURNING, COLLAPSE -> ChamberState.ARMED;
+            case PASSAGE -> powered ? ChamberState.PASSAGE : ChamberState.ARMED;
+            case NONE -> startEntry(powered, actions);
+        };
     }
 
-    /** M7 T7-1 RED stub：B 分支的啟動呼叫點（testmod 鉤子的目標）；尚無呼叫端。 */
+    /** B 斷電取消未選定的 STAGING／列：{@code returnToEntry} 回 true（已沒有旅程）時 0，否則 11。 */
+    private static ChamberState lowCancel(EntryActions actions) {
+        return actions.returnToEntry() ? ChamberState.INVALID : ChamberState.ARMED;
+    }
+
+    /** presence 為 NONE 的 B：電位 → 記號 → latch → 資格預覽 → {@code activationBlocked} → start（對應 {@link #reconcile} 的次序與 spec v1.6 A :432）。 */
+    private static ChamberState startEntry(boolean powered, EntryActions actions) {
+        if (!actions.verified() || !powered) return ChamberState.INVALID;
+        if (actions.retryRequiresReclose()) return ChamberState.IDLE;
+        if (actions.latched()) return ChamberState.IDLE;
+        var preview = Objects.requireNonNull(actions.readiness(), "readiness");
+        if (!preview.accepted()) return preview.readiness();
+        if (actions.activationBlocked()) return ChamberState.IDLE;
+        return switch (Objects.requireNonNull(actions.start(preview.participantUuids()), "start result")) {
+            case STAGING, REJECTED -> ChamberState.READY;
+            case ARMED_ONLY, STARTED -> ChamberState.ARMED;
+        };
+    }
+
+    /** B 分支的啟動呼叫點（session gateway 的 {@code start}；對 PROJECTION 改派 HOME 入場）。testmod 的 opt-in 鉤子攔這裡。 */
     private static ChamberSessionGateway.StartResult entryStart(ServerWorld world, ChamberControllerBlockEntity controller, List<UUID> participants) {
         return ChamberSessions.gateway().start(world, controller, participants);
     }
 
-    /** M7 T7-1 RED stub：B 分支的取消呼叫點（testmod 鉤子的目標）；尚無呼叫端。 */
+    /** B 分支的斷電取消呼叫點（session gateway 的 {@code returnToOrigin}，B 走 HOME 分支）。testmod 的 opt-in 鉤子攔這裡。 */
     private static boolean entryReturn(ServerWorld world, ChamberControllerBlockEntity controller) {
         return ChamberSessions.gateway().returnToOrigin(world, controller);
+    }
+
+    /** T7-1（設計稿 3.4）：checked ARMING 之後清 B 的重試記號（session manager 呼叫）。只對 PROJECTION 的 Controller 動作；ORIGIN 一律不動（A 的候選旗標只在實際 LOW 時清）。 */
+    public static void releaseEntryRetry(ChamberControllerBlockEntity controller) {
+        if (controller != null && controller.instanceKind() == ChamberInstanceKind.PROJECTION) controller.clearCandidateRetryRequiresLow();
     }
 
     /** M7 spec v1.6 D：原艙已停用、實際電位 LOW，而且這座艙只剩已 checked 的永久封存（先看停用與電位，條件不成立時不查 journal）。 */

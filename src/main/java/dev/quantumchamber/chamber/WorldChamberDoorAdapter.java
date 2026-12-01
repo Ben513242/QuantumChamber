@@ -22,7 +22,7 @@ final class WorldChamberDoorAdapter {
      * 玩家開關原艙門（bulkhead 與 Controller 的 {@code onUse} 都經這裡）。先交給 M5 塌縮流程的攔截（{@link ChamberCollapsePort#doors()}，M5 spec §7、§7.3；
      * 排在 {@link ChamberDoorService} 之前）：攔截處理了就回 {@link Result#INTERCEPTED}、拒絕就回 {@link Result#REFUSED}，兩者都不切換門；不攔截時照一般門的邏輯切換。
      * <p>M7 spec v1.6 A：只有這條路徑（攔截照一般門、整面門切換成功、由開切成關、非旁觀玩家）清除 Controller 的 latch，在延後刷新之前清除，所以這一次關門後的協調
-     * 就能出發。攔截處理或拒絕的操作、由關切成開、系統改門（{@link #apply}）都不清除。
+     * 就能出發。攔截處理或拒絕的操作、由關切成開、系統改門（{@link #apply}）都不清除。M7 T7-1：同一個時點另清投影 B 的重試記號並通知 session gateway（{@link #playerClosed}）。
      */
     static Result toggle(ServerWorld world, WorldChamberBlockView view, ChamberFrame frame, PlayerEntity player) {
         switch (ChamberCollapsePort.doors().use(world, frame, player)) {
@@ -42,7 +42,7 @@ final class WorldChamberDoorAdapter {
                     ChamberProtectionService.get()::authorizedMutation,
                     frame,
                     controllerPos -> ChamberControllerBlock.refreshState(world, controllerPos),
-                    nowOpen -> { if (!nowOpen && !player.isSpectator()) clearRearm(world, frame); });
+                    nowOpen -> { if (!nowOpen && !player.isSpectator()) playerClosed(world, frame, player); });
             if (toggled) setActivationBlocked(world, frame, false);
             return toggled ? Result.TOGGLED : Result.REJECTED;
         } catch (IllegalStateException failure) {
@@ -134,10 +134,25 @@ final class WorldChamberDoorAdapter {
         if (controller != null) controller.setActivationBlocked(blocked);
     }
 
-    /** M7 spec v1.6 A：玩家親手把整面門由開切成關，清除這座艙 Controller 的 latch（Controller 所在 chunk 不是 FULL 時不載入、不清除）。 */
-    private static void clearRearm(ServerWorld world, ChamberFrame frame) {
+    /**
+     * 玩家親手把整面門由開切成關（門交易已提交、延後刷新之前）：
+     * <ol>
+     * <li>M7 spec v1.6 A：清除這座艙 Controller 的 latch（Controller 所在 chunk 不是 FULL 時不載入、不清除）。</li>
+     * <li>M7 T7-1（設計稿 3.4）：投影 B 的 Controller 另清重試記號（使用者選「要玩家重新開關門才重試（建議）」）；ORIGIN 不動，A 的候選旗標只在實際 LOW 時清。</li>
+     * <li>M7 T7-1（設計稿 2.2、8.2 M-4）：通知 session gateway。通知丟出的例外只記 WARN，不當成門交易的 rollback 失敗（門已切換、不禁止啟動）。</li>
+     * </ol>
+     */
+    private static void playerClosed(ServerWorld world, ChamberFrame frame, PlayerEntity player) {
         var controller = loadedController(world, frame);
-        if (controller != null) controller.clearRearmRequiresPlayerClose();
+        if (controller != null) {
+            controller.clearRearmRequiresPlayerClose();
+            if (controller.instanceKind() == ChamberInstanceKind.PROJECTION) controller.clearCandidateRetryRequiresLow();
+        }
+        try {
+            ChamberSessions.gateway().onPlayerClosedDoor(world, frame.controllerPos(), player);
+        } catch (RuntimeException failure) {
+            LOGGER.warn("玩家關門之後的通知丟出例外（門已切換，不影響這次開關門），frame {}：{}", frame, failure.getMessage(), failure);
+        }
     }
 
     private static @Nullable ChamberControllerBlockEntity loadedController(ServerWorld world, ChamberFrame frame) {

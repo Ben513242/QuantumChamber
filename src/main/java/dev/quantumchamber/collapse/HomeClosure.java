@@ -377,6 +377,8 @@ public final class HomeClosure {
         var chunks = PassageTransferPolicy.homeChunks(frame);
         if (!ChunkSaveCheckpoint.ready(world, chunks)) return;
         try {
+            // M7 spec v1.6 A 上鎖事件 4（T7-1）：改 B 門之前設定 B 的 latch，隨下面的原生 checkpoint 落盤；每次嘗試都設（冪等），例外走下方的交接 WARN 與退避。
+            OriginDoors.latchEntryRearm(world, frame, row.chamberUuid());
             var doors = new ChamberDoorService();
             var applied = doors.applyTarget(world, frame, target);
             if (!applied.succeeded()) {

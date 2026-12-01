@@ -22,11 +22,17 @@ public final class ChamberControllerBlockEntity extends BlockEntity implements C
     private boolean candidateRetryRequiresLow;
 
     public boolean candidateRetryRequiresLow() { return candidateRetryRequiresLow; }
-    /** 只供已核exact session owner的未知preset拒絕；不替代一般故障旗標。 */
+    /**
+     * ORIGIN（A）：只供已核exact session owner的未知preset拒絕；不替代一般故障旗標。
+     * PROJECTION（入口 B，M7 T7-1）：沿用為「要玩家重新開關門才重試」的重試記號——session manager 在 HOME 入場的 START_CHECK 受理時設、不是因 B 斷電而結束時再設。
+     */
     public void requireCandidateRetryLow() {
         if(!candidateRetryRequiresLow){candidateRetryRequiresLow=true;markDirty();}
     }
-    /** 僅供供電協調在核實實際LOW後清除。 */
+    /**
+     * ORIGIN（A）：僅供供電協調在核實實際LOW後清除。
+     * PROJECTION（入口 B，M7 T7-1）：供電協調在實際 LOW 時清、checked ARMING 之後經 {@code ChamberPowerCoordinator.releaseEntryRetry} 清、玩家親手關門時由門 adapter 清。
+     */
     void clearCandidateRetryRequiresLow() {
         if(candidateRetryRequiresLow){candidateRetryRequiresLow=false;markDirty();}
     }
