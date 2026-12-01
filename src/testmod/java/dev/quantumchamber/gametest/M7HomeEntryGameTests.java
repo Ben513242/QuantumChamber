@@ -422,7 +422,10 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
         ((Runnable) M4CandidateTestAccess.get(e, "release")).run();
         M4CandidateTestAccess.set(e, "release", (Runnable) () -> { });
         var chunk = new ChunkPos(pos);
-        M7HomeClosureGameTests.until(c, label + "/b_unloaded", 200, () -> e.b.getChunkManager().getWorldChunk(chunk.x, chunk.z) == null, e.step(() -> {
+        // 真的卸載：WorldChunk 不在，而且 chunk holder 已移出現行與待卸載集合（存檔完成）；holder 還在時重新取票會沿用同一個 WorldChunk 與 block entity，不是從 NBT 讀回。
+        var manager = (dev.quantumchamber.gametest.mixin.ServerChunkLoadingManagerTestAccessor) e.b.getChunkManager().chunkLoadingManager;
+        M7HomeClosureGameTests.until(c, label + "/b_unloaded", 300, () -> e.b.getChunkManager().getWorldChunk(chunk.x, chunk.z) == null
+                && !manager.quantumchamberTest$currentChunkHolders().containsKey(chunk.toLong()) && !manager.quantumchamberTest$chunksToUnload().containsKey(chunk.toLong()), e.step(() -> {
             M4CandidateTestAccess.set(e, "release", M7HomeClosureGameTests.holdChunks(e.b, e.frame));
             var reloaded = controller(e.b, e.frame);
             c.assertTrue(reloaded != null && reloaded != oldController && reloaded.candidateRetryRequiresLow(), "RETRY_NOT_PERSISTED：B 的 Controller 重新載入之後從 NBT 讀回記號：" + reloaded);
@@ -442,12 +445,13 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
                             });
                         }), e.timeout(label + "/armed"));
                     })), e.timeout(label + "/b_ticking_again"));
-        }), e.step(() -> { throw new GameTestException("ENV_B_NOT_UNLOADED：放掉測試票、參與者移出之後 200 tick 內 B 的 Controller chunk 沒有卸載"); }));
+        }), e.step(() -> { throw new GameTestException("ENV_B_NOT_UNLOADED：放掉測試票、參與者移出之後 300 tick 內 B 的 Controller chunk 沒有完全卸載（holder 仍在）"); }));
     }
 
     /**
      * 設計稿 3.4、採用決定 N-3，M15、M20：(1) START_CHECK 200 tick 逾時（擋票）→ 結束時記號為真 → 3、不重試 → B 斷電再上電 → 重新檢查（斷電清記號）。
-     * (2) 新的 START_CHECK 受理之後、結束之前記號已為真；STAGING 中 {@code /reload} → 3、不重試 → 玩家親手開關門 → 重新檢查。
+     * (2) 新的 START_CHECK 受理之後、結束之前記號已為真；STAGING 期間玩家親手開關門（清記號）之後 {@code /reload} → 結束時再設記號（N-3）→ 3、不重試 → 玩家親手開關門 →
+     * 重新檢查。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entry_start_check_timeout_and_reload_windows", tickLimit = 3000)
     public void entry_start_check_timeout_and_reload_wait_for_retrigger(TestContext c) {
@@ -480,6 +484,10 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
                         c.assertTrue(e.bController.candidateRetryRequiresLow(), "RETRY_NOT_SET_AT_ADMISSION：START_CHECK 受理之後、結束之前記號已為真");
                         e.nextTick(() -> {
                             c.assertTrue(second.equals(M7HomeCorridorGameTests.provisionalSid(e.chamber)), "STAGING 仍在（擋票）");
+                            // N-3：STAGING 期間玩家親手開關門清掉記號，之後的 /reload 結束仍要再設。
+                            c.assertTrue(useDoor(e.b, e.frame, player) && useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false)
+                                    && !e.bController.candidateRetryRequiresLow() && second.equals(M7HomeCorridorGameTests.provisionalSid(e.chamber)),
+                                    "M7_T71_PRECONDITION：STAGING 期間玩家親手開關門清記號、STAGING 照舊");
                             M7HomePassageSupport.reload(e.server);
                             c.assertTrue(M7HomeCorridorGameTests.provisionalSid(e.chamber) == null && e.bController.candidateRetryRequiresLow(), "RELOAD_RETRY_NOT_SET：/reload 取消 STAGING、記號為真");
                             ChamberControllerBlock.refreshState(e.b, pos);
