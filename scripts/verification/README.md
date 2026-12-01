@@ -1153,20 +1153,20 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 - 分配：`Entry`＝`M7HomeEntryGameTests`、`EntryTrip`＝`M7HomeEntryTripGameTests`，只跑 GameTest。T7-1 的 test commit 先把兩個類別暫放在 `Passage`，CI commit 才一次建兩段並從 `Passage` 移出（比照 T6-1、T6-4 的 commit A／B）。T7-2 的新案加進 `Entry`，T7-3 依設計稿 9.2 分配；之後不再改接線。
 - batch：`Entry` 是 `m7_home_entry_<案>_windows`，`EntryTrip` 是 `m7_home_entrytrip_<案>_windows`（兩個前綴都以 `m7_home` 開頭）。案例全是 `_windows`，列在 `windows.gametest`；Ubuntu 在這兩段沒有案例，由最後一個 step 以 `M7_SEGMENT_PLATFORM_SKIP` 具名略過（規則已通用，`m7-ci-gametest.ps1` 的邏輯沒有改）。
 - 兩段的案以 testmod 的 opt-in 鉤子（`mixin/M7EntryCoordinatorMixin`）依 B 端點登記開放協調器的 B 分支（`M7HomeProbe.enableEntry`）；沒有登記的 B（其他段的既有案）啟動一律回 REJECTED、斷電取消一律回 false，行為與 T6 相同。
-- 預期數字（T7-1 之後）：
+- 預期數字（T7-3 之後；括號是 T7-1 之後）：
 
   | 段 | Windows JUnit | Windows GameTest | Ubuntu JUnit | Ubuntu GameTest |
   |---|---|---|---|---|
-  | `Main` | 89 | 36 | 89 | 35 |
+  | `Main` | 96（89） | 36 | 96（89） | 35 |
   | `Corridor` | 0 | 37 | 0 | 13 |
   | `Select` | 0 | 28 | 0 | 6 |
   | `Passage` | 0 | 18 | 0 | 0（略過） |
   | `HomeDoor` | 0 | 23 | 0 | 0（略過） |
-  | `Entry` | 0 | 8 | 0 | 0（略過） |
-  | `EntryTrip` | 0 | 2 | 0 | 0（略過） |
+  | `Entry` | 0 | 14（8） | 0 | 0（略過） |
+  | `EntryTrip` | 0 | 6（2） | 0 | 0（略過） |
   | `Scale`（不變） | 11 | 0 | 11 | 0 |
 
-  T7-1 在 `portable.junit` 加 `M7EntryCoordinatorTest` 12 案，`Main` 的 JUnit 是 89。七個 GameTest 段合計 Windows 152、Ubuntu 54。
+  T7-1 在 `portable.junit` 加 `M7EntryCoordinatorTest` 12 案，`Main` 的 JUnit 是 89，七個 GameTest 段合計 Windows 152、Ubuntu 54。T7-2 加 `M7HomeFeedbackTest` 7 案（`Main` 的 JUnit 96）與 `Entry` 5 案；T7-3 加 `Entry` 1 案（`formal_projection_checkpoint_unavailable_has_no_side_effects`）與 `EntryTrip` 4 案（`root_stop_unlocks_only_after_checkpoint`、`formal_a_and_b_reload_independently`、`entry_join_startup_and_stop_never_start_new_sid`、`entry_owned_door_and_unmanned_closure_and_seal_release`；`formal_projection_trip_uses_real_controls` 延伸到全程，併入原計畫的 `second_projection_reentry_creates_no_origin`）。七個 GameTest 段合計 Windows 162、Ubuntu 54。
 - CI（`m7-validation`）：
   - 在 HomeDoor 段的兩個 step 之後，依序新增「執行 M7 Entry 段 GameTest」（`-Segment Entry -OutputRoot .superpowers/m7-entry`，20 分）、「確認 M7 Entry 段精確集合與隔離」（`-VerifyOnly -SelfTest`，10 分）、「執行 M7 EntryTrip 段 GameTest」（`-Segment EntryTrip -OutputRoot .superpowers/m7-entrytrip`，20 分）與「確認 M7 EntryTrip 段精確集合與隔離」（10 分），四者都只在 Windows 執行（`if: ${{ !cancelled() && matrix.platform == 'Windows' }}`）。
   - 證據 artifact `m7-entry-<平台>`、`m7-entrytrip-<平台>`（`if: ${{ always() && matrix.platform == 'Windows' }}`）。

@@ -294,6 +294,7 @@
       "quantumchamber:m1_empty|m7homeentrytripgametests.root_stop_unlocks_only_after_checkpoint",
       "quantumchamber:m1_empty|m7homeentrytripgametests.formal_a_and_b_reload_independently",
       "quantumchamber:m1_empty|m7homeentrytripgametests.entry_join_startup_and_stop_never_start_new_sid",
+      "quantumchamber:m1_empty|m7homeentrytripgametests.entry_owned_door_and_unmanned_closure_and_seal_release",
       "quantumchamber:m1_empty|m7homeentrygametests.entry_unverified_projection_stays_inert",
       "quantumchamber:m1_empty|m7homeentrygametests.entry_comparator_follows_local_stage_and_a_stays_protected",
       "quantumchamber:m1_empty|m7homeentrygametests.entry_busy_elsewhere_shows_eleven_and_never_starts",
@@ -306,7 +307,8 @@
       "quantumchamber:m1_empty|m7homeentrygametests.select_check_messages_follow_root_status_and_building_hint",
       "quantumchamber:m1_empty|m7homeentrygametests.door_close_tells_chamber_busy_only_when_other_end_busy",
       "quantumchamber:m1_empty|m7homeentrygametests.home_arrival_title_and_closed_notice_skip_arrived",
-      "quantumchamber:m1_empty|m7homeentrygametests.root_stop_sends_return_stopped_to_not_crossed"
+      "quantumchamber:m1_empty|m7homeentrygametests.root_stop_sends_return_stopped_to_not_crossed",
+      "quantumchamber:m1_empty|m7homeentrygametests.formal_projection_checkpoint_unavailable_has_no_side_effects"
     ],
     "native": [
       "close-ordinary-before-close",

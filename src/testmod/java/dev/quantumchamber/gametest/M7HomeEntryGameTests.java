@@ -1008,6 +1008,58 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
         });
     }
 
+    // ---------------------------------------------------------------- T7-3：平台不支援原生玩家 checkpoint（設計稿第 12 節）
+
+    /**
+     * T7-3（設計稿第 12 節；plan :395 的 Ubuntu 案依使用者 11-24 裁示在 Windows 以 {@link CheckpointPlatformFault} 模擬，收斂裁示第 2 條一案即可）：平台不支援原生玩家
+     * checkpoint 時走同一個普通入口——玩家親手開、關 B 門，真實協調器 → startHome 在暫占之前 REJECTED（前例 {@code M7HomeCorridorGameTests} 的
+     * {@code start_home_checkpoint_unavailable_has_no_side_effects}）：零暫占、零票、零 reservation（走廊幾何）、零 journal、零移動、不設重試記號；B 7，之後每次刷新都重試
+     * （預檢次數增加）；WARN 恰一則（{@code checkpointCapable} 去重）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entry_checkpoint_unavailable_windows", tickLimit = 900)
+    public void formal_projection_checkpoint_unavailable_has_no_side_effects(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, true);
+        e.guard(() -> {
+            var label = "formal_projection_checkpoint_unavailable_has_no_side_effects";
+            var player = e.player(0);
+            M7HomeClosureGameTests.until(c, label + "/b_ticking", 400, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
+                // checkpoint 能力 WARN 的去重是 gateway 的全域狀態：先清成沒有上一則（WARN 一定記），收尾時還原原值（比照前例）。
+                var previousWarning = M4CandidateTestAccess.get(gate(), "checkpointWarning");
+                hooks.add(() -> M4CandidateTestAccess.set(gate(), "checkpointWarning", previousWarning));
+                M4CandidateTestAccess.set(gate(), "checkpointWarning", null);
+                var capture = new LogCapture("quantumchamber");
+                hooks.add(capture::close);
+                var fault = CheckpointPlatformFault.simulateUnsupported(e.server);
+                hooks.add(fault::close);
+                var before = e.ownership();
+                var journalBefore = List.of(e.journal.allSessions(), e.journal.allFlushedSessions(), e.journal.pendingSessions());
+                M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
+                c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "玩家親手開 B 門");
+                c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "玩家親手關 B 門");
+                var pose = player.getPos();
+                int consulted = fault.consulted();
+                Runnable none = () -> {
+                    if (!before.equals(e.ownership()) || !journalBefore.equals(List.of(e.journal.allSessions(), e.journal.allFlushedSessions(), e.journal.pendingSessions()))
+                            || !e.inB(player) || !pose.equals(player.getPos()) || e.bController.candidateRetryRequiresLow())
+                        throw new GameTestException("CHECKPOINT_UNAVAILABLE_SIDE_EFFECT：平台拒絕必須零副作用（暫占、票、reservation、journal、移動、重試記號）：ownership=" + e.ownership()
+                                + " retry=" + e.bController.candidateRetryRequiresLow() + " pose=" + player.getPos());
+                };
+                c.assertTrue(consulted > 0 && comparator(e.b, e.frame) == 7, "CHECKPOINT_NOT_CONSULTED：玩家親手關門之後真實協調器經 startHome 預檢並在暫占之前拒絕（B 7）：consulted="
+                        + consulted + " comparator=" + comparator(e.b, e.frame));
+                none.run();
+                M7HomePassageSupport.entryWindow(c, e.b, e.frame, 41, 2, 150, "平台拒絕之後的兩個刷新窗口", e::nextTick, none, () -> {
+                    c.assertTrue(fault.consulted() > consulted && comparator(e.b, e.frame) == 7, "PLATFORM_NOT_RETRIED：每次刷新都重新預檢、B 仍 7：consulted=" + fault.consulted()
+                            + " comparator=" + comparator(e.b, e.frame));
+                    c.assertTrue(capture.matching(Level.WARN, "玩家原生 checkpoint 能力預檢未通過").size() == 1, "CHECKPOINT_WARN_NOT_ONCE：平台拒絕的 WARN 恰一則（去重）："
+                            + capture.matching(Level.WARN, "玩家原生 checkpoint 能力預檢未通過").size());
+                    fault.close();
+                    e.finish();
+                });
+            }), e.timeout(label + "/b_ticking"));
+        });
+    }
+
     /** A 的暫時失效（測試內反射移除 registry 紀錄，比照 {@link Unverified#removeRoot}；以授權寫入拆掉側牆一格），hooks 釋放時一律還原。 */
     private static final class RootFaults {
         private final M7HomeCorridorGameTests.HomeEntry e;
