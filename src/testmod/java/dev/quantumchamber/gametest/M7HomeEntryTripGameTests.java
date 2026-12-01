@@ -69,14 +69,21 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
         moveLive(e, 0, e.b, INSIDE_B, "參與者原生移動回 B 艙內");
         e.f.power();
         c.assertTrue(e.a.isReceivingRedstonePower(e.frame.controllerPos()), "A 重新供電（A 艙內沒有人）");
-        c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "玩家親手開 B 門");
-        M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
-        int opened = entryEvaluations(e.b, e.frame);
-        e.hold(25, () -> {
-            if (M7HomeCorridorGameTests.provisionalSid(e.chamber) != null || e.homeRow() != null)
-                throw new GameTestException("ENTRY_STARTED_WHILE_OPEN：B 門開著（沒有封艙）時不得出發：provisional=" + M7HomeCorridorGameTests.provisionalSid(e.chamber) + " row=" + e.homeRow());
-        }, () -> {
-            M7HomePassageSupport.requireEntryEvaluated(c, e.b, e.frame, opened, "B 門開著的一個刷新週期");
+        // 負向窗口要靠 B Controller 的排程刷新：先等 B 的 Controller chunk 開始 block ticking（玩家剛移入時鄰居 chunk 還在非同步產生）。
+        M7HomeClosureGameTests.until(c, label + "/b_ticking", 200, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
+            c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "玩家親手開 B 門");
+            M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
+            M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "B 門開著的一個刷新週期", e::nextTick, () -> {
+                if (M7HomeCorridorGameTests.provisionalSid(e.chamber) != null || e.homeRow() != null)
+                    throw new GameTestException("ENTRY_STARTED_WHILE_OPEN：B 門開著（沒有封艙）時不得出發：provisional=" + M7HomeCorridorGameTests.provisionalSid(e.chamber) + " row=" + e.homeRow());
+            }, () -> closeB(c, e, label, originsBefore));
+        }), e.step(() -> { throw new GameTestException("ENV_B_NOT_TICKING：參與者移入 B 之後 200 tick 內 B 的 Controller chunk 沒有開始 block ticking"); }));
+    }
+
+    /** formal 的 B 段（續）：玩家親手關 B 門 → 真實協調器 STAGING → SUPERPOSITION；B 斷電由協調器取消收尾。 */
+    private static void closeB(TestContext c, M7HomeCorridorGameTests.HomeEntry e, String label, java.util.Map<java.util.UUID, String> originsBefore) {
+        var player = e.player(0);
+        {
             c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "玩家親手關 B 門");
             var sid = M7HomeCorridorGameTests.provisionalSid(e.chamber);
             int b = comparator(e.b, e.frame);
@@ -100,7 +107,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                     });
                 }), e.step(() -> { throw new GameTestException("ENTRY_COMPARATOR：SUPERPOSITION 時 B 11、A 11：B=" + comparator(e.b, e.frame) + " A=" + comparator(e.a, e.frame)); }));
             });
-        });
+        }
     }
 
     /** 參與者在 A（canonical overworld）艙內。 */

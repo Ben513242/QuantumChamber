@@ -590,6 +590,37 @@ final class M7HomePassageSupport {
         c.assertTrue(now > before, "ENTRY_NOT_EVALUATED（前提，" + window + "）：負向斷言的窗口內協調器必須評估這座 B：before=" + before + " now=" + now);
     }
 
+    /**
+     * 設計稿 7.4 的負向觀察窗口：至少 {@code minTicks} 個 tick，而且協調器對這座 B 至少再評估 {@code evaluations} 次（Controller 的排程刷新每 20 tick 一次）；期間每 tick 先執行
+     * {@code monitor}（負向斷言）。{@code bound} 個 tick 內沒有達到時以 {@code ENTRY_NOT_EVALUATED} 失敗。{@code nextTick} 是 fixture 的下一 tick 排程（失敗時先收尾）。
+     */
+    static void entryWindow(TestContext c, ServerWorld world, ChamberFrame frame, int minTicks, int evaluations, int bound, String window,
+            java.util.function.Consumer<Runnable> nextTick, Runnable monitor, Runnable then) {
+        entryWindowStep(c, world, frame, entryEvaluations(world, frame), 0, minTicks, evaluations, bound, window, nextTick, monitor, then);
+    }
+
+    private static void entryWindowStep(TestContext c, ServerWorld world, ChamberFrame frame, int start, int elapsed, int minTicks, int evaluations, int bound,
+            String window, java.util.function.Consumer<Runnable> nextTick, Runnable monitor, Runnable then) {
+        nextTick.accept(() -> {
+            monitor.run();
+            int now = elapsed + 1;
+            int seen = entryEvaluations(world, frame) - start;
+            if (now >= minTicks && seen >= evaluations) { then.run(); return; }
+            if (now >= bound) throw new GameTestException("ENTRY_NOT_EVALUATED（前提，" + window + "）：" + bound + " tick 內協調器對這座 B 的評估少於 " + evaluations
+                    + " 次（實際 " + seen + "；B Controller chunk ticking=" + entryTicking(world, frame) + "）");
+            entryWindowStep(c, world, frame, start, now, minTicks, evaluations, bound, window, nextTick, monitor, then);
+        });
+    }
+
+    /**
+     * B 的 Controller chunk 已 block ticking（在模擬距離內、ticking future 已完成），Controller 每 20 tick 的排程刷新才會執行（比照 {@code M5GameTestSupport.blockTicking}；
+     * 玩家剛移入時鄰居 chunk 還在非同步產生，固定等幾個 tick 不夠）。
+     */
+    static boolean entryTicking(ServerWorld world, ChamberFrame frame) {
+        long chunk = new ChunkPos(frame.controllerPos()).toLong();
+        return world.shouldTickBlocksInChunk(chunk) && world.getChunkManager().isTickingFutureReady(chunk);
+    }
+
     /** Controller 的比較器輸出（原版讀取路徑）。 */
     static int comparator(ServerWorld world, ChamberFrame frame) {
         var pos = frame.controllerPos();
