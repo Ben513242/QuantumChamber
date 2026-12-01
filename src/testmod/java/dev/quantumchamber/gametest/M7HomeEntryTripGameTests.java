@@ -268,6 +268,8 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
         if (!plainDoor(e.b, e.frame, false))
             c.assertTrue(new ChamberDoorService().applyTarget(e.b, e.frame, ChamberDoorService.DoorState.CLOSED).succeeded(), "系統把 B 門關上");
         var noStart = noNewSid(e.server, e.chamber, "原艙停止收尾之後");
+        // T7-4 fix2：收尾已釋放 B 的來源票；之後各窗口（含藥效過期之後）的 B ticking 由測試自己的票保持到本案收尾（hooks 釋放）。
+        holdBTicking(e.b, e.frame, e.hooks);
         whenBTicking(c, e.b, e.frame, label + "/b_ticking_closed", noStart, e::step, () -> M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "原艙停止收尾之後", e::nextTick, noStart, () -> {
             c.assertTrue(comparator(e.b, e.frame) == 3, "B_NOT_IDLE_AFTER_CLOSURE：收尾之後 B 3：" + comparator(e.b, e.frame));
             c.assertTrue(lifecycle.setEnabled(e.chamber, true), "管理員重新啟用 A");
@@ -303,6 +305,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
         M7HomePassageSupport.power(e.b, e.frame, true);
         var noStart = noNewSid(e.server, e.chamber, "藥效過期之後");
         noStart.run();
+        // T7-4 fix2：未跨者剛由新 SID 的取消送回 B；B ticking 仍由 afterRootStop 取得的測試票保持（本案收尾才釋放），不靠它的原版 PLAYER ticket。
         whenBTicking(c, e.b, e.frame, label + "/b_ticking_expired", noStart, e::step, () -> M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "藥效過期之後", e::nextTick, noStart, () -> {
             stayer.addStatusEffect(new StatusEffectInstance(ModEffects.QUANTUM_STATE, 1_000_000));
             M7HomeClosureGameTests.until(c, label + "/refilled", 60, () -> M7HomeCorridorGameTests.provisionalSid(e.chamber) != null, e.step(() -> {
@@ -423,6 +426,8 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                             && t.b.isReceivingRedstonePower(pos), "M7_T73_PRECONDITION：收尾之後 B latch、門關、原玩家仍在 B 艙內有未到期藥效、B 有電：door=" + M7HomePassageSupport.door(t.b, t.frame));
                     var window = "收尾之後（收據存在、原玩家仍在 B、藥效未到期）";
                     var afterClose = noNewSid(t.server, t.chamber, window);
+                    // T7-4 fix2：收尾之後 B ticking 由測試票保持；load-sync 要讓 B 完全卸載，所以 loadSync 一開始先放掉這張票。
+                    var releaseBTicking = holdBTicking(t.b, t.frame, t.hooks);
                     whenBTicking(c, t.b, t.frame, label + "/b_ticking_closed", afterClose, t::step, () -> M7HomePassageSupport.entryWindow(c, t.b, t.frame, 61, 3, 200, window, t::nextTick, afterClose, () -> {
                         c.assertTrue(comparator(t.b, t.frame) == 3 && receipt.equals(t.receipt()), "B_NOT_IDLE_AFTER_CLOSURE：收尾之後 B 3、收據不變：" + comparator(t.b, t.frame));
                         var lifecycle = new ChamberLifecycleService(ChamberRegistryState.get(t.server).registry());
@@ -433,15 +438,15 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                         ChamberControllerBlock.refreshState(c.getWorld(), pos);
                         var afterRoot = noNewSid(t.server, t.chamber, "A 停用再啟用之後");
                         afterRoot.run();
-                        M7HomePassageSupport.entryWindow(c, t.b, t.frame, 21, 1, 100, "A 停用再啟用之後", t::nextTick, afterRoot, () -> join(c, t, label));
+                        M7HomePassageSupport.entryWindow(c, t.b, t.frame, 21, 1, 100, "A 停用再啟用之後", t::nextTick, afterRoot, () -> join(c, t, label, releaseBTicking));
                     }));
                 }), t.step(() -> { throw new GameTestException("CLOSE_NOT_REMOVED：參與者關門之後沒有收尾移除：row=" + t.journal.allSessions().get(sid)); }));
             }));
         });
     }
 
-    /** JOIN 案的第 3 步：原玩家斷線再以同一個 profile 真 JOIN（原生 playerdata 讓他回到 B）。 */
-    private static void join(TestContext c, M7HomePassageSupport.Trip t, String label) {
+    /** JOIN 案的第 3 步：原玩家斷線再以同一個 profile 真 JOIN（原生 playerdata 讓他回到 B）。{@code releaseBTicking} 是收尾之後取得的測試票（交給 {@link #loadSync} 放掉）。 */
+    private static void join(TestContext c, M7HomePassageSupport.Trip t, String label, Runnable releaseBTicking) {
         var old = t.connection(0);
         var profile = old.player().getGameProfile();
         old.disconnect();
@@ -455,14 +460,15 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                 "M7_T73_PRECONDITION：重新登入之後原玩家仍在 B、藥效未到期：world=" + player.getServerWorld().getRegistryKey().getValue());
         var afterJoin = noNewSid(t.server, t.chamber, "原玩家 JOIN 之後");
         afterJoin.run();
-        M7HomePassageSupport.entryWindow(c, t.b, t.frame, 21, 1, 100, "原玩家 JOIN 之後", t::nextTick, afterJoin, () -> loadSync(c, t, label));
+        M7HomePassageSupport.entryWindow(c, t.b, t.frame, 21, 1, 100, "原玩家 JOIN 之後", t::nextTick, afterJoin, () -> loadSync(c, t, label, releaseBTicking));
     }
 
     /** JOIN 案的第 4 步：B 的 Controller chunk 完全卸載再載入（load-sync），latch 從 NBT 讀回；之後親手開關一次才出發。 */
-    private static void loadSync(TestContext c, M7HomePassageSupport.Trip t, String label) {
+    private static void loadSync(TestContext c, M7HomePassageSupport.Trip t, String label, Runnable releaseBTicking) {
         var pos = t.frame.controllerPos();
         var oldController = M7HomeEntryGameTests.controller(t.b, t.frame);
         t.move(0, c.getWorld(), Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(t.frame, 3, 1, 0).offset(t.frame.outwardFacing(), 2)), "原玩家移出 B（到 A 艙外）");
+        releaseBTicking.run();
         ((Runnable) M4CandidateTestAccess.get(t, "release")).run();
         M4CandidateTestAccess.set(t, "release", (Runnable) () -> { });
         var chunk = new ChunkPos(pos);
@@ -476,6 +482,8 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
             t.moveInside(0, t.b, "原玩家移回 B 艙內");
             var window = "B 重新載入（load-sync）之後";
             var afterLoad = noNewSid(t.server, t.chamber, window);
+            // T7-4 fix2：重新載入（latch 已從 NBT 讀回）之後再取測試票保持 B ticking，不靠玩家移回 B 之後才非同步套上的原版 PLAYER ticket；本案收尾時 hooks 釋放。
+            holdBTicking(t.b, t.frame, t.hooks);
             M7HomeClosureGameTests.until(c, label + "/b_ticking", 400, () -> { afterLoad.run(); return M7HomePassageSupport.entryTicking(t.b, t.frame); }, t.step(() ->
                     M7HomePassageSupport.entryWindow(c, t.b, t.frame, 61, 3, 250, window, t::nextTick, afterLoad, () -> {
                         c.assertTrue(comparator(t.b, t.frame) == 3, "B 重新載入之後 B 3：" + comparator(t.b, t.frame));
@@ -694,9 +702,35 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
         return Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(frame, 3, 1, 0).offset(frame.outwardFacing(), 2));
     }
 
+    /** T7-4 fix2：測試自己保持 B Controller chunk ticking 的 ticket 類型（見 {@link #holdBTicking}）。 */
+    private static final net.minecraft.server.world.ChunkTicketType<ChunkPos> B_TICKING =
+            net.minecraft.server.world.ChunkTicketType.create("quantumchamber_m7_entrytrip_b_ticking", java.util.Comparator.comparingLong(ChunkPos::toLong));
+
+    /**
+     * T7-4 fix2（CI 46680027830 的 {@code root_stop…/b_ticking_closed} 逾時；controller 決定，不是使用者裁示）：收尾之後 production 依設計釋放 B 的來源票，
+     * B 的 Controller chunk 只剩 fixture 的 FULL 票（{@code holdChunks}，半徑 0，不 ticking）與留在 B 的玩家的原版 PLAYER ticket。GameTest server 的視距與模擬距離都是 0
+     * （PLAYER ticket 只涵蓋玩家四周兩格），而且 PLAYER ticket 經原版的 player ticket throttler 非同步套用：玩家剛由走廊送回 B 時，負載下何時套上沒有以 tick 計的上限
+     * （CI 上 400 tick 都沒有；拋棄式 clone 移除 B 的 PLAYER ticket 即逐字重現）。所以負向窗口之前由測試自己以半徑 2 的 ticket（Controller chunk level 31，與 production
+     * 的來源票同級）保持 B ticking，排程刷新才會執行、窗口的推進見證才拿得到。只是前提：不碰 production 的票，判定、窗口參數與 tickLimit 都不變。回傳冪等的 release，
+     * 同時登記到 {@code hooks}（本案收尾或失敗時釋放）；要讓 B 卸載的步驟（JOIN 案的 load-sync）先自行呼叫。
+     */
+    private static Runnable holdBTicking(net.minecraft.server.world.ServerWorld b, dev.quantumchamber.chamber.ChamberFrame frame, M2CorridorGameTests.TestHooks hooks) {
+        var chunk = new ChunkPos(frame.controllerPos());
+        b.getChunkManager().addTicket(B_TICKING, chunk, 2, chunk);
+        boolean[] released = {false};
+        Runnable release = () -> {
+            if (released[0]) return;
+            released[0] = true;
+            b.getChunkManager().removeTicket(B_TICKING, chunk, 2, chunk);
+        };
+        hooks.add(release);
+        return release;
+    }
+
     /**
      * T7-3 fix1（品質席 I-1；比照 {@code 30b4787}）：負向窗口開始之前先等 B 的 Controller chunk block ticking（上限 400；等待期間每 tick 照樣核 {@code monitor}），
      * 排程刷新才會執行、窗口的推進見證才拿得到；之後執行 {@code then}。逾時以 {@code ENV_B_NOT_TICKING（label）} 失敗。只是前提，窗口本身不變。
+     * T7-4 fix2：三個呼叫點之前都已以 {@link #holdBTicking} 取得測試票，這裡的等待只是核對票已生效（上限照舊）。
      */
     private static void whenBTicking(TestContext c, net.minecraft.server.world.ServerWorld b, dev.quantumchamber.chamber.ChamberFrame frame, String label, Runnable monitor,
             java.util.function.UnaryOperator<Runnable> step, Runnable then) {
