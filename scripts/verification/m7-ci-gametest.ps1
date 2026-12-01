@@ -2,7 +2,8 @@
 # -Segment（T4 B2b-5，使用者 2026-11-18 裁示「規模測試獨立一段」）：Main＝M7 JUnit（不含規模測試）＋GameTest＋兩 JAR；
 # Scale＝只跑 m7-inventory.json scale 集合的 JUnit（M7HomeHistoryScaleTest），自己的 Gradle 呼叫、自己的 OutputRoot。兩段的 JUnit class 互斥，聯集等於原始碼宣告的全部 M7 JUnit。
 # GameTest 拆段（使用者 2026-11-25 裁示「拆成兩段」）：GameTest 依 m7-inventory.json gametestSegments 的類別分段（段名與各段類別以清單為準，目前是 Main、Corridor、Select、Passage、
-# HomeDoor；本腳本只讀清單，CI 的 step 依段名寫死，加段時見 README「M7 GameTest 拆段」「M7 GameTest 第五段 Passage」與「M7 GameTest 第六段 HomeDoor」）。
+# HomeDoor、Entry、EntryTrip；本腳本只讀清單，CI 的 step 依段名寫死，加段時見 README「M7 GameTest 拆段」「M7 GameTest 第五段 Passage」「M7 GameTest 第六段 HomeDoor」與
+# 「M7 GameTest 第七段 Entry、第八段 EntryTrip」）。
 # Ubuntu 略過沒有本平台案例的段（T6-1，使用者 2026-11-29「Ubuntu 跳過 Passage 段（建議）」）：只有 -Platform Ubuntu、而且本平台集合中沒有任何屬於本段類別的案例時，
 # 才輸出一行 M7_SEGMENT_PLATFORM_SKIP 並結束（不啟動 Gradle、不讀 root）；Windows 一律不略過，清單本身的錯誤照舊丟出。-PlatformSkipOnly 只判定、不執行也不驗證（CI 最後重驗 step 用）。
 # Main 保留分到的 GameTest、全部非規模 JUnit 與兩 JAR；其他段只跑自己的 GameTest（JVM 內由 M4LegacyGameTestFilterMixin 依同一份清單選類別）。

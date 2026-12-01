@@ -23,14 +23,22 @@
     },
     "Passage": {
       "classes": [
-        "M7HomePassageGameTests",
-        "M7HomeEntryTripGameTests",
-        "M7HomeEntryGameTests"
+        "M7HomePassageGameTests"
       ]
     },
     "HomeDoor": {
       "classes": [
         "M7HomeDoorGameTests"
+      ]
+    },
+    "Entry": {
+      "classes": [
+        "M7HomeEntryGameTests"
+      ]
+    },
+    "EntryTrip": {
+      "classes": [
+        "M7HomeEntryTripGameTests"
       ]
     }
   },
