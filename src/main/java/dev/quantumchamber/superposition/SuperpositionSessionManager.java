@@ -354,6 +354,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         if(row instanceof SessionRecoveryRecord old) return old.collapse().sealedReason().filter(reason -> !reason.retryable()).isPresent();
         return row instanceof HomeSessionRecord home && home.home().sealedReason().filter(PERMANENT_HOME_SEALS::contains).isPresent();
     }
+    /** M7 T7-1 RED stub：玩家親手關門的通知，尚未接線。 */
+    @Override public void onPlayerClosedDoor(ServerWorld world,BlockPos controllerPos,net.minecraft.entity.player.PlayerEntity player) { }
     /** 互動仍綁定入場時的runtime與來源Controller；重啟return-only record沒有選擇權。 */
     public boolean candidateSourceAuthorized(MinecraftServer owner,SessionRecoveryRecord record) {
         requireServer(owner);

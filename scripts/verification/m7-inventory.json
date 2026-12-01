@@ -23,7 +23,8 @@
     },
     "Passage": {
       "classes": [
-        "M7HomePassageGameTests"
+        "M7HomePassageGameTests",
+        "M7HomeEntryTripGameTests"
       ]
     },
     "HomeDoor": {
@@ -110,7 +111,19 @@
       "dev.quantumchamber.collapse.M7HomePassageDecisionTest.technicalWaitWarnsOnceAfter600Ticks",
       "dev.quantumchamber.collapse.M7HomePassageDecisionTest.homeDoorActionMatrix",
       "dev.quantumchamber.collapse.M7HomePassageDecisionTest.chamberBusyMessageInBothLocales",
-      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.homeDoorWarnTextNamesTheBDoor"
+      "dev.quantumchamber.collapse.M7HomePassageDecisionTest.homeDoorWarnTextNamesTheBDoor",
+      "dev.quantumchamber.chamber.M7EntryCoordinatorTest.unknownVerifiedShowsElevenWithoutStart",
+      "dev.quantumchamber.chamber.M7EntryCoordinatorTest.unknownUnverifiedShowsZero",
+      "dev.quantumchamber.chamber.M7EntryCoordinatorTest.armingPoweredShowsReady",
+      "dev.quantumchamber.chamber.M7EntryCoordinatorTest.armingOrActiveLowCancels",
+      "dev.quantumchamber.chamber.M7EntryCoordinatorTest.activeAndReturningShowEleven",
+      "dev.quantumchamber.chamber.M7EntryCoordinatorTest.collapseAndPassageNeverReturnOnLow",
+      "dev.quantumchamber.chamber.M7EntryCoordinatorTest.noneOrBusyUnverifiedShowsZero",
+      "dev.quantumchamber.chamber.M7EntryCoordinatorTest.busyVerifiedShowsElevenWithoutStart",
+      "dev.quantumchamber.chamber.M7EntryCoordinatorTest.lowClearsRetryForEveryPresence",
+      "dev.quantumchamber.chamber.M7EntryCoordinatorTest.noneChecksRetryLatchPreviewBlockedThenStart",
+      "dev.quantumchamber.chamber.M7EntryCoordinatorTest.startResultsMapToComparator",
+      "dev.quantumchamber.chamber.M7EntryCoordinatorTest.noneVerifiedLowShowsZeroWithoutStart"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
@@ -259,7 +272,8 @@
       "quantumchamber:m1_empty|m7homedoorgametests.entry_authority_invalid_seals_permanently_with_release_hint",
       "quantumchamber:m1_empty|m7homedoorgametests.unreadable_retries_once_per_instance_and_opened_never_reopens",
       "quantumchamber:m1_empty|m7homedoorgametests.long_invalid_b_backs_off_source_ticket_and_errors_once",
-      "quantumchamber:m1_empty|m7homedoorgametests.ready_authority_corrupt_seals_and_releases_live_runtime"
+      "quantumchamber:m1_empty|m7homedoorgametests.ready_authority_corrupt_seals_and_releases_live_runtime",
+      "quantumchamber:m1_empty|m7homeentrytripgametests.formal_projection_trip_uses_real_controls"
     ],
     "native": [
       "close-ordinary-before-close",

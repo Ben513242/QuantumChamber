@@ -573,6 +573,66 @@ final class M7HomePassageSupport {
         } catch (ReflectiveOperationException failure) { throw new GameTestException("STARTUP_RESTART_FIXTURE：" + failure); }
     }
 
+    // ---------------------------------------------------------------- T7-1：入口 B（Entry、EntryTrip 段）的 helper
+
+    /** B 的 Controller 在世界 {@code world} 的協調器鉤子登記（設計稿 7.1、7.3）；hooks 釋放時撤銷。 */
+    static void enableEntry(ServerWorld world, ChamberFrame frame, M2CorridorGameTests.TestHooks hooks) {
+        M7HomeProbe.enableEntry(world.getRegistryKey(), frame.controllerPos());
+        hooks.add(() -> M7HomeProbe.disableEntry(world.getRegistryKey(), frame.controllerPos()));
+    }
+
+    /** 協調器對這座 B 走 B 分支的次數。 */
+    static int entryEvaluations(ServerWorld world, ChamberFrame frame) { return M7HomeProbe.entryEvaluations(world.getRegistryKey(), frame.controllerPos()); }
+
+    /** 設計稿 7.4：負向斷言的窗口內協調器持續評估這座 B（{@code entryEvaluations} 增加）。 */
+    static void requireEntryEvaluated(TestContext c, ServerWorld world, ChamberFrame frame, int before, String window) {
+        int now = entryEvaluations(world, frame);
+        c.assertTrue(now > before, "ENTRY_NOT_EVALUATED（前提，" + window + "）：負向斷言的窗口內協調器必須評估這座 B：before=" + before + " now=" + now);
+    }
+
+    /** Controller 的比較器輸出（原版讀取路徑）。 */
+    static int comparator(ServerWorld world, ChamberFrame frame) {
+        var pos = frame.controllerPos();
+        return world.getBlockState(pos).getComparatorOutput(world, pos);
+    }
+
+    /** 以 Controller 外側（朝外一格）的紅石塊供電或斷電（授權寫入，neighbor update 立即刷新 Controller）。 */
+    static void power(ServerWorld world, ChamberFrame frame, boolean on) {
+        var pos = frame.controllerPos().offset(frame.outwardFacing());
+        ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(pos, on ? Blocks.REDSTONE_BLOCK.getDefaultState() : Blocks.AIR.getDefaultState(), 3));
+        if (world.isReceivingRedstonePower(frame.controllerPos()) != on) throw new GameTestException("M7_T71_FIXTURE_POWER：Controller 的電位沒有變成 " + on);
+    }
+
+    /** 玩家親手以 bulkhead 開關整面門（門中央一格的 {@code onUse}），回傳互動是否被接受。 */
+    static boolean useDoor(ServerWorld world, ChamberFrame frame, ServerPlayerEntity player) {
+        return M5GameTestSupport.interact(world, ChamberGeometry.localToWorld(frame, 3, 3, 0), player).isAccepted();
+    }
+
+    /** 這座艙的門 25 格都是一般門（沒有量子膜）而且 {@code open}。 */
+    static boolean plainDoor(ServerWorld world, ChamberFrame frame, boolean open) {
+        return doorIs(world, frame, open ? ChamberDoorService.DoorState.OPEN : ChamberDoorService.DoorState.CLOSED);
+    }
+
+    /**
+     * 擋住這個 SID 的 START_CHECK 票：把票的 backend 換成 200 tick 內不會 FULL 的 {@link HomeTicketFaultFixture.DelayedFull}（加票與移除仍是原生），回傳還原原本 backend 的動作
+     * （還原之後下一個 END tick 照原生判斷 FULL）。只在 START_CHECK 受理的同一個 callback 內呼叫。
+     */
+    static Runnable holdStartCheck(MinecraftServer server, UUID sid) {
+        var owner = ((Map<?, ?>) M4CandidateTestAccess.get(dev.quantumchamber.collapse.HomeRootTickets.class, "servers")).get(server);
+        var lease = owner == null ? null : ((Map<?, ?>) M4CandidateTestAccess.get(owner, "leases")).get(sid);
+        if (lease == null) throw new GameTestException("M7_T71_FIXTURE_START_CHECK：這個 SID 沒有 START_CHECK 票：" + sid);
+        var original = M4CandidateTestAccess.get(lease, "backend");
+        M4CandidateTestAccess.set(lease, "backend", new HomeTicketFaultFixture.DelayedFull(server));
+        return () -> M4CandidateTestAccess.set(lease, "backend", original);
+    }
+
+    /** chamber registry 的全部 ORIGIN（UUID → record 的字串），比對「沒有新 ORIGIN」。 */
+    static Map<UUID, String> origins(MinecraftServer server) {
+        var out = new TreeMap<UUID, String>();
+        ChamberRegistryState.get(server).registry().records().forEach((uuid, record) -> out.put(uuid, record.instanceKind() + "@" + record.originWorldKey()));
+        return out;
+    }
+
     /** 「設定世界時間→同步呼叫 {@code HomePassage.tick}→finally 還原」（I-1；前例 {@code M7HomeAuthorityGameTests} 的 setTime）。只用於已清理的列。 */
     static void tickAt(MinecraftServer server, HomeSessionRecord row, long gameTime) {
         var properties = server.getSaveProperties().getMainWorldProperties();

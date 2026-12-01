@@ -61,7 +61,7 @@ public final class ChamberPowerCoordinator {
                 controller.setInstanceKind(ChamberInstanceKind.PROJECTION);
                 controller.markDirty();
             }
-            changeState(world, controller, ChamberState.INVALID);
+            changeState(world, controller, refreshEntry(world, controller, powered));
             return;
         }
         if (role.isEmpty() || controller.instanceKind() != ChamberInstanceKind.ORIGIN) {
@@ -271,6 +271,26 @@ public final class ChamberPowerCoordinator {
         }
     }
 
+    /** M7 T7-1 RED stub：B 分支尚未接線，一律 INVALID（現行 inert 行為）。 */
+    private static ChamberState refreshEntry(ServerWorld world, ChamberControllerBlockEntity controller, boolean powered) {
+        return ChamberState.INVALID;
+    }
+
+    /** M7 T7-1 RED stub：一律 INVALID。 */
+    static ChamberState reconcileEntry(boolean powered, EntryActions actions) {
+        return ChamberState.INVALID;
+    }
+
+    /** M7 T7-1 RED stub：B 分支的啟動呼叫點（testmod 鉤子的目標）；尚無呼叫端。 */
+    private static ChamberSessionGateway.StartResult entryStart(ServerWorld world, ChamberControllerBlockEntity controller, List<UUID> participants) {
+        return ChamberSessions.gateway().start(world, controller, participants);
+    }
+
+    /** M7 T7-1 RED stub：B 分支的取消呼叫點（testmod 鉤子的目標）；尚無呼叫端。 */
+    private static boolean entryReturn(ServerWorld world, ChamberControllerBlockEntity controller) {
+        return ChamberSessions.gateway().returnToOrigin(world, controller);
+    }
+
     /** M7 spec v1.6 D：原艙已停用、實際電位 LOW，而且這座艙只剩已 checked 的永久封存（先看停用與電位，條件不成立時不查 journal）。 */
     private static boolean releasesPermanentSeal(boolean powered, ChamberRecord record, SessionActions sessions) {
         return !powered && !record.enabled() && sessions.permanentlySealedOnly();
@@ -348,6 +368,19 @@ public final class ChamberPowerCoordinator {
         ChamberSessionGateway.Presence presence();
         ChamberSessionGateway.StartResult start(List<UUID> participants);
         boolean returnToOrigin();
+    }
+
+    /** M7 T7-1：B 分支（{@link #reconcileEntry}）對一座已確認投影 B 的 session 與 Controller 的讀寫；全部 abstract。 */
+    interface EntryActions {
+        ChamberSessionGateway.Presence presence();
+        boolean verified();
+        boolean retryRequiresReclose();
+        void clearRetry();
+        boolean latched();
+        boolean activationBlocked();
+        ArmAttemptResult readiness();
+        ChamberSessionGateway.StartResult start(List<UUID> participants);
+        boolean returnToEntry();
     }
     private static final class Deferred { final Set<RefreshTarget> pending = new LinkedHashSet<>(); }
     private record RefreshTarget(ServerWorld world, BlockPos pos) { }

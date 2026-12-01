@@ -29,6 +29,18 @@ public interface ChamberSessionGateway {
      */
     default boolean permanentlySealedOnly(MinecraftServer server, UUID chamberUuid) { return false; }
 
+    /**
+     * M7 T7-1（設計稿 2.2）：這座投影 Controller 是已核實的入口 B（同艙 COMPLETE 投影、原艙已登記，而且是該宇宙目前的 live world）。供電協調的 B 分支據此分辨
+     * 未核實（比較器 0）。讀不到、不在原 server thread 或不確定時一律回 false。
+     */
+    default boolean entryVerified(ServerWorld world, ChamberControllerBlockEntity controller) { return false; }
+
+    /**
+     * M7 T7-1（設計稿 2.2、8.2 M-4）：玩家親手把整面門由開切成關之後（門交易已提交、延後刷新之前）的通知；{@code controllerPos} 是這座艙的 Controller。
+     * 實作不得影響門交易：呼叫端另以 catch 包住。
+     */
+    default void onPlayerClosedDoor(ServerWorld world, net.minecraft.util.math.BlockPos controllerPos, net.minecraft.entity.player.PlayerEntity player) { }
+
     /** 正常返回代表exact原艙已設未知preset專用旗標；非正式adapter不得假ack。 */
     default void onUnknownSourcePreset(MinecraftServer server, dev.quantumchamber.persistence.SessionRecoveryRecord checked) {
         throw new UnsupportedOperationException("session gateway 未接未知來源preset拒絕通知");

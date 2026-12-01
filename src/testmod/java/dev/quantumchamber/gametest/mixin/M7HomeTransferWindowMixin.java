@@ -37,7 +37,8 @@ abstract class M7HomeTransferWindowMixin {
     @Inject(method="tick(Lnet/minecraft/server/MinecraftServer;Ldev/quantumchamber/persistence/HomeSessionRecord;)V",at=@At("HEAD"),cancellable=true,
             remap=false,require=1,allow=1)
     private static void quantumchamberTest$optIn(MinecraftServer server,HomeSessionRecord row,CallbackInfo callback) {
-        if(!M7HomeProbe.homePassageCalled(row.sessionUuid())) callback.cancel();
+        // T7-1（設計稿 7.2）：開放條件另含「列的 Entry 端點已登記」與原生 entry 族的整個 JVM 開放（M7HomeProbe.homePassageCalled）。
+        if(!M7HomeProbe.homePassageCalled(row)) callback.cancel();
     }
 
     @Inject(method="advance(Ldev/quantumchamber/persistence/HomeSessionRecord;I)V",at=@At("HEAD"),remap=false,require=1,allow=1)

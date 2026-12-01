@@ -86,9 +86,16 @@ public final class M7HomeProbe implements ModInitializer {
     /** R3-M1：通過 lastTick 守門、進入推進本體（{@code HomePassage.advance}）的次數。只斷言「沒有發生」的子情境另斷言它增加。 */
     public static int homePassageAdvanced(UUID sid) { return HOME_PASSAGE_ADVANCED.getOrDefault(sid, 0); }
 
-    /** mixin 專用：{@code HomePassage.tick} 的開頭。回傳這個 SID 是否已登記；已登記時計一次 {@link #homePassageTicks}。 */
-    public static boolean homePassageCalled(UUID sid) {
-        if (!homePassageAll && !HOME_PASSAGE.contains(sid)) return false;
+    /**
+     * mixin 專用：{@code HomePassage.tick} 的開頭。回傳這一列是否開放；開放時計一次 {@link #homePassageTicks}。T7-1（設計稿 7.2）起開放條件是下列任一：
+     * {@link #enableHomePassageAll}、SID 已登記、列的 Entry 端點已以 {@link #enableEntry} 登記、{@link #enableEntryAll}。既有案都沒有登記端點，行為不變。
+     */
+    public static boolean homePassageCalled(dev.quantumchamber.persistence.HomeSessionRecord row) {
+        var sid = row.sessionUuid();
+        var endpoint = row.entryEndpoint();
+        if (!homePassageAll && !HOME_PASSAGE.contains(sid) && !entryAll
+                && !ENTRY.contains(new EntryKey(net.minecraft.registry.RegistryKey.of(net.minecraft.registry.RegistryKeys.WORLD, endpoint.worldKey()), endpoint.controllerPos())))
+            return false;
         HOME_PASSAGE_TICKS.merge(sid, 1, Integer::sum);
         return true;
     }
@@ -121,6 +128,76 @@ public final class M7HomeProbe implements ModInitializer {
         var block = ROOT_FULL_BLOCK.get(sid);
         if (block == null) return 0;
         synchronized (block) { return block.blocked.size(); }
+    }
+
+    // ---- T7-1：供電協調 B 分支的 opt-in 鉤子（設計稿第 7 節；mixin.M7EntryCoordinatorMixin 呼叫，GameTest 依 B 端點登記與讀計數） ----
+
+    /** 一座 B 的 Controller：世界 key 與 Controller 位置。 */
+    private record EntryKey(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, net.minecraft.util.math.BlockPos pos) {
+        EntryKey {
+            Objects.requireNonNull(world, "world");
+            pos = Objects.requireNonNull(pos, "pos").toImmutable();
+        }
+    }
+
+    private static final Set<EntryKey> ENTRY = ConcurrentHashMap.newKeySet();
+    private static final Map<EntryKey, Integer> ENTRY_EVALUATIONS = new ConcurrentHashMap<>();
+    private static final Map<EntryKey, Integer> ENTRY_PASSED = new ConcurrentHashMap<>();
+    private static final Map<EntryKey, Integer> ENTRY_BLOCKED = new ConcurrentHashMap<>();
+    private static final Set<EntryKey> DOOR_CALLBACK_FAULT = ConcurrentHashMap.newKeySet();
+    /** 原生 {@code entry} 族（T7-4）：本 JVM 的全部 B 都開放；GameTest 不設，照舊依 B 端點登記。 */
+    private static volatile boolean entryAll;
+
+    /** 讓這座 B 的協調器副作用（啟動、斷電取消）真的執行，HomePassage 也推進 Entry 是它的列。沒有登記的 B 一律擋：啟動回 REJECTED、取消回 false。 */
+    public static void enableEntry(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, net.minecraft.util.math.BlockPos pos) { ENTRY.add(new EntryKey(world, pos)); }
+
+    /** 撤銷登記（計數保留）。 */
+    public static void disableEntry(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, net.minecraft.util.math.BlockPos pos) { ENTRY.remove(new EntryKey(world, pos)); }
+
+    /** T7-4 原生 {@code entry} 族的 runner 在 {@code start} 設定；不可撤銷。 */
+    static void enableEntryAll() { entryAll = true; }
+
+    /** 協調器對這座 B 走 B 分支的次數（{@code refreshEntry} 的開頭）。負向斷言的窗口前後都要斷言它增加（設計稿 7.4）。 */
+    public static int entryEvaluations(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, net.minecraft.util.math.BlockPos pos) {
+        return ENTRY_EVALUATIONS.getOrDefault(new EntryKey(world, pos), 0);
+    }
+
+    /** B 分支的副作用呼叫（啟動與斷電取消）被放行的次數。 */
+    public static int entryPassed(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, net.minecraft.util.math.BlockPos pos) {
+        return ENTRY_PASSED.getOrDefault(new EntryKey(world, pos), 0);
+    }
+
+    /** B 分支的副作用呼叫被擋下的次數。 */
+    public static int entryBlocked(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, net.minecraft.util.math.BlockPos pos) {
+        return ENTRY_BLOCKED.getOrDefault(new EntryKey(world, pos), 0);
+    }
+
+    /** mixin 專用：{@code ChamberPowerCoordinator.refreshEntry} 的開頭（只計數）。 */
+    public static void entryEvaluated(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, net.minecraft.util.math.BlockPos pos) {
+        ENTRY_EVALUATIONS.merge(new EntryKey(world, pos), 1, Integer::sum);
+    }
+
+    /** mixin 專用：{@code entryStart}／{@code entryReturn} 的開頭。回傳是否放行，並計入 {@link #entryPassed} 或 {@link #entryBlocked}。 */
+    public static boolean entryAllowed(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, net.minecraft.util.math.BlockPos pos) {
+        var key = new EntryKey(world, pos);
+        boolean open = entryAll || ENTRY.contains(key);
+        (open ? ENTRY_PASSED : ENTRY_BLOCKED).merge(key, 1, Integer::sum);
+        return open;
+    }
+
+    /** M-4 的見證（設計稿 8.2）：這座艙下一次玩家親手關門的通知（{@code SuperpositionSessionManager.onPlayerClosedDoor}）丟一次 {@code IllegalStateException}。 */
+    public static void failNextDoorCallback(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, net.minecraft.util.math.BlockPos controllerPos) {
+        DOOR_CALLBACK_FAULT.add(new EntryKey(world, controllerPos));
+    }
+
+    /** 撤銷尚未用掉的一次性故障。 */
+    public static void clearDoorCallbackFault(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, net.minecraft.util.math.BlockPos controllerPos) {
+        DOOR_CALLBACK_FAULT.remove(new EntryKey(world, controllerPos));
+    }
+
+    /** mixin 專用：這一次通知是否要丟出（登記過就用掉）。 */
+    public static boolean consumeDoorCallbackFault(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, net.minecraft.util.math.BlockPos controllerPos) {
+        return DOOR_CALLBACK_FAULT.remove(new EntryKey(world, controllerPos));
     }
 
     /** mixin 專用：這張（原本會回 FULL 的）票是否要被擋住。已擋住的票一直擋；還有額度時把新票記下並擋住。 */
