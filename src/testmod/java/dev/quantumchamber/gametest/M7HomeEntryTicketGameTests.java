@@ -395,7 +395,10 @@ public final class M7HomeEntryTicketGameTests implements FabricGameTest {
         } catch (RuntimeException | Error failure) { p.close(); hooks.releaseAfter(failure); throw failure; }
     }
 
-    /** 確認有效 B 收尾票後，以 fixture 載入 exact B 並使控制器失效。決定性錯誤出現的同一 tick 必須記正確 WARN、釋票並退避。 */
+    /**
+     * 確認有效 B 收尾票後，以 fixture 載入 exact B 並使控制器失效（之前先完成 B Controller 已到期的載入同步，見 {@link LoadSync}）。決定性錯誤出現的同一 tick
+     * 必須記正確 WARN、釋票並退避。
+     */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entry_ticket_invalid", tickLimit = 1600)
     public void close_ticket_releases_at_full_with_invalid_entry(TestContext c) {
         var hooks = new M2CorridorGameTests.TestHooks();
@@ -417,6 +420,8 @@ public final class M7HomeEntryTicketGameTests implements FabricGameTest {
                     hooks.add(M7HomeClosureGameTests.holdChunks(p.b, p.frame));
                     var controller = (ChamberControllerBlockEntity) p.b.getBlockEntity(p.frame.controllerPos());
                     c.assertTrue(controller != null && controller.instanceKind() == ChamberInstanceKind.PROJECTION, "B 原為 exact 投影");
+                    // 前提（T7-4 fix）：B Controller 已到期的載入同步先照 production 完成，再使控制器失效（見 LoadSync）。
+                    LoadSync.settleDueBefore(c, server, controller);
                     controller.setInstanceKind(ChamberInstanceKind.ORIGIN);
                     hooks.add(() -> controller.setInstanceKind(ChamberInstanceKind.PROJECTION));
                     c.assertTrue(HomeEndpointAuthority.inspectEntry(server, p.entry) == HomeEndpointAuthority.EntryStatus.ENTRY_AUTHORITY_INVALID,
@@ -1091,6 +1096,40 @@ public final class M7HomeEntryTicketGameTests implements FabricGameTest {
                 && EntryTickets.describe(server, sid).equals("CLOSE_CONVERGE refs=" + chunks.size())
                 && sid.equals(M4CandidateTestAccess.get(lease, "sid")) && p.entry.equals(M4CandidateTestAccess.get(lease, "entry"))
                 && p.b == M4CandidateTestAccess.get(lease, "world") && chunks.equals(M4CandidateTestAccess.get(lease, "chunks"));
+    }
+
+    /**
+     * T7-4 fix（{@code close_ticket_releases_at_full_with_invalid_entry} 的測試前提；controller 決定，不是使用者裁示）：B 由磁碟重新載入時，Controller 的 block entity
+     * 重新建立，production 的載入同步（{@code ChamberControllerLoadSyncQueue}，排在載入之後一個 tick、END_SERVER_TICK 的第一個 listener）會經
+     * {@code ChamberPowerCoordinator.refreshNow} 依投影保護索引把 instanceKind 寫回 PROJECTION。本案以 instanceKind=ORIGIN 使 B 失效：B 在上一個 tick 結束之後、
+     * 本 tick 的 test callback 之前就已載入時（CI 46634928443 Main 段），那一筆載入同步正好在使 B 失效的同一個 tick 結束時、回程終局 owner 之前執行，失效被蓋掉，
+     * owner 看到 VALID 而沒有釋票、退避與 WARN。這裡只在使 B 失效之前，讓已到期（到期 tick ≤ 本 tick）的那一筆照 production 先完成（反射呼叫佇列的
+     * {@code processDue}，與本 tick 結束時會做的相同）；尚未到期的不動（它在下一個 tick 結束才執行，那時本案已還原 PROJECTION）。判定與見證不變。
+     */
+    static final class LoadSync {
+        private LoadSync() {}
+        private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod");
+
+        static void settleDueBefore(TestContext c, MinecraftServer server, ChamberControllerBlockEntity controller) {
+            if (!dueNow(server, controller)) return;
+            try {
+                var method = dev.quantumchamber.chamber.ChamberControllerLoadSyncQueue.class.getDeclaredMethod("processDue", MinecraftServer.class);
+                method.setAccessible(true);
+                method.invoke(null, server);
+            } catch (java.lang.reflect.InvocationTargetException failure) {
+                throw new GameTestException("CLOSE_FULL_INVALID_LOAD_SYNC：載入同步丟出：" + failure.getCause());
+            } catch (ReflectiveOperationException failure) { throw new GameTestException("CLOSE_FULL_INVALID_LOAD_SYNC：讀不到載入同步：" + failure); }
+            boolean settled = !dueNow(server, controller);
+            LOG.info("M7_T74F_LOAD_SYNC_SETTLED ticks={} pos={} settled={} kind={}", server.getTicks(), controller.getPos().toShortString(), settled, controller.instanceKind());
+            c.assertTrue(settled, "CLOSE_FULL_INVALID_LOAD_SYNC：B Controller 已到期的載入同步沒有完成");
+        }
+
+        /** B 的這個 Controller 是否有到期 tick ≤ 本 tick 的載入同步（反射讀佇列的 private 欄位，只讀）。 */
+        static boolean dueNow(MinecraftServer server, ChamberControllerBlockEntity controller) {
+            var queue = (java.util.Collection<?>) ((Map<?, ?>) M4CandidateTestAccess.get(dev.quantumchamber.chamber.ChamberControllerLoadSyncQueue.class, "PENDING")).get(server);
+            return queue != null && queue.stream().anyMatch(entry -> M4CandidateTestAccess.get(entry, "controller") == controller
+                    && ((Number) M4CandidateTestAccess.get(entry, "dueTick")).longValue() <= server.getTicks());
+        }
     }
 
     /** 原艙票 owner（{@code HomeRootTickets}）是否仍有本 SID 的 lease（反射讀 private 欄位，只讀）。 */
