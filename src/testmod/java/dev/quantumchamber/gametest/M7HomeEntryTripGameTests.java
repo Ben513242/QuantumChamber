@@ -110,6 +110,44 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
         }
     }
 
+    /**
+     * 設計稿 4.2（plan :783 定案「維持不動」）：選定之後（COLLAPSING，T6 Trip fixture＋B 端點登記）B 斷電：協調器呼叫 returnToEntry 也不寫——列仍選定、不轉 RETURNING、沒有停止，
+     * 協調器持續評估，B 比較器 11。再上電、原參與者走出再走進之後，T6 的 B 端續行到 PASSAGE_READY（B 15）；最後以原艙停止收尾。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_low_after_selection_keeps_home_windows", tickLimit = 4000)
+    public void entry_low_after_selection_keeps_home(TestContext c) {
+        var t = new M7HomePassageSupport.Trip(c, 1, net.minecraft.util.math.Direction.NORTH, net.minecraft.util.math.BlockPos.ORIGIN, 132, false);
+        t.guard(() -> {
+            var label = "entry_low_after_selection_keeps_home";
+            M7HomePassageSupport.enableEntry(t.b, t.frame, t.hooks);
+            t.enterFromOutside(java.util.List.of(0), () -> M7HomeClosureGameTests.until(c, label + "/collapsing", 60,
+                    () -> M7HomePassageSupport.collapsing(t.row(), t.journal, t.sid), t.step(() -> {
+                        int before = entryEvaluations(t.b, t.frame);
+                        M7HomePassageSupport.power(t.b, t.frame, false);
+                        M7HomePassageSupport.requireEntryEvaluated(c, t.b, t.frame, before, "COLLAPSING 期間 B 斷電");
+                        Runnable kept = () -> {
+                            var row = t.row();
+                            if (row == null || !(row.home().selection() instanceof dev.quantumchamber.persistence.HomeSessionRecord.Selected) || row.state() == SessionState.RETURNING
+                                    || row.home().stopReason().isPresent() || !(row.home().closeIntent() instanceof dev.quantumchamber.persistence.HomeSessionRecord.None))
+                                throw new GameTestException("SELECTED_RETURNED_ON_LOW：選定之後 B 斷電不得轉 RETURNING、停止或結案：row=" + row);
+                        };
+                        kept.run();
+                        c.assertTrue(comparator(t.b, t.frame) == 11, "選定之後 B 斷電：B 11：" + comparator(t.b, t.frame));
+                        M7HomePassageSupport.entryWindow(c, t.b, t.frame, 21, 1, 100, "選定之後 B 斷電", t::nextTick, kept, () -> {
+                            c.assertTrue(comparator(t.b, t.frame) == 11, "選定之後 B 斷電的刷新窗口：B 11");
+                            M7HomePassageSupport.power(t.b, t.frame, true);
+                            t.moveInside(0, t.server.getOverworld(), "原參與者走出 B（回 A 艙內）");
+                            t.nextTick(() -> {
+                                t.moveInside(0, t.b, "原參與者再走進 B");
+                                t.awaitPassage(label, () -> M7HomeClosureGameTests.until(c, label + "/fifteen", 45, () -> comparator(t.b, t.frame) == 15,
+                                        t.step(() -> t.closeOut(label, t::finish)),
+                                        t.step(() -> { throw new GameTestException("ENTRY_COMPARATOR：續行到 READY 時 B 15：" + comparator(t.b, t.frame)); })));
+                            });
+                        });
+                    }), t.step(() -> { throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：走進 B 之後沒有提交 COLLAPSING：row=" + t.row()); })));
+        });
+    }
+
     /** 參與者在 A（canonical overworld）艙內。 */
     private static boolean inA(M7HomeCorridorGameTests.HomeEntry e, ServerPlayerEntity player) {
         return player.getServerWorld() == e.a && ChamberOccupantService.contains(ChamberGeometry.interiorBox(e.frame), player.getBoundingBox());

@@ -729,6 +729,27 @@ final class M5CollapseFixture implements M5CollapseRun.Context {
                 && world.getBlockState(controller.getPos()).getComparatorOutput(world, controller.getPos()) == 0;
     }
 
+    /**
+     * M7 T7-1（plan :387、T7 設計稿 I-4）：已核實的入口 B（同艙 COMPLETE 投影、原艙已登記）在 M7 的供電協調 B 分支之後的顯示——仍在世界上、PROJECTION、ARMED、比較器 11、
+     * 沒有 chamber UUID（同艙另一端 busy 或 UNKNOWN 時；不啟動、不 registerOrigin）。
+     */
+    static boolean armedProjection(ServerWorld world, ChamberControllerBlockEntity controller) {
+        return !controller.isRemoved() && world.getBlockEntity(controller.getPos()) == controller && controller.instanceKind() == ChamberInstanceKind.PROJECTION
+                && controller.chamberState() == ChamberState.ARMED && controller.chamberUuid() == null
+                && world.getBlockState(controller.getPos()).getComparatorOutput(world, controller.getPos()) == 11;
+    }
+
+    /**
+     * M7 T7-1（plan :387「使用 allSessions/allFlushedSessions 的 typed Entry 查無新 B session」、I-4）：current 與 flushed 的 HOME 列都沒有 Entry 在 {@code worldKey}
+     * （{@code controllerPos} 不是 null 時另要求同一個 Controller 位置）。legacy 的 {@code records()} 另由各案原本的斷言核對。
+     */
+    static boolean noHomeSessionAt(net.minecraft.server.MinecraftServer server, net.minecraft.util.Identifier worldKey, BlockPos controllerPos) {
+        var journal = dev.quantumchamber.persistence.SessionRecoveryState.get(server);
+        return java.util.stream.Stream.of(journal.allSessions(), journal.allFlushedSessions()).flatMap(rows -> rows.values().stream())
+                .noneMatch(row -> row instanceof dev.quantumchamber.persistence.HomeSessionRecord home && home.entryEndpoint().worldKey().equals(worldKey)
+                        && (controllerPos == null || home.entryEndpoint().controllerPos().equals(controllerPos)));
+    }
+
     /** 原艙（與 U 的投影，同 XYZ、同朝向）在區域座標 (x, y, z) 的世界座標。 */
     static BlockPos local(int x, int y, int z) {
         return ChamberGeometry.localToWorld(FRAME, x, y, z);

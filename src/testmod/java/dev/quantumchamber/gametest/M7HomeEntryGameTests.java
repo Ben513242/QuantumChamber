@@ -1,0 +1,655 @@
+package dev.quantumchamber.gametest;
+
+import static dev.quantumchamber.gametest.M7HomePassageSupport.INSIDE_B;
+import static dev.quantumchamber.gametest.M7HomePassageSupport.OUTSIDE_A;
+import static dev.quantumchamber.gametest.M7HomePassageSupport.comparator;
+import static dev.quantumchamber.gametest.M7HomePassageSupport.entryEvaluations;
+import static dev.quantumchamber.gametest.M7HomePassageSupport.moveLive;
+import static dev.quantumchamber.gametest.M7HomePassageSupport.plainDoor;
+import static dev.quantumchamber.gametest.M7HomePassageSupport.power;
+import static dev.quantumchamber.gametest.M7HomePassageSupport.useDoor;
+
+import dev.quantumchamber.chamber.ChamberActivationService;
+import dev.quantumchamber.chamber.ChamberControllerBlock;
+import dev.quantumchamber.chamber.ChamberControllerBlockEntity;
+import dev.quantumchamber.chamber.ChamberDoorService;
+import dev.quantumchamber.chamber.ChamberFrame;
+import dev.quantumchamber.chamber.ChamberGeometry;
+import dev.quantumchamber.chamber.ChamberInstanceKind;
+import dev.quantumchamber.chamber.ChamberPowerState;
+import dev.quantumchamber.chamber.ChamberProtectionService;
+import dev.quantumchamber.chamber.ChamberRecord;
+import dev.quantumchamber.chamber.ChamberRegistryState;
+import dev.quantumchamber.chamber.ChamberSessions;
+import dev.quantumchamber.collapse.CollapseAuthorities;
+import dev.quantumchamber.collapse.HomeTicketFaultFixture;
+import dev.quantumchamber.collapse.ProjectionLedger;
+import dev.quantumchamber.collapse.ProjectionProtectionIndex;
+import dev.quantumchamber.collapse.ProjectionWriter;
+import dev.quantumchamber.persistence.HomeSessionRecord;
+import dev.quantumchamber.registry.ModEffects;
+import dev.quantumchamber.superposition.SessionState;
+import dev.quantumchamber.superposition.SuperpositionSessionManager;
+import dev.quantumchamber.universe.DimensionRole;
+import dev.quantumchamber.universe.UniverseId;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.test.GameTest;
+import net.minecraft.test.GameTestException;
+import net.minecraft.test.TestContext;
+import net.minecraft.util.WorldSavePath;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.dimension.DimensionType;
+import org.apache.logging.log4j.Level;
+
+/**
+ * M7 T7-1（T7 設計稿 9.1、9.2；使用者 2026-12-01 選「拆成兩段（建議）」）：第 7 段 {@code Entry} 的短案——B 正式入口的比較器、重試記號、收尾 latch 與門的
+ * callback。B 是 fixture 造出的確認合法 COMPLETE B（{@code M7HomeCorridorGameTests.HomeEntry}、{@code M7HomePassageSupport.Trip}；A 以正式 {@code attemptArm} 登記），
+ * 協調器的 B 分支以 {@link M7HomeProbe#enableEntry} 依 B 端點開放（設計稿 7.3）。每一個負向斷言的窗口都要求協調器在窗口內評估這座 B（設計稿 7.4，
+ * {@code M7HomePassageSupport.entryWindow}）。入場需要原生玩家 checkpoint，所以全部是 Windows 案（batch 以 {@code _windows} 結尾）。T7-2、T7-3 再加案（設計稿 9.2）。
+ */
+public final class M7HomeEntryGameTests implements FabricGameTest {
+    private static SuperpositionSessionManager gate() { return (SuperpositionSessionManager) ChamberSessions.gateway(); }
+
+    // ---------------------------------------------------------------- V02：未核實的投影
+
+    /**
+     * V02（plan :381、:395 M1、M8）：一座 B 依序是 PENDING、錯 frame（Controller 轉向，與 ledger 的朝向不符）、原艙不在（A 的 registry 紀錄暫時移除；投影是 COMPLETE），
+     * 每一段 B 都有電、封艙、艙內有全員藥效的玩家、鉤子已開放：比較器 0、沒有暫占、不呼叫 start、不 registerOrigin、B 沒有 chamber UUID、registry 不變，協調器持續評估。
+     * 最後還原 A 的紀錄（已核實）作正向對照：同一次刷新就開始 START_CHECK（7），B 斷電取消。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entry_unverified_projection_stays_inert_windows", tickLimit = 900)
+    public void entry_unverified_projection_stays_inert(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        Unverified u;
+        try { u = new Unverified(c, hooks); }
+        catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+        var label = "entry_unverified_projection_stays_inert";
+        var origins = M7HomePassageSupport.origins(u.server);
+        var key = u.b.getRegistryKey();
+        var pos = u.frame.controllerPos();
+        int calls = M7HomeProbe.entryPassed(key, pos) + M7HomeProbe.entryBlocked(key, pos);
+        Runnable inert = () -> {
+            var controller = u.controller();
+            if (comparator(u.b, u.frame) != 0 || M7HomeCorridorGameTests.provisionalSid(u.chamber) != null
+                    || M7HomeProbe.entryPassed(key, pos) + M7HomeProbe.entryBlocked(key, pos) != calls)
+                throw new GameTestException("UNVERIFIED_NOT_INERT：未核實的投影必須比較器 0、不暫占、不呼叫 start：comparator=" + comparator(u.b, u.frame)
+                        + " provisional=" + M7HomeCorridorGameTests.provisionalSid(u.chamber) + " calls=" + (M7HomeProbe.entryPassed(key, pos) + M7HomeProbe.entryBlocked(key, pos)) + "/" + calls);
+            // 「原艙不在」那一段 A 的紀錄是測試暫時移除的，所以這裡核「沒有新增」：現在的 ORIGIN 都是開始時就有的。
+            if (controller == null || controller.chamberUuid() != null || controller.instanceKind() != ChamberInstanceKind.PROJECTION
+                    || !origins.keySet().containsAll(M7HomePassageSupport.origins(u.server).keySet()))
+                throw new GameTestException("UNVERIFIED_IDENTITY_WRITTEN：不得 registerOrigin 或寫 B 的 chamber UUID：controller=" + controller + " origins=" + M7HomePassageSupport.origins(u.server));
+        };
+        u.until(label + "/b_ticking", 200, () -> M7HomePassageSupport.entryTicking(u.b, u.frame), () -> {
+            M7HomePassageSupport.enableEntry(u.b, u.frame, hooks);
+            ChamberControllerBlock.refreshState(u.b, pos);
+            inert.run();
+            // PENDING
+            M7HomePassageSupport.entryWindow(c, u.b, u.frame, 21, 1, 100, "PENDING", u::nextTick, inert, () -> {
+                // 錯 frame：投影轉 COMPLETE，但 B 的 Controller 朝向與 ledger 不符。
+                u.complete();
+                u.rotate(u.frame.outwardFacing().rotateYClockwise());
+                inert.run();
+                M7HomePassageSupport.entryWindow(c, u.b, u.frame, 21, 1, 100, "錯 frame", u::nextTick, inert, () -> {
+                    // 原艙不在：先移除 A 的 registry 紀錄，再把朝向轉回（COMPLETE、端點本身合法）。
+                    u.removeRoot();
+                    u.rotate(u.frame.outwardFacing());
+                    inert.run();
+                    M7HomePassageSupport.entryWindow(c, u.b, u.frame, 21, 1, 100, "原艙不在", u::nextTick, inert, () -> {
+                        // 正向對照：還原 A 的紀錄（已核實）→ 同一次刷新開始 START_CHECK；B 斷電取消。
+                        u.restoreRoot();
+                        ChamberControllerBlock.refreshState(u.b, pos);
+                        var sid = M7HomeCorridorGameTests.provisionalSid(u.chamber);
+                        c.assertTrue(sid != null && comparator(u.b, u.frame) == 7, "VERIFIED_CONTROL_NOT_STARTED：還原原艙之後已核實的 B 必須開始 START_CHECK：provisional=" + sid
+                                + " comparator=" + comparator(u.b, u.frame));
+                        power(u.b, u.frame, false);
+                        c.assertTrue(M7HomeCorridorGameTests.provisionalSid(u.chamber) == null && comparator(u.b, u.frame) == 0 && !gate().globalChamberBusy(u.server, u.chamber),
+                                "對照收尾：B 斷電取消自己的 STAGING");
+                        c.assertTrue(M7HomePassageSupport.origins(u.server).equals(origins) && u.controller().chamberUuid() == null, "registry 不變、B 沒有 chamber UUID");
+                        hooks.release();
+                        c.complete();
+                    });
+                });
+            });
+        });
+    }
+
+    // ---------------------------------------------------------------- 比較器與 A 的保護
+
+    /**
+     * plan :381、:349 的 15，:395 M2～M4、M7（設計稿 2.3、M-6 ①②）。T6 Trip fixture（已選定、全員已返還的 DORMANT）＋B 端點登記：
+     * <ol>
+     * <li>M-6 ②：A 有電、enabled、POWERED，B 斷電刷新之後 A 的 registry 仍是 POWERED；B 顯示 11（選定的列 returnToEntry 不寫）。</li>
+     * <li>參與者走進 B → PASSAGE_READY：B 15、A 11；A 斷電不誤取消（列仍是 READY、沒有停止），普通玩家拆 A 被拒。</li>
+     * <li>M-6 ①：收尾移除之後 A 斷電、OFF、已核對（可拆），再暫占（B 端的 START_CHECK 由此開始），在 A 下一次刷新之前與之後都不能拆 A。</li>
+     * </ol>
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entry_comparator_follows_local_stage_windows", tickLimit = 2400)
+    public void entry_comparator_follows_local_stage_and_a_stays_protected(TestContext c) {
+        var t = new M7HomePassageSupport.Trip(c, 1, Direction.NORTH, BlockPos.ORIGIN, 130, false);
+        t.guard(() -> {
+            var label = "entry_comparator_follows_local_stage_and_a_stays_protected";
+            M7HomePassageSupport.enableEntry(t.b, t.frame, t.hooks);
+            t.f.power();
+            // fixture 建好的那個 tick 兩端的 Controller 還在等 load-sync（neighbor update 的刷新會略過），等 A 已 POWERED、B 已刷新過再開始。
+            var bController = controller(t.b, t.frame);
+            M7HomeClosureGameTests.until(c, label + "/loaded", 40, () -> powerState(t.server, t.chamber) == ChamberPowerState.POWERED && bController.powerInitialized(),
+                    t.step(() -> comparatorStages(c, t, label)), t.step(() -> {
+                        throw new GameTestException("M7_T71_PRECONDITION：A 有電、enabled、POWERED，B 已刷新：A=" + powerState(t.server, t.chamber) + " B=" + bController.powerInitialized());
+                    }));
+        });
+    }
+
+    /** {@link #entry_comparator_follows_local_stage_and_a_stays_protected} 在兩端都已 load-sync 之後的本體。 */
+    private static void comparatorStages(TestContext c, M7HomePassageSupport.Trip t, String label) {
+        var a = c.getWorld();
+        var shell = t.frame.controllerPos().down(3);
+        {
+            c.assertTrue(a.isReceivingRedstonePower(t.frame.controllerPos()) && powerState(t.server, t.chamber) == ChamberPowerState.POWERED,
+                    "M7_T71_PRECONDITION：A 有電、enabled、POWERED：" + powerState(t.server, t.chamber));
+            int before = entryEvaluations(t.b, t.frame);
+            power(t.b, t.frame, false);
+            M7HomePassageSupport.requireEntryEvaluated(c, t.b, t.frame, before, "B 斷電刷新");
+            c.assertTrue(powerState(t.server, t.chamber) == ChamberPowerState.POWERED, "ENTRY_WROTE_ROOT_POWER：B 斷電刷新之後 A 的 registry 必須仍是 POWERED：" + powerState(t.server, t.chamber));
+            c.assertTrue(comparator(t.b, t.frame) == 11 && t.row() != null && t.row().state() == SessionState.MEASURED
+                    && t.row().home().selection() instanceof HomeSessionRecord.Selected, "選定的 DORMANT：B 斷電顯示 11、列不變：B=" + comparator(t.b, t.frame) + " row=" + t.row());
+            power(t.b, t.frame, true);
+            t.enterFromOutside(List.of(0), () -> t.awaitPassage(label, () -> M7HomeClosureGameTests.until(c, label + "/fifteen", 45,
+                    () -> comparator(t.b, t.frame) == 15 && comparator(a, t.frame) == 11, t.step(() -> {
+                        c.assertTrue(!ChamberProtectionService.get().mayMutate(a, shell) && !a.setBlockState(shell, net.minecraft.block.Blocks.DIRT.getDefaultState()),
+                                "A_UNPROTECTED：READY 期間普通玩家拆 A 必須被拒");
+                        var ready = t.row();
+                        t.f.power();
+                        c.assertTrue(!a.isReceivingRedstonePower(t.frame.controllerPos()), "A 斷電");
+                        t.hold(25, () -> {
+                            var row = t.row();
+                            if (row == null || row.state() != SessionState.PASSAGE_READY || row.home().stopReason().isPresent() || !(row.home().closeIntent() instanceof HomeSessionRecord.None))
+                                throw new GameTestException("A_LOW_CANCELLED_READY：READY 期間 A 斷電不得取消回程：row=" + row);
+                        }, () -> {
+                            c.assertTrue(comparator(t.b, t.frame) == 15 && comparator(a, t.frame) == 11 && ready.sessionUuid().equals(t.sid),
+                                    "A 斷電之後 B 仍 15、A 11：B=" + comparator(t.b, t.frame) + " A=" + comparator(a, t.frame));
+                            c.assertTrue(!ChamberProtectionService.get().mayMutate(a, shell), "A_UNPROTECTED：A 斷電之後仍受保護");
+                            t.closeOut(label, () -> {
+                                // M-6 ①：A 斷電、OFF、已核對 → 暫占 → A 下一次刷新之前與之後都不能拆。
+                                ChamberControllerBlock.refreshState(a, t.frame.controllerPos());
+                                c.assertTrue(powerState(t.server, t.chamber) == ChamberPowerState.OFF && ChamberProtectionService.get().mayMutate(a, shell),
+                                        "M7_T71_PRECONDITION：收尾之後 A 斷電、OFF、已核對（可拆）：" + powerState(t.server, t.chamber));
+                                var claim = UUID.randomUUID();
+                                c.assertTrue(gate().claimProvisional(t.server, t.chamber, claim), "暫占（START_CHECK 的第一步）");
+                                boolean beforeRefresh = !ChamberProtectionService.get().mayMutate(a, shell);
+                                ChamberControllerBlock.refreshState(a, t.frame.controllerPos());
+                                boolean afterRefresh = !ChamberProtectionService.get().mayMutate(a, shell);
+                                gate().cancelProvisional(t.server, t.chamber, claim);
+                                c.assertTrue(beforeRefresh && afterRefresh, "A_UNPROTECTED_DURING_STAGING：暫占起 A 就受保護（下一次刷新之前與之後）：before=" + beforeRefresh
+                                        + " after=" + afterRefresh);
+                                t.finish();
+                            });
+                        });
+                    }), t.step(() -> { throw new GameTestException("ENTRY_COMPARATOR：READY 時 B 15、A 11：B=" + comparator(t.b, t.frame) + " A=" + comparator(a, t.frame)); }))));
+        }
+    }
+
+    /** 同艙另一端 busy（另一個暫占占著這座艙）：已核實、條件齊的 B 仍是 11、不暫占、不呼叫 start；另一端釋放之後同一個 B 就開始（正向對照）。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entry_busy_elsewhere_shows_eleven_windows", tickLimit = 1200)
+    public void entry_busy_elsewhere_shows_eleven_and_never_starts(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, true);
+        e.guard(() -> {
+            var label = "entry_busy_elsewhere_shows_eleven_and_never_starts";
+            var key = e.b.getRegistryKey();
+            var pos = e.frame.controllerPos();
+            M7HomeClosureGameTests.until(c, label + "/b_ticking", 200, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
+                var other = UUID.randomUUID();
+                c.assertTrue(gate().claimProvisional(e.server, e.chamber, other), "同艙另一端暫占");
+                hooks.add(() -> gate().cancelProvisional(e.server, e.chamber, other));
+                M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
+                int calls = M7HomeProbe.entryPassed(key, pos) + M7HomeProbe.entryBlocked(key, pos);
+                ChamberControllerBlock.refreshState(e.b, pos);
+                M7HomePassageSupport.entryWindow(c, e.b, e.frame, 61, 3, 150, "另一端 busy", e::nextTick, () -> {
+                    if (comparator(e.b, e.frame) != 11 || !other.equals(M7HomeCorridorGameTests.provisionalSid(e.chamber))
+                            || M7HomeProbe.entryPassed(key, pos) + M7HomeProbe.entryBlocked(key, pos) != calls || e.homeRow() != null)
+                        throw new GameTestException("BUSY_ELSEWHERE_STARTED：另一端 busy 時已核實的 B 必須 11、不暫占、不呼叫 start：comparator=" + comparator(e.b, e.frame)
+                                + " provisional=" + M7HomeCorridorGameTests.provisionalSid(e.chamber));
+                }, () -> {
+                    gate().cancelProvisional(e.server, e.chamber, other);
+                    ChamberControllerBlock.refreshState(e.b, pos);
+                    var sid = M7HomeCorridorGameTests.provisionalSid(e.chamber);
+                    c.assertTrue(sid != null && !sid.equals(other) && comparator(e.b, e.frame) == 7, "BUSY_CONTROL_NOT_STARTED：另一端釋放之後同一個 B 必須開始：provisional=" + sid);
+                    power(e.b, e.frame, false);
+                    c.assertTrue(M7HomeCorridorGameTests.provisionalSid(e.chamber) == null && comparator(e.b, e.frame) == 0, "對照收尾：B 斷電取消");
+                    e.finish();
+                });
+            }), e.timeout(label + "/b_ticking"));
+        });
+    }
+
+    // ---------------------------------------------------------------- B 斷電
+
+    /**
+     * 設計稿 4.1、I-1、M16～M19：(a) START_CHECK 未 FULL（擋票）時 B 斷電：同一次刷新取消、釋票、B 0、重試記號為假；下一個 tick（早於下一次排程刷新）再上電，
+     * neighbor update 的刷新就開出新的 START_CHECK。期間 B 的排程刷新顯示 7（自己的 STAGING 是 ARMING）。(b) 未選定的 SUPERPOSITION 時 B 斷電：協調器轉 RETURNING
+     * → 回 B，記號為假（ARMING 已清）；再上電立刻開新的 START_CHECK（v1.6 E :522）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entry_low_cancels_staging_and_corridor_windows", tickLimit = 3000)
+    public void entry_low_cancels_staging_and_unselected_corridor(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, true);
+        e.guard(() -> {
+            var label = "entry_low_cancels_staging_and_unselected_corridor";
+            var player = e.player(0);
+            var pos = e.frame.controllerPos();
+            M7HomeClosureGameTests.until(c, label + "/b_ticking", 200, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
+                M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
+                ChamberControllerBlock.refreshState(e.b, pos);
+                var first = M7HomeCorridorGameTests.provisionalSid(e.chamber);
+                c.assertTrue(first != null && comparator(e.b, e.frame) == 7, "協調器開始 START_CHECK：provisional=" + first);
+                M7HomePassageSupport.holdStartCheck(e.server, first);
+                c.assertTrue(e.bController.candidateRetryRequiresLow(), "受理之後重試記號為真");
+                M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "STAGING（擋票）", e::nextTick, () -> {
+                    if (!first.equals(M7HomeCorridorGameTests.provisionalSid(e.chamber)) || e.homeRow() != null || comparator(e.b, e.frame) != 7)
+                        throw new GameTestException("OWN_STAGING_NOT_ARMING：自己的 STAGING 期間 B 的排程刷新必須顯示 7：comparator=" + comparator(e.b, e.frame)
+                                + " provisional=" + M7HomeCorridorGameTests.provisionalSid(e.chamber));
+                }, () -> {
+                    power(e.b, e.frame, false);
+                    c.assertTrue(M7HomeCorridorGameTests.provisionalSid(e.chamber) == null && HomeTicketFaultFixture.count(e.a, first) == 0 && comparator(e.b, e.frame) == 0
+                            && !gate().globalChamberBusy(e.server, e.chamber), "STAGING_NOT_CANCELLED_ON_LOW：B 斷電同一次刷新取消暫占、釋放 START_CHECK 票、B 0：provisional="
+                            + M7HomeCorridorGameTests.provisionalSid(e.chamber) + " refs=" + HomeTicketFaultFixture.count(e.a, first) + " comparator=" + comparator(e.b, e.frame));
+                    c.assertTrue(!e.bController.candidateRetryRequiresLow(), "RETRY_KEPT_AFTER_LOW_CANCEL：B 斷電造成的取消之後記號為假");
+                    e.nextTick(() -> {
+                        power(e.b, e.frame, true);
+                        var second = M7HomeCorridorGameTests.provisionalSid(e.chamber);
+                        c.assertTrue(second != null && !second.equals(first) && comparator(e.b, e.frame) == 7,
+                                "LOW_CANCEL_NO_RESTART：斷電取消之後下一個 tick 再上電，必須立刻開新的 START_CHECK：provisional=" + second + " comparator=" + comparator(e.b, e.frame));
+                        // (b) 未選定的 SUPERPOSITION 時 B 斷電。
+                        e.awaitSuperposition(label, row -> {
+                            c.assertTrue(row.sessionUuid().equals(second) && !e.bController.candidateRetryRequiresLow(), "checked ARMING 之後記號為假：" + row.sessionUuid());
+                            power(e.b, e.frame, false);
+                            var returning = e.homeRow();
+                            c.assertTrue(returning != null && returning.state() == SessionState.RETURNING && returning.home().selection() instanceof HomeSessionRecord.Unselected,
+                                    "B 斷電由協調器轉 checked RETURNING：" + returning);
+                            e.awaitReleased(second, label + "/returned", null, () -> {
+                                c.assertTrue(e.inB(player) && player.hasStatusEffect(ModEffects.QUANTUM_STATE) && !e.bController.rearmRequiresPlayerClose()
+                                        && !e.bController.candidateRetryRequiresLow(), "回到 B、藥效保留、未選定返還不上 latch、記號為假");
+                                power(e.b, e.frame, true);
+                                var third = M7HomeCorridorGameTests.provisionalSid(e.chamber);
+                                c.assertTrue(third != null && comparator(e.b, e.frame) == 7, "RETURN_TO_B_NO_RESTART：回 B 之後再上電立刻開新的 START_CHECK：provisional=" + third);
+                                power(e.b, e.frame, false);
+                                c.assertTrue(M7HomeCorridorGameTests.provisionalSid(e.chamber) == null, "收尾：B 斷電取消");
+                                e.finish();
+                            });
+                        });
+                    });
+                });
+            }), e.timeout(label + "/b_ticking"));
+        });
+    }
+
+    // ---------------------------------------------------------------- B 收尾 latch
+
+    /**
+     * plan :577、V12（設計稿第 6 節 M5、M6、M11b）：PASSAGE_READY 期間參與者親手關 B 門（PARTICIPANT_CLOSED）→ 收尾：門 CLOSED、參與者在 B 艙內有藥效、B 有電。收尾移除的
+     * 那一個 tick，磁碟上 B Controller 的已存 NBT 已是 latch＝true（checkpoint 之前就設）；之後 B 3、連續三個刷新窗口沒有新 SID；斷電再供電、系統改門、{@code /reload} 都
+     * 不解鎖；玩家親手開一次、關一次 → 新 SID 的 STAGING。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entry_closure_latches_b_windows", tickLimit = 3000)
+    public void entry_closure_latches_b_until_player_recloses(TestContext c) {
+        var t = new M7HomePassageSupport.Trip(c, 1, Direction.NORTH, BlockPos.ORIGIN, 131, false);
+        t.guard(() -> {
+            var label = "entry_closure_latches_b_until_player_recloses";
+            var pos = t.frame.controllerPos();
+            var player = t.player(0);
+            M7HomePassageSupport.enableEntry(t.b, t.frame, t.hooks);
+            t.enterFromOutside(List.of(0), () -> t.awaitPassage(label, () -> {
+                var sid = t.sid;
+                c.assertTrue(useDoor(t.b, t.frame, player), "參與者親手關 B 門");
+                // 收尾可能在同一次呼叫裡就完成（凍結 CLOSE → 改門 → checkpoint → 收據 → 移除）：列還在就核列，已移除就核收據。
+                var closed = t.journal.allSessions().get(sid) instanceof HomeSessionRecord row ? row : t.receipt();
+                c.assertTrue(closed != null && closed.home().closeIntent() instanceof HomeSessionRecord.Close close
+                        && close.reason() == HomeSessionRecord.CloseReason.PARTICIPANT_CLOSED, "PARTICIPANT_CLOSED 已凍結：" + closed);
+                M7HomeClosureGameTests.until(c, label + "/removed", 300, () -> t.row() == null && !t.journal.allSessions().containsKey(sid), t.step(() -> {
+                    String disk;
+                    try { disk = M5CollapseDiskEvidence.blockEntityBoolean(DimensionType.getSaveDirectory(t.b.getRegistryKey(), t.server.getSavePath(WorldSavePath.ROOT)), pos,
+                            "RearmRequiresPlayerClose"); }
+                    catch (java.io.IOException failure) { throw new GameTestException("讀 B Controller 的已存 NBT 失敗：" + failure); }
+                    c.assertTrue("true".equals(disk), "B_LATCH_NOT_ON_DISK：收尾移除時 B Controller 的已存 NBT 必須已是 latch＝true（checkpoint 之前設）：" + disk);
+                    var controller = controller(t.b, t.frame);
+                    c.assertTrue(controller.rearmRequiresPlayerClose() && plainDoor(t.b, t.frame, false) && inside(t.frame, player) && player.getServerWorld() == t.b
+                            && player.hasStatusEffect(ModEffects.QUANTUM_STATE) && t.b.isReceivingRedstonePower(pos),
+                            "M7_T71_PRECONDITION：收尾之後 B latch、門 CLOSED、參與者在 B 艙內有藥效、B 有電：door=" + M7HomePassageSupport.door(t.b, t.frame));
+                    Runnable noStart = () -> {
+                        if (M7HomeCorridorGameTests.provisionalSid(t.chamber) != null || M7RearmGameTests.departed(t.server, t.chamber))
+                            throw new GameTestException("B_RESTARTED_WHILE_LATCHED：收尾之後 latch 期間不得開新 SID：provisional=" + M7HomeCorridorGameTests.provisionalSid(t.chamber)
+                                    + " sessions=" + M7RearmGameTests.sessionsOf(t.server, t.chamber));
+                    };
+                    M7HomePassageSupport.entryWindow(c, t.b, t.frame, 61, 3, 200, "收尾之後的三個刷新窗口", t::nextTick, noStart, () -> {
+                        c.assertTrue(comparator(t.b, t.frame) == 3, "B_NOT_IDLE_AFTER_CLOSURE：收尾之後 B 比較器 3：" + comparator(t.b, t.frame));
+                        power(t.b, t.frame, false);
+                        c.assertTrue(comparator(t.b, t.frame) == 0 && controller.rearmRequiresPlayerClose(), "B 斷電：0、latch 不清");
+                        power(t.b, t.frame, true);
+                        noStart.run();
+                        c.assertTrue(comparator(t.b, t.frame) == 3 && controller.rearmRequiresPlayerClose(), "LATCH_CLEARED_BY_POWER_CYCLE：再供電仍 3、latch 不清");
+                        var doors = new ChamberDoorService();
+                        c.assertTrue(doors.applyTarget(t.b, t.frame, ChamberDoorService.DoorState.OPEN).succeeded()
+                                && doors.applyTarget(t.b, t.frame, ChamberDoorService.DoorState.CLOSED).succeeded(), "系統改門（開、關）");
+                        noStart.run();
+                        c.assertTrue(comparator(t.b, t.frame) == 3 && controller.rearmRequiresPlayerClose(), "LATCH_CLEARED_BY_SYSTEM_DOOR：系統改門之後仍 3、latch 不清");
+                        M7HomePassageSupport.reload(t.server);
+                        ChamberControllerBlock.refreshState(t.b, pos);
+                        noStart.run();
+                        c.assertTrue(comparator(t.b, t.frame) == 3 && controller.rearmRequiresPlayerClose(), "LATCH_CLEARED_BY_RELOAD：/reload 之後仍 3、latch 不清");
+                        M7HomePassageSupport.entryWindow(c, t.b, t.frame, 21, 1, 100, "斷電再供電、系統改門、/reload 之後", t::nextTick, noStart, () -> {
+                            c.assertTrue(useDoor(t.b, t.frame, player) && plainDoor(t.b, t.frame, true) && controller.rearmRequiresPlayerClose(), "玩家親手開門：latch 不清");
+                            noStart.run();
+                            c.assertTrue(useDoor(t.b, t.frame, player) && plainDoor(t.b, t.frame, false), "玩家親手關門");
+                            var next = M7HomeCorridorGameTests.provisionalSid(t.chamber);
+                            c.assertTrue(!controller.rearmRequiresPlayerClose() && next != null && !next.equals(sid) && comparator(t.b, t.frame) == 7,
+                                    "RECLOSE_NOT_STARTED：玩家親手開關一次之後解鎖、新 SID 的 STAGING：provisional=" + next + " comparator=" + comparator(t.b, t.frame));
+                            power(t.b, t.frame, false);
+                            c.assertTrue(M7HomeCorridorGameTests.provisionalSid(t.chamber) == null, "收尾：B 斷電取消");
+                            t.finish();
+                        });
+                    });
+                }), t.step(() -> { throw new GameTestException("CLOSE_NOT_REMOVED：參與者關門之後沒有收尾移除：row=" + t.journal.allSessions().get(sid)); }));
+            }));
+        });
+    }
+
+    // ---------------------------------------------------------------- 重試記號
+
+    /**
+     * 使用者選「要玩家重新開關門才重試（建議）」、設計稿 3.4、採用決定 N-2、N-3，M13、M14、M19、M-6 ⑤：A 斷電時 START_CHECK 被拒。
+     * <ol>
+     * <li>N-3：START_CHECK 期間（擋票）玩家開關一次門（清記號）；放票之後被拒 → 結束時再設記號 → 之後三個刷新窗口不重試、B 3。</li>
+     * <li>A 復電仍不重試。</li>
+     * <li>M-6 ⑤：參與者移出、B 的 Controller chunk 卸載再載入、參與者移回艙內：新的 block entity 從 NBT 讀回記號，三個刷新窗口仍是 3。</li>
+     * <li>玩家親手開關一次門 → 新的 START_CHECK → checked ARMING → 記號為假。</li>
+     * </ol>
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entry_start_check_rejection_waits_windows", tickLimit = 3000)
+    public void entry_start_check_rejection_waits_for_reclose(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, false);
+        e.guard(() -> {
+            var label = "entry_start_check_rejection_waits_for_reclose";
+            var player = e.player(0);
+            var pos = e.frame.controllerPos();
+            M7HomeClosureGameTests.until(c, label + "/b_ticking", 200, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
+                M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
+                ChamberControllerBlock.refreshState(e.b, pos);
+                var first = M7HomeCorridorGameTests.provisionalSid(e.chamber);
+                c.assertTrue(first != null && comparator(e.b, e.frame) == 7 && e.bController.candidateRetryRequiresLow(), "START_CHECK 受理、記號為真：provisional=" + first);
+                var release = M7HomePassageSupport.holdStartCheck(e.server, first);
+                c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "START_CHECK 期間玩家親手開門");
+                c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "START_CHECK 期間玩家親手關門");
+                c.assertTrue(!e.bController.candidateRetryRequiresLow() && first.equals(M7HomeCorridorGameTests.provisionalSid(e.chamber)) && comparator(e.b, e.frame) == 7,
+                        "DOOR_KEPT_RETRY：玩家親手關門清記號、STAGING 照舊（7）");
+                release.run();
+                M7HomeClosureGameTests.until(c, label + "/rejected", 40, () -> M7HomeCorridorGameTests.provisionalSid(e.chamber) == null, e.step(() -> {
+                    c.assertTrue(e.homeRow() == null && e.bController.candidateRetryRequiresLow(), "RETRY_NOT_RESET_AT_END：START_CHECK 被拒（A 斷電）結束時再設記號（N-3）");
+                    Runnable noRetry = () -> {
+                        if (M7HomeCorridorGameTests.provisionalSid(e.chamber) != null || e.homeRow() != null)
+                            throw new GameTestException("RETRIED_WITHOUT_RECLOSE：被拒之後沒有玩家重新開關門就不得重試：provisional=" + M7HomeCorridorGameTests.provisionalSid(e.chamber)
+                                    + " row=" + e.homeRow());
+                    };
+                    M7HomePassageSupport.entryWindow(c, e.b, e.frame, 61, 3, 200, "被拒之後的三個刷新窗口", e::nextTick, noRetry, () -> {
+                        c.assertTrue(comparator(e.b, e.frame) == 3, "被拒之後 B 3：" + comparator(e.b, e.frame));
+                        e.f.power();
+                        c.assertTrue(e.a.isReceivingRedstonePower(pos), "A 復電（A 艙內沒有人）");
+                        M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "A 復電之後", e::nextTick, noRetry, () -> {
+                            c.assertTrue(comparator(e.b, e.frame) == 3, "A_POWER_RETRIED：A 復電之後仍 3");
+                            reloadB(c, e, label, noRetry);
+                        });
+                    });
+                }), e.step(() -> { throw new GameTestException("START_CHECK_NOT_REJECTED：放票之後 START_CHECK 沒有被拒（A 斷電）：provisional=" + M7HomeCorridorGameTests.provisionalSid(e.chamber)); }));
+            }), e.timeout(label + "/b_ticking"));
+        });
+    }
+
+    /** M-6 ⑤：參與者移出、B 的 Controller chunk 卸載再載入、移回；三個刷新窗口仍是 3；之後玩家親手開關門 → 新檢查 → ARMING → 記號為假。 */
+    private static void reloadB(TestContext c, M7HomeCorridorGameTests.HomeEntry e, String label, Runnable noRetry) {
+        var player = e.player(0);
+        var pos = e.frame.controllerPos();
+        var oldController = e.bController;
+        moveLive(e, 0, e.a, OUTSIDE_A, "參與者移出 B（到 A 艙外）");
+        ((Runnable) M4CandidateTestAccess.get(e, "release")).run();
+        M4CandidateTestAccess.set(e, "release", (Runnable) () -> { });
+        var chunk = new ChunkPos(pos);
+        M7HomeClosureGameTests.until(c, label + "/b_unloaded", 200, () -> e.b.getChunkManager().getWorldChunk(chunk.x, chunk.z) == null, e.step(() -> {
+            M4CandidateTestAccess.set(e, "release", M7HomeClosureGameTests.holdChunks(e.b, e.frame));
+            var reloaded = controller(e.b, e.frame);
+            c.assertTrue(reloaded != null && reloaded != oldController && reloaded.candidateRetryRequiresLow(), "RETRY_NOT_PERSISTED：B 的 Controller 重新載入之後從 NBT 讀回記號：" + reloaded);
+            moveLive(e, 0, e.b, INSIDE_B, "參與者移回 B 艙內");
+            M7HomeClosureGameTests.until(c, label + "/b_ticking_again", 200, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() ->
+                    M7HomePassageSupport.entryWindow(c, e.b, e.frame, 61, 3, 250, "重新載入之後的三個刷新窗口", e::nextTick, noRetry, () -> {
+                        c.assertTrue(comparator(e.b, e.frame) == 3 && reloaded.candidateRetryRequiresLow(), "RETRIED_AFTER_RELOAD：重新載入之後仍 3、記號為真：" + comparator(e.b, e.frame));
+                        c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "玩家親手開門");
+                        c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "玩家親手關門");
+                        var sid = M7HomeCorridorGameTests.provisionalSid(e.chamber);
+                        c.assertTrue(sid != null && comparator(e.b, e.frame) == 7, "RECLOSE_NOT_RETRIED：玩家親手關門之後重新檢查：provisional=" + sid + " retry=" + reloaded.candidateRetryRequiresLow());
+                        M7HomeClosureGameTests.until(c, label + "/armed", 60, () -> e.homeRow() != null, e.step(() -> {
+                            c.assertTrue(e.homeRow().sessionUuid().equals(sid) && !reloaded.candidateRetryRequiresLow(), "RETRY_KEPT_AFTER_ARMING：checked ARMING 之後記號為假");
+                            e.awaitSuperposition(label, row -> {
+                                power(e.b, e.frame, false);
+                                e.awaitReleased(sid, label + "/returned", null, e::finish);
+                            });
+                        }), e.timeout(label + "/armed"));
+                    })), e.timeout(label + "/b_ticking_again"));
+        }), e.step(() -> { throw new GameTestException("ENV_B_NOT_UNLOADED：放掉測試票、參與者移出之後 200 tick 內 B 的 Controller chunk 沒有卸載"); }));
+    }
+
+    /**
+     * 設計稿 3.4、採用決定 N-3，M15、M20：(1) START_CHECK 200 tick 逾時（擋票）→ 結束時記號為真 → 3、不重試 → B 斷電再上電 → 重新檢查（斷電清記號）。
+     * (2) 新的 START_CHECK 受理之後、結束之前記號已為真；STAGING 中 {@code /reload} → 3、不重試 → 玩家親手開關門 → 重新檢查。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entry_start_check_timeout_and_reload_windows", tickLimit = 3000)
+    public void entry_start_check_timeout_and_reload_wait_for_retrigger(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, true);
+        e.guard(() -> {
+            var label = "entry_start_check_timeout_and_reload_wait_for_retrigger";
+            var player = e.player(0);
+            var pos = e.frame.controllerPos();
+            Runnable noRetry = () -> {
+                if (M7HomeCorridorGameTests.provisionalSid(e.chamber) != null || e.homeRow() != null)
+                    throw new GameTestException("RETRIED_WITHOUT_RETRIGGER：START_CHECK 結束之後沒有重新觸發就不得重試：provisional=" + M7HomeCorridorGameTests.provisionalSid(e.chamber));
+            };
+            M7HomeClosureGameTests.until(c, label + "/b_ticking", 200, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
+                M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
+                ChamberControllerBlock.refreshState(e.b, pos);
+                var first = M7HomeCorridorGameTests.provisionalSid(e.chamber);
+                c.assertTrue(first != null && comparator(e.b, e.frame) == 7, "START_CHECK 受理：" + first);
+                M7HomePassageSupport.holdStartCheck(e.server, first);
+                M7HomeClosureGameTests.until(c, label + "/timed_out", 240, () -> M7HomeCorridorGameTests.provisionalSid(e.chamber) == null, e.step(() -> {
+                    c.assertTrue(e.homeRow() == null && e.bController.candidateRetryRequiresLow(), "TIMEOUT_RETRY_NOT_SET：START_CHECK 逾時結束時記號為真");
+                    M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "逾時之後", e::nextTick, noRetry, () -> {
+                        c.assertTrue(comparator(e.b, e.frame) == 3, "逾時之後 B 3：" + comparator(e.b, e.frame));
+                        power(e.b, e.frame, false);
+                        c.assertTrue(comparator(e.b, e.frame) == 0 && !e.bController.candidateRetryRequiresLow(), "LOW_KEPT_RETRY：B 斷電清記號、0");
+                        power(e.b, e.frame, true);
+                        var second = M7HomeCorridorGameTests.provisionalSid(e.chamber);
+                        c.assertTrue(second != null && !second.equals(first) && comparator(e.b, e.frame) == 7, "POWER_CYCLE_NOT_RETRIED：斷電再上電必須重新檢查：provisional=" + second);
+                        M7HomePassageSupport.holdStartCheck(e.server, second);
+                        c.assertTrue(e.bController.candidateRetryRequiresLow(), "RETRY_NOT_SET_AT_ADMISSION：START_CHECK 受理之後、結束之前記號已為真");
+                        e.nextTick(() -> {
+                            c.assertTrue(second.equals(M7HomeCorridorGameTests.provisionalSid(e.chamber)), "STAGING 仍在（擋票）");
+                            M7HomePassageSupport.reload(e.server);
+                            c.assertTrue(M7HomeCorridorGameTests.provisionalSid(e.chamber) == null && e.bController.candidateRetryRequiresLow(), "RELOAD_RETRY_NOT_SET：/reload 取消 STAGING、記號為真");
+                            ChamberControllerBlock.refreshState(e.b, pos);
+                            noRetry.run();
+                            M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "/reload 之後", e::nextTick, noRetry, () -> {
+                                c.assertTrue(comparator(e.b, e.frame) == 3, "/reload 之後 B 3：" + comparator(e.b, e.frame));
+                                c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "玩家親手開門");
+                                c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "玩家親手關門");
+                                var third = M7HomeCorridorGameTests.provisionalSid(e.chamber);
+                                c.assertTrue(third != null && comparator(e.b, e.frame) == 7, "RELOAD_RECLOSE_NOT_RETRIED：玩家親手開關門之後重新檢查：provisional=" + third);
+                                power(e.b, e.frame, false);
+                                c.assertTrue(M7HomeCorridorGameTests.provisionalSid(e.chamber) == null, "收尾：B 斷電取消");
+                                e.finish();
+                            });
+                        });
+                    });
+                }), e.step(() -> { throw new GameTestException("START_CHECK_NOT_TIMED_OUT：擋票之後 240 tick 內沒有逾時結束：provisional=" + M7HomeCorridorGameTests.provisionalSid(e.chamber)); }));
+            }), e.timeout(label + "/b_ticking"));
+        });
+    }
+
+    // ---------------------------------------------------------------- 門的 callback
+
+    /**
+     * 設計稿 8.2 M-4、3.4，M21、M22：玩家親手關門之後的通知丟例外（testmod 一次性故障）時，門已切換、activationBlocked 為假、沒有 rollback ERROR（門 adapter 自己接住、記一則 WARN）。
+     * B 門：PROJECTION 的重試記號由這條路徑清除。A 門：testmod 設的候選旗標（{@code requireCandidateRetryLow}）在玩家親手關門之後仍為真（只在實際 LOW 時清）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entry_door_close_paths_windows", tickLimit = 600)
+    public void door_close_paths_keep_origin_flag_and_survive_callback_failure(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, true);
+        e.guard(() -> {
+            var player = e.player(0);
+            var capture = new LogCapture("quantumchamber");
+            hooks.add(capture::close);
+            int mark = capture.entries().size();
+            // B 門
+            e.bController.requireCandidateRetryLow();
+            c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "玩家親手開 B 門");
+            M7HomeProbe.failNextDoorCallback(e.b.getRegistryKey(), e.frame.controllerPos());
+            hooks.add(() -> M7HomeProbe.clearDoorCallbackFault(e.b.getRegistryKey(), e.frame.controllerPos()));
+            boolean bAccepted = useDoor(e.b, e.frame, player);
+            c.assertTrue(!M7HomeProbe.consumeDoorCallbackFault(e.b.getRegistryKey(), e.frame.controllerPos()), "M7_T71_PRECONDITION：B 門的一次性故障已用掉");
+            c.assertTrue(bAccepted && plainDoor(e.b, e.frame, false) && !e.bController.activationBlocked(),
+                    "CALLBACK_FAILURE_ROLLED_BACK：通知丟例外時 B 門仍切換成關、activationBlocked 為假：accepted=" + bAccepted + " door=" + M7HomePassageSupport.door(e.b, e.frame)
+                            + " blocked=" + e.bController.activationBlocked());
+            c.assertTrue(!e.bController.candidateRetryRequiresLow(), "DOOR_KEPT_RETRY：玩家親手關 B 門清 PROJECTION 的重試記號");
+            // A 門
+            var a = e.f.controller();
+            a.requireCandidateRetryLow();
+            c.assertTrue(useDoor(e.a, e.frame, player) && plainDoor(e.a, e.frame, true), "玩家親手開 A 門");
+            M7HomeProbe.failNextDoorCallback(e.a.getRegistryKey(), e.frame.controllerPos());
+            hooks.add(() -> M7HomeProbe.clearDoorCallbackFault(e.a.getRegistryKey(), e.frame.controllerPos()));
+            boolean aAccepted = useDoor(e.a, e.frame, player);
+            c.assertTrue(!M7HomeProbe.consumeDoorCallbackFault(e.a.getRegistryKey(), e.frame.controllerPos()), "M7_T71_PRECONDITION：A 門的一次性故障已用掉");
+            c.assertTrue(aAccepted && plainDoor(e.a, e.frame, false) && !a.activationBlocked(), "CALLBACK_FAILURE_ROLLED_BACK：通知丟例外時 A 門仍切換成關、activationBlocked 為假");
+            c.assertTrue(a.candidateRetryRequiresLow(), "ORIGIN_FLAG_CLEARED_BY_DOOR：玩家親手關 A 門不清 A 的候選旗標");
+            var window = capture.entries().subList(mark, capture.entries().size());
+            c.assertTrue(window.stream().noneMatch(entry -> entry.level() == Level.ERROR), "CALLBACK_FAILURE_ROLLED_BACK：不得有 rollback ERROR：" + window.stream()
+                    .filter(entry -> entry.level() == Level.ERROR).map(LogCapture.Entry::message).toList());
+            c.assertTrue(capture.matching(Level.WARN, "玩家關門之後的通知丟出例外").size() == 2, "通知例外各記一則 WARN：" + capture.matching(Level.WARN, "玩家關門之後的通知丟出例外").size());
+            e.finish();
+        });
+    }
+
+    // ---------------------------------------------------------------- helper
+
+    private static ChamberPowerState powerState(MinecraftServer server, UUID chamber) {
+        var record = ChamberRegistryState.get(server).registry().records().get(chamber);
+        return record == null ? null : record.powerState();
+    }
+
+    /** {@code world} 在 {@code frame} 的 Controller block entity（沒有時為 null）。 */
+    static ChamberControllerBlockEntity controller(ServerWorld world, ChamberFrame frame) {
+        return world.getBlockEntity(frame.controllerPos()) instanceof ChamberControllerBlockEntity controller ? controller : null;
+    }
+
+    private static boolean inside(ChamberFrame frame, net.minecraft.server.network.ServerPlayerEntity player) {
+        return dev.quantumchamber.chamber.ChamberOccupantService.contains(ChamberGeometry.interiorBox(frame), player.getBoundingBox());
+    }
+
+    /**
+     * V02 的 fixture：正式登記的 A、同艙投影 B（ledger 先 PENDING，比照 {@code HomeEntry} 的寫法）；B 門關上、以紅石塊供電，一位有 QuantumState 的玩家站在 B 艙內。
+     * {@link #complete}、{@link #rotate}、{@link #removeRoot}／{@link #restoreRoot} 依序把它變成各種未核實的投影。hooks 釋放時還原 A 的 registry 紀錄、放掉 B 的測試票、斷開玩家。
+     */
+    private static final class Unverified {
+        final TestContext c;
+        final M2CorridorGameTests.TestHooks hooks;
+        final M2CorridorGameTests.NativeEntry f;
+        final MinecraftServer server;
+        final ServerWorld b;
+        final ChamberFrame frame;
+        final UUID chamber;
+        final CollapseAuthorities.WriteResult pending;
+        private ChamberRecord removed;
+
+        Unverified(TestContext c, M2CorridorGameTests.TestHooks hooks) {
+            this.c = c; this.hooks = hooks;
+            f = new M2CorridorGameTests.NativeEntry(c, 1);
+            hooks.add(f::close);
+            server = f.server;
+            M7HomeClosureGameTests.requireCandidateStores(server);
+            var origin = f.controller();
+            c.assertTrue(new ChamberActivationService().attemptArm(c.getWorld(), origin).accepted(), "正式 A 登記");
+            chamber = origin.chamberUuid();
+            frame = new ChamberFrame(origin.getPos(), origin.getCachedState().get(ChamberControllerBlock.FACING));
+            var id = UniverseId.of(UUID.randomUUID());
+            b = M6ProfileProbePhases.fixtureSource(server, id, "normal");
+            pending = CollapseAuthorities.get(server).writeProjection(new ProjectionLedger.Entry(chamber, id, DimensionRole.OVERWORLD, frame.controllerPos(),
+                    frame.outwardFacing(), ProjectionLedger.Entry.Status.PENDING));
+            ProjectionProtectionIndex.get(server).confirmed(pending);
+            hooks.add(M7HomeClosureGameTests.holdChunks(b, frame));
+            hooks.add(this::restoreRoot);
+            c.assertTrue(ProjectionWriter.write(b, frame, ProjectionWriter.Mode.FIRST_WRITE).status() == ProjectionWriter.Status.WRITTEN, "正式投影寫入（PENDING）");
+            controller().setInstanceKind(ChamberInstanceKind.PROJECTION);
+            c.assertTrue(new ChamberDoorService().applyTarget(b, frame, ChamberDoorService.DoorState.CLOSED).succeeded(), "B 門關上（封艙）");
+            power(b, frame, true);
+            var player = f.players.getFirst().player();
+            var spot = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(frame, 1, 1, 3));
+            c.assertTrue(player.teleport(b, spot.x, spot.y, spot.z, Set.of(), 0, 0) && player.getServerWorld() == b, "有藥效的玩家站在 B 艙內");
+            player.setVelocity(Vec3d.ZERO);
+        }
+
+        ChamberControllerBlockEntity controller() { return M7HomeEntryGameTests.controller(b, frame); }
+
+        /** 投影轉 COMPLETE（ledger 與索引）。 */
+        void complete() {
+            var authorities = CollapseAuthorities.get(server);
+            ProjectionProtectionIndex.get(server).confirmed(authorities.writeProjection(pending.entry().orElseThrow().withStatus(ProjectionLedger.Entry.Status.COMPLETE)));
+        }
+
+        /** 把 B 的 Controller 轉成 {@code facing}（授權寫入，同一個 block entity）。 */
+        void rotate(Direction facing) {
+            var pos = frame.controllerPos();
+            ChamberProtectionService.get().authorizedMutation(() -> b.setBlockState(pos, b.getBlockState(pos).with(ChamberControllerBlock.FACING, facing), 3));
+            c.assertTrue(b.getBlockState(pos).get(ChamberControllerBlock.FACING) == facing && controller() != null, "B 的 Controller 轉向 " + facing);
+        }
+
+        /** 原艙不在：暫時移除 A 的 registry 紀錄（測試內反射，比照 {@code M7HomeAuthorityGameTests.checkAuthorityFailures}）。 */
+        @SuppressWarnings("unchecked")
+        void removeRoot() {
+            var rows = (Map<UUID, ChamberRecord>) M4CandidateTestAccess.get(ChamberRegistryState.get(server).registry(), "records");
+            removed = rows.remove(chamber);
+            c.assertTrue(removed != null, "M7_T71_PRECONDITION：A 的 registry 紀錄存在");
+        }
+
+        @SuppressWarnings("unchecked")
+        void restoreRoot() {
+            if (removed == null) return;
+            ((Map<UUID, ChamberRecord>) M4CandidateTestAccess.get(ChamberRegistryState.get(server).registry(), "records")).put(chamber, removed);
+            removed = null;
+        }
+
+        void until(String label, int bound, java.util.function.BooleanSupplier done, Runnable then) {
+            M7HomeClosureGameTests.until(c, label, bound, done, step(then), step(() -> { throw new GameTestException("M7_T71_TIMEOUT " + label); }));
+        }
+
+        void nextTick(Runnable body) { c.waitAndRun(1, step(body)); }
+
+        Runnable step(Runnable body) {
+            return () -> {
+                try { body.run(); }
+                catch (RuntimeException | Error failure) {
+                    hooks.releaseAfter(failure);
+                    if (failure instanceof GameTestException test) throw test;
+                    var wrapped = new GameTestException("M7_T71_CALLBACK：回呼內例外：" + failure);
+                    wrapped.initCause(failure);
+                    throw wrapped;
+                }
+            };
+        }
+    }
+}

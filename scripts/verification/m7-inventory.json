@@ -24,7 +24,8 @@
     "Passage": {
       "classes": [
         "M7HomePassageGameTests",
-        "M7HomeEntryTripGameTests"
+        "M7HomeEntryTripGameTests",
+        "M7HomeEntryGameTests"
       ]
     },
     "HomeDoor": {
@@ -273,7 +274,16 @@
       "quantumchamber:m1_empty|m7homedoorgametests.unreadable_retries_once_per_instance_and_opened_never_reopens",
       "quantumchamber:m1_empty|m7homedoorgametests.long_invalid_b_backs_off_source_ticket_and_errors_once",
       "quantumchamber:m1_empty|m7homedoorgametests.ready_authority_corrupt_seals_and_releases_live_runtime",
-      "quantumchamber:m1_empty|m7homeentrytripgametests.formal_projection_trip_uses_real_controls"
+      "quantumchamber:m1_empty|m7homeentrytripgametests.formal_projection_trip_uses_real_controls",
+      "quantumchamber:m1_empty|m7homeentrytripgametests.entry_low_after_selection_keeps_home",
+      "quantumchamber:m1_empty|m7homeentrygametests.entry_unverified_projection_stays_inert",
+      "quantumchamber:m1_empty|m7homeentrygametests.entry_comparator_follows_local_stage_and_a_stays_protected",
+      "quantumchamber:m1_empty|m7homeentrygametests.entry_busy_elsewhere_shows_eleven_and_never_starts",
+      "quantumchamber:m1_empty|m7homeentrygametests.entry_low_cancels_staging_and_unselected_corridor",
+      "quantumchamber:m1_empty|m7homeentrygametests.entry_closure_latches_b_until_player_recloses",
+      "quantumchamber:m1_empty|m7homeentrygametests.entry_start_check_rejection_waits_for_reclose",
+      "quantumchamber:m1_empty|m7homeentrygametests.entry_start_check_timeout_and_reload_wait_for_retrigger",
+      "quantumchamber:m1_empty|m7homeentrygametests.door_close_paths_keep_origin_flag_and_survive_callback_failure"
     ],
     "native": [
       "close-ordinary-before-close",

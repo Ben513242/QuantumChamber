@@ -83,11 +83,18 @@ final class M5CollapseDormantChains {
     /**
      * W4、W6：load-sync 處理（CONSUMED）之後，磁碟上的 Controller 是 inert 的 PROJECTION（spec §9.3：依投影保護索引，INVALID、比較器 0、沒有 chamber UUID），整段沒有任何
      * log 提到它的座標，參與者還沒有 JOIN。COMPLETE（W6）的不變量 cell 受保護、interior 不受；PENDING（W4）只辨識、不保護。probe 的 ticket 不移除。
+     * M7 T7-1 起 W6 的比較器依入口權威精確二擇一（ARMED 11 或 INVALID 0，見方法內），兩者都另核沒有 typed Entry 的 HOME 列。
      */
     private boolean projectionRecognized() {
         var world = fixture.universeWorld().orElseThrow();
         var controller = load.controller();
-        if (!load.outcomes().contains(ChamberLoadSyncOutcome.CONSUMED) || !M5CollapseFixture.inertProjection(world, controller)) return false;
+        if (!load.outcomes().contains(ChamberLoadSyncOutcome.CONSUMED)) return false;
+        // M7 T7-1（plan :387、T7 設計稿 I-4）：W4（PENDING）照舊 inert；W6（COMPLETE、JOIN 前同艙舊列仍 busy）依入口權威精確二擇一——resolveEntry 有值時 ARMED 11，
+        // 否則 INVALID 0；實際走哪一支記進 proof。
+        boolean complete = window.atRestart().projection() == ProjectionLedger.Entry.Status.COMPLETE;
+        boolean resolved = complete && dev.quantumchamber.collapse.HomeEndpointAuthority.resolveEntry(world, controller).isPresent();
+        if (!(resolved ? M5CollapseFixture.armedProjection(world, controller) : M5CollapseFixture.inertProjection(world, controller))) return false;
+        if (complete) run.recordProof("w6EntryBranch", resolved ? "RESOLVED_ARMED_11" : "UNRESOLVED_INVALID_0");
         var pos = FRAME.controllerPos();
         var mentions = Stream.concat(run.capture().entries().stream(), load.log().entries().stream())
                 .map(LogCapture.Entry::message).filter(message -> message.contains(pos.toShortString()) || message.contains(pos.toString())).toList();
@@ -95,6 +102,8 @@ final class M5CollapseDormantChains {
         run.expect("recognizedBeforeJoin", fixture.noneOnline(), () -> "參與者已 JOIN");
         var key = world.getRegistryKey();
         run.expect("indexKnowsTheController", ProjectionProtectionIndex.projectionControllerAt(run.server(), key, pos), () -> "投影保護索引不認得這個 Controller");
+        // M7 T7-1（I-4）：current 與 flushed 的 typed Entry 都沒有這座投影 Controller 的 HOME 列（不能只靠載入／上電自啟動）。
+        run.expect("noHomeSessionAtProjection", M5CollapseFixture.noHomeSessionAt(run.server(), key.getValue(), pos), () -> "有 Entry 是這座投影 Controller 的 HOME 列");
         var protection = ChamberProtectionService.get();
         if (window.atRestart().projection() == ProjectionLedger.Entry.Status.COMPLETE) {
             run.expect("invariantCellsProtected", !protection.mayMutate(world, pos) && !protection.mayMutate(world, local(0, 0, 0))

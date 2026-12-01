@@ -331,6 +331,22 @@ final class M5CollapseDiskEvidence {
         return ABSENT;
     }
 
+    /**
+     * M7 T7-1（T7 設計稿第 6 節 M11b、採用決定 N-4；只新增、不改既有方法）：以 raw MCA 讀 {@code dimension} 裡 {@code pos} 這一格的 block entity 的布林欄位 {@code key}
+     * （例如 Controller 的 {@code RearmRequiresPlayerClose}，NBT byte），回 {@code "true"}／{@code "false"}；region 檔、chunk、block entity 或欄位不存在時回 {@link #ABSENT}。
+     */
+    static String blockEntityBoolean(Path dimension, BlockPos pos, String key) throws IOException {
+        var chunk = chunk(dimension.resolve("region"), new ChunkPos(pos));
+        if (chunk.isEmpty()) return ABSENT;
+        for (var raw : chunk.get().getList("block_entities", NbtElement.COMPOUND_TYPE)) {
+            var entity = (NbtCompound) raw;
+            if (entity.getInt("x") == pos.getX() && entity.getInt("y") == pos.getY() && entity.getInt("z") == pos.getZ()) {
+                return entity.contains(key, NbtElement.BYTE_TYPE) ? String.valueOf(entity.getBoolean(key)) : ABSENT;
+            }
+        }
+        return ABSENT;
+    }
+
     /** 磁碟上這位玩家的 playerdata（{@code playerdata/<uuid>.dat}）記的世界（{@code Dimension}）；檔案不存在時回 {@link #ABSENT}。 */
     static String playerDimension(Path saveRoot, UUID player) throws IOException {
         var file = saveRoot.resolve("playerdata").resolve(player + ".dat");

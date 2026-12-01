@@ -558,7 +558,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
      * <li>C（外移 64 格，不在索引裡）：直接放一座 Controller → 照舊是 foreign：ORIGIN、INVALID、比較器 0。</li>
      * </ul>
      * A、B 是 INVALID、比較器 0、沒有 chamber UUID；兩座轉為 COMPLETE 並登記之後，在 Controller 上方放紅石塊供電，45 tick 後已讀到供電（{@code wasPowered}），
-     * 仍是 inert 的 PROJECTION；chamber registry 沒有 U 的紀錄、journal 沒有來源在 U 的 session。整段期間 quantumchamber logger 除了塌縮 session 本身的
+     * M7 T7-1 起同艙那座（已核實、同艙 busy）是 ARMED 11、仍是沒有 chamber UUID 的 PROJECTION，異身分那座仍是 inert 的 PROJECTION（原本兩座都 inert）；chamber registry 沒有 U 的紀錄、journal 沒有來源在 U 的 session。整段期間 quantumchamber logger 除了塌縮 session 本身的
      * log 之外沒有 WARN／ERROR，也沒有任何 log 提到這三座 Controller 的位置（排程的 refresh 每 20 tick 一次，不會反覆記 log）。catalog 增量 1（U）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_projection_recognition", tickLimit = 600)
@@ -634,14 +634,20 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                     // 供電：Controller 上方（volume 外）放紅石塊；B 的 neighbor update 立即 refresh，A 由排程的 refresh 讀到。
                     for (var frame : List.of(a, b)) universe.setBlockState(outside(frame, 3, 7, 0), Blocks.REDSTONE_BLOCK.getDefaultState());
                     at(context, ticking + 70, hooks, () -> {
-                        witness.put("poweredButInert", controllerA.wasPowered() && controllerB.wasPowered()
-                                && inertProjection(universe, controllerA) && inertProjection(universe, controllerB));
+                        // M7 T7-1（plan :387、T7 設計稿 I-4、採用決定 N-6）：已核實的同艙 COMPLETE 投影（同艙另一端 busy）顯示 11、仍是 PROJECTION、沒有 chamber UUID；
+                        // 異身分（原艙查不到）的投影仍 inert。前提：同艙那座的入口權威可解析（resolveEntry 有值），否則以 M7_RECOGNITION_ENTRY_UNRESOLVED 失敗。
+                        boolean sameChamberResolved = dev.quantumchamber.collapse.HomeEndpointAuthority.resolveEntry(universe, controllerA).isPresent();
+                        witness.put("sameChamberResolved", sameChamberResolved);
+                        witness.put("poweredSameChamberArmedOtherInert", controllerA.wasPowered() && controllerB.wasPowered()
+                                && M5CollapseFixture.armedProjection(universe, controllerA) && inertProjection(universe, controllerB));
                         witness.put("cStillForeign", foreign(universe, controllerC));
                         var key = universe.getRegistryKey().getValue();
                         witness.put("noRegistryRecordInU", ChamberRegistryState.get(server).registry().records().values().stream()
                                 .noneMatch(record -> record.originWorldKey().equals(key)));
                         witness.put("noSessionFromU", SessionRecoveryState.get(server).records().values().stream()
                                 .noneMatch(record -> record.origin().worldKey().equals(key)));
+                        // M7 T7-1（I-4）：typed Entry 的 HOME 列（current 與 flushed）也沒有任何 Entry 在 U。
+                        witness.put("noHomeSessionFromU", M5CollapseFixture.noHomeSessionAt(server, key, null));
                         var entries = capture.entries();
                         var window = entries.subList(mark, entries.size());
                         var positions = List.of(a.controllerPos(), b.controllerPos(), c.controllerPos());
@@ -653,6 +659,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                                 controllerA.chamberState(), controllerB.instanceKind(), controllerB.chamberState(), controllerC.instanceKind(),
                                 controllerC.chamberState(), receiptsA.outcomes(), receiptsB.outcomes(), receiptsC.outcomes());
                         hooks.release();
+                        context.assertTrue(sameChamberResolved, "M7_RECOGNITION_ENTRY_UNRESOLVED：同艙已確認 COMPLETE 投影的入口權威必須可解析（11 的前提）：" + witness);
                         context.assertTrue(!witness.containsValue(false), "投影 Controller 的載入辨識：" + witness);
                         awaitConvergedThenComplete(context, 1, 20);
                     });
