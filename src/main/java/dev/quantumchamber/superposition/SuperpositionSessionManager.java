@@ -1128,6 +1128,12 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
                 runtime.state=SessionState.MEASURED;
                 org.slf4j.LoggerFactory.getLogger("quantumchamber").info("HOME 選門已 checked（MEASURED＋HOME），SELECT_CHECK 票{}：chamber={} session={} player={}",
                         released ? "已釋放" : "釋放失敗、由原艙票 owner 續清",runtime.initial.chamberUuid(),sid,request.player());
+            } else if(result!=null) {
+                // M7 T7-4 Step 0（formal-select-diag-report 建議 1；spec §4.2「保持未選定、提示原因」）：提交沒有成立（例如 journal 的 atomic move 被外部程序拒絕）時不再靜默：
+                // 記 WARN（同原因去重、附原始 cause）並提示點門者；列保持未選定。不重試、不主動 flush（使用者 10-21 裁示）。
+                var status=result.status();
+                warnHome(sid,"HOME 選門的寫出未確認（"+status+"），保持未選定",result.failure().orElseGet(() -> new IllegalStateException(status.name())));
+                M7HomeFeedback.actionbar(request.instance(),M7HomeFeedback.Reason.SELECT_FAILED);
             }
         }
     }
