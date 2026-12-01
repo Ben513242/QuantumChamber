@@ -50,7 +50,9 @@ public final class M7HomeFeedback {
         /** 投影 B 未核實，這次關門構成啟動嘗試卻不能回程（報告 D4，審查 M-11；spec §6 :190「並提示拒絕」）。 */
         ENTRY_UNVERIFIED,
         /** B Controller 在 PASSAGE（比較器 15）時的字句（報告 D5）；原艙沿用 M5 的 {@code controller_passage}。 */
-        CONTROLLER_PASSAGE
+        CONTROLLER_PASSAGE,
+        /** 選門的 checked 寫出沒有確認（例如 journal 的 atomic move 被外部程序拒絕），列保持未選定（T7-4 Step 0；spec §4.2「保持未選定、提示原因」）。 */
+        SELECT_FAILED
     }
 
     /** {@code reason} 的 translatable key（純函式）。 */
@@ -70,6 +72,7 @@ public final class M7HomeFeedback {
             case CORRIDOR_BUILDING -> "message.quantumchamber.m7.corridor_building";
             case ENTRY_UNVERIFIED -> "message.quantumchamber.m7.entry_unverified";
             case CONTROLLER_PASSAGE -> "message.quantumchamber.m7.controller_passage";
+            case SELECT_FAILED -> "message.quantumchamber.m7.select_failed";
         };
     }
 

@@ -308,7 +308,8 @@
       "quantumchamber:m1_empty|m7homeentrygametests.door_close_tells_chamber_busy_only_when_other_end_busy",
       "quantumchamber:m1_empty|m7homeentrygametests.home_arrival_title_and_closed_notice_skip_arrived",
       "quantumchamber:m1_empty|m7homeentrygametests.root_stop_sends_return_stopped_to_not_crossed",
-      "quantumchamber:m1_empty|m7homeentrygametests.formal_projection_checkpoint_unavailable_has_no_side_effects"
+      "quantumchamber:m1_empty|m7homeentrygametests.formal_projection_checkpoint_unavailable_has_no_side_effects",
+      "quantumchamber:m1_empty|m7homeentrygametests.select_write_failure_warns_and_keeps_unselected"
     ],
     "native": [
       "close-ordinary-before-close",

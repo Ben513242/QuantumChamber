@@ -26,6 +26,7 @@
   "message.quantumchamber.m7.root_disabled": "The origin chamber is disabled, so you cannot return home.",
   "message.quantumchamber.m7.root_invalid": "The origin chamber's structure is incomplete, so you cannot return home.",
   "message.quantumchamber.m7.root_unpowered": "The origin chamber has no power, so you cannot return home.",
+  "message.quantumchamber.m7.select_failed": "Your choice to go home did not complete; please click the door again later.",
   "message.quantumchamber.m7.transfer_failed": "The transfer failed; you are still in the projection chamber.",
   "message.quantumchamber.maintenance.disable_pending": "The origin chamber is registered as disabled; the stopped return trip is still being wrapped up.",
   "message.quantumchamber.maintenance.disabled": "The origin chamber is disabled; it stays protected while powered or returning, and can be modified once power is cut and the return is complete.",

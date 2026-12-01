@@ -1060,6 +1060,65 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
         });
     }
 
+    // ---------------------------------------------------------------- T7-4 Step 0：選門提交失敗不再靜默（formal-select-diag-report 建議 1）
+
+    private static final String SELECT_FAILED = M7HomeFeedback.key(M7HomeFeedback.Reason.SELECT_FAILED);
+
+    /**
+     * T7-4 Step 0（{@code formal-select-diag-report.md} 建議 1；controller 決定）：選門的 checked journal 寫出以 {@link M7NativeSaveFault} 受控失敗（正式 journal 檔的 atomic move
+     * 失敗，Windows 是 AccessDenied，與外部程序鎖檔同簽章）。選門提交不成立（RESTORED、未確認的寫出 pending 保留）時：列保持 checked 未選定 SUPERPOSITION、恰一則帶原始 cause 的
+     * WARN（cause 鏈含檔案系統例外）、點門者收到 select_failed 恰一則（spec §4.2「保持未選定、提示原因」）。不重試、不主動 flush：之後由本案解除故障、自己寫出收斂 pending，
+     * 再以正式取消（未選定的整組返還 B）收尾。現況（非 committed 的結果被靜默丟棄）以 {@code SELECT_FAILURE_SILENT} 失敗。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entry_select_write_failure_windows", tickLimit = 1600)
+    public void select_write_failure_warns_and_keeps_unselected(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, true);
+        e.guard(() -> {
+            e.requireStarted();
+            var label = "select_write_failure_warns_and_keeps_unselected";
+            var connection = e.f.players.get(0);
+            var selector = connection.player();
+            var capture = new LogCapture("quantumchamber");
+            hooks.add(capture::close);
+            e.awaitSuperposition(label, row -> {
+                var sid = row.sessionUuid();
+                e.walkHome(sid, selector, 11.5);
+                var cell = M7HomeSelectGameTests.doorCell(e, sid);
+                hud(c, connection, "選門寫出失敗（之前）");
+                var fault = e.armJournalFault(sid);
+                M7HomeSelectGameTests.requireAccepted(e, sid, M7HomeSelectGameTests.click(e, selector, cell));
+                M7HomeClosureGameTests.until(c, label + "/released", 40,
+                        () -> !M7HomeSelectGameTests.hasSelectLease(e, sid) && M7HomeSelectGameTests.selectRequestPlayer(e) == null, e.step(() -> {
+                    var flushed = e.homeRow();
+                    c.assertTrue(fault.hits() >= 1 && flushed != null && flushed.sessionUuid().equals(sid) && flushed.state() == SessionState.SUPERPOSITION
+                                    && flushed.home().selection() instanceof HomeSessionRecord.Unselected && flushed.equals(e.journal.allSessions().get(sid))
+                                    && e.journal.pendingSessions().containsKey(sid) && !M7HomeSelectGameTests.selected(e, sid),
+                            "M7_T74_PRECONDITION：選門的 checked 寫出被導向而失敗（atomic move）、列仍是 checked 未選定 SUPERPOSITION、未確認的寫出保留：hits=" + fault.hits()
+                                    + " row=" + flushed + " pending=" + e.journal.pendingSessions().keySet());
+                    var result = hud(c, connection, "選門寫出失敗（提交之後）");
+                    var warns = capture.matching(Level.WARN, "HOME 選門的寫出未確認", sid.toString());
+                    var shown = result.overlays().stream().filter(key -> !key.equals(CHECKING_ROOT)).toList();
+                    c.assertTrue(warns.size() == 1 && fileSystemCause(warns.getFirst().thrown()) && shown.equals(List.of(SELECT_FAILED)),
+                            "SELECT_FAILURE_SILENT：選門提交沒有成立時要記一則帶原始 cause 的 WARN、提示點門者 select_failed 恰一則：warns=" + warns.size()
+                                    + " cause=" + (warns.isEmpty() ? "NONE" : String.valueOf(warns.getFirst().thrown())) + " hud=" + result);
+                    // 不重試、不主動 flush（production）：解除故障之後由本案寫出，收斂 pending，再正式取消。
+                    fault.disarm();
+                    e.journal.flush(e.server);
+                    c.assertTrue(e.journal.pendingSessions().isEmpty() && !M7HomeSelectGameTests.selected(e, sid), "M7_T74_PRECONDITION：解除故障之後寫出收斂、仍未選定");
+                    c.assertTrue(!gate().returnToOrigin(e.b, e.bController), "正式取消（未選定的整組返還 B）開始");
+                    e.awaitReleased(sid, label + "/cancel", null, e::finish);
+                }), e.timeout(label + "/released"));
+            });
+        });
+    }
+
+    /** {@code thrown} 的 cause 鏈含檔案系統例外（Windows 的 AccessDenied 是它的子類）。 */
+    private static boolean fileSystemCause(Throwable thrown) {
+        for (var cause = thrown; cause != null; cause = cause.getCause()) if (cause instanceof java.nio.file.FileSystemException) return true;
+        return false;
+    }
+
     /** A 的暫時失效（測試內反射移除 registry 紀錄，比照 {@link Unverified#removeRoot}；以授權寫入拆掉側牆一格），hooks 釋放時一律還原。 */
     private static final class RootFaults {
         private final M7HomeCorridorGameTests.HomeEntry e;
