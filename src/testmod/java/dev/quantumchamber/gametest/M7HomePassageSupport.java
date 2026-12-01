@@ -621,6 +621,32 @@ final class M7HomePassageSupport {
         return world.shouldTickBlocksInChunk(chunk) && world.getChunkManager().isTickingFutureReady(chunk);
     }
 
+    /** T7-4 fix2：測試自己保持 B Controller chunk ticking 的 ticket 類型（見 {@link #holdBTicking}）。 */
+    private static final net.minecraft.server.world.ChunkTicketType<ChunkPos> B_TICKING =
+            net.minecraft.server.world.ChunkTicketType.create("quantumchamber_m7_b_ticking_hold", java.util.Comparator.comparingLong(ChunkPos::toLong));
+
+    /**
+     * T7-4 fix2（CI 46680027830 的 {@code root_stop…/b_ticking_closed} 逾時；controller 決定，不是使用者裁示）：B 沒有 HOME 會期（或收尾已依設計釋放 B 的來源票）時，
+     * B 的 Controller chunk 只剩 fixture 的 FULL 票（{@code holdChunks}，半徑 0，不 ticking）與 B 裡玩家的原版 PLAYER ticket。GameTest server 的視距與模擬距離都是 0
+     * （PLAYER ticket 只涵蓋玩家四周兩格），而且 PLAYER ticket 經原版的 player ticket throttler 非同步套用：玩家剛移入或剛由走廊送回 B 時，負載下何時套上沒有以 tick 計的
+     * 上限（CI 上 400 tick 都沒有；拋棄式 clone 移除 B 的 PLAYER ticket 即逐字重現）。所以負向窗口與等 B ticking 之前由測試自己以半徑 2 的 ticket（Controller chunk
+     * level 31，與 production 的來源票同級）保持 B ticking，排程刷新才會執行、窗口的推進見證才拿得到。只是前提：不碰 production 的票，判定、窗口參數、等待上限與 tickLimit
+     * 都不變。回傳冪等的 release，同時登記到 {@code hooks}（本案收尾或失敗時釋放）；要讓 B 卸載的步驟（load-sync）先自行呼叫、重新載入之後再取。
+     * T7-4 fix2b：EntryTrip 段 formal、reload 案；T7-4 fix2c：由 {@code M7HomeEntryTripGameTests} 搬來，Entry 段同型的案也用（controller 決定）。
+     */
+    static Runnable holdBTicking(ServerWorld b, ChamberFrame frame, M2CorridorGameTests.TestHooks hooks) {
+        var chunk = new ChunkPos(frame.controllerPos());
+        b.getChunkManager().addTicket(B_TICKING, chunk, 2, chunk);
+        boolean[] released = {false};
+        Runnable release = () -> {
+            if (released[0]) return;
+            released[0] = true;
+            b.getChunkManager().removeTicket(B_TICKING, chunk, 2, chunk);
+        };
+        hooks.add(release);
+        return release;
+    }
+
     /** Controller 的比較器輸出（原版讀取路徑）。 */
     static int comparator(ServerWorld world, ChamberFrame frame) {
         var pos = frame.controllerPos();

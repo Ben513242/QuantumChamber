@@ -4,6 +4,7 @@ import static dev.quantumchamber.gametest.M7HomePassageSupport.INSIDE_B;
 import static dev.quantumchamber.gametest.M7HomePassageSupport.OUTSIDE_A;
 import static dev.quantumchamber.gametest.M7HomePassageSupport.comparator;
 import static dev.quantumchamber.gametest.M7HomePassageSupport.entryEvaluations;
+import static dev.quantumchamber.gametest.M7HomePassageSupport.holdBTicking;
 import static dev.quantumchamber.gametest.M7HomePassageSupport.moveLive;
 import static dev.quantumchamber.gametest.M7HomePassageSupport.plainDoor;
 import static dev.quantumchamber.gametest.M7HomePassageSupport.useDoor;
@@ -714,36 +715,10 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
         return Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(frame, 3, 1, 0).offset(frame.outwardFacing(), 2));
     }
 
-    /** T7-4 fix2：測試自己保持 B Controller chunk ticking 的 ticket 類型（見 {@link #holdBTicking}）。 */
-    private static final net.minecraft.server.world.ChunkTicketType<ChunkPos> B_TICKING =
-            net.minecraft.server.world.ChunkTicketType.create("quantumchamber_m7_entrytrip_b_ticking", java.util.Comparator.comparingLong(ChunkPos::toLong));
-
-    /**
-     * T7-4 fix2（CI 46680027830 的 {@code root_stop…/b_ticking_closed} 逾時；controller 決定，不是使用者裁示）：收尾之後 production 依設計釋放 B 的來源票，
-     * B 的 Controller chunk 只剩 fixture 的 FULL 票（{@code holdChunks}，半徑 0，不 ticking）與留在 B 的玩家的原版 PLAYER ticket。GameTest server 的視距與模擬距離都是 0
-     * （PLAYER ticket 只涵蓋玩家四周兩格），而且 PLAYER ticket 經原版的 player ticket throttler 非同步套用：玩家剛由走廊送回 B 時，負載下何時套上沒有以 tick 計的上限
-     * （CI 上 400 tick 都沒有；拋棄式 clone 移除 B 的 PLAYER ticket 即逐字重現）。所以負向窗口之前由測試自己以半徑 2 的 ticket（Controller chunk level 31，與 production
-     * 的來源票同級）保持 B ticking，排程刷新才會執行、窗口的推進見證才拿得到。只是前提：不碰 production 的票，判定、窗口參數與 tickLimit 都不變。回傳冪等的 release，
-     * 同時登記到 {@code hooks}（本案收尾或失敗時釋放）；要讓 B 卸載的步驟（JOIN 案的 load-sync）先自行呼叫。
-     * T7-4 fix2b（controller 決定）：formal 案進 B 與 ALL_CROSSED 之後回 B、reload 案開頭到 SUPERPOSITION 的前提也用同一張票。
-     */
-    private static Runnable holdBTicking(net.minecraft.server.world.ServerWorld b, dev.quantumchamber.chamber.ChamberFrame frame, M2CorridorGameTests.TestHooks hooks) {
-        var chunk = new ChunkPos(frame.controllerPos());
-        b.getChunkManager().addTicket(B_TICKING, chunk, 2, chunk);
-        boolean[] released = {false};
-        Runnable release = () -> {
-            if (released[0]) return;
-            released[0] = true;
-            b.getChunkManager().removeTicket(B_TICKING, chunk, 2, chunk);
-        };
-        hooks.add(release);
-        return release;
-    }
-
     /**
      * T7-3 fix1（品質席 I-1；比照 {@code 30b4787}）：負向窗口開始之前先等 B 的 Controller chunk block ticking（上限 400；等待期間每 tick 照樣核 {@code monitor}），
      * 排程刷新才會執行、窗口的推進見證才拿得到；之後執行 {@code then}。逾時以 {@code ENV_B_NOT_TICKING（label）} 失敗。只是前提，窗口本身不變。
-     * T7-4 fix2：三個呼叫點之前都已以 {@link #holdBTicking} 取得測試票，這裡的等待只是核對票已生效（上限照舊）。
+     * T7-4 fix2：三個呼叫點之前都已以 {@link M7HomePassageSupport#holdBTicking} 取得測試票，這裡的等待只是核對票已生效（上限照舊）。
      */
     private static void whenBTicking(TestContext c, net.minecraft.server.world.ServerWorld b, dev.quantumchamber.chamber.ChamberFrame frame, String label, Runnable monitor,
             java.util.function.UnaryOperator<Runnable> step, Runnable then) {
