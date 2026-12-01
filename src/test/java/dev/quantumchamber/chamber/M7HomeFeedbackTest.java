@@ -96,6 +96,35 @@ class M7HomeFeedbackTest {
         assertAll(checks);
     }
 
+    /** T4 Phase A M8（設計稿 8.1）：維護與拆除的提示改成 translatable，每一則的 key 在 {@code message.quantumchamber.maintenance.*}、兩份 locale 都有翻譯。 */
+    @Test void maintenanceMessagesInBothLocales() throws Exception {
+        var zh = lang("zh_tw");
+        var en = lang("en_us");
+        var checks = new ArrayList<Executable>();
+        for (var message : ChamberMaintenanceInteraction.Message.values()) {
+            var key = message.key();
+            checks.add(() -> assertTrue(key.startsWith("message.quantumchamber.maintenance."), "M7_MAINTENANCE_KEY_PREFIX：" + message + " → " + key));
+            for (var locale : List.of(zh, en))
+                checks.add(() -> assertTrue(locale.has(key) && !locale.get(key).getAsString().isBlank(),
+                        "M7_MAINTENANCE_KEY_MISSING：" + (locale == zh ? "zh_tw" : "en_us") + " 缺少 " + message + " 的 key：" + key));
+        }
+        assertAll(checks);
+    }
+
+    /** 報告 D5：Controller 在 PASSAGE 時的字句——投影 B 用 m7 的 key，原艙沿用 M5 的 key；兩個 key 兩份 locale 都有。 */
+    @Test void controllerPassageKeyFollowsInstanceKind() throws Exception {
+        var projection = M7HomeFeedback.controllerPassageKey(ChamberInstanceKind.PROJECTION);
+        var origin = M7HomeFeedback.controllerPassageKey(ChamberInstanceKind.ORIGIN);
+        assertEquals(M7HomeFeedback.key(Reason.CONTROLLER_PASSAGE), projection, "M7_CONTROLLER_PASSAGE_KEY：投影 B 用 m7 的字句");
+        assertEquals("message.quantumchamber.m5.controller_passage", origin, "M7_CONTROLLER_PASSAGE_KEY：原艙沿用 M5 的字句");
+        var zh = lang("zh_tw");
+        var en = lang("en_us");
+        assertAll(
+                () -> assertTrue(zh.has(projection) && en.has(projection), "M7_CONTROLLER_PASSAGE_KEY：兩份 locale 都有 " + projection),
+                () -> assertTrue(zh.has(origin) && en.has(origin), "M7_CONTROLLER_PASSAGE_KEY：兩份 locale 都有 " + origin),
+                () -> assertTrue(!zh.get(projection).getAsString().contains("原艙維持封鎖"), "M7_CONTROLLER_PASSAGE_TEXT：B 的字句不得說原艙維持封鎖"));
+    }
+
     // ---- fixture ----
 
     private static Set<String> scoped(JsonObject lang) {

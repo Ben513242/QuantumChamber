@@ -137,7 +137,9 @@
       "dev.quantumchamber.chamber.M7HomeFeedbackTest.localesShareM7AndMaintenanceKeys",
       "dev.quantumchamber.chamber.M7HomeFeedbackTest.valuesCarryNoIdentifiers",
       "dev.quantumchamber.chamber.M7HomeFeedbackTest.arrivalTitleKeyExists",
-      "dev.quantumchamber.chamber.M7HomeFeedbackTest.specTextsAreVerbatim"
+      "dev.quantumchamber.chamber.M7HomeFeedbackTest.specTextsAreVerbatim",
+      "dev.quantumchamber.chamber.M7HomeFeedbackTest.maintenanceMessagesInBothLocales",
+      "dev.quantumchamber.chamber.M7HomeFeedbackTest.controllerPassageKeyFollowsInstanceKind"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
@@ -297,7 +299,11 @@
       "quantumchamber:m1_empty|m7homeentrygametests.entry_start_check_rejection_waits_for_reclose",
       "quantumchamber:m1_empty|m7homeentrygametests.entry_start_check_timeout_and_reload_wait_for_retrigger",
       "quantumchamber:m1_empty|m7homeentrygametests.door_close_paths_keep_origin_flag_and_survive_callback_failure",
-      "quantumchamber:m1_empty|m7homeentrygametests.entry_start_messages_follow_root_status"
+      "quantumchamber:m1_empty|m7homeentrygametests.entry_start_messages_follow_root_status",
+      "quantumchamber:m1_empty|m7homeentrygametests.select_check_messages_follow_root_status_and_building_hint",
+      "quantumchamber:m1_empty|m7homeentrygametests.door_close_tells_chamber_busy_only_when_other_end_busy",
+      "quantumchamber:m1_empty|m7homeentrygametests.home_arrival_title_and_closed_notice_skip_arrived",
+      "quantumchamber:m1_empty|m7homeentrygametests.root_stop_sends_return_stopped_to_not_crossed"
     ],
     "native": [
       "close-ordinary-before-close",

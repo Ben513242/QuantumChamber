@@ -100,9 +100,9 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                 M7HomeClosureGameTests.until(c, label + "/comparators", 45, () -> comparator(e.b, e.frame) == 11 && comparator(e.a, e.frame) == 11, e.step(() -> {
                     M7HomePassageSupport.power(e.b, e.frame, false);
                     var returning = e.homeRow();
-                    c.assertTrue(returning != null && returning.state() == SessionState.RETURNING, "B 斷電由協調器取消（checked RETURNING）：" + returning);
+                    c.assertTrue(returning != null && returning.state() == SessionState.RETURNING, "LOW_NOT_RETURNING：B 斷電由協調器取消（checked RETURNING）：" + returning);
                     e.awaitReleased(sid, label + "/cancel", null, () -> {
-                        c.assertTrue(e.inB(player), "取消之後回到 exact B");
+                        c.assertTrue(e.inB(player), "NOT_BACK_IN_B：取消之後回到 exact B");
                         e.finish();
                     });
                 }), e.step(() -> { throw new GameTestException("ENTRY_COMPARATOR：SUPERPOSITION 時 B 11、A 11：B=" + comparator(e.b, e.frame) + " A=" + comparator(e.a, e.frame)); }));
