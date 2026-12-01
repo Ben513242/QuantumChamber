@@ -164,6 +164,10 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
             power(t.b, t.frame, true);
             t.enterFromOutside(List.of(0), () -> t.awaitPassage(label, () -> M7HomeClosureGameTests.until(c, label + "/fifteen", 45,
                     () -> comparator(t.b, t.frame) == 15 && comparator(a, t.frame) == 11, t.step(() -> {
+                        // A 的比較器可能還是 READY 之前那次刷新的值：B 15 之後明確刷新 A 一次再核，A 必須仍是 11（不採用 B 的 local presence，M2）。
+                        ChamberControllerBlock.refreshState(a, t.frame.controllerPos());
+                        c.assertTrue(comparator(a, t.frame) == 11 && comparator(t.b, t.frame) == 15, "A_USES_B_PRESENCE：B 15 時 A 刷新之後必須仍是 11：A=" + comparator(a, t.frame)
+                                + " B=" + comparator(t.b, t.frame));
                         c.assertTrue(!ChamberProtectionService.get().mayMutate(a, shell) && !a.setBlockState(shell, net.minecraft.block.Blocks.DIRT.getDefaultState()),
                                 "A_UNPROTECTED：READY 期間普通玩家拆 A 必須被拒");
                         var ready = t.row();
