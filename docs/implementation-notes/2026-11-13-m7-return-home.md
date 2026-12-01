@@ -1,6 +1,84 @@
 # M7 正規回程：實作紀錄
 
-本檔記錄 M7（正規回程）的範圍裁示、Step0 與之後各 task 的實際狀態。binding spec 與 plan 已經獨立審查清零採用，T1 已以同 SHA 五 job CI 全綠結案；使用者已授權 T2 起依審查清零連續推進，T2 已以同 SHA 五 required CI 全綠結案，T3曾獲明確授權恢復並通過N1，但完整回歸兩JUnit失敗；2026-11-16 起由 Claude 接手續作 fix2，T3 已於 2026-11-17 以同 SHA 五 required CI 全綠結案，T4 已於 2026-11-18 以同 SHA 十個 required CI 全綠結案（見「最新：T4 CLOSED（2026-11-18）」節）；依 2026-11-18 遊玩條件組合裁示的 spec v1.6 與 plan 修訂已採用（見「最新：spec v1.6 修訂（2026-11-18）」節），T4A 已於 2026-11-18 結案（見「最新：T4A CLOSED（2026-11-18）」節），T4B 已於 2026-11-19 結案（見「最新：T4B CLOSED（2026-11-19）」節）；同日依使用者指示交給 Codex 接手，T5-0 未結案（見「最新：交給 Codex 接手（2026-11-19）」節）；2026-11-24 由 Claude 接回，T5-0 已以 `98036e8` 的 CI 45342810380（Windows 各 job 全 success）結案（見「最新：T5-0 結案（2026-11-24）」節）；T5 分 5 段，T5-1、T5-2 已依段落結案，T5 整體未完成（見「最新：T5-1、T5-2 結案（2026-11-24）」節）；T5-3 於 2026-11-25 依段落結案，同日依使用者裁示把 M7 Main 的 GameTest 拆成兩段（見「最新：T5-3 結案（2026-11-25）」節）；T5-4 的 Step 0 已完成，本體曾暫停等使用者裁示（見「最新：T5-4 進行中，暫停等使用者裁示（2026-11-25）」節），2026-11-26 恢復後本體已實作、本機驗證通過，但兩席審查未過，交給新對話做 fix round（見「最新：T5-4 本體實作完成、兩席審查未過（2026-11-26）」節）；同日新對話完成 fix1 與 CI 卡住自動快照並已 push，兩席複審 C／I 清零，T5-4 已以 `f8ee0bf` 的 CI 45767504067（Windows 各 job 全 success）依段落結案，T5 整體未完成（見「最新：T5-4 結案（2026-11-26）」節）；T5-5 完成後，T5 已於 2026-11-29 以最終 code pin `eedf2fc` 的完整回歸重跑與同 SHA CI 46173905988（Windows 各 job 全 success）結案（見「最新：T5 結案（2026-11-29）」節）；T6 分 T6-0～T6-7 八片完成後，已於 2026-12-01 以最終 code pin `ef9f885` 的完整回歸（依使用者裁示在午夜後重跑）與同 SHA CI 46409488251（12 個 job 全 success）結案（見「最新：T6 結案（2026-12-01）」節）。本檔的範圍裁示（含本輪追加與釐清）是 M7 範圍唯一的使用者決策來源，規格據此定義技術契約；流程與授權另見「流程指示」節與 AGENTS。
+本檔記錄 M7（正規回程）的範圍裁示、Step0 與之後各 task 的實際狀態。binding spec 與 plan 已經獨立審查清零採用，T1 已以同 SHA 五 job CI 全綠結案；使用者已授權 T2 起依審查清零連續推進，T2 已以同 SHA 五 required CI 全綠結案，T3曾獲明確授權恢復並通過N1，但完整回歸兩JUnit失敗；2026-11-16 起由 Claude 接手續作 fix2，T3 已於 2026-11-17 以同 SHA 五 required CI 全綠結案，T4 已於 2026-11-18 以同 SHA 十個 required CI 全綠結案（見「最新：T4 CLOSED（2026-11-18）」節）；依 2026-11-18 遊玩條件組合裁示的 spec v1.6 與 plan 修訂已採用（見「最新：spec v1.6 修訂（2026-11-18）」節），T4A 已於 2026-11-18 結案（見「最新：T4A CLOSED（2026-11-18）」節），T4B 已於 2026-11-19 結案（見「最新：T4B CLOSED（2026-11-19）」節）；同日依使用者指示交給 Codex 接手，T5-0 未結案（見「最新：交給 Codex 接手（2026-11-19）」節）；2026-11-24 由 Claude 接回，T5-0 已以 `98036e8` 的 CI 45342810380（Windows 各 job 全 success）結案（見「最新：T5-0 結案（2026-11-24）」節）；T5 分 5 段，T5-1、T5-2 已依段落結案，T5 整體未完成（見「最新：T5-1、T5-2 結案（2026-11-24）」節）；T5-3 於 2026-11-25 依段落結案，同日依使用者裁示把 M7 Main 的 GameTest 拆成兩段（見「最新：T5-3 結案（2026-11-25）」節）；T5-4 的 Step 0 已完成，本體曾暫停等使用者裁示（見「最新：T5-4 進行中，暫停等使用者裁示（2026-11-25）」節），2026-11-26 恢復後本體已實作、本機驗證通過，但兩席審查未過，交給新對話做 fix round（見「最新：T5-4 本體實作完成、兩席審查未過（2026-11-26）」節）；同日新對話完成 fix1 與 CI 卡住自動快照並已 push，兩席複審 C／I 清零，T5-4 已以 `f8ee0bf` 的 CI 45767504067（Windows 各 job 全 success）依段落結案，T5 整體未完成（見「最新：T5-4 結案（2026-11-26）」節）；T5-5 完成後，T5 已於 2026-11-29 以最終 code pin `eedf2fc` 的完整回歸重跑與同 SHA CI 46173905988（Windows 各 job 全 success）結案（見「最新：T5 結案（2026-11-29）」節）；T6 分 T6-0～T6-7 八片完成後，已於 2026-12-01 以最終 code pin `ef9f885` 的完整回歸（依使用者裁示在午夜後重跑）與同 SHA CI 46409488251（12 個 job 全 success）結案（見「最新：T6 結案（2026-12-01）」節）；同日 T7 進行中，使用者裁示 M7 的完成定義與 T7、T8 收斂範圍（見「最新：使用者裁示 M7 T7、T8 收斂（2026-12-01）」節）。本檔的範圍裁示（含本輪追加與釐清）是 M7 範圍唯一的使用者決策來源，規格據此定義技術契約；流程與授權另見「流程指示」節與 AGENTS。
+
+## 最新：使用者裁示 M7 T7、T8 收斂（2026-12-01）
+
+以下是使用者 2026-12-01 13:52 的裁示原文，照錄未改寫（使用者要求照錄進 STATUS 與本 note）。裁示時 T7-0、T7-1 已完成、T7-2 執行中；裁示自 T7-2 之後適用。controller 的落實方式記在 M7 SDD 的 `user-t7-t8-convergence-ruling-20261201.md` 檔尾（controller 的決定，不是使用者裁示）。
+
+```text
+【使用者裁示 2026-12-01：M7 T7、T8 收斂】
+本訊息就是裁示原文，照錄進 STATUS 與 M7 note，不要改寫成選項題，也不要為了確認逐條回問。
+正在跑的 T7-2 不要中斷，做完照常審查。以下從 T7-2 之後開始適用。
+
+0. M7 的完成定義只有四件事：
+   (a) 玩家能用正常操作（紅石、親手關門、點門、過膜）從 B 回到原艙，並看得到提示；
+   (b) 最終 code pin 的本機 Windows 完整 run-all 自然 END ALL exit=0，同 SHA CI 的 Windows 各 job 全 success；
+   (c) 人工 smoke 有結果；
+   (d) main ff-only 與 tag m7。
+   不在這四件事裡的工作，除非是審查的 Critical／Important，一律不做。
+
+1. T7 剩餘切片：T7-2 之後最多再兩片。
+   - 片一：生命週期接線（load-sync、紅石刷新、開服接手、JOIN、/reload、stop）加端到端 GameTest
+     （formal_projection_trip_uses_real_controls 延伸到全程、root_stop_unlocks_only_after_checkpoint、
+     formal_a_and_b_reload_independently，以及 T6 交來的比較器 15、到達 title、transfer_failed、
+     已抵達者不再收到通道關閉 actionbar）。
+   - 片二：原生鏈、W4／W6 probe、mutation、完整回歸與結案。
+   你現有的 T7 切片規劃若多於兩片，合併；若你判斷合併會造成正確性風險，用一句話說明並照你的切法，不必等我回覆。
+
+2. 原生 formal-home-trip 以一條正例鏈為上限，不做切點矩陣。
+   v1.6 B、C、D（B 門擁有期間與非參與者拒絕、B 無人時由收尾票完成、A 永久封存停用斷電後可拆）
+   改在 EntryTrip 段以 in-process GameTest 驗。設計稿若已是這樣就不變。
+   plan 寫 Ubuntu 的 formal_projection_checkpoint_unavailable_has_no_side_effects，
+   照 11-24 裁示在 Windows 用 CheckpointPlatformFault 模擬，一案即可。
+   mutation 只做 plan Task 7 與 Task 7 追加項列出的那幾項，不再自行追加。
+
+3. 不再回補舊 task 的證據。
+   T2～T6 還沒勾的核取框維持現狀與行末註記，不為了勾選補具名案例、不補只有讀碼的路徑。
+   M7 以各 task 的結案為準，不以核取框數量為準。
+
+4. T8 待辦清單裡的下列項目不做，結案文件列成一張「M7 已知限制與技術債」表，一行一項、不展開：
+   - 腳本與測試整理：helper 與 fixture 重複程式、mixin 同檔、log 文字耦合、$input、Invoke-CiRuleStep 的 .Result、
+     S0-15／S0-17、secondReturnedNextTick 註解、accept-check out.log 中文亂碼、adoptHomeSource 的 WARN 字句。
+   - 沒有測試的路徑：SSM 兩條開服失敗路徑、設計稿 11.2 的 M-5 跨 JVM 見證、
+     M7_HOME_TRANSFER_CLOSE／CROSSED／RESTART_VERIFY 的 SelfTest 負控。
+   - 行為限制：退休移除已落盤而走廊幾何未存時的殘塊、開服轉 RETURNING 寫出失敗退避期間參與者不被凍結。
+   - Ubuntu 相關全部：T4B relatch 變異、Get-M7PlatformSkip 不看段名、略過紀錄行的 HEAD 未比對。
+   M7 不採計 Ubuntu，結束前也不補雙平台驗證。
+
+5. T8 只做這些：
+   - 完整回歸：T7 結案那次之後若 src、scripts、workflow 都沒有再變（只有 docs），
+     直接沿用那次完整 run-all 與同 SHA CI 當 milestone 最終證據，不重跑。有變才重跑。
+   - 交付檢查的負控：既有 SelfTest 與 ci-rule 負控已涵蓋的不重做，只補沒涵蓋的，並寫明哪一項。
+   - whole-branch 審查：規格、品質兩席並行各一輪，照 10 個焦點；只處理 Critical／Important，
+     修正後只由提出的那一席做一次窄審。Minor 記入第 4 條的表，不修。
+   - 人工 smoke：產出一頁清單（H01～H07 加 client log 檢查），照 T5、T6 更正後的實際行為寫
+     （選門後立即 COLLAPSING、走廊掉落物會送回 B、重生先到主世界 spawn 再回 B），交給我，等我回覆由誰操作。
+   - 文件：README 玩法說明、發行說明、note、AGENTS 接手入口。
+   - main ff-only、tag m7、worktree 退役：照舊各自另問我。
+
+6. latest.log 跨午夜：現在修，排在下一片的 Step 0，只改腳本、一席審查。
+   m7-home-probe.ps1 讀 latest.log 的那一處，改成連同 phase 開始之後輪替出的 .log.gz 一起讀
+   （gate-evidence.ps1 已有選取輪替檔的做法可沿用）；m6-universe-probe.ps1 同樣寫法的那一處一起改。
+   其他 gate 不盤點。修好並有一個跨日的正例之後，「完整回歸不得跨午夜」的執行規則取消。
+
+7. AccessDenied：production 不加重試、不動 Defender 與索引，10-21 裁示不變。
+   只改額度：唯一起點是真實 AccessDenied（含追得到的連坐）時，同一個 code pin 可換新 nonce 自動重跑 2 次，
+   第 3 次才停下回報。其餘條款（保留原 root 與原判、只改 docs 不重置次數、混有追不到的失敗不適用）不變。
+
+8. 子代理用量：
+   - 每片 1 個實作加規格、品質 2 席審查並行；fix round 只由提出的那一席窄審。
+   - 盤點、抽事實、彙整文件都由該子代理自己讀檔，不再往下開子代理。
+   - T7 剩餘部分不再開新的設計輪；T8 不寫設計稿，由你列一頁清單直接派工。
+   - 結案文件 T7、T8 各一次，一個起草加一席審查。note 的結案節只記最終證據
+     （run-all summary、CI run、各片審查結論、額度與止損），不逐檔列 SDD 簡報與報告的 SHA 表。
+
+9. 不變的底線：Critical／Important 清零才往下、原判保留、不假造、git 規則、
+   改 spec／放寬時限／加 CI 段／改 T4 檔仍要問我。本訊息已涵蓋的縮減不必再問。
+
+回覆格式：先用 15 行以內回報（T7-2 之後的切片與各片內容、依本裁示刪掉了哪些原定工作、
+有沒有哪一條你判斷會傷到正確性），然後直接繼續，不必等我確認。
+```
 
 ## 最新：T6 結案（2026-12-01）
 
