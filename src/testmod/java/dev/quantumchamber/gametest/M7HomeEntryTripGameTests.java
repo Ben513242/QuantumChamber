@@ -99,18 +99,23 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
         e.f.power();
         c.assertTrue(e.a.isReceivingRedstonePower(e.frame.controllerPos()), "A 重新供電（A 艙內沒有人）");
         // 負向窗口要靠 B Controller 的排程刷新：先等 B 的 Controller chunk 開始 block ticking（玩家剛移入時鄰居 chunk 還在非同步產生）。
+        // T7-4 fix2b：B ticking 由測試票保持到 SUPERPOSITION（之後由 production 的來源票接手，closeB 放掉），不靠參與者剛移入 B 才非同步套上的原版 PLAYER ticket。
+        var releaseBTicking = holdBTicking(e.b, e.frame, e.hooks);
         M7HomeClosureGameTests.until(c, label + "/b_ticking", 200, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
             c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "玩家親手開 B 門");
             M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
             M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "B 門開著的一個刷新週期", e::nextTick, () -> {
                 if (M7HomeCorridorGameTests.provisionalSid(e.chamber) != null || e.homeRow() != null)
                     throw new GameTestException("ENTRY_STARTED_WHILE_OPEN：B 門開著（沒有封艙）時不得出發：provisional=" + M7HomeCorridorGameTests.provisionalSid(e.chamber) + " row=" + e.homeRow());
-            }, () -> closeB(c, e, label, originsBefore));
+            }, () -> closeB(c, e, label, originsBefore, releaseBTicking));
         }), e.step(() -> { throw new GameTestException("ENV_B_NOT_TICKING：參與者移入 B 之後 200 tick 內 B 的 Controller chunk 沒有開始 block ticking"); }));
     }
 
-    /** formal 的 B 段（續）：玩家親手關 B 門 → 真實協調器 STAGING → SUPERPOSITION；T7-3 起接全程（{@link #homeTrip}）。 */
-    private static void closeB(TestContext c, M7HomeCorridorGameTests.HomeEntry e, String label, java.util.Map<java.util.UUID, String> originsBefore) {
+    /**
+     * formal 的 B 段（續）：玩家親手關 B 門 → 真實協調器 STAGING → SUPERPOSITION；T7-3 起接全程（{@link #homeTrip}）。{@code releaseBTicking} 是 {@link #enterB} 取得的測試票，
+     * SUPERPOSITION 時放掉。
+     */
+    private static void closeB(TestContext c, M7HomeCorridorGameTests.HomeEntry e, String label, java.util.Map<java.util.UUID, String> originsBefore, Runnable releaseBTicking) {
         var player = e.player(0);
         {
             c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "玩家親手關 B 門");
@@ -120,6 +125,8 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                     + " provisional=" + sid + " evaluations=" + entryEvaluations(e.b, e.frame) + " row=" + e.homeRow());
             c.assertTrue(e.bController.candidateRetryRequiresLow(), "RETRY_MARK_NOT_SET：START_CHECK 受理之後 B 的重試記號為真");
             e.awaitSuperposition(label, row -> {
+                // T7-4 fix2b：參與者已進走廊，B 由 production 的來源票保持；放掉 enterB 的測試票，之後與修正前相同。
+                releaseBTicking.run();
                 c.assertTrue(row.sessionUuid().equals(sid) && row.entryEndpoint().equals(e.entry) && row.rootAnchor().equals(e.root) && row.chamberUuid().equals(e.chamber),
                         "SID／Entry／Root：入場的 HOME 列是這次 START_CHECK 的 SID、Entry 是 exact B、Root 是 A：" + row);
                 c.assertTrue(!e.bController.candidateRetryRequiresLow(), "RETRY_MARK_KEPT：checked ARMING 之後 B 的重試記號為假");
@@ -335,6 +342,8 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
             var label = "formal_a_and_b_reload_independently";
             var player = e.player(0);
             var pos = e.frame.controllerPos();
+            // T7-4 fix2b：/reload 取消 A 檢查之後的窗口沒有 session、也沒有來源票；B ticking 由測試票保持到第二個 SID 的 SUPERPOSITION（之後由來源票接手）。
+            var releaseBTicking = holdBTicking(e.b, e.frame, hooks);
             M7HomeClosureGameTests.until(c, label + "/b_ticking", 400, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
                 M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
                 ChamberControllerBlock.refreshState(e.b, pos);
@@ -357,6 +366,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                     c.assertTrue(second != null && !second.equals(first) && comparator(e.b, e.frame) == 7,
                             "B_RELOAD_NO_NEW_SESSION：/reload 之後玩家重新開關門，B 端照常開新的 START_CHECK：provisional=" + second);
                     e.awaitSuperposition(label, row -> {
+                        releaseBTicking.run();
                         c.assertTrue(row.sessionUuid().equals(second), "入場的是新的 SID：" + row.sessionUuid());
                         M7HomePassageSupport.reload(e.server);
                         e.nextTick(() -> {
@@ -543,6 +553,8 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
         var player = e.player(0);
         c.assertTrue(e.bController.rearmRequiresPlayerClose(), "B_LATCH_MISSING：ALL_CROSSED 收尾之後 B latch");
         moveLive(e, 0, e.b, INSIDE_B, "到 A 的參與者回到 B 艙內");
+        // T7-4 fix2b：ALL_CROSSED 收尾已釋放來源票；參與者剛由 A 移回 B，B ticking 由測試票保持到本案收尾（hooks 釋放），不靠非同步套上的原版 PLAYER ticket。
+        holdBTicking(e.b, e.frame, e.hooks);
         M7HomeClosureGameTests.until(c, label + "/b_ticking_again", 400, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
             if (!plainDoor(e.b, e.frame, false))
                 c.assertTrue(new ChamberDoorService().applyTarget(e.b, e.frame, ChamberDoorService.DoorState.CLOSED).succeeded(), "系統把 B 門關上");
@@ -713,6 +725,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      * （CI 上 400 tick 都沒有；拋棄式 clone 移除 B 的 PLAYER ticket 即逐字重現）。所以負向窗口之前由測試自己以半徑 2 的 ticket（Controller chunk level 31，與 production
      * 的來源票同級）保持 B ticking，排程刷新才會執行、窗口的推進見證才拿得到。只是前提：不碰 production 的票，判定、窗口參數與 tickLimit 都不變。回傳冪等的 release，
      * 同時登記到 {@code hooks}（本案收尾或失敗時釋放）；要讓 B 卸載的步驟（JOIN 案的 load-sync）先自行呼叫。
+     * T7-4 fix2b（controller 決定）：formal 案進 B 與 ALL_CROSSED 之後回 B、reload 案開頭到 SUPERPOSITION 的前提也用同一張票。
      */
     private static Runnable holdBTicking(net.minecraft.server.world.ServerWorld b, dev.quantumchamber.chamber.ChamberFrame frame, M2CorridorGameTests.TestHooks hooks) {
         var chunk = new ChunkPos(frame.controllerPos());
