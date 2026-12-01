@@ -268,7 +268,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
         if (!plainDoor(e.b, e.frame, false))
             c.assertTrue(new ChamberDoorService().applyTarget(e.b, e.frame, ChamberDoorService.DoorState.CLOSED).succeeded(), "系統把 B 門關上");
         var noStart = noNewSid(e.server, e.chamber, "原艙停止收尾之後");
-        M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "原艙停止收尾之後", e::nextTick, noStart, () -> {
+        whenBTicking(c, e.b, e.frame, label + "/b_ticking_closed", noStart, e::step, () -> M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "原艙停止收尾之後", e::nextTick, noStart, () -> {
             c.assertTrue(comparator(e.b, e.frame) == 3, "B_NOT_IDLE_AFTER_CLOSURE：收尾之後 B 3：" + comparator(e.b, e.frame));
             c.assertTrue(lifecycle.setEnabled(e.chamber, true), "管理員重新啟用 A");
             e.f.power();
@@ -292,7 +292,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                     e.awaitReleased(next, label + "/new_returned", null, () -> expiredEffect(c, e, label, sid, old));
                 });
             });
-        });
+        }));
     }
 
     /** root_stop 的第 6 步：藥效過期（測試移除）之後 B 再上電不出發；補喝之後才開始。 */
@@ -303,7 +303,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
         M7HomePassageSupport.power(e.b, e.frame, true);
         var noStart = noNewSid(e.server, e.chamber, "藥效過期之後");
         noStart.run();
-        M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "藥效過期之後", e::nextTick, noStart, () -> {
+        whenBTicking(c, e.b, e.frame, label + "/b_ticking_expired", noStart, e::step, () -> M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "藥效過期之後", e::nextTick, noStart, () -> {
             stayer.addStatusEffect(new StatusEffectInstance(ModEffects.QUANTUM_STATE, 1_000_000));
             M7HomeClosureGameTests.until(c, label + "/refilled", 60, () -> M7HomeCorridorGameTests.provisionalSid(e.chamber) != null, e.step(() -> {
                 c.assertTrue(comparator(e.b, e.frame) == 7, "補喝之後開始 START_CHECK（7）：" + comparator(e.b, e.frame));
@@ -312,7 +312,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                 c.assertTrue(old.equals(receipt(e.server, sid)), "OLD_RECEIPT_CHANGED：舊 SID 的收據不得修改");
                 e.finish();
             }), e.step(() -> { throw new GameTestException("REFILL_NOT_STARTED：補喝之後 60 tick 內沒有開始 START_CHECK：comparator=" + comparator(e.b, e.frame)); }));
-        });
+        }));
     }
 
     /**
@@ -423,7 +423,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                             && t.b.isReceivingRedstonePower(pos), "M7_T73_PRECONDITION：收尾之後 B latch、門關、原玩家仍在 B 艙內有未到期藥效、B 有電：door=" + M7HomePassageSupport.door(t.b, t.frame));
                     var window = "收尾之後（收據存在、原玩家仍在 B、藥效未到期）";
                     var afterClose = noNewSid(t.server, t.chamber, window);
-                    M7HomePassageSupport.entryWindow(c, t.b, t.frame, 61, 3, 200, window, t::nextTick, afterClose, () -> {
+                    whenBTicking(c, t.b, t.frame, label + "/b_ticking_closed", afterClose, t::step, () -> M7HomePassageSupport.entryWindow(c, t.b, t.frame, 61, 3, 200, window, t::nextTick, afterClose, () -> {
                         c.assertTrue(comparator(t.b, t.frame) == 3 && receipt.equals(t.receipt()), "B_NOT_IDLE_AFTER_CLOSURE：收尾之後 B 3、收據不變：" + comparator(t.b, t.frame));
                         var lifecycle = new ChamberLifecycleService(ChamberRegistryState.get(t.server).registry());
                         t.hooks.add(() -> lifecycle.setEnabled(t.chamber, true));
@@ -434,7 +434,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                         var afterRoot = noNewSid(t.server, t.chamber, "A 停用再啟用之後");
                         afterRoot.run();
                         M7HomePassageSupport.entryWindow(c, t.b, t.frame, 21, 1, 100, "A 停用再啟用之後", t::nextTick, afterRoot, () -> join(c, t, label));
-                    });
+                    }));
                 }), t.step(() -> { throw new GameTestException("CLOSE_NOT_REMOVED：參與者關門之後沒有收尾移除：row=" + t.journal.allSessions().get(sid)); }));
             }));
         });
@@ -692,6 +692,16 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
     /** 門外兩格（門中央 (3,1,0) 往外兩格；不在門口 25 格內，也不在艙內）。 */
     private static Vec3d frontOf(dev.quantumchamber.chamber.ChamberFrame frame) {
         return Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(frame, 3, 1, 0).offset(frame.outwardFacing(), 2));
+    }
+
+    /**
+     * T7-3 fix1（品質席 I-1；比照 {@code 30b4787}）：負向窗口開始之前先等 B 的 Controller chunk block ticking（上限 400；等待期間每 tick 照樣核 {@code monitor}），
+     * 排程刷新才會執行、窗口的推進見證才拿得到；之後執行 {@code then}。逾時以 {@code ENV_B_NOT_TICKING（label）} 失敗。只是前提，窗口本身不變。
+     */
+    private static void whenBTicking(TestContext c, net.minecraft.server.world.ServerWorld b, dev.quantumchamber.chamber.ChamberFrame frame, String label, Runnable monitor,
+            java.util.function.UnaryOperator<Runnable> step, Runnable then) {
+        M7HomeClosureGameTests.until(c, label, 400, () -> { monitor.run(); return M7HomePassageSupport.entryTicking(b, frame); }, step.apply(then),
+                step.apply(() -> { throw new GameTestException("ENV_B_NOT_TICKING（" + label + "）：400 tick 內 B 的 Controller chunk 沒有開始 block ticking"); }));
     }
 
     /** 這座艙沒有新的 SID：沒有暫占、journal（current 與 flushed）沒有這座艙的列；否則以 {@code NEW_SID_WITHOUT_RECLOSE（window）} 失敗。 */
