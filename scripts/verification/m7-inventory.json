@@ -132,7 +132,12 @@
       "dev.quantumchamber.chamber.M7EntryCoordinatorTest.lowClearsRetryForEveryPresence",
       "dev.quantumchamber.chamber.M7EntryCoordinatorTest.noneChecksRetryLatchPreviewBlockedThenStart",
       "dev.quantumchamber.chamber.M7EntryCoordinatorTest.startResultsMapToComparator",
-      "dev.quantumchamber.chamber.M7EntryCoordinatorTest.noneVerifiedLowShowsZeroWithoutStart"
+      "dev.quantumchamber.chamber.M7EntryCoordinatorTest.noneVerifiedLowShowsZeroWithoutStart",
+      "dev.quantumchamber.chamber.M7HomeFeedbackTest.everyReasonHasKeyInBothLocales",
+      "dev.quantumchamber.chamber.M7HomeFeedbackTest.localesShareM7AndMaintenanceKeys",
+      "dev.quantumchamber.chamber.M7HomeFeedbackTest.valuesCarryNoIdentifiers",
+      "dev.quantumchamber.chamber.M7HomeFeedbackTest.arrivalTitleKeyExists",
+      "dev.quantumchamber.chamber.M7HomeFeedbackTest.specTextsAreVerbatim"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
@@ -291,7 +296,8 @@
       "quantumchamber:m1_empty|m7homeentrygametests.entry_closure_latches_b_until_player_recloses",
       "quantumchamber:m1_empty|m7homeentrygametests.entry_start_check_rejection_waits_for_reclose",
       "quantumchamber:m1_empty|m7homeentrygametests.entry_start_check_timeout_and_reload_wait_for_retrigger",
-      "quantumchamber:m1_empty|m7homeentrygametests.door_close_paths_keep_origin_flag_and_survive_callback_failure"
+      "quantumchamber:m1_empty|m7homeentrygametests.door_close_paths_keep_origin_flag_and_survive_callback_failure",
+      "quantumchamber:m1_empty|m7homeentrygametests.entry_start_messages_follow_root_status"
     ],
     "native": [
       "close-ordinary-before-close",

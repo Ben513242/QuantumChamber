@@ -16,12 +16,15 @@ import dev.quantumchamber.chamber.ChamberDoorService;
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberGeometry;
 import dev.quantumchamber.chamber.ChamberInstanceKind;
+import dev.quantumchamber.chamber.ChamberLifecycleService;
 import dev.quantumchamber.chamber.ChamberPowerState;
 import dev.quantumchamber.chamber.ChamberProtectionService;
 import dev.quantumchamber.chamber.ChamberRecord;
 import dev.quantumchamber.chamber.ChamberRegistryState;
 import dev.quantumchamber.chamber.ChamberSessions;
+import dev.quantumchamber.chamber.M7HomeFeedback;
 import dev.quantumchamber.collapse.CollapseAuthorities;
+import dev.quantumchamber.collapse.HomeEndpointAuthority;
 import dev.quantumchamber.collapse.HomeTicketFaultFixture;
 import dev.quantumchamber.collapse.ProjectionLedger;
 import dev.quantumchamber.collapse.ProjectionProtectionIndex;
@@ -37,11 +40,18 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import net.minecraft.network.packet.s2c.play.GameMessageS2CPacket;
+import net.minecraft.network.packet.s2c.play.OverlayMessageS2CPacket;
+import net.minecraft.network.packet.s2c.play.SubtitleS2CPacket;
+import net.minecraft.network.packet.s2c.play.TitleFadeS2CPacket;
+import net.minecraft.network.packet.s2c.play.TitleS2CPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.GameTestException;
 import net.minecraft.test.TestContext;
+import net.minecraft.text.Text;
+import net.minecraft.text.TranslatableTextContent;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
@@ -555,6 +565,209 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
             c.assertTrue(capture.matching(Level.WARN, "玩家關門之後的通知丟出例外").size() == 2, "通知例外各記一則 WARN：" + capture.matching(Level.WARN, "玩家關門之後的通知丟出例外").size());
             e.finish();
         });
+    }
+
+    // ---------------------------------------------------------------- T7-2：在地提示（設計稿 8.1、8.3）
+
+    private static final String CHECKING_ROOT = M7HomeFeedback.key(M7HomeFeedback.Reason.CHECKING_ROOT);
+    private static final String ROOT_UNPOWERED = M7HomeFeedback.key(M7HomeFeedback.Reason.ROOT_UNPOWERED);
+    private static final String ROOT_DISABLED = M7HomeFeedback.key(M7HomeFeedback.Reason.ROOT_DISABLED);
+    private static final String ROOT_DESTROYED = M7HomeFeedback.key(M7HomeFeedback.Reason.ROOT_DESTROYED);
+    private static final String ROOT_INVALID = M7HomeFeedback.key(M7HomeFeedback.Reason.ROOT_INVALID);
+    private static final String CHECK_TIMEOUT = M7HomeFeedback.key(M7HomeFeedback.Reason.CHECK_TIMEOUT);
+    private static final String ENTRY_UNVERIFIED = M7HomeFeedback.key(M7HomeFeedback.Reason.ENTRY_UNVERIFIED);
+
+    /**
+     * T7-2（設計稿 8.1、8.3；spec §4.1 :83、§6 :190、§7 :198）：B 正式入口的 START 提示。一位有藥效的參與者在 B 艙內，A 起初沒有供電，協調器的 B 分支依 B 端點開放：
+     * <ol>
+     * <li>每次 START 嘗試都擋住 START_CHECK 票：未 FULL 時請求的 cohort 收到「正在檢查原艙…」恰一則（之後的 tick 不重送）；</li>
+     * <li>放票之後 A 的檢查結果依序是 LOW、DISABLED、DESTROYED（A 的 registry 紀錄暫時移除）、INVALID_STRUCTURE（A 的側牆暫時拆一格），各送對應的原因恰一則、沒有 checked ARMING；</li>
+     * <li>擋票到 200 tick 逾時、STAGING 中 {@code /reload}：各送 check_timeout 恰一則；</li>
+     * <li>未核實的 B（A 的紀錄暫時移除）：開門、艙內沒有人時關門都不提示；艙內有全員藥效的玩家時關門（構成啟動嘗試）才送 entry_unverified 恰一則，不啟動、比較器 0。</li>
+     * </ol>
+     * 每一則實際送出的 Text 都核：不帶參數、沒有附加文字的 translatable，解析字串不含 UUID 樣式（{@link #hud}）。被拒、逾時與 {@code /reload} 結束時會再設重試記號，所以第二次起
+     * 由玩家親手開關門重新觸發。RED：{@code CHECKING_ROOT_MISSING}。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entry_start_messages_windows", tickLimit = 4000)
+    public void entry_start_messages_follow_root_status(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, false);
+        e.guard(() -> {
+            var label = "entry_start_messages_follow_root_status";
+            var connection = e.f.players.getFirst();
+            var root = new RootFaults(e);
+            hooks.add(root::restoreAll);
+            var lifecycle = new ChamberLifecycleService(ChamberRegistryState.get(e.server).registry());
+            M7HomeClosureGameTests.until(c, label + "/b_ticking", 200, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
+                M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
+                c.assertTrue(!e.a.isReceivingRedstonePower(e.frame.controllerPos()), "M7_T72_PRECONDITION：A 起初沒有供電");
+                startAttempt(c, e, connection, label, "LOW", false, StartEnd.RELEASE, () -> { }, ROOT_UNPOWERED, () -> {
+                    e.f.power();
+                    c.assertTrue(e.a.isReceivingRedstonePower(e.frame.controllerPos()), "M7_T72_PRECONDITION：A 恢復供電");
+                    c.assertTrue(lifecycle.setEnabled(e.chamber, false), "M7_T72_PRECONDITION：A 停用（registry）");
+                }, () -> startAttempt(c, e, connection, label, "DISABLED", true, StartEnd.RELEASE, () -> { }, ROOT_DISABLED,
+                        () -> c.assertTrue(lifecycle.setEnabled(e.chamber, true), "M7_T72_PRECONDITION：A 重新啟用"),
+                        () -> startAttempt(c, e, connection, label, "DESTROYED", true, StartEnd.RELEASE, root::removeRecord, ROOT_DESTROYED, root::restoreRecord,
+                                () -> startAttempt(c, e, connection, label, "INVALID_STRUCTURE", true, StartEnd.RELEASE, root::breakWall, ROOT_INVALID, root::restoreWall,
+                                        () -> startAttempt(c, e, connection, label, "TIMEOUT", true, StartEnd.TIMEOUT, () -> { }, CHECK_TIMEOUT, () -> { },
+                                                () -> startAttempt(c, e, connection, label, "RELOAD", true, StartEnd.RELOAD, () -> { }, CHECK_TIMEOUT, () -> { },
+                                                        () -> unverifiedAttempts(c, e, connection, root)))))));
+            }), e.timeout(label + "/b_ticking"));
+        });
+    }
+
+    /** START 嘗試的結束方式：放票（A 的檢查結果）、擋票到 200 tick 逾時、STAGING 中 {@code /reload}。 */
+    private enum StartEnd { RELEASE, TIMEOUT, RELOAD }
+
+    /**
+     * 一次 START 嘗試：由協調器刷新（{@code viaDoor} 為假）或玩家親手開關 B 門受理 STAGING → 擋 START_CHECK 票 → 兩個 END tick 之後核「正在檢查原艙…」恰一則 →
+     * {@code fault}（例如暫時拆掉 A 的一格）→ 依 {@code end} 結束 → 暫占結束時核 {@code expected} 恰一則、沒有 checked ARMING → {@code restore} → {@code then}。
+     */
+    private static void startAttempt(TestContext c, M7HomeCorridorGameTests.HomeEntry e, ConnectedGameTestPlayer connection, String label, String step, boolean viaDoor,
+            StartEnd end, Runnable fault, String expected, Runnable restore, Runnable then) {
+        var player = connection.player();
+        hud(c, connection, step + "（之前）");
+        if (viaDoor) {
+            c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "玩家親手開 B 門（" + step + "）");
+            c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "玩家親手關 B 門（" + step + "）");
+        } else ChamberControllerBlock.refreshState(e.b, e.frame.controllerPos());
+        var sid = M7HomeCorridorGameTests.provisionalSid(e.chamber);
+        c.assertTrue(sid != null && comparator(e.b, e.frame) == 7, "START_CHECK_NOT_ADMITTED（" + step + "）：協調器必須受理 START_CHECK（STAGING、比較器 7）：provisional=" + sid
+                + " comparator=" + comparator(e.b, e.frame));
+        var release = M7HomePassageSupport.holdStartCheck(e.server, sid);
+        e.nextTick(() -> e.nextTick(() -> {
+            var staging = hud(c, connection, step + "（STAGING）");
+            c.assertTrue(sid.equals(M7HomeCorridorGameTests.provisionalSid(e.chamber)) && staging.overlays().equals(List.of(CHECKING_ROOT)) && staging.titles().isEmpty(),
+                    "CHECKING_ROOT_MISSING（" + step + "）：A 的 START_CHECK 票未 FULL 時，請求的 cohort 收到「正在檢查原艙…」恰一則：" + staging + " provisional="
+                            + M7HomeCorridorGameTests.provisionalSid(e.chamber));
+            fault.run();
+            switch (end) {
+                case RELEASE -> release.run();
+                case RELOAD -> M7HomePassageSupport.reload(e.server);
+                case TIMEOUT -> { }
+            }
+            M7HomeClosureGameTests.until(c, "entry_start_messages/" + step, end == StartEnd.TIMEOUT ? 240 : 40, () -> M7HomeCorridorGameTests.provisionalSid(e.chamber) == null,
+                    e.step(() -> {
+                        var result = hud(c, connection, step + "（結束）");
+                        c.assertTrue(e.homeRow() == null && result.overlays().equals(List.of(expected)) && result.titles().isEmpty(),
+                                (end == StartEnd.RELEASE ? "ROOT_MESSAGE_MISSING" : "CHECK_TIMEOUT_MISSING") + "（" + step + "）：START_CHECK 結束時請求的 cohort 收到 " + expected
+                                        + " 恰一則、沒有 checked ARMING：" + result + " row=" + e.homeRow());
+                        restore.run();
+                        then.run();
+                    }), e.step(() -> { throw new GameTestException("START_CHECK_NOT_ENDED（" + step + "）：START_CHECK 沒有結束：provisional=" + M7HomeCorridorGameTests.provisionalSid(e.chamber)); }));
+        }));
+    }
+
+    /**
+     * 未核實的 B（A 的 registry 紀錄暫時移除；投影本身仍是 COMPLETE）：開門、艙內沒有人時關門都不提示；艙內有全員藥效的玩家時關門才送 entry_unverified 恰一則，不啟動、比較器 0。
+     * 最後還原 A 的紀錄、B 斷電（不留 STAGING）再收尾。
+     */
+    private static void unverifiedAttempts(TestContext c, M7HomeCorridorGameTests.HomeEntry e, ConnectedGameTestPlayer connection, RootFaults root) {
+        var player = connection.player();
+        root.removeRecord();
+        c.assertTrue(!gate().entryVerified(e.b, e.bController), "M7_T72_PRECONDITION：A 的紀錄移除之後 B 是未核實的投影");
+        hud(c, connection, "未核實（之前）");
+        c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "未核實：玩家親手開 B 門");
+        var opened = hud(c, connection, "未核實：開門");
+        c.assertTrue(opened.overlays().isEmpty(), "ENTRY_UNVERIFIED_WITHOUT_ATTEMPT：開門不是啟動嘗試，不得提示：" + opened);
+        moveLive(e, 0, e.b, OUTSIDE_A, "參與者走到 B 艙外");
+        c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "未核實：艙內沒有人時玩家親手關 B 門");
+        var empty = hud(c, connection, "未核實：艙內沒有人時關門");
+        c.assertTrue(empty.overlays().isEmpty(), "ENTRY_UNVERIFIED_WITHOUT_ATTEMPT：艙內沒有人時關門不構成啟動嘗試，不得提示：" + empty);
+        c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "未核實：再開門");
+        moveLive(e, 0, e.b, INSIDE_B, "參與者走回 B 艙內");
+        hud(c, connection, "未核實（走回之後）");
+        c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "未核實：艙內有全員藥效的玩家時玩家親手關 B 門");
+        var attempt = hud(c, connection, "未核實：構成啟動嘗試的關門");
+        c.assertTrue(attempt.overlays().equals(List.of(ENTRY_UNVERIFIED)) && attempt.titles().isEmpty(),
+                "ENTRY_UNVERIFIED_MISSING：未核實的 B 在構成啟動嘗試的關門時提示拒絕恰一則：" + attempt);
+        c.assertTrue(M7HomeCorridorGameTests.provisionalSid(e.chamber) == null && comparator(e.b, e.frame) == 0, "UNVERIFIED_NOT_INERT：未核實的 B 不啟動、比較器 0："
+                + comparator(e.b, e.frame));
+        root.restoreRecord();
+        M7HomePassageSupport.power(e.b, e.frame, false);
+        c.assertTrue(M7HomeCorridorGameTests.provisionalSid(e.chamber) == null && e.homeRow() == null, "收尾：沒有 STAGING、沒有列");
+        e.finish();
+    }
+
+    /** A 的暫時失效（測試內反射移除 registry 紀錄，比照 {@link Unverified#removeRoot}；以授權寫入拆掉側牆一格），hooks 釋放時一律還原。 */
+    private static final class RootFaults {
+        private final M7HomeCorridorGameTests.HomeEntry e;
+        private final BlockPos wall;
+        private ChamberRecord removed;
+        private net.minecraft.block.BlockState wallState;
+
+        RootFaults(M7HomeCorridorGameTests.HomeEntry e) {
+            this.e = e;
+            this.wall = ChamberGeometry.localToWorld(e.frame, 0, 3, 3);
+        }
+
+        @SuppressWarnings("unchecked")
+        void removeRecord() {
+            var rows = (Map<UUID, ChamberRecord>) M4CandidateTestAccess.get(ChamberRegistryState.get(e.server).registry(), "records");
+            removed = rows.remove(e.chamber);
+            e.c.assertTrue(removed != null && HomeEndpointAuthority.checkRoot(e.server, e.root, true) == HomeEndpointAuthority.RootStatus.DESTROYED,
+                    "M7_T72_PRECONDITION：A 的 registry 紀錄移除之後 A 的檢查是 DESTROYED");
+        }
+
+        @SuppressWarnings("unchecked")
+        void restoreRecord() {
+            if (removed == null) return;
+            ((Map<UUID, ChamberRecord>) M4CandidateTestAccess.get(ChamberRegistryState.get(e.server).registry(), "records")).put(e.chamber, removed);
+            removed = null;
+        }
+
+        void breakWall() {
+            wallState = e.a.getBlockState(wall);
+            ChamberProtectionService.get().authorizedMutation(() -> e.a.setBlockState(wall, net.minecraft.block.Blocks.AIR.getDefaultState(), 3));
+            e.c.assertTrue(HomeEndpointAuthority.checkRoot(e.server, e.root, true) == HomeEndpointAuthority.RootStatus.INVALID_STRUCTURE,
+                    "M7_T72_PRECONDITION：A 的側牆拆一格之後 A 的檢查是 INVALID_STRUCTURE：" + HomeEndpointAuthority.checkRoot(e.server, e.root, true));
+        }
+
+        void restoreWall() {
+            if (wallState == null) return;
+            var state = wallState;
+            wallState = null;
+            ChamberProtectionService.get().authorizedMutation(() -> e.a.setBlockState(wall, state, 3));
+        }
+
+        void restoreAll() { restoreRecord(); restoreWall(); }
+    }
+
+    /**
+     * 讀掉 {@code connection} 目前收到的全部封包（{@link ConnectedGameTestPlayer#drainOutbound} 會讀掉並釋放所有型別），回傳 actionbar 的翻譯 key（不是翻譯訊息時為文字）與
+     * title 系列封包（{@code fade <淡入>/<停留>/<淡出>}、{@code title <key>}），都依送出順序。每一則都核（設計稿 8.3「訊息帶 UUID」，locale 的 JUnit 抓不到參數）：
+     * 解析字串不含 UUID 樣式；回程的 key（m7、maintenance 與沿用的 M5 通道關閉）必須是不帶參數、沒有附加文字的 translatable。不符以 {@code MESSAGE_LEAKS_UUID} 失敗。
+     */
+    static Hud hud(TestContext c, ConnectedGameTestPlayer connection, String where) {
+        var overlays = new java.util.ArrayList<String>();
+        var titles = new java.util.ArrayList<String>();
+        for (var packet : connection.drainOutbound(Object.class)) {
+            switch (packet) {
+                case GameMessageS2CPacket message when message.overlay() -> overlays.add(checked(c, message.content(), where));
+                case OverlayMessageS2CPacket overlay -> overlays.add(checked(c, overlay.text(), where));
+                case TitleFadeS2CPacket fade -> titles.add("fade " + fade.getFadeInTicks() + "/" + fade.getStayTicks() + "/" + fade.getFadeOutTicks());
+                case TitleS2CPacket title -> titles.add("title " + checked(c, title.text(), where));
+                case SubtitleS2CPacket subtitle -> titles.add("subtitle " + checked(c, subtitle.text(), where));
+                default -> { }
+            }
+        }
+        return new Hud(List.copyOf(overlays), List.copyOf(titles));
+    }
+
+    /** {@link #hud} 的結果：actionbar 的 key 與 title 系列封包的描述。 */
+    record Hud(List<String> overlays, List<String> titles) { }
+
+    private static final java.util.regex.Pattern UUID_LIKE = java.util.regex.Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
+    private static String checked(TestContext c, Text text, String where) {
+        var resolved = text.getString();
+        String key = text.getContent() instanceof TranslatableTextContent translatable ? translatable.getKey() : null;
+        boolean home = key != null && (key.startsWith("message.quantumchamber.m7.") || key.startsWith("title.quantumchamber.m7.")
+                || key.startsWith("message.quantumchamber.maintenance.") || key.equals(M7HomeFeedback.key(M7HomeFeedback.Reason.PASSAGE_CLOSED)));
+        boolean bare = !home || ((TranslatableTextContent) text.getContent()).getArgs().length == 0 && text.getSiblings().isEmpty();
+        c.assertTrue(!UUID_LIKE.matcher(resolved).find() && bare, "MESSAGE_LEAKS_UUID（" + where + "）：送出的訊息不得帶 UUID 或參數：key=" + key + " text=" + resolved
+                + " siblings=" + text.getSiblings().size());
+        return key != null ? key : resolved;
     }
 
     // ---------------------------------------------------------------- helper

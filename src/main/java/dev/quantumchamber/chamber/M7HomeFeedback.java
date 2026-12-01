@@ -1,0 +1,101 @@
+package dev.quantumchamber.chamber;
+
+import java.util.Objects;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.network.packet.s2c.play.TitleFadeS2CPacket;
+import net.minecraft.network.packet.s2c.play.TitleS2CPacket;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.text.Text;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * M7 T7-2（T7 設計稿 8.1、報告 D2；spec §11 :320–323、plan :383）：回程的在地提示。原因（{@link Reason}）→ translatable key 是純函式（{@link #key}），
+ * 另有送出 actionbar 與到達 title 的小工具。chamber 不 import collapse：原艙檢查結果（RootStatus）與結案原因（CloseReason）→ {@link Reason} 的對應寫在 session manager
+ * 與回程終局 owner。訊息一律是不帶參數的 translatable key（不印 UUID、schema、token 或 SID），兩份 locale（zh_tw、en_us）同 key；訊息不是 log。
+ */
+public final class M7HomeFeedback {
+    private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
+    /** 到達 title 的淡入、停留、淡出（ticks）：比照 M5 的到達提示（原版的預設值），送 title 之前先明確送出，不沿用 client 先前的設定。 */
+    public static final int TITLE_FADE_IN = 10, TITLE_STAY = 70, TITLE_FADE_OUT = 20;
+
+    private M7HomeFeedback() {}
+
+    /** 回程的提示原因（設計稿 8.1 的訊息表；{@link #CONTROLLER_PASSAGE} 是報告 D5 的 B Controller 字句）。 */
+    public enum Reason {
+        /** A 的 START_CHECK／SELECT_CHECK 票還沒 FULL（spec §4.1 :83「正在檢查原艙…」）。 */
+        CHECKING_ROOT,
+        /** A 沒有供電（RootStatus.LOW）。 */
+        ROOT_UNPOWERED,
+        /** A 已停用（RootStatus.DISABLED）。 */
+        ROOT_DISABLED,
+        /** A 已拆除或身分不符（RootStatus.DESTROYED、IDENTITY_MISMATCH；spec §9.2 :262）。 */
+        ROOT_DESTROYED,
+        /** A 結構不完整（RootStatus.INVALID_STRUCTURE）。 */
+        ROOT_INVALID,
+        /** 檢查逾時（200 tick、{@code /reload}、A 結果 UNKNOWN；spec §7 :198）。 */
+        CHECK_TIMEOUT,
+        /** 同艙其他端已有旅程（spec v1.6 B :465；既有 key）。 */
+        CHAMBER_BUSY,
+        /** 原艙停止、回家的選擇保留（結案原因 ROOT_*）。 */
+        RETURN_STOPPED,
+        /** 通道已關閉（沿用 M5 的 key；只給沒有跨越的參與者）。 */
+        PASSAGE_CLOSED,
+        /** 跨越的傳送沒有完成、仍在 B。 */
+        TRANSFER_FAILED,
+        /** 已回到原本世界（title；spec §8 :221）。 */
+        HOME_ARRIVED,
+        /** 新走廊還在生成，HOME 門暫不受理（切片方案交 T7 項 #8）。 */
+        CORRIDOR_BUILDING,
+        /** 投影 B 未核實，這次關門構成啟動嘗試卻不能回程（報告 D4，審查 M-11；spec §6 :190「並提示拒絕」）。 */
+        ENTRY_UNVERIFIED,
+        /** B Controller 在 PASSAGE（比較器 15）時的字句（報告 D5）；原艙沿用 M5 的 {@code controller_passage}。 */
+        CONTROLLER_PASSAGE
+    }
+
+    /** {@code reason} 的 translatable key（純函式）。 */
+    public static String key(Reason reason) {
+        return switch (Objects.requireNonNull(reason, "reason")) {
+            case CHECKING_ROOT -> "message.quantumchamber.m7.checking_root";
+            case ROOT_UNPOWERED -> "message.quantumchamber.m7.root_unpowered";
+            case ROOT_DISABLED -> "message.quantumchamber.m7.root_disabled";
+            case ROOT_DESTROYED -> "message.quantumchamber.m7.root_destroyed";
+            case ROOT_INVALID -> "message.quantumchamber.m7.root_invalid";
+            case CHECK_TIMEOUT -> "message.quantumchamber.m7.check_timeout";
+            case CHAMBER_BUSY -> "message.quantumchamber.m7.chamber_busy";
+            case RETURN_STOPPED -> "message.quantumchamber.m7.return_stopped";
+            case PASSAGE_CLOSED -> "message.quantumchamber.m5.passage_closed";
+            case TRANSFER_FAILED -> "message.quantumchamber.m7.transfer_failed";
+            case HOME_ARRIVED -> "title.quantumchamber.m7.home_arrived";
+            case CORRIDOR_BUILDING -> "message.quantumchamber.m7.corridor_building";
+            case ENTRY_UNVERIFIED -> "message.quantumchamber.m7.entry_unverified";
+            case CONTROLLER_PASSAGE -> "message.quantumchamber.m7.controller_passage";
+        };
+    }
+
+    /** 不帶參數的 translatable 文字。 */
+    public static Text text(Reason reason) {
+        return Text.translatable(key(reason));
+    }
+
+    /** 報告 D5：Controller 在 PASSAGE（比較器 15）時的字句 key——投影 B 另給 key，原艙沿用 M5 的「原艙維持封鎖」。 */
+    public static String controllerPassageKey(ChamberInstanceKind kind) {
+        return kind == ChamberInstanceKind.PROJECTION ? key(Reason.CONTROLLER_PASSAGE) : "message.quantumchamber.m5.controller_passage";
+    }
+
+    /** 對 {@code player} 送一則 actionbar。玩家是 null 或送出丟出時不做事（只記 DEBUG）：提示不影響流程。 */
+    public static void actionbar(PlayerEntity player, Reason reason) {
+        if (player == null) return;
+        try { player.sendMessage(text(reason), true); }
+        catch (RuntimeException failure) { LOGGER.debug("回程提示沒有送出（{}）：{}", reason, failure.toString()); }
+    }
+
+    /** 對 {@code player} 送一則 title：先送淡入、停留、淡出，再送 title；不送 subtitle、不用 actionbar。玩家是 null 或送出丟出時不做事（只記 DEBUG）。 */
+    public static void title(ServerPlayerEntity player, Reason reason) {
+        if (player == null) return;
+        try {
+            player.networkHandler.sendPacket(new TitleFadeS2CPacket(TITLE_FADE_IN, TITLE_STAY, TITLE_FADE_OUT));
+            player.networkHandler.sendPacket(new TitleS2CPacket(text(reason)));
+        } catch (RuntimeException failure) { LOGGER.debug("回程 title 沒有送出（{}）：{}", reason, failure.toString()); }
+    }
+}
