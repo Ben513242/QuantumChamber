@@ -695,6 +695,8 @@ public final class M7HomePassageGameTests implements FabricGameTest {
             var a = c.getWorld();
             c.assertTrue(!a.isReceivingRedstonePower(d.p.frame.controllerPos()) && HomeEndpointAuthority.checkRoot(d.server, d.p.root, true) == HomeEndpointAuthority.RootStatus.LOW,
                     "前提：A 斷電（checkRoot 要求電位時是 LOW）");
+            // T7-3 Step 1：快照之前封住快照最底層（測試環境的水，見 sealSnapshotFloor）；判定不變。
+            sealSnapshotFloor(a, d.p.frame);
             var rootBefore = chamberSnapshot(a, d.p.frame);
             var storesBefore = stores(d.server);
             var firstWrite = M5GameTestSupport.installProjectionWriteFault(c, a.getRegistryKey(), ProjectionWriter.Mode.FIRST_WRITE, Integer.MAX_VALUE, d.hooks);
@@ -702,11 +704,14 @@ public final class M7HomePassageGameTests implements FabricGameTest {
             d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/ready", 60, () -> {
                 if (a.isReceivingRedstonePower(d.p.frame.controllerPos())) throw new GameTestException("前提：A 在 PREPARE 期間一直斷電");
                 if (firstWrite.hits() != 0) throw new GameTestException("HOME_PREPARE_FIRST_WRITE：PREPARE 不得對 canonical overworld 做 FIRST_WRITE：hits=" + firstWrite.hits() + " row=" + d.row());
-                if (!rootBefore.equals(chamberSnapshot(a, d.p.frame))) throw new GameTestException("HOME_PREPARE_WROTE_ROOT：PREPARE 到 READY 期間 A 的方塊、門與容器不變：row=" + d.row());
+                var rootNow = chamberSnapshot(a, d.p.frame);
+                if (!rootBefore.equals(rootNow)) throw new GameTestException("HOME_PREPARE_WROTE_ROOT：PREPARE 到 READY 期間 A 的方塊、門與容器不變：row=" + d.row()
+                        + " diff=" + snapshotDiff(rootBefore, rootNow, d.p.frame));
                 return ready(d.row(), d.journal, d.sid);
             }, d.step(() -> {
                 c.assertTrue(HomeEndpointAuthority.checkRoot(d.server, d.p.root, true) == HomeEndpointAuthority.RootStatus.LOW, "前提：READY 時 A 仍斷電");
-                c.assertTrue(rootBefore.equals(chamberSnapshot(a, d.p.frame)), "HOME_PREPARE_WROTE_ROOT：PREPARE 到 READY 期間 A 的方塊、門與容器不變");
+                var rootNow = chamberSnapshot(a, d.p.frame);
+                c.assertTrue(rootBefore.equals(rootNow), "HOME_PREPARE_WROTE_ROOT：PREPARE 到 READY 期間 A 的方塊、門與容器不變：diff=" + snapshotDiff(rootBefore, rootNow, d.p.frame));
                 c.assertTrue(firstWrite.hits() == 0, "HOME_PREPARE_FIRST_WRITE：PREPARE 不得對 canonical overworld 做 FIRST_WRITE：hits=" + firstWrite.hits());
                 c.assertTrue(storesBefore.equals(stores(d.server)), "HOME_PREPARE_STORES_WRITTEN：catalog／allocation／discovery／projection 不變");
                 d.closeOut(label, d::finish);

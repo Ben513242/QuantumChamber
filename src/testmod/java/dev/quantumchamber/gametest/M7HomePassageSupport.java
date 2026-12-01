@@ -990,4 +990,74 @@ final class M7HomePassageSupport {
                     && !journal.pendingSessions().containsKey(id) && !journal.quarantinedSessions().contains(id);
         }
     }
+
+    // ---------------------------------------------------------------- T7-3 Step 1：A 快照底層封固與差異訊息（controller 決定，不是使用者裁示）
+
+    /**
+     * T7-3 Step 1（依據 SDD {@code homedoor-diag-report.md}、{@code user-homedoor-ci-failure-ruling-20261201.md} 檔尾；controller 決定，不是使用者裁示）：GameTest 是 normal 世界、
+     * 測試格在深層，相鄰測試格縫隙落下的水會在 {@link #chamberSnapshot} 最底層（{@code bounds.minY-1}；GameTest 的 barrier 牆從上一層才開始）流進快照的外擴底圈，與模組無關。
+     * before 快照之前以授權寫入把這一層（x、z 各外擴一格的整面）的空氣、流體與可取代方塊填成石頭（不流動、不 tick）；已是固體或其他方塊的格不動。
+     * {@link #chamberSnapshot} 本身、快照範圍與判定條件都不變：模組若寫到這一層仍會被偵測。chunk 未載入、寫入沒有生效時以 {@code M7_T73_SNAPSHOT_FLOOR} 失敗，不靜默略過。
+     */
+    static void sealSnapshotFloor(ServerWorld world, ChamberFrame frame) {
+        var bounds = ChamberGeometry.bounds(frame);
+        int y = bounds.getMinY() - 1;
+        var stone = Blocks.STONE.getDefaultState();
+        for (var cursor : BlockPos.iterate(bounds.getMinX() - 1, y, bounds.getMinZ() - 1, bounds.getMaxX() + 1, y, bounds.getMaxZ() + 1)) {
+            var pos = cursor.toImmutable();
+            if (!world.isChunkLoaded(pos)) throw new GameTestException("M7_T73_SNAPSHOT_FLOOR：快照底層的 chunk 沒有載入：" + pos.toShortString());
+            var state = world.getBlockState(pos);
+            if (state.isSolidBlock(world, pos) || !(state.isAir() || !state.getFluidState().isEmpty() || state.isReplaceable())) continue;
+            boolean[] written = new boolean[1];
+            ChamberProtectionService.get().authorizedMutation(() -> written[0] = world.setBlockState(pos, stone, 3));
+            if (!written[0] || !world.getBlockState(pos).isOf(Blocks.STONE))
+                throw new GameTestException("M7_T73_SNAPSHOT_FLOOR：快照底層封固寫入沒有生效：" + pos.toShortString() + " " + state + " -> " + world.getBlockState(pos));
+        }
+    }
+
+    /** {@link #snapshotDiff} 最多列出的筆數（超過時註明總筆數）與每個值的最大字元數。 */
+    private static final int SNAPSHOT_DIFF_LIMIT = 16, SNAPSHOT_VALUE_LIMIT = 160;
+
+    /**
+     * T7-3 Step 1（只改訊息；判定仍是快照 {@code equals}）：{@link #chamberSnapshot} 的 before 與 now 中值不同的 key，逐筆列出 {@code [世界座標] local=(x,y,z) 前值 -> 後值}
+     * （local 是 {@code ChamberGeometry.localToWorld} 的反運算：y＝6 是 Controller 那一層、z＝0 是門板、往內為正；{@code #nbt} 是 block entity NBT），
+     * 超過 {@value #SNAPSHOT_DIFF_LIMIT} 筆只列前面並註明總筆數；沒有差異時是 {@code none}。格式取自 HomeDoor 診斷的 {@code diagDiff}（只取訊息部分）。
+     */
+    static String snapshotDiff(Object before, Object now, ChamberFrame frame) {
+        var was = (Map<?, ?>) before;
+        var is = (Map<?, ?>) now;
+        var keys = new java.util.TreeSet<String>();
+        was.keySet().forEach(key -> keys.add(String.valueOf(key)));
+        is.keySet().forEach(key -> keys.add(String.valueOf(key)));
+        var out = new StringBuilder();
+        int total = 0;
+        for (var key : keys) {
+            Object a = was.get(key), b = is.get(key);
+            if (Objects.equals(a, b)) continue;
+            if (++total > SNAPSHOT_DIFF_LIMIT) continue;
+            if (!out.isEmpty()) out.append(" ; ");
+            out.append('[').append(key).append("] ").append(snapshotLocal(key, frame)).append(' ')
+                    .append(was.containsKey(key) ? clip(String.valueOf(a)) : "<absent>").append(" -> ").append(is.containsKey(key) ? clip(String.valueOf(b)) : "<absent>");
+        }
+        if (total == 0) return "none";
+        return total > SNAPSHOT_DIFF_LIMIT ? out + "（共 " + total + " 筆，只列前 " + SNAPSHOT_DIFF_LIMIT + " 筆）" : out.toString();
+    }
+
+    private static String clip(String value) {
+        return value.length() <= SNAPSHOT_VALUE_LIMIT ? value : value.substring(0, SNAPSHOT_VALUE_LIMIT) + "…（" + value.length() + " 字元）";
+    }
+
+    /** {@link #chamberSnapshot} 的 key（{@code x, y, z}，可能帶 {@code #nbt}）相對 Controller 的 local 座標。 */
+    private static String snapshotLocal(String key, ChamberFrame frame) {
+        try {
+            var base = key.endsWith("#nbt") ? key.substring(0, key.length() - 4) : key;
+            var parts = base.split(",");
+            var d = new BlockPos(Integer.parseInt(parts[0].trim()), Integer.parseInt(parts[1].trim()), Integer.parseInt(parts[2].trim())).subtract(frame.controllerPos());
+            var right = frame.outwardFacing().rotateYCounterclockwise();
+            var inward = frame.outwardFacing().getOpposite();
+            int x = ChamberGeometry.CONTROLLER_LOCAL_POS.getX() + d.getX() * right.getOffsetX() + d.getZ() * right.getOffsetZ();
+            int z = d.getX() * inward.getOffsetX() + d.getZ() * inward.getOffsetZ();
+            return "local=(" + x + "," + (ChamberGeometry.CONTROLLER_LOCAL_POS.getY() + d.getY()) + "," + z + ")";
+        } catch (RuntimeException failure) { return "local=?"; }
+    }
 }

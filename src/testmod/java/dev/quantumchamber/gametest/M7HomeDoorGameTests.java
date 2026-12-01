@@ -749,6 +749,8 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
             Object[] before = new Object[2];
             t.enterFromOutside(List.of(0), () -> t.awaitPassage(label, () -> {
                 // 跨越之前（READY、A 已供電一段時間，registry 的電位欄已反映）記下 A 的方塊、門、容器與 registry 紀錄。
+                // T7-3 Step 1：快照之前封住快照最底層（測試環境的水，見 sealSnapshotFloor）；判定不變。
+                M7HomePassageSupport.sealSnapshotFloor(a, t.frame);
                 before[0] = M7HomePassageSupport.chamberSnapshot(a, t.frame);
                 before[1] = registryRecord(t.server, t.chamber);
                 t.stepAcross(0, () -> {
@@ -762,7 +764,8 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 t.awaitRemoved(label, () -> {
                     var receipt = t.receipt();
                     c.assertTrue(receipt != null && receipt.home().closeIntent() instanceof Close k && k.reason() == CloseReason.ALL_CROSSED, "M7_T65_PRECONDITION：前提：全員跨過之後 ALL_CROSSED 收尾：" + receipt);
-                    c.assertTrue(rootBefore.equals(M7HomePassageSupport.chamberSnapshot(a, t.frame)), "ARRIVAL_WROTE_ROOT：A 的方塊、門與容器不變（latch 欄不計）");
+                    var rootNow = M7HomePassageSupport.chamberSnapshot(a, t.frame);
+                    c.assertTrue(rootBefore.equals(rootNow), "ARRIVAL_WROTE_ROOT：A 的方塊、門與容器不變（latch 欄不計）：diff=" + M7HomePassageSupport.snapshotDiff(rootBefore, rootNow, t.frame));
                     c.assertTrue(registryBefore.equals(registryRecord(t.server, t.chamber)), "ARRIVAL_WROTE_REGISTRY：A 的 registry 紀錄不變：" + registryRecord(t.server, t.chamber));
                     t.hold(25, () -> {
                         if (M7RearmGameTests.departed(t.server, t.chamber))
@@ -898,6 +901,8 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
             var first = t.player(0);
             var second = t.player(1);
             t.enterFromOutside(List.of(0, 1), () -> t.awaitPassage(label, () -> {
+                // T7-3 Step 1：快照之前封住快照最底層（測試環境的水，見 sealSnapshotFloor）；判定不變。
+                M7HomePassageSupport.sealSnapshotFloor(a, t.frame);
                 var rootBefore = M7HomePassageSupport.chamberSnapshot(a, t.frame);
                 var storesBefore = M7HomePassageSupport.stores(t.server);
                 // T6-6（T6-5 規格 M-2，m5「Crossed 未確認仍續傳」的殺手）：兩位同一個 tick 越過中線，同步呼叫期間 Crossed 的寫入被拒（journal 不變，A 準備票仍授權）：第一位已傳到 A、
@@ -979,7 +984,8 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                                             c.assertTrue(receipt != null && receipt.home().closeIntent() instanceof Close k && k.reason() == CloseReason.ALL_CROSSED
                                                     && receipt.home().crossed().equals(List.of(first.getUuid(), second.getUuid())), "TWO_PLAYERS_NOT_ALL_CROSSED：Crossed 依跨越順序：" + receipt);
                                             c.assertTrue(storesBefore.equals(M7HomePassageSupport.stores(t.server)), "CROSSING_STORES_WRITTEN：投影 ledger、allocation、catalog、discovery 不變");
-                                            c.assertTrue(rootBefore.equals(M7HomePassageSupport.chamberSnapshot(a, t.frame)), "CROSSING_WROTE_ROOT：A 的方塊、門與容器不變");
+                                            var rootNow = M7HomePassageSupport.chamberSnapshot(a, t.frame);
+                                            c.assertTrue(rootBefore.equals(rootNow), "CROSSING_WROTE_ROOT：A 的方塊、門與容器不變：diff=" + M7HomePassageSupport.snapshotDiff(rootBefore, rootNow, t.frame));
                                             t.finish();
                                         });
                                     });
