@@ -201,7 +201,7 @@ final class M4CandidateTestAccess {
             try { handle.setAccessible(true); ((Map<UUID,?>)handle.get(journal)).remove(sid); }
             catch(ReflectiveOperationException failure) { throw new IllegalStateException(failure); }
         }
-        journal.markDirty(); journal.flush(server);
+        journal.markDirty(); teardownFlush(server,journal,"testmod DORMANT teardown");
         if(journal.flushedRecords().containsKey(sid) || journal.records().containsKey(sid)) throw new IllegalStateException("testmod DORMANT teardown 未確認");
     }
     static Object get(Object target, String name) {
@@ -227,7 +227,7 @@ final class M4CandidateTestAccess {
                 record.candidateContext(),record.candidateLedger(),java.util.Optional.of(new dev.quantumchamber.candidate.CandidateSelection.Selectable()));
         ((Map<UUID,dev.quantumchamber.persistence.SessionRecoveryRecord>)get(journal,"records")).put(sid,reset);
         ((Map<UUID,dev.quantumchamber.persistence.SessionRecoveryRecord>)get(journal,"authorityHistory")).put(sid,reset);
-        journal.markDirty(); journal.flush(server); set(space(pages,sid),"authority",reset);
+        journal.markDirty(); teardownFlush(server,journal,"testmod MEASURED reset teardown"); set(space(pages,sid),"authority",reset);
         var runtime=((Map<?,?>)get(dev.quantumchamber.chamber.ChamberSessions.gateway(),"sessions")).get(record.chamberUuid());
         set(runtime,"state",dev.quantumchamber.superposition.SessionState.SUPERPOSITION);
     }
@@ -395,6 +395,7 @@ final class M4CandidateTestAccess {
      * 僅測試：以正式 API 把 M5 fixture 收尾到 checked 終局，不留 M5 record。SEALED（非 TRANSFER_RECOVERY_REQUIRED）先經 commitRestore 重試回
      * COLLAPSING；尚未全員返還或仍有 lease 的 COLLAPSING 以一次 roll-forward 寫成全員返還、lease 清空；之後 COLLAPSING 依目的地以
      * SOURCE_FAST_PATH 或 PREPARE_DOOR_CLOSED 終局，PASSAGE_READY 以 PASSAGE_ENDED 終局。只用於沒有走廊 space 的 fixture，或 space 已清除之後。
+     * 任一步寫出沒有確認時經 {@link #teardownWriteFailed}（記 cause 鏈、收斂一次 pending）丟出。
      */
     static void terminateCollapseFixture(MinecraftServer server,UUID sid) {
         var journal=dev.quantumchamber.persistence.SessionRecoveryState.get(server);
@@ -403,7 +404,7 @@ final class M4CandidateTestAccess {
         if(record.state()==dev.quantumchamber.superposition.SessionState.SEALED) {
             var retry=record.withCollapse(dev.quantumchamber.superposition.SessionState.COLLAPSING,record.collapse().retry());
             var result=journal.commitRestore(server,record,retry);
-            if(!result.committed()) throw new IllegalStateException("M5 fixture 收尾：SEALED→COLLAPSING 未確認："+result);
+            if(!result.committed()) throw teardownWriteFailed(server,"M5 fixture 收尾：SEALED→COLLAPSING 未確認："+result,result.failure());
             record=retry;
         }
         if(record.state()==dev.quantumchamber.superposition.SessionState.COLLAPSING && (!record.spaceLeases().isEmpty()
@@ -412,7 +413,7 @@ final class M4CandidateTestAccess {
                     person.sourcePosition(),person.sourceVelocity(),person.yaw(),person.pitch(),person.quantumStateSnapshot(),true)).toList();
             var settled=record.withProgress(people,List.of(),record.state(),record.restoreEntryEffectOnReturn());
             var result=journal.commitRollForward(server,record,settled);
-            if(!result.committed()) throw new IllegalStateException("M5 fixture 收尾：返還與清 lease 未確認："+result);
+            if(!result.committed()) throw teardownWriteFailed(server,"M5 fixture 收尾：返還與清 lease 未確認："+result,result.failure());
             record=settled;
         }
         var origin=switch(record.state()) {
@@ -424,7 +425,44 @@ final class M4CandidateTestAccess {
         };
         var result=journal.terminate(server,record,origin);
         if(!result.removed() || journal.flushedRecords().containsKey(sid) || journal.records().containsKey(sid))
-            throw new IllegalStateException("M5 fixture 終局未確認："+result);
+            throw teardownWriteFailed(server,"M5 fixture 終局未確認："+result,result.failure());
+    }
+    private static final org.slf4j.Logger TEARDOWN_LOG=org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod");
+    /**
+     * 測試收尾的寫出沒有確認（T7-4 fix；controller 決定，不是使用者裁示）：記一則帶完整 cause 鏈的 ERROR（與 {@code M5GameTestSupport.fixtureFlush} 同一個開頭
+     * {@code TESTMOD_FIXTURE_WRITE_FAILED}，stack 含每一層 cause），再收斂一次 journal 留下的 pending（{@link #convergeTeardownPending}），回傳要丟出的失敗：
+     * 訊息是原訊息加上結果的 cause 鏈（GameTest XML 只記 message），cause 是原 failure。不重試收尾寫入、不吞失敗。
+     */
+    private static IllegalStateException teardownWriteFailed(MinecraftServer server,String message,java.util.Optional<? extends RuntimeException> cause) {
+        var chain=cause.map(M5GameTestSupport::causeChain).orElse("（沒有附 failure）");
+        try { TEARDOWN_LOG.error("TESTMOD_FIXTURE_WRITE_FAILED fixture={} cause={}",message,chain,cause.orElse(null)); }
+        catch(RuntimeException logging) { cause.ifPresent(original -> { if(logging!=original) original.addSuppressed(logging); }); }
+        var failure=new IllegalStateException(message+"；cause="+chain,cause.orElse(null));
+        convergeTeardownPending(server,failure);
+        return failure;
+    }
+    /** 收尾的 checked flush：丟出時同 {@link #teardownWriteFailed}（記 cause 鏈、收斂一次 pending），再丟出帶 cause 鏈的失敗。 */
+    private static void teardownFlush(MinecraftServer server,dev.quantumchamber.persistence.SessionRecoveryState journal,String fixture) {
+        try { journal.flush(server); }
+        catch(RuntimeException failure) { throw teardownWriteFailed(server,fixture+"：收尾寫出未確認",java.util.Optional.of(failure)); }
+    }
+    /**
+     * 測試收尾的 journal 收斂（T7-4 fix；比照 {@code M7HomePassageSupport.healLedger}，controller 決定，不是使用者裁示）：收尾寫出沒有確認、journal 仍留著未確認的寫出
+     * （pending）時，經既有的 checked flush（{@code SessionRecoveryState.flush}：先核對磁碟仍是上一份權威才解除 pending，再寫出）收斂一次，讓失敗的案不把 pending 留給
+     * 之後的案（T7-4 B 段本機完整回歸：一案收尾 RESTORED 之後，同段其餘 15 案的 HOME 入場都被 pending 擋下）。只試一次；收斂成功或失敗都記 log，失敗附在
+     * {@code failure} 的 suppressed，呼叫端照樣丟出原失敗。只是測試隔離，不是 production 行為。
+     */
+    private static void convergeTeardownPending(MinecraftServer server,RuntimeException failure) {
+        try {
+            var journal=dev.quantumchamber.persistence.SessionRecoveryState.get(server);
+            if(get(journal,"pending")==null) return;
+            journal.flush(server);
+            TEARDOWN_LOG.info("TESTMOD_TEARDOWN_JOURNAL_CONVERGED pending={}",get(journal,"pending")==null ? "cleared" : "kept");
+        } catch(RuntimeException | Error converge) {
+            failure.addSuppressed(converge);
+            try { TEARDOWN_LOG.error("TESTMOD_TEARDOWN_JOURNAL_NOT_CONVERGED cause={}",M5GameTestSupport.causeChain(converge),converge); }
+            catch(RuntimeException logging) { failure.addSuppressed(logging); }
+        }
     }
     /** 僅測試：以反射呼叫 SuperpositionSessionManager 開服接手時對每筆 flushed record 執行的那一段（attachRecord）。 */
     static void attachRecord(dev.quantumchamber.persistence.SessionRecoveryRecord record) {
@@ -470,7 +508,7 @@ final class M4CandidateTestAccess {
         for(String field : List.of("records","authorityHistory","checkedAuthority"))
             ((Map<UUID,dev.quantumchamber.persistence.SessionRecoveryRecord>)get(journal,field)).put(sid,measured);
         ((java.util.Set<UUID>)get(journal,"rollForwardPending")).remove(sid);
-        journal.markDirty(); journal.flush(server);
+        journal.markDirty(); teardownFlush(server,journal,"RED 回退 teardown");
         if(!measured.equals(journal.flushedRecords().get(sid))) throw new IllegalStateException("RED 回退未確認");
         set(space(pages,sid),"authority",measured);
         var runtime=((Map<?,?>)get(dev.quantumchamber.chamber.ChamberSessions.gateway(),"sessions")).get(measured.chamberUuid());
