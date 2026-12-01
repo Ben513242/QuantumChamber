@@ -749,7 +749,8 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
      *     （點門之前就讓 A 處於該狀態），各送對應的原因恰一則、零 selection、只釋票；</li>
      * <li>擋票到 200 tick 逾時、SELECT_CHECK 中 {@code /reload}：各送 check_timeout 恰一則、只釋票。</li>
      * </ol>
-     * 最後正式取消（未選定的整組返還 B）收尾。DESTROYED 只在 START 的案核（未選定走廊期間拿掉 A 的紀錄會讓 B 的權威失效而返還，見報告）。
+     * 最後正式取消（未選定的整組返還 B）收尾。DESTROYED 只在 START 的案核：選門與 START 共用同一個 RootStatus → 原因的對應（{@code rootReason}），而 SELECT_CHECK 借票要求原艙
+     * 已登記，拿掉紀錄要放在受理之後，本案不再多做這個子情境。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entry_select_messages_windows", tickLimit = 4000)
     public void select_check_messages_follow_root_status_and_building_hint(TestContext c) {
