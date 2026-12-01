@@ -11,6 +11,8 @@ if($SelfTest -and -not $VerifySummary){throw 'M6_VERIFY_SCOPE：SelfTest僅供�
 if($VerifySummary -and ($AllEnabled -or $PSBoundParameters.ContainsKey('Chain') -or $PSBoundParameters.ContainsKey('ExpectedMode') -or $RequireIndependentSeed)){throw 'M6_VERIFY_SCOPE：唯讀驗證不得混入runtime選擇'}
 $project=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 . (Join-Path $PSScriptRoot 'probe-common.ps1')
+# Step 0（使用者 2026-12-01 M7 收斂裁示第 6 條）：phase 的 server log 沿用 gate-evidence.ps1 的輪替檔選取（見 Read-M6PhaseRuntimeLog）。
+. (Join-Path $PSScriptRoot 'gate-evidence.ps1')
 # 已啟用集合是正式來源；Task11須新增另一條FUNCTIONAL chain，不能改判舊diagnostic。
 $manifest=@(
     [pscustomobject]@{chain='native-seed-diagnostic';m6ProbeSchema=1;expectedMode='DIAGNOSTIC';phases=@('baseline','save-reopen')}
@@ -537,6 +539,83 @@ function Assert-SavedNativeReceiptOverride($native,[int]$ChainIndex,$PhaseIndex,
     Assert-SavedNativeChain $native $ChainIndex $receiptOverrides $preservationOverrides $PhaseIndex
 }
 
+# Step 0（使用者 2026-12-01 M7「T7、T8 收斂」裁示第 6 條；與 m7-home-probe.ps1 的 Read-M7PhaseRuntimeLog 同法）：phase 跨午夜時 log4j 把 latest.log
+# 輪替成 <日期>-<序號>.log.gz，BEGIN／END 行可能落在輪替檔。沿用 gate-evidence.ps1 的選取（Save-GateRuntimeLog／Read-GateRuntimeLog）：phase 啟動前快照
+# <root>/logs；結束後排除未變檔與前次內容（含下一個 phase 開服時把前一個 phase 的 latest 輪替成的 archive），其餘依 archive 日期、序號、最後 latest 串接。
+# 只把 latest.log 與 <日期>-<序號>.log.gz 複製到 <phase>/runtime-logs（debug log 不複製）；manifest 與串接結果在 <phase>/runtime-log.json、runtime-full.log。
+# identity.status 照 gates.ps1 的定義（兩個退出碼都是 0 才是 EXIT_ZERO）；halt phase 記為 FAIL、不要求非空，改由 Assert-M6PhaseRuntimeLog 的 BEGIN／END 各恰一行把關。
+function Read-M6PhaseRuntimeLog([string]$PhaseEvidence,[string]$LogRoot,[AllowEmptyCollection()][object[]]$Before,[Collections.IDictionary]$Identity) {
+    try {
+        $copy=Join-Path $PhaseEvidence 'runtime-logs';New-Item -ItemType Directory -Path $copy | Out-Null
+        foreach($file in @(Get-ChildItem -LiteralPath $LogRoot -File -ErrorAction SilentlyContinue)){
+            if($file.Name -ceq 'latest.log' -or $file.Name -cmatch '^\d{4}-\d{2}-\d{2}-\d+\.log\.gz$'){Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $copy $file.Name)}
+        }
+        Save-GateRuntimeLog -Evidence $PhaseEvidence -Before $Before -Identity $Identity
+        return Read-GateRuntimeLog -Evidence $PhaseEvidence
+    } catch {throw "M6_RUNTIME_LOG_READ：$($_.Exception.Message)"}
+}
+function Assert-M6PhaseRuntimeLog([string]$Runtime) {
+    $begin=[regex]::Matches($Runtime,'M6_NATIVE_BEGIN chain=').Count;$end=[regex]::Matches($Runtime,'M6_NATIVE_END chain=').Count
+    if($begin -ne 1 -or $end -ne 1){throw "M6_RUNTIME_LOG_IDENTITY_MISMATCH：BEGIN=$begin END=$end"}
+}
+# Step 0 的跨日正例與負控：合成 log 放在暫存目錄、結束即刪，不碰任何原件；與 runtime 走同一條 Read-M6PhaseRuntimeLog／Assert-M6PhaseRuntimeLog。
+function Write-M6SyntheticLog([string]$Path,[string]$Text) {
+    $bytes=[Text.UTF8Encoding]::new($false).GetBytes($Text)
+    if($Path.EndsWith('.gz',[StringComparison]::Ordinal)){
+        $output=[IO.File]::Create($Path);$gzip=[IO.Compression.GZipStream]::new($output,[IO.Compression.CompressionMode]::Compress)
+        try {$gzip.Write($bytes,0,$bytes.Length)} finally {$gzip.Dispose();$output.Dispose()}
+    } else {[IO.File]::WriteAllBytes($Path,$bytes)}
+}
+# 一個合成 phase：Before 是 phase 啟動前 logs/ 的檔（名稱→內容），After 是結束時的檔。After 與 Before 同名同內容的檔不重寫（未變檔），
+# Before 有、After 沒有的檔刪除（被輪替走）。回傳 runtime-log.json。
+function Invoke-M6SyntheticPhaseLog([string]$Base,[string]$Name,[Collections.IDictionary]$Before,[Collections.IDictionary]$After) {
+    $logs=Join-Path $Base "$Name/logs";$evidence=Join-Path $Base "$Name/phase"
+    New-Item -ItemType Directory -Path $logs | Out-Null;New-Item -ItemType Directory -Path $evidence | Out-Null
+    foreach($key in $Before.Keys){Write-M6SyntheticLog (Join-Path $logs $key) $Before[$key]}
+    $snapshot=@(Get-GateLogSnapshot $logs)
+    $start=[DateTimeOffset]::UtcNow
+    foreach($key in @($Before.Keys)){if(-not $After.Contains($key)){Remove-Item -LiteralPath (Join-Path $logs $key)}}
+    foreach($key in $After.Keys){if(-not ($Before.Contains($key) -and $Before[$key] -ceq $After[$key])){Write-M6SyntheticLog (Join-Path $logs $key) $After[$key]}}
+    $runtime=Read-M6PhaseRuntimeLog $evidence $logs $snapshot ([ordered]@{start=$start.ToString('o');end=[DateTimeOffset]::UtcNow.ToString('o');runtimeLogMode='minecraft';status='EXIT_ZERO';phase='restart';synthetic=$true})
+    Assert-M6PhaseRuntimeLog $runtime
+    return Get-Content -LiteralPath (Join-Path $evidence 'runtime-log.json') -Raw | ConvertFrom-Json -DateKind String
+}
+# 每次 -SelfTest 一次：跨日正例（PASS 而且選到輪替檔）＋3 個負控（以具名錯因被拒才算；回傳負控數）。
+function Invoke-M6RuntimeLogSelfTest {
+    $base=Join-Path ([IO.Path]::GetTempPath()) ('m6-native-logtest-'+[guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $base | Out-Null
+    $count=0
+    try {
+        # 前一個 phase 的 latest 在本 phase 開服時輪替成 2026-11-30-1.log.gz；本 phase 在午夜前寫 BEGIN，跨午夜輪替成 2026-11-30-2.log.gz，新的 latest 寫 END。
+        $prior="[23:57:58] [Server thread/INFO] M6_NATIVE_BEGIN chain=profile-restart phase=new`n[23:58:00] [Server thread/INFO] M6_NATIVE_END chain=profile-restart phase=new`n"
+        $dayOne="[23:59:58] [Server thread/INFO] M6_NATIVE_BEGIN chain=profile-restart phase=restart`n"
+        $dayTwo="[00:00:02] [Server thread/INFO] M6_NATIVE_END chain=profile-restart phase=restart`n"
+        $before=[ordered]@{'latest.log'=$prior}
+        try {$manifest=Invoke-M6SyntheticPhaseLog $base 'cross-day' $before ([ordered]@{'2026-11-30-1.log.gz'=$prior;'2026-11-30-2.log.gz'=$dayOne;'latest.log'=$dayTwo})}
+        catch {throw "M6_RUNTIME_LOG_NEGATIVE_MISSED：cross-day 跨日正例被拒（$($_.Exception.Message)）"}
+        $selected=@(@($manifest.pieces) | Where-Object {$_.selected} | ForEach-Object {$_.name})
+        $rotated=@(@($manifest.pieces) | Where-Object {$_.name -ceq '2026-11-30-1.log.gz'})
+        if(($selected -join ',') -cne '2026-11-30-2.log.gz,latest.log' -or $rotated.Count -ne 1 -or $rotated[0].selected -or $rotated[0].reason -cne 'pre-run-content-rotated'){throw "M6_RUNTIME_LOG_NEGATIVE_MISSED：cross-day 選取不符（selected=$($selected -join ',')）"}
+        # 前提：只讀 latest.log（Step 0 之前的做法）在這個情境必須失敗，正例才證明讀到了輪替檔。
+        $latestOnly=$true;try{Assert-M6PhaseRuntimeLog $dayTwo}catch{$latestOnly=$false}
+        if($latestOnly){throw 'M6_RUNTIME_LOG_NEGATIVE_MISSED：跨日正例只看 latest.log 也會通過'}
+        $cases=[ordered]@{
+            # phase 開始之前的內容（前一個 phase 的 latest 在開服時輪替成的 archive）不得被採用；本 phase 自己沒有 BEGIN。
+            'pre-phase-archive'=@($before,[ordered]@{'2026-11-30-1.log.gz'=$prior;'latest.log'=$dayTwo})
+            # phase 開始前就存在、未變的舊 archive 不得被採用。
+            'unchanged-archive'=@([ordered]@{'2026-11-29-1.log.gz'=$dayOne},[ordered]@{'2026-11-29-1.log.gz'=$dayOne;'latest.log'=$dayTwo})
+            # 跨日但輪替檔缺必要行（BEGIN）。
+            'rotated-line-missing'=@($before,[ordered]@{'2026-11-30-1.log.gz'=$prior;'2026-11-30-2.log.gz'="[23:59:58] [Server thread/INFO] no marker`n";'latest.log'=$dayTwo})
+        }
+        foreach($case in $cases.Keys){
+            $reason='';try{Invoke-M6SyntheticPhaseLog $base $case $cases[$case][0] $cases[$case][1] | Out-Null}catch{$reason=$_.Exception.Message}
+            if($reason -cnotmatch '^M6_RUNTIME_LOG_IDENTITY_MISMATCH(：|$)'){throw "M6_RUNTIME_LOG_NEGATIVE_MISSED：$case 預期 M6_RUNTIME_LOG_IDENTITY_MISMATCH，實際（$reason）"}
+            $count++
+        }
+    } finally {Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue}
+    return $count
+}
+
 if($VerifySummary) {
     $native=Get-Content -LiteralPath $VerifySummary -Raw | ConvertFrom-Json -DateKind String
     Assert-SavedNativeSummary $native
@@ -605,6 +684,8 @@ if($VerifySummary) {
             $bad=$native | ConvertTo-Json -Depth 30 | ConvertFrom-Json -DateKind String;$bad.phases[$index].receiptSha256='0'*64
             $rejected=$false;try{Assert-SavedNativeOverride $bad $chainIndex}catch{$rejected=$true};if(-not $rejected){throw 'M6_SAVED_HASH_NEGATIVE_MISSED'};$checks++
         }
+        # Step 0：phase log 跨日讀取的正例與負控（合成 log，不讀 summary 原件）。
+        $checks+=Invoke-M6RuntimeLogSelfTest
     }
     # SelfTest不改原件；結束再完整核七鏈，拒絕期間持續的檔案或跨鏈變造。
     if($SelfTest){Assert-SavedNativeSummary $native}
@@ -631,6 +712,8 @@ try {
                 [ordered]@{status='PASS';nonce=$owned.nonce;root=$owned.root;beforeRestart=$true;fileCount=$verifiedFiles;partialManifestSha256=(Get-FileHash -LiteralPath (Join-Path $owned.root 'partial-storage.json')).Hash} |
                     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $owned.root 'partial-before-restart.json') -Encoding utf8
             }
+            # Step 0：phase 啟動前快照 <root>/logs（Read-M6PhaseRuntimeLog 據此排除前次內容）。
+            $phaseStart=[DateTimeOffset]::UtcNow;$logBefore=@(Get-GateLogSnapshot (Join-Path $owned.root 'logs'))
             $state=Invoke-OwnedPhase -Context $context -Nonce $owned.nonce -Phase $phase -Root $owned.root -ExtraProperties ([ordered]@{Chain=$chainSpec.chain;ExpectedMode=$chainSpec.expectedMode})
             $functional=$chainSpec.chain -ceq 'catalog-readback'
             $gameplay=$chainSpec.chain -cin @('intent-allocation','partial-overworld')
@@ -678,8 +761,9 @@ try {
             $lock=[IO.File]::Open((Join-Path $owned.root 'world/session.lock'),[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None);$lock.Dispose()
             $logs=Copy-OwnedLogs -State $state
             foreach($key in @('classload','latest')){if(-not $logs[$key].copied){throw "M6_RUNTIME_LOG_MISSING：$key"}}
-            $runtime=Get-SharedText -Path (Join-Path $state.PhaseEvidence 'latest.log') -Encoding ([Text.Encoding]::UTF8)
-            if([regex]::Matches($runtime,'M6_NATIVE_BEGIN chain=').Count -ne 1 -or [regex]::Matches($runtime,'M6_NATIVE_END chain=').Count -ne 1){throw 'M6_RUNTIME_LOG_IDENTITY_MISMATCH'}
+            $exitZero=$state.Launcher.ExitCode -eq 0 -and $state.JavaProcess.ExitCode -eq 0
+            $runtime=Read-M6PhaseRuntimeLog $state.PhaseEvidence (Join-Path $owned.root 'logs') $logBefore ([ordered]@{start=$phaseStart.ToString('o');end=[DateTimeOffset]::UtcNow.ToString('o');runtimeLogMode='minecraft';status=$(if($exitZero){'EXIT_ZERO'}else{'FAIL'});phase=$phase;gradleExitCode=$state.Launcher.ExitCode;javaExitCode=$state.JavaProcess.ExitCode})
+            Assert-M6PhaseRuntimeLog $runtime
             $row=[ordered]@{m6ProbeSchema=1;status='PASS';chain=$chainSpec.chain;phase=$phase;expectedMode=$chainSpec.expectedMode;nonce=$owned.nonce;startupNonce=$state.StartupNonce;root=$owned.root;javaPid=$state.JavaId;javaStartTimeUtc=$state.JavaStart.ToString('o');gradleExitCode=$state.Launcher.ExitCode;javaExitCode=$state.JavaProcess.ExitCode;normalStop=(-not $haltPhase);lockReleased=$true;receipt=$receiptPath;receiptSha256=(Get-FileHash -LiteralPath $receiptPath).Hash;auxiliaryLogs=$logs}
             $row | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $state.PhaseEvidence 'launcher.json') -Encoding utf8
             $row | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $state.PhaseEvidence 'phase.json') -Encoding utf8

@@ -36,6 +36,8 @@ if(($VerifySummary -or $VerifyAggregate.Count) -and ($Only.Count -or $DoorState 
 if(@(@(($Only.Count -gt 0),[bool]$DoorState,[bool]$Family) | Where-Object {$_}).Count -gt 1){throw 'M7_HOME_SELECTION_MIXED：-Only、-DoorState、-Family 只能指定一個'}
 $project=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 . (Join-Path $PSScriptRoot 'probe-common.ps1')
+# Step 0（使用者 2026-12-01 收斂裁示第 6 條）：phase 的 server log 沿用 gate-evidence.ps1 的輪替檔選取（見 Read-M7PhaseRuntimeLog）。
+. (Join-Path $PSScriptRoot 'gate-evidence.ps1')
 
 # 固定矩陣：三門態 × 十三 cut（逐字沿 plan Task 4），之後是 B2a 的其餘鏈。Java 的 rowTable（M7HomeClosurePhases.rows）與 inventory 的 windows.native 必須與它逐項相同。
 $doors=@('ordinary','sealed','passable')
@@ -655,6 +657,75 @@ function Invoke-M7BudgetSelfTest {
     try {Assert-M7SelfTestBudget $selfTestBudget $selfTestSeconds} catch {throw "M7_HOME_SELFTEST_MISSED：budget-boundary 恰在上限（$selfTestBudget 個、$selfTestSeconds 秒）卻被拒（$($_.Exception.Message)）"}
 }
 
+# Step 0（使用者 2026-12-01「M7 T7、T8 收斂」裁示第 6 條）：phase 跨午夜時 log4j 把 latest.log 輪替成 <日期>-<序號>.log.gz，BEGIN／END 行可能落在輪替檔。
+# 沿用 gate-evidence.ps1 的選取（Save-GateRuntimeLog／Read-GateRuntimeLog）：phase 啟動前快照 <root>/logs；結束後排除未變檔與前次內容
+# （含 reopen 開服時把 crash 的 latest 輪替成的 archive），其餘依 archive 日期、序號、最後 latest 串接，不依時間戳逐行過濾。
+# 只把 latest.log 與 <日期>-<序號>.log.gz 複製到 <phase>/runtime-logs（debug log 不複製）；manifest 與串接結果在 <phase>/runtime-log.json、runtime-full.log。
+# identity.status 照 gates.ps1 的定義（兩個退出碼都是 0 才是 EXIT_ZERO）：crash phase 的預期 halt 記為 FAIL、不要求非空，改由 Assert-M7PhaseRuntimeLog 的 BEGIN 恰一行把關。
+function Read-M7PhaseRuntimeLog([string]$PhaseEvidence,[string]$LogRoot,[AllowEmptyCollection()][object[]]$Before,[Collections.IDictionary]$Identity) {
+    try {
+        $copy=Join-Path $PhaseEvidence 'runtime-logs';New-Item -ItemType Directory -Path $copy | Out-Null
+        foreach($file in @(Get-ChildItem -LiteralPath $LogRoot -File -ErrorAction SilentlyContinue)){
+            if($file.Name -ceq 'latest.log' -or $file.Name -cmatch '^\d{4}-\d{2}-\d{2}-\d+\.log\.gz$'){Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $copy $file.Name)}
+        }
+        Save-GateRuntimeLog -Evidence $PhaseEvidence -Before $Before -Identity $Identity
+        return Read-GateRuntimeLog -Evidence $PhaseEvidence
+    } catch {throw "M7_HOME_RUNTIME_LOG_READ：$($_.Exception.Message)"}
+}
+function Assert-M7PhaseRuntimeLog([string]$Runtime,[bool]$CrashPhase) {
+    $begin=[regex]::Matches($Runtime,'M7_HOME_BEGIN row=').Count;$end=[regex]::Matches($Runtime,'M7_HOME_END row=').Count
+    if($begin -ne 1 -or $end -ne $(if($CrashPhase){0}else{1})){throw "M7_HOME_RUNTIME_LOG_IDENTITY：BEGIN=$begin END=$end"}
+}
+# Step 0 的跨日正例與負控：合成 log 放在暫存目錄、結束即刪，不碰任何原件；與 runtime 走同一條 Read-M7PhaseRuntimeLog／Assert-M7PhaseRuntimeLog。
+function Write-M7SyntheticLog([string]$Path,[string]$Text) {
+    $bytes=[Text.UTF8Encoding]::new($false).GetBytes($Text)
+    if($Path.EndsWith('.gz',[StringComparison]::Ordinal)){
+        $output=[IO.File]::Create($Path);$gzip=[IO.Compression.GZipStream]::new($output,[IO.Compression.CompressionMode]::Compress)
+        try {$gzip.Write($bytes,0,$bytes.Length)} finally {$gzip.Dispose();$output.Dispose()}
+    } else {[IO.File]::WriteAllBytes($Path,$bytes)}
+}
+# 一個合成 phase：Before 是 phase 啟動前 logs/ 的檔（名稱→內容），After 是結束時的檔。After 與 Before 同名同內容的檔不重寫（未變檔），
+# Before 有、After 沒有的檔刪除（被輪替走）。回傳 runtime-log.json。
+function Invoke-M7SyntheticPhaseLog([string]$Base,[string]$Name,[Collections.IDictionary]$Before,[Collections.IDictionary]$After,[bool]$CrashPhase) {
+    $logs=Join-Path $Base "$Name/logs";$evidence=Join-Path $Base "$Name/phase"
+    New-Item -ItemType Directory -Path $logs | Out-Null;New-Item -ItemType Directory -Path $evidence | Out-Null
+    foreach($key in $Before.Keys){Write-M7SyntheticLog (Join-Path $logs $key) $Before[$key]}
+    $snapshot=@(Get-GateLogSnapshot $logs)
+    $start=[DateTimeOffset]::UtcNow
+    foreach($key in @($Before.Keys)){if(-not $After.Contains($key)){Remove-Item -LiteralPath (Join-Path $logs $key)}}
+    foreach($key in $After.Keys){if(-not ($Before.Contains($key) -and $Before[$key] -ceq $After[$key])){Write-M7SyntheticLog (Join-Path $logs $key) $After[$key]}}
+    $status=if($CrashPhase){'FAIL'}else{'EXIT_ZERO'}
+    $runtime=Read-M7PhaseRuntimeLog $evidence $logs $snapshot ([ordered]@{start=$start.ToString('o');end=[DateTimeOffset]::UtcNow.ToString('o');runtimeLogMode='minecraft';status=$status;phase=$(if($CrashPhase){'crash'}else{'reopen'});synthetic=$true})
+    Assert-M7PhaseRuntimeLog $runtime $CrashPhase
+    return Get-Content -LiteralPath (Join-Path $evidence 'runtime-log.json') -Raw | ConvertFrom-Json -DateKind String
+}
+# 每次 SelfTest 呼叫一次：跨日正例（PASS 而且選到輪替檔）＋3 個負控（計入預算）。
+function Invoke-M7RuntimeLogSelfTest {
+    $base=Join-Path ([IO.Path]::GetTempPath()) ('m7-home-logtest-'+[guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $base | Out-Null
+    try {
+        # crash 的 latest（含 BEGIN）在 reopen 開服時輪替成 2026-11-30-1.log.gz；reopen 在午夜前寫 BEGIN，跨午夜輪替成 2026-11-30-2.log.gz，新的 latest 寫 END。
+        $crash="[23:57:58] [Server thread/INFO] (quantumchamber-testmod) M7_HOME_BEGIN row=transfer-synthetic phase=crash`n[23:58:00] [Server thread/INFO] halt`n"
+        $dayOne="[23:59:58] [Server thread/INFO] (quantumchamber-testmod) M7_HOME_BEGIN row=transfer-synthetic phase=reopen`n"
+        $dayTwo="[00:00:02] [Server thread/INFO] (quantumchamber-testmod) M7_HOME_END row=transfer-synthetic phase=reopen`n"
+        $before=[ordered]@{'latest.log'=$crash}
+        try {$manifest=Invoke-M7SyntheticPhaseLog $base 'cross-day' $before ([ordered]@{'2026-11-30-1.log.gz'=$crash;'2026-11-30-2.log.gz'=$dayOne;'latest.log'=$dayTwo}) $false}
+        catch {throw "M7_HOME_SELFTEST_MISSED：runtime-log-cross-day 跨日正例被拒（$($_.Exception.Message)）"}
+        $selected=@(@($manifest.pieces) | Where-Object {$_.selected} | ForEach-Object {$_.name})
+        $prior=@(@($manifest.pieces) | Where-Object {$_.name -ceq '2026-11-30-1.log.gz'})
+        if(($selected -join ',') -cne '2026-11-30-2.log.gz,latest.log' -or $prior.Count -ne 1 -or $prior[0].selected -or $prior[0].reason -cne 'pre-run-content-rotated'){throw "M7_HOME_SELFTEST_MISSED：runtime-log-cross-day 選取不符（selected=$($selected -join ',')）"}
+        # 前提：只讀 latest.log（Step 0 之前的做法）在這個情境必須失敗，正例才證明讀到了輪替檔。
+        $latestOnly=$true;try{Assert-M7PhaseRuntimeLog $dayTwo $false}catch{$latestOnly=$false}
+        if($latestOnly){throw 'M7_HOME_SELFTEST_FIXTURE：跨日正例只看 latest.log 也會通過'}
+        # 負控：phase 開始之前的內容（crash 的 latest 在開服時輪替成的 archive）不得被採用；本 phase 自己沒有 BEGIN。
+        Test-M7Rejected {Invoke-M7SyntheticPhaseLog $base 'pre-phase-archive' $before ([ordered]@{'2026-11-30-1.log.gz'=$crash;'latest.log'=$dayTwo}) $false | Out-Null} 'runtime-log-pre-phase-archive' 'M7_HOME_RUNTIME_LOG_IDENTITY'
+        # 負控：phase 開始前就存在、未變的舊 archive 不得被採用。
+        Test-M7Rejected {Invoke-M7SyntheticPhaseLog $base 'unchanged-archive' ([ordered]@{'2026-11-29-1.log.gz'=$dayOne}) ([ordered]@{'2026-11-29-1.log.gz'=$dayOne;'latest.log'=$dayTwo}) $false | Out-Null} 'runtime-log-unchanged-archive' 'M7_HOME_RUNTIME_LOG_IDENTITY'
+        # 負控：跨日但輪替檔缺必要行（BEGIN）。
+        Test-M7Rejected {Invoke-M7SyntheticPhaseLog $base 'rotated-line-missing' $before ([ordered]@{'2026-11-30-1.log.gz'=$crash;'2026-11-30-2.log.gz'="[23:59:58] [Server thread/INFO] no marker`n";'latest.log'=$dayTwo}) $false | Out-Null} 'runtime-log-rotated-line-missing' 'M7_HOME_RUNTIME_LOG_IDENTITY'
+    } finally {Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue}
+}
+
 # 單份 summary 的負控（-VerifySummary 與 -VerifyAggregate 的每一份成員共用）；計數累加到 $script:m7Checks。
 function Invoke-M7SummarySelfTest($summary) {
     # 整份 summary 的負控：列缺少、多出、改名、phase 改名、選擇與 HEAD 不符、工作樹不乾淨。
@@ -811,6 +882,7 @@ if($VerifyAggregate.Count) {
     if($SelfTest) {
         $script:m7SelfTestClock=[Diagnostics.Stopwatch]::StartNew()
         Invoke-M7BudgetSelfTest
+        Invoke-M7RuntimeLogSelfTest
         Invoke-M7AggregateSelfTest $members
         foreach($member in $members){Invoke-M7SummarySelfTest $member.summary}
         # 負控不改原件：結束再完整重驗一次彙總。
@@ -828,6 +900,7 @@ if($VerifySummary) {
     if($SelfTest) {
         $script:m7SelfTestClock=[Diagnostics.Stopwatch]::StartNew()
         Invoke-M7BudgetSelfTest
+        Invoke-M7RuntimeLogSelfTest
         Invoke-M7SummarySelfTest $summary
         Complete-M7SelfTest
     }
@@ -868,6 +941,8 @@ $failure=$null
 # 一個 phase：owned JVM、退出碼與 receipt、JVM 身分、world/session.lock、log 收集；回傳 summary 的 phase 列。
 function Invoke-M7Phase($owned,$spec,[string]$Phase,$crashReceipt) {
     $phaseStart=[DateTimeOffset]::UtcNow
+    # Step 0：phase 啟動前快照 <root>/logs（Read-M7PhaseRuntimeLog 據此排除前次內容）。
+    $logBefore=@(Get-GateLogSnapshot (Join-Path $owned.root 'logs'))
     $state=Invoke-OwnedPhase -Context $context -Nonce $owned.nonce -Phase $Phase -Root $owned.root
     $crashPhase=$Phase -ceq 'crash'
     $finalPath=Join-Path $state.PhaseEvidence 'final.json';$haltPath=Join-Path $state.PhaseEvidence 'halt.json'
@@ -893,8 +968,9 @@ function Invoke-M7Phase($owned,$spec,[string]$Phase,$crashReceipt) {
     $lock=[IO.File]::Open((Join-Path $owned.root 'world/session.lock'),[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None);$lock.Dispose()
     $logs=Copy-OwnedLogs -State $state
     foreach($key in @('classload','latest')){if(-not $logs[$key].copied){throw "M7_HOME_RUNTIME_LOG_MISSING：$key"}}
-    $runtime=Get-SharedText -Path (Join-Path $state.PhaseEvidence 'latest.log') -Encoding ([Text.Encoding]::UTF8)
-    if([regex]::Matches($runtime,'M7_HOME_BEGIN row=').Count -ne 1 -or [regex]::Matches($runtime,'M7_HOME_END row=').Count -ne $(if($crashPhase){0}else{1})){throw 'M7_HOME_RUNTIME_LOG_IDENTITY'}
+    $exitZero=$state.Launcher.ExitCode -eq 0 -and $state.JavaProcess.ExitCode -eq 0
+    $runtime=Read-M7PhaseRuntimeLog $state.PhaseEvidence (Join-Path $owned.root 'logs') $logBefore ([ordered]@{start=$phaseStart.ToString('o');end=[DateTimeOffset]::UtcNow.ToString('o');runtimeLogMode='minecraft';status=$(if($exitZero){'EXIT_ZERO'}else{'FAIL'});phase=$Phase;gradleExitCode=$state.Launcher.ExitCode;javaExitCode=$state.JavaProcess.ExitCode})
+    Assert-M7PhaseRuntimeLog $runtime $crashPhase
     $seconds=[Math]::Round(([DateTimeOffset]::UtcNow-$phaseStart).TotalSeconds,1)
     $row=[ordered]@{m7ProbeSchema=1;status='PASS';row=$spec.row;phase=$Phase;nonce=$owned.nonce;startupNonce=$state.StartupNonce;root=$owned.root;javaPid=$state.JavaId;javaStartTimeUtc=$state.JavaStart.ToString('o');gradleExitCode=$state.Launcher.ExitCode;javaExitCode=$state.JavaProcess.ExitCode;normalStop=(-not $crashPhase);lockReleased=$true;receipt=$receiptPath;receiptSha256=(Get-FileHash -LiteralPath $receiptPath).Hash;seconds=$seconds;auxiliaryLogs=$logs}
     $row | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $state.PhaseEvidence 'launcher.json') -Encoding utf8
