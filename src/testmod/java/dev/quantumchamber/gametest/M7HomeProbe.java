@@ -24,6 +24,8 @@ public final class M7HomeProbe implements ModInitializer {
         default void corridor(String event, UUID session, Object detail) {}
         /** T6-7a transfer 族的獨立事件通道（{@code mixin.M7HomeTransferWindowMixin} 的 cut 點與錄製事件）；只有 transfer runner 覆寫，其他族不錄。 */
         default void transfer(String event, UUID session, Object detail) {}
+        /** T7-4 entry 族：供電協調器對一座 B 走 B 分支（{@link #entryEvaluated} 計數之後轉來）；只有 entry runner 覆寫，其他族不錄。不得丟出例外。 */
+        default void entryEvaluated(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, net.minecraft.util.math.BlockPos pos) {}
     }
 
     private static volatile Phase active;
@@ -33,7 +35,8 @@ public final class M7HomeProbe implements ModInitializer {
         if (config == null) return;
         Phase run = M7HomeChainPhases.NAMES.contains(config.row()) ? new M7HomeChainPhases.Run(config)
                 : M7HomeCorridorPhases.NAMES.contains(config.row()) ? new M7HomeCorridorPhases.Run(config)
-                : M7HomeTransferPhases.NAMES.contains(config.row()) ? new M7HomeTransferPhases.Run(config) : new M7HomeClosurePhases.Run(config);
+                : M7HomeTransferPhases.NAMES.contains(config.row()) ? new M7HomeTransferPhases.Run(config)
+                : M7HomeEntryPhases.NAMES.contains(config.row()) ? new M7HomeEntryPhases.Run(config) : new M7HomeClosurePhases.Run(config);
         active = run;
         run.start();
     }
@@ -172,9 +175,11 @@ public final class M7HomeProbe implements ModInitializer {
         return ENTRY_BLOCKED.getOrDefault(new EntryKey(world, pos), 0);
     }
 
-    /** mixin 專用：{@code ChamberPowerCoordinator.refreshEntry} 的開頭（只計數）。 */
+    /** mixin 專用：{@code ChamberPowerCoordinator.refreshEntry} 的開頭（只計數）。T7-4：probe 啟用時另轉給 runner（entry 族記第一次評估的時點）。 */
     public static void entryEvaluated(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, net.minecraft.util.math.BlockPos pos) {
         ENTRY_EVALUATIONS.merge(new EntryKey(world, pos), 1, Integer::sum);
+        var run = active;
+        if (run != null) run.entryEvaluated(world, pos);
     }
 
     /** mixin 專用：{@code entryStart}／{@code entryReturn} 的開頭。回傳是否放行，並計入 {@link #entryPassed} 或 {@link #entryBlocked}。 */

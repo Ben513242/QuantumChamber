@@ -137,6 +137,8 @@ final class M7HomeClosurePhases {
         rows.addAll(M7HomeCorridorPhases.NAMES);
         // T6-7a：HomePassage 跨越窗口與封存、HOME_CHECK_WAIT、B 端再操作的 transfer 族（M7HomeTransferPhases）。
         rows.addAll(M7HomeTransferPhases.NAMES);
+        // T7-4：正式 A 旅程＋正式回程的 entry 族（M7HomeEntryPhases，一列）。
+        rows.addAll(M7HomeEntryPhases.NAMES);
         return List.copyOf(rows);
     }
 

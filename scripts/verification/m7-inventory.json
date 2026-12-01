@@ -375,7 +375,8 @@
       "ready-unreadable-early",
       "ready-unreadable-late",
       "late-full-prepare",
-      "b-reentry-after-enable"
+      "b-reentry-after-enable",
+      "formal-home-trip"
     ]
   },
   "ubuntu": {
