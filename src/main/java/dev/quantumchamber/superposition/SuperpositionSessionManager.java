@@ -153,6 +153,9 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
     public void cancelProvisional(MinecraftServer owner, UUID chamber, UUID sid) {
         if (owner!=server || !owner.isOnThread()) throw new IllegalStateException("必須在原 server thread 取消暫占");
         if (!(sessions.get(chamber) instanceof Provisional p) || !p.sid.equals(sid)) return;
+        // M7 T7-1（採用決定 N-3）：還在等 START_CHECK 的 HOME 入場在這裡結束（200 tick 逾時與 /reload 由原艙票 owner 與 tick 直接走到這裡）時再設 B 的重試記號；
+        // B 斷電造成的取消（endHomeStart）先清掉 home，不設。
+        if (p.valid && p.home!=null) keepEntryRetry(p);
         p.valid=false;
         dev.quantumchamber.collapse.HomeRootTickets.release(owner,sid);
         if (!CorridorPageManager.forServer(owner).hasReservation(sid)) {
@@ -200,10 +203,12 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
     /**
      * M7 T7-1（設計稿 3.2、3.4，採用決定 N-1、N-3）：結束 HOME 入場的 START_CHECK 暫占（釋放暫占與 START_CHECK 票）。不是 B 斷電造成的結束（被拒、逾時、{@code /reload}、
      * reservation 被拒、ARMING 未 checked、借票失敗）在結束當下再設一次 B 的重試記號——START_CHECK 期間玩家親手關門會清掉它，被拒之後仍要玩家再開關門或 B 斷電再上電才重試；
-     * B 斷電造成的取消（{@link #returnToEntry}）不設（協調器在同一次刷新開頭已依實際 LOW 清除，之後上電一定重新檢查）。
+     * B 斷電造成的取消（{@link #returnToEntry}）不設（協調器在同一次刷新開頭已依實際 LOW 清除，之後上電一定重新檢查），所以先清掉 {@code home}，{@link #cancelProvisional}
+     * 也不再設。逾時與 {@code /reload} 不經這裡：原艙票 owner 與 {@link #tick} 直接呼叫 {@link #cancelProvisional}，由它對仍在等 START_CHECK 的暫占再設。
      */
     private void endHomeStart(MinecraftServer owner,UUID chamber,Provisional p,boolean entryLow) {
         if(!entryLow) keepEntryRetry(p);
+        else p.home=null;
         cancelProvisional(owner,chamber,p.sid);
     }
     /** N-3：START_CHECK 不是因 B 斷電而結束時再設 B 的重試記號（受理時已設；沒有 B Controller 的暫占不動作）。 */
@@ -1700,8 +1705,6 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         tickets.put(record.sessionUuid(),new SourceTicket(source,chunk,record));
     }
     private void cancelForEvent(MinecraftServer owner,UUID chamber,Provisional token) {
-        // M7 T7-1（採用決定 N-3）：還在等 START_CHECK 的 HOME 入場因 200 tick 逾時或 /reload 結束（不是 B 斷電），再設 B 的重試記號。
-        if(token.valid && token.home!=null) keepEntryRetry(token);
         try { cancelProvisional(owner,chamber,token.sid); }
         catch(RuntimeException failure) {
             // root ticket owner 保留原生 refs，該 SID 下次再試；不得中斷其他暫占。
