@@ -94,7 +94,8 @@ public final class ChamberControllerBlock extends BlockWithEntity implements Blo
                         case ARMED -> Text.literal("艙體已進入量子準備、活動或安全返還狀態。");
                         // M5 spec §10.7：比較器 15（PASSAGE_READY、已供電、enabled）。spec 沒有定字句：依上面各狀態的寫法描述艙體的狀態，「量子通道已開啟」同 §10.8；
                         // 新的 M5 訊息一律是 translatable（plan Global Constraints）。
-                        case PASSAGE -> Text.translatable("message.quantumchamber.m5.controller_passage");
+                        // M7 T7-2（設計稿 8.1，報告 D5）：投影 B 的 Controller 在回程的 PASSAGE 另給一個 key（M5 的「原艙維持封鎖」對 B 不正確）；原艙照舊。
+                        case PASSAGE -> Text.translatable(M7HomeFeedback.controllerPassageKey(controller.instanceKind()));
                     };
             player.sendMessage(message, true);
         }

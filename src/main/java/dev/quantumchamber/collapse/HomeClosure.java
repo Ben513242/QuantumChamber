@@ -9,6 +9,7 @@ import dev.quantumchamber.chamber.ChamberDetector;
 import dev.quantumchamber.chamber.ChamberDoorService;
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberInstanceKind;
+import dev.quantumchamber.chamber.M7HomeFeedback;
 import dev.quantumchamber.chamber.WorldChamberBlockView;
 import dev.quantumchamber.corridor.CorridorPageManager;
 import dev.quantumchamber.persistence.ChunkSaveCheckpoint;
@@ -86,6 +87,8 @@ public final class HomeClosure {
         final Map<UUID, Set<String>> guardRefused = new HashMap<>();
         /** B 收尾票退避到上限仍失敗、已記 ERROR 的 SID（M7 spec v1.6 C：每個 server instance 每 SID 一則）。 */
         final Set<UUID> ticketErrored = new HashSet<>();
+        /** M7 T7-2（設計稿 8.1）：凍結 CLOSE 的寫出是 roll-forward 尚未確認的 SID；列 checked 之後第一次推進時才送結案提示（{@link #noticeAfterConfirmed}）。 */
+        final Set<UUID> closeNoticePending = new HashSet<>();
         Context(Set<UUID> startup) { this.startup = Set.copyOf(startup); }
     }
 
@@ -221,7 +224,7 @@ public final class HomeClosure {
 
     private static void stepInGuard(MinecraftServer server, SessionRecoveryState journal, HomeSessionRecord row) {
         var sid = row.sessionUuid();
-        if (row.home().closeIntent() instanceof Close) { converge(server, journal, row); return; }
+        if (row.home().closeIntent() instanceof Close) { noticeAfterConfirmed(server, row); converge(server, journal, row); return; }
         if (HomeRootFence.queued(server, sid)) return;
         var context = CONTEXTS.get(server);
         var startup = context != null && context.startup.contains(sid) ? Optional.of(context.instance) : Optional.<UUID>empty();
@@ -332,13 +335,40 @@ public final class HomeClosure {
         var next = row.withClose(close);
         var result = journal.latchHomeClose(server, new CloseMint(server, row, next));
         if (!result.committed()) {
+            // M7 T7-2：寫出尚未確認時不提示；roll-forward 待確認的，列 checked 之後由 noticeAfterConfirmed 補送一次。
+            var context = CONTEXTS.get(server);
+            if (context != null && result.status() == SessionRecoveryState.CommitResult.Status.ROLL_FORWARD_PENDING) context.closeNoticePending.add(row.sessionUuid());
             warn(server, row, "凍結", "回程結案尚未 checked（" + result.status() + "），只收斂、不改門："
                     + result.failure().map(FailureText::describe).orElse("無原因"), result.failure().orElse(null));
             return null;
         }
         LOGGER.info(LOG_MARKER, "回程已 checked 凍結結案（{}，DoorGoal={}）：session={} chamber={}", close.reason(), close.doorGoal(),
                 row.sessionUuid(), row.chamberUuid());
+        notifyClosed(server, next);
         return next;
+    }
+
+    /** M7 T7-2：{@link #latch} 時寫出是 roll-forward 待確認的結案，在列 checked 之後第一次推進（{@link #stepInGuard}，只在 settled 時）補送結案提示，每 SID 一次。 */
+    private static void noticeAfterConfirmed(MinecraftServer server, HomeSessionRecord row) {
+        var context = CONTEXTS.get(server);
+        if (context != null && context.closeNoticePending.remove(row.sessionUuid())) notifyClosed(server, row);
+    }
+
+    /**
+     * M7 T7-2（設計稿 8.1；spec §8 :221、§11 :322；plan :383、:395）：結案凍結 checked 之後的在地提示，對 cohort 中在線、不在 Crossed 的參與者各一則（比照 M5 的
+     * {@code notifyNotCrossed}；已到 A 的人不再收到）。結案原因是原艙停止（ROOT_*）時「回程已停止，回家的選擇已保留」；否則原列是 PASSAGE_READY 時沿用 M5 的「量子通道已關閉」；
+     * 其他情況不提示。提示不是 log，送不出時不做事。
+     */
+    private static void notifyClosed(MinecraftServer server, HomeSessionRecord row) {
+        if (!(row.home().closeIntent() instanceof Close close)) return;
+        var reason = switch (close.reason()) {
+            case ROOT_DISABLED, ROOT_INVALID_STRUCTURE, ROOT_DESTROYED, ROOT_IDENTITY_MISMATCH -> M7HomeFeedback.Reason.RETURN_STOPPED;
+            default -> row.state() == SessionState.PASSAGE_READY ? M7HomeFeedback.Reason.PASSAGE_CLOSED : null;
+        };
+        if (reason == null) return;
+        var crossed = row.home().crossed();
+        for (var person : row.participants())
+            if (!crossed.contains(person.playerUuid())) M7HomeFeedback.actionbar(server.getPlayerManager().getPlayer(person.playerUuid()), reason);
     }
 
     /**

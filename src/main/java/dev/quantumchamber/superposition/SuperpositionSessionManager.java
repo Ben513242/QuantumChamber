@@ -31,6 +31,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         HomeStart home;
         /** M7 T7-1（設計稿 3.4、採用決定 N-3）：受理這次 HOME 入場的 B Controller（不隨 {@link #home} 用掉而清），START_CHECK 不是因 B 斷電而結束時據此再設重試記號。 */
         ChamberControllerBlockEntity entryController;
+        /** M7 T7-2（設計稿 8.1）：這次 START_CHECK 已對請求的 cohort 送過「正在檢查原艙…」（每個暫占一次）。 */
+        boolean checkingNotified;
         Provisional(UUID sid,int claimedAt) { this.sid = sid; this.claimedAt=claimedAt; }
     }
     /** startHome 受理後、A 的 START_CHECK FULL 之前保留的入場請求（只在本 server instance、記憶體中）。 */
@@ -60,6 +62,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         final Set<UUID> moveAttempted=new HashSet<>();
         /** M7 T5-4：等待 A 的 SELECT_CHECK 票 FULL 的選門請求（同 SID 最多一份；只在本 server instance、記憶體中）。 */
         HomeSelectRequest select;
+        /** M7 T7-2（設計稿 8.1）：目前的選門請求已對點門者送過「正在檢查原艙…」（每個請求一次；受理新請求時重設）。 */
+        boolean selectCheckingNotified;
         HomeRuntime(ServerWorld entryWorld,ChamberControllerBlockEntity controller,ChamberFrame frame,QuantumEffectTransaction effects,
                 CorridorPageManager.PreparedMappings prepared,HomeSessionRecord initial) {
             this.entryWorld=entryWorld; this.controller=controller; this.frame=frame; this.effects=effects; this.prepared=prepared; this.initial=initial;
@@ -155,7 +159,11 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         if (!(sessions.get(chamber) instanceof Provisional p) || !p.sid.equals(sid)) return;
         // M7 T7-1（採用決定 N-3）：還在等 START_CHECK 的 HOME 入場在這裡結束（200 tick 逾時與 /reload 由原艙票 owner 與 tick 直接走到這裡）時再設 B 的重試記號；
         // B 斷電造成的取消（endHomeStart）先清掉 home，不設。
-        if (p.valid && p.home!=null) keepEntryRetry(p);
+        // M7 T7-2（設計稿 8.1；spec §7 :198）：同一個條件也是 START 的檢查逾時提示（200 tick、START_CHECK 票到期、/reload），請求的 cohort（在線）各一則；p.valid 隨後設為假，所以每個暫占一次。
+        if (p.valid && p.home!=null) {
+            keepEntryRetry(p);
+            notifyPlayers(p.home.requested(),M7HomeFeedback.Reason.CHECK_TIMEOUT);
+        }
         p.valid=false;
         dev.quantumchamber.collapse.HomeRootTickets.release(owner,sid);
         if (!CorridorPageManager.forServer(owner).hasReservation(sid)) {
@@ -211,9 +219,45 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         else p.home=null;
         cancelProvisional(owner,chamber,p.sid);
     }
-    /** N-3：START_CHECK 不是因 B 斷電而結束時再設 B 的重試記號（受理時已設；沒有 B Controller 的暫占不動作）。 */
-    private static void keepEntryRetry(Provisional p) {
-        if(p.entryController!=null) p.entryController.requireCandidateRetryLow();
+    /** N-3：START_CHECK 不是因 B 斷電而結束時再設 B 的重試記號（受理時已設；沒有 B Controller 的暫占不動作）。T7-2（Q-M1）：寫入經 {@link #retryWrite} 隔離。 */
+    private void keepEntryRetry(Provisional p) {
+        var controller=p.entryController;
+        retryWrite("結束時再設",controller,() -> controller.requireCandidateRetryLow());
+    }
+    /**
+     * M7 T7-2（T7-1 品質審查 Q-M1）：B 的重試記號只是使用者體驗的閘門，不是權威資料。受理時設、結束時再設、checked ARMING 時清都經這裡：沒有 Controller 或它已移除時不寫；
+     * 寫入丟出的例外在這裡接住、記一則 WARN（同一種寫入同一個原因只記一次，成功一次就清），不改變呼叫端既有的清理順序（被拒之後的釋票、checked ARMING 之後的入場），
+     * 也不會轉成 {@code failHome}。
+     */
+    private void retryWrite(String what,ChamberControllerBlockEntity controller,Runnable write) {
+        if(controller==null || controller.isRemoved()) return;
+        try {
+            write.run();
+            retryWriteFailures.remove(what);
+        } catch(RuntimeException failure) {
+            var key=FailureText.dedupeKey(failure);
+            if(key.equals(retryWriteFailures.put(what,key))) return;
+            org.slf4j.LoggerFactory.getLogger("quantumchamber").warn("投影 B 的重試記號（{}）寫入丟出例外，已隔離；不影響這次入場的清理與結果，玩家之後可能要多開關一次門：{}",
+                    what,FailureText.describe(failure),failure);
+        }
+    }
+    /** {@link #retryWrite} 的 WARN 去重（寫入種類 → 最近一次的原因）。 */
+    private final Map<String,String> retryWriteFailures=new HashMap<>();
+    /** M7 T7-2：對 {@code players} 之中目前在線的人各送一則 actionbar（設計稿 8.1；送不出時不做事，提示不影響流程）。 */
+    private void notifyPlayers(Collection<UUID> players,M7HomeFeedback.Reason reason) {
+        if(server==null) return;
+        for(var id : players) M7HomeFeedback.actionbar(server.getPlayerManager().getPlayer(id),reason);
+    }
+    /** M7 T7-2（設計稿 8.1）：原艙的檢查結果 → 提示原因（chamber 不 import collapse，對應寫在這裡）。UNKNOWN 依 spec §7 :198 當成檢查逾時；READY 不是拒絕。 */
+    static M7HomeFeedback.Reason rootReason(dev.quantumchamber.collapse.HomeEndpointAuthority.RootStatus status) {
+        return switch(status) {
+            case LOW -> M7HomeFeedback.Reason.ROOT_UNPOWERED;
+            case DISABLED -> M7HomeFeedback.Reason.ROOT_DISABLED;
+            case DESTROYED, IDENTITY_MISMATCH -> M7HomeFeedback.Reason.ROOT_DESTROYED;
+            case INVALID_STRUCTURE -> M7HomeFeedback.Reason.ROOT_INVALID;
+            case UNKNOWN -> M7HomeFeedback.Reason.CHECK_TIMEOUT;
+            case READY -> throw new IllegalArgumentException("READY 不是拒絕原因");
+        };
     }
     private final Map<UUID,SourceTicket> tickets=new LinkedHashMap<>();
     private final SessionTransferService transfers=new SessionTransferService();
@@ -382,10 +426,43 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         return row instanceof HomeSessionRecord home && home.home().sealedReason().filter(PERMANENT_HOME_SEALS::contains).isPresent();
     }
     /**
-     * M7 T7-1（設計稿 2.2）：玩家親手關門的通知（{@link ChamberSessionGateway#onPlayerClosedDoor}）。T7-1 只建立接點：門 adapter 在玩家親手把門由開切成關之後呼叫，
-     * 例外由 adapter 接住、不當成 rollback 失敗（M-4）。在地提示由 T7-2 在這裡加入（以 catch 去重記 WARN）。
+     * M7 T7-1（設計稿 2.2）：玩家親手關門的通知（{@link ChamberSessionGateway#onPlayerClosedDoor}）：門 adapter 在玩家親手把門由開切成關之後（門交易已提交、延後刷新之前）呼叫，
+     * 例外由 adapter 接住、不當成 rollback 失敗（M-4）。T7-2（設計稿 8.1、8.2，報告 D4）的在地提示，對關門的玩家：
+     * <ul>
+     * <li>這一端的 {@link #localPresence} 是 BUSY（同艙其他端有旅程或暫占；A、B 兩端都一樣）：chamber_busy，每次關門。只看 BUSY、不看 {@link #globalChamberBusy}：
+     *     自己的列或自己的 STAGING 不提示（{@code M7HomeDoorGameTests} 的 {@code requireNoBusy}）。</li>
+     * <li>否則，只在這次關門構成啟動嘗試而投影 B 未核實時（審查 M-11，{@link #unverifiedEntryAttempt}）：entry_unverified，每次關門。</li>
+     * </ul>
+     * 只讀，不改任何狀態。判斷丟出的例外在這裡接住，同一個原因只記一則 WARN（門已切換、不影響這次開關門；比照 adapter 的處理）。
      */
-    @Override public void onPlayerClosedDoor(ServerWorld world,BlockPos controllerPos,net.minecraft.entity.player.PlayerEntity player) { }
+    @Override public void onPlayerClosedDoor(ServerWorld world,BlockPos controllerPos,net.minecraft.entity.player.PlayerEntity player) {
+        try {
+            var owner=world.getServer();
+            if(owner==null || owner!=server || !owner.isOnThread() || player==null || player.isSpectator()) return;
+            if(localPresence(world,controllerPos)==Presence.BUSY) M7HomeFeedback.actionbar(player,M7HomeFeedback.Reason.CHAMBER_BUSY);
+            else if(unverifiedEntryAttempt(world,controllerPos)) M7HomeFeedback.actionbar(player,M7HomeFeedback.Reason.ENTRY_UNVERIFIED);
+            doorNoticeFailure=null;
+        } catch(RuntimeException failure) {
+            var key=FailureText.dedupeKey(failure);
+            if(key.equals(doorNoticeFailure)) return;
+            doorNoticeFailure=key;
+            org.slf4j.LoggerFactory.getLogger("quantumchamber").warn("玩家關門的在地提示判斷丟出例外，這次不提示（門已切換、不影響這次開關門）：{}",FailureText.describe(failure),failure);
+        }
+    }
+    /** {@link #onPlayerClosedDoor} 的 WARN 去重（最近一次的原因；成功一次就清）。 */
+    private String doorNoticeFailure;
+    /**
+     * 報告 D4、審查 M-11：這次關門構成投影 B 的啟動嘗試，而 B 未核實——動態世界、投影索引認得這個 Controller、它是 PROJECTION、{@link #entryVerified} 為假、B 有電，而且資格預覽
+     * 通過（{@link ChamberActivationService#evaluateEntryReadiness}：結構完整、封艙、艙內全員有藥效）。門開著或艙內沒有人時的關門都不算。
+     */
+    private boolean unverifiedEntryAttempt(ServerWorld world,BlockPos pos) {
+        if(dev.quantumchamber.universe.DimensionRole.fromVanillaKey(world.getRegistryKey()).isPresent()
+                || !ChamberCollapsePort.projections().projectionControllerAt(server,world.getRegistryKey(),pos)) return false;
+        var chunk=world.getChunkManager().getWorldChunk(pos.getX()>>4,pos.getZ()>>4);
+        if(chunk==null || !(chunk.getBlockEntity(pos) instanceof ChamberControllerBlockEntity controller) || controller.isRemoved()
+                || controller.instanceKind()!=ChamberInstanceKind.PROJECTION || entryVerified(world,controller)) return false;
+        return ChamberActivationService.entryPowered(world,pos) && new ChamberActivationService().evaluateEntryReadiness(world,controller).accepted();
+    }
     /**
      * M7 T7-1（設計稿 2.2）：{@code controller} 是已核實的入口 B：投影權威（同艙 COMPLETE、端點 VALID）與原艙登記都成立（{@code resolveEntry}），而且它的世界就是該宇宙目前的
      * exact live world（比照 {@link #homeEntryCheck}；只讀呼叫 {@code HomeEndpointAuthority}）。不在原 server thread、尚未 attach 或讀取丟出時回 false。
@@ -452,9 +529,10 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         if(!claimProvisional(owner,chamber,sid)) return StartResult.REJECTED;
         // M7 T7-1（設計稿 3.4，單一定義）：受理即設 B 的重試記號（Controller BE 的 candidateRetryRequiresLow，隨 B 的 Controller chunk 存檔）。checked ARMING 成功時清；
         // 被拒、逾時、/reload、crash 都保留；B 斷電與玩家親手關門由 chamber package 清。只有協調器的 B 分支看它，這裡（startHome）不看。
-        controller.requireCandidateRetryLow();
-        ((Provisional)sessions.get(chamber)).entryController=controller;
+        // T7-2（Q-M1）：兩行移進 try；記號寫入經 retryWrite 隔離（丟出時不改變受理結果）。
         try {
+            ((Provisional)sessions.get(chamber)).entryController=controller;
+            retryWrite("受理時設",controller,controller::requireCandidateRetryLow);
             var lease=dev.quantumchamber.collapse.HomeRootTickets.acquire(owner,sid,check.root(),dev.quantumchamber.collapse.HomeRootTickets.Purpose.START_CHECK);
             if(lease.isEmpty()) { cancelProvisional(owner,chamber,sid); return StartResult.REJECTED; }
             ((Provisional)sessions.get(chamber)).home=new HomeStart(entry,controller,check.endpoint(),check.root(),List.copyOf(requested),lease.get());
@@ -503,7 +581,15 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             boolean full;
             try { full=start.lease().full(); }
             catch(RuntimeException failure) { p.home=null; keepEntryRetry(p); rejectHomeStart(owner,chamber,p.sid,"A 的 START_CHECK 票讀取失敗",failure); continue; }
-            if(!full || !p.valid) continue;
+            if(!full || !p.valid) {
+                // M7 T7-2（設計稿 8.1；spec §4.1 :83）：第一次看到 A 的 START_CHECK 票未 FULL 時，請求的 cohort（在線）各收一則「正在檢查原艙…」（每個暫占一次）。
+                // 票到期時 full() 已經取消暫占（p.valid 為假，cancelProvisional 送檢查逾時），這裡不再送。
+                if(!full && p.valid && !p.checkingNotified) {
+                    p.checkingNotified=true;
+                    notifyPlayers(start.requested(),M7HomeFeedback.Reason.CHECKING_ROOT);
+                }
+                continue;
+            }
             p.home=null;
             HomeRuntime admitted;
             try { admitted=pages.exclusiveOperation(p.sid,() -> admitHomeStart(owner,chamber,p,start)); }
@@ -522,8 +608,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
      * T5-3 Step 0（品質 M-1）：{@link #admitHomeStart} 丟出意外例外時依現況收斂，不在 journal 未確認時釋放鎖或 reservation。
      * <ul>
      * <li>這座艙已有本 SID 的 runtime（checked ARMING 之後才建立）：補取 Entry=B 來源票與走廊票（返還要它們），交 {@link #failHome}，只回 B。
-     *     <b>防禦性分支</b>（T5-4 Step 0，T5-3 品質 M-6）：T5-3 Step 0 重排之後，{@link #admitHomeStart} 在 {@code sessions.put(chamber,runtime)} 之後只剩記 log 與回傳，
-     *     目前不可達；保留它，讓日後在 put 之後加入會丟例外的步驟時，仍不會留下沒有收斂者的 runtime。</li>
+     *     <b>防禦性分支</b>（T5-4 Step 0，T5-3 品質 M-6）：T5-3 Step 0 重排之後，{@link #admitHomeStart} 在 {@code sessions.put(chamber,runtime)} 之後只剩記 log、清 B 的重試記號
+     *     （T7-1；T7-2 起經 {@link #retryWrite} 隔離，不會丟出）與回傳，目前不可達；保留它，讓日後在 put 之後加入會丟例外的步驟時，仍不會留下沒有收斂者的 runtime。</li>
      * <li>還有走廊 reservation 或 journal 殘留：釋放 START_CHECK 票，暫占記號與 reservation 保留（鎖），交 {@link #finishHomeAbandoned}——journal 確認沒有殘留之後才歸還。</li>
      * <li>兩者皆無（reservation 之前就丟出）：與原本相同，只釋放暫占與票。</li>
      * </ul>
@@ -567,6 +653,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         var root=dev.quantumchamber.collapse.HomeEndpointAuthority.checkRoot(owner,start.root(),true);
         if(root!=dev.quantumchamber.collapse.HomeEndpointAuthority.RootStatus.READY) {
             logger.info("HOME 入場的原艙檢查未通過（{}），拒絕啟動：chamber={} session={}",root,chamber,sid);
+            // M7 T7-2（設計稿 8.1）：依原艙的檢查結果提示請求的 cohort（在線）一則（admit 每個暫占只執行一次）。
+            notifyPlayers(start.requested(),rootReason(root));
             endHomeStart(owner,chamber,p,false); return null;
         }
         var check=start.controller().rearmRequiresPlayerClose() ? null : homeEntryCheck(start.world(),start.controller(),start.requested());
@@ -616,8 +704,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         }
         sessions.put(chamber,runtime);
         logger.info("HOME 入場已 checked ARMING（Entry=B）：chamber={} session={} participants={}",chamber,sid,arming.participants().size());
-        // M7 T7-1（設計稿 3.4）：checked ARMING 成功，清 B 的重試記號（只限 PROJECTION）。
-        ChamberPowerCoordinator.releaseEntryRetry(start.controller());
+        // M7 T7-1（設計稿 3.4）：checked ARMING 成功，清 B 的重試記號（只限 PROJECTION）。T7-2（Q-M1）：在 sessions.put 之後，寫入丟出也不得轉成 failHome，經 retryWrite 隔離。
+        retryWrite("ARMING 時清",start.controller(),() -> ChamberPowerCoordinator.releaseEntryRetry(start.controller()));
         return runtime;
     }
     private static final HomeSessionRecord.Home UNSELECTED=new HomeSessionRecord.Home(new HomeSessionRecord.Unselected(),-1,-1,-1,List.of(),List.of(),
@@ -976,10 +1064,16 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         if(runtime==null || runtime.select!=null || pages.operationInProgress(sid)) return net.minecraft.util.ActionResult.FAIL;
         try {
             return pages.exclusiveOperation(sid,() -> {
-                if(!homeSelectValid(owner,runtime,player.getUuid(),player,world,pos,hit,false)) return net.minecraft.util.ActionResult.FAIL;
+                // M7 T7-2（設計稿 8.1，切片方案交 T7 項 #8）：門命中正確、但新走廊還在生成（homeSelectable 為假）時提示點門者（每次點門）；回傳值不變（FAIL）。
+                if(sameHomeDoor(pages,sid,pos,hit) && !pages.homeSelectable(sid)) {
+                    M7HomeFeedback.actionbar(player,M7HomeFeedback.Reason.CORRIDOR_BUILDING);
+                    return net.minecraft.util.ActionResult.FAIL;
+                }
+                if(!homeSelectValid(owner,runtime,player.getUuid(),player,world,pos,hit)) return net.minecraft.util.ActionResult.FAIL;
                 var lease=dev.quantumchamber.collapse.HomeRootTickets.acquire(owner,sid,runtime.initial.rootAnchor(),dev.quantumchamber.collapse.HomeRootTickets.Purpose.SELECT_CHECK);
                 if(lease.isEmpty()) return net.minecraft.util.ActionResult.FAIL;
                 runtime.select=new HomeSelectRequest(player.getUuid(),player,world,pos.toImmutable(),hit,owner.getTicks(),lease.get());
+                runtime.selectCheckingNotified=false;
                 return net.minecraft.util.ActionResult.CONSUME;
             });
         } catch(RuntimeException refused) {
@@ -1001,7 +1095,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             var request=runtime.select;
             if(request==null) continue;
             var sid=runtime.initial.sessionUuid();
-            if(owner.getTicks()-request.requestedAt()>=200) { releaseHomeSelect(runtime); continue; }
+            if(owner.getTicks()-request.requestedAt()>=200) { timeoutHomeSelect(runtime); continue; }
             boolean stale;
             try {
                 stale=runtime.state!=SessionState.SUPERPOSITION || !(journal.allFlushedSessions().get(sid) instanceof HomeSessionRecord row)
@@ -1012,7 +1106,14 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             boolean full;
             try { full=request.lease().full(); }
             catch(RuntimeException unreadable) { releaseHomeSelect(runtime); continue; }
-            if(!full) continue;
+            if(!full) {
+                // M7 T7-2（設計稿 8.1）：選門請求第一次看到 A 的 SELECT_CHECK 票未 FULL 時，提示點門者「正在檢查原艙…」（每個請求一次）。
+                if(!runtime.selectCheckingNotified) {
+                    runtime.selectCheckingNotified=true;
+                    M7HomeFeedback.actionbar(owner.getPlayerManager().getPlayer(request.player()),M7HomeFeedback.Reason.CHECKING_ROOT);
+                }
+                continue;
+            }
             runtime.select=null;
             SessionRecoveryState.CommitResult result=null;
             boolean released=false;
@@ -1031,9 +1132,17 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         }
     }
 
-    /** guard 內：重驗通過才 checked SUPERPOSITION→MEASURED＋Selected；不通過回 null（不寫）。 */
+    /**
+     * guard 內：重驗通過才 checked SUPERPOSITION→MEASURED＋Selected；不通過回 null（不寫）。FULL 之後另核 A 此刻的 enabled／身分／結構／電位（{@code checkRoot(...,true)}
+     * 為 READY；在其他條件都通過之後才核，與原本在 {@link #homeSelectValid} 末尾的次序相同）。M7 T7-2（設計稿 8.1）：A 不是 READY 時依結果提示點門者一則。
+     */
     private SessionRecoveryState.CommitResult commitHomeSelect(MinecraftServer owner,HomeRuntime runtime,HomeSelectRequest request) {
-        if(!homeSelectValid(owner,runtime,request.player(),request.instance(),request.world(),request.pos(),request.hit(),true)) return null;
+        if(!homeSelectValid(owner,runtime,request.player(),request.instance(),request.world(),request.pos(),request.hit())) return null;
+        var root=dev.quantumchamber.collapse.HomeEndpointAuthority.checkRoot(owner,runtime.initial.rootAnchor(),true);
+        if(root!=dev.quantumchamber.collapse.HomeEndpointAuthority.RootStatus.READY) {
+            M7HomeFeedback.actionbar(request.instance(),rootReason(root));
+            return null;
+        }
         var row=(HomeSessionRecord)journal.allFlushedSessions().get(runtime.initial.sessionUuid());
         var h=row.home();
         var selected=new HomeSessionRecord(row.sessionUuid(),row.chamberUuid(),row.rootAnchor(),row.entryEndpoint(),row.participants(),row.spaceLeases(),SessionState.MEASURED,
@@ -1044,24 +1153,23 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
     }
 
     /**
-     * 選門的條件（spec §4.2 :99–:101、plan :321）。受理（{@code full=false}）與 FULL 之後（{@code full=true}）共用；FULL 之後另核 A 此刻的 enabled／身分／結構／電位。
+     * 選門的條件（spec §4.2 :99–:101、plan :321）。受理與 FULL 之後共用；FULL 之後另核的 A（此刻的 enabled／身分／結構／電位）在 {@link #commitHomeSelect}
+     * （M7 T7-2 拆出 RootStatus 以便提示原因；次序不變，仍在下列條件都通過之後才核）。
      * <ol>
      * <li>門：current mapping 上的 HOME 門與點門當下的定位完全相同（DoorKey、owner 的 instanceEpoch 與 slot、current epoch），點的格是它的 25 格之一；</li>
      * <li>走廊：沒有新實例在建造或搬移、租約都已實體就緒（使用者 2026-11-25「新走廊建造中不受理」）；</li>
      * <li>原玩家實體：同一個 instance、在走廊、存活、非旁觀、未 removed，bbox 完整在門所在的唯一 current 實例，可以互動這扇門；</li>
      * <li>cohort：凍結 cohort 全員仍有 QuantumState、在走廊（{@code homeCohortHasBuff}），沒有人已 Returned；</li>
      * <li>checked 列 current＝flushed＝SUPERPOSITION、未選定、沒有待確認的 roll-forward、不在隔離；runtime 仍是 SUPERPOSITION；</li>
-     * <li>B：exact live、Controller 與投影端點 VALID、此刻供電、封艙；</li>
-     * <li>A（只在 FULL 之後）：{@code checkRoot(...,true)} 為 READY。</li>
+     * <li>B：exact live、Controller 與投影端點 VALID、此刻供電、封艙。</li>
      * </ol>
      */
     private boolean homeSelectValid(MinecraftServer owner,HomeRuntime runtime,UUID playerUuid,ServerPlayerEntity player,ServerWorld world,BlockPos pos,
-            CorridorPageManager.HomeDoorHit hit,boolean full) {
+            CorridorPageManager.HomeDoorHit hit) {
         var sid=runtime.initial.sessionUuid();
         var pages=CorridorPageManager.forServer(owner);
         var door=pages.currentHomeDoor(sid);
-        boolean sameDoor=door.isPresent() && door.get().equals(hit) && pages.homeDoorCells(sid,hit.owner()).contains(pos);
-        if(!sameDoor || !pages.homeSelectable(sid)) return false;
+        if(!sameHomeDoor(pages,sid,pos,hit) || !pages.homeSelectable(sid)) return false;
         var corridor=owner.getWorld(SuperpositionWorld.KEY);
         boolean sameEntity=owner.getPlayerManager().getPlayer(playerUuid)==player && world==corridor && player.getServerWorld()==corridor
                 && corridor.getEntity(playerUuid)==player && player.isAlive() && !player.isSpectator() && !player.isRemoved();
@@ -1072,9 +1180,13 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
                 || journal.rollForwardPending(sid) || journal.quarantinedSessions().contains(sid) || runtime.state!=SessionState.SUPERPOSITION
                 || row.participants().stream().noneMatch(person -> person.playerUuid().equals(playerUuid))
                 || row.participants().stream().anyMatch(SessionRecoveryRecord.Participant::returned) || !pages.homeCohortHasBuff(sid)) return false;
-        if(!entryAuthority(runtime) || !ChamberActivationService.entryPowered(runtime.entryWorld,runtime.frame.controllerPos()) || !homeEntrySealed(runtime)) return false;
-        return !full || dev.quantumchamber.collapse.HomeEndpointAuthority.checkRoot(owner,runtime.initial.rootAnchor(),true)
-                ==dev.quantumchamber.collapse.HomeEndpointAuthority.RootStatus.READY;
+        return entryAuthority(runtime) && ChamberActivationService.entryPowered(runtime.entryWorld,runtime.frame.controllerPos()) && homeEntrySealed(runtime);
+    }
+
+    /** 點的格是 current mapping 上的 HOME 門，而且與點門當下的定位完全相同（DoorKey、owner 的 instanceEpoch 與 slot、current epoch），在它的 25 格之一。 */
+    private static boolean sameHomeDoor(CorridorPageManager pages,UUID sid,BlockPos pos,CorridorPageManager.HomeDoorHit hit) {
+        var door=pages.currentHomeDoor(sid);
+        return door.isPresent() && door.get().equals(hit) && pages.homeDoorCells(sid,hit.owner()).contains(pos);
     }
 
     /** B 封艙：exact B 的艙體結構完整、門關上（{@link ChamberDetector} 的 valid 與 sealed；不看 cohort，cohort 在走廊）。 */
@@ -1092,10 +1204,21 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         catch(RuntimeException failure) { warnHome(runtime.initial.sessionUuid(),"HOME 選門請求的 SELECT_CHECK 票釋放失敗（原艙票 owner 之後續清）",failure); }
     }
 
-    /** spec §10 :311：{@code /reload} 時取消所有未選定的選門請求、釋放票（已 checked 的 HOME 不受影響）。 */
+    /** spec §10 :311：{@code /reload} 時取消所有未選定的選門請求、釋放票（已 checked 的 HOME 不受影響）。M7 T7-2：點門者收到檢查逾時提示（{@link #timeoutHomeSelect}）。 */
     private void cancelHomeSelects(MinecraftServer owner) {
         if(owner!=server || !owner.isOnThread()) return;
-        for(var runtime : homeRuntimes()) releaseHomeSelect(runtime);
+        for(var runtime : homeRuntimes()) timeoutHomeSelect(runtime);
+    }
+
+    /**
+     * M7 T7-2（設計稿 8.1；spec §7 :198）：選門請求 200 tick 逾時或 {@code /reload} 取消時，先提示點門者（在線時）「原艙檢查逾時，請稍後重試」一則，再作廢請求、只釋放它的
+     * SELECT_CHECK 票（{@link #releaseHomeSelect}）。沒有請求時不做事。其他作廢（請求已不可能提交、票讀取失敗、入場或走廊失敗、釋放 runtime）不提示。
+     */
+    private void timeoutHomeSelect(HomeRuntime runtime) {
+        var request=runtime.select;
+        if(request==null) return;
+        M7HomeFeedback.actionbar(server.getPlayerManager().getPlayer(request.player()),M7HomeFeedback.Reason.CHECK_TIMEOUT);
+        releaseHomeSelect(runtime);
     }
 
     /**
@@ -1739,6 +1862,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         abandonWarnings.clear(); abandonPending.clear(); retiredInitial.clear();
         homeTickets.clear(); homeAbandons.clear(); homeReturnRetries.clear(); homeWarnings.clear(); homeTickFailures.clear();
         homeEntryInvalid.clear(); homeEntryInvalidReported.clear();
+        retryWriteFailures.clear(); doorNoticeFailure=null;
     }
     private void requireServer(MinecraftServer owner) {
         if(owner!=server || server==null || !owner.isOnThread()) throw new IllegalStateException("session 必須在 attached server thread");

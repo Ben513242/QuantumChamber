@@ -20,22 +20,21 @@ public final class ChamberMaintenanceInteraction {
 
     public static ActionResult toggleEnabled(ServerWorld world, BlockPos pos, PlayerEntity player) {
         OriginContext context = resolve(world, pos, player);
-        if (context == null) return result(player, false, "無法維護：需要有效的原始控制器身分。");
+        if (context == null) return result(player, false, Message.IDENTITY_REQUIRED);
         boolean enabled = !context.record().enabled();
         if (!context.lifecycle().setOriginEnabled(context.authority(), enabled)) {
             // M7 spec §9.1：回程停止尚未持久時不回報完成；停用已登記則等收尾，啟用則暫不放行。
             var registry = ChamberRegistryState.get(world.getServer()).registry();
             var after = registry.records().get(context.record().chamberUuid());
             if (after != null && !enabled && !after.enabled())
-                return result(player, false, "原始艙體已登記停用；回程停止仍在收尾中。");
+                return result(player, false, Message.DISABLE_PENDING);
             if (after != null && enabled && !after.enabled() && !ChamberCollapsePort.roots().permitsEnable(registry, after.chamberUuid()))
-                return result(player, false, "原始艙體仍有回程在收尾，暫時不能啟用。");
-            return result(player, false, "維護失敗：控制器身分已變更。");
+                return result(player, false, Message.ENABLE_PENDING);
+            return result(player, false, Message.IDENTITY_CHANGED);
         }
         // 管理停用也經過同一返還交易；高電位不解除艙體保護。
         new ChamberRedstoneService().onLoad(world, pos);
-        return result(player, true, enabled ? "原始艙體已啟用；供電後補齊關門、玩家與藥水條件即可啟動。"
-                : "原始艙體已停用；仍供電或返還中會保留保護，斷電返還完成後可拆改。");
+        return result(player, true, enabled ? Message.ENABLED : Message.DISABLED);
     }
 
     private static ActionResult attack(PlayerEntity player, World world, BlockPos pos) {
@@ -60,18 +59,18 @@ public final class ChamberMaintenanceInteraction {
                 && controller.chamberUuid() == null && controller.instanceKind() == ChamberInstanceKind.ORIGIN
                 && state.registry().findAt(role.get(), pos).isEmpty()) return ActionResult.PASS;
         if (!player.isCreative() || player.isSpectator()) {
-            return result(player, false, "無法拆除：請先斷電完成返還，再使用創造模式。");
+            return result(player, false, Message.DISMANTLE_REQUIRES_CREATIVE);
         }
         OriginContext context = resolve(serverWorld, pos, player);
-        if (context == null) return result(player, false, "無法拆除：原始控制器身分不符。");
+        if (context == null) return result(player, false, Message.DISMANTLE_IDENTITY_MISMATCH);
         if (context.record().powerState() != ChamberPowerState.OFF
                 || !ChamberProtectionService.get().mayMutate(serverWorld, pos)) {
-            return result(player, false, "請先斷電並等待載入協調與返還完成。");
+            return result(player, false, Message.DISMANTLE_NOT_RETURNED);
         }
         boolean removed = context.lifecycle().dismantleOrigin(context.authority(), () ->
                 ChamberProtectionService.get().authorizedMutation(serverWorld, pos, () -> serverWorld.removeBlock(pos, false)));
         // 非 PASS 取消原生後續 break，避免同一輸入再執行第二次 mutation。
-        return result(player, removed, removed ? "控制器已拆除；艙體保護已解除。" : "拆除失敗；艙體保護仍保留。");
+        return result(player, removed, removed ? Message.DISMANTLED : Message.DISMANTLE_FAILED);
     }
 
     private static OriginContext resolve(ServerWorld world, BlockPos pos, PlayerEntity player) {
@@ -93,9 +92,31 @@ public final class ChamberMaintenanceInteraction {
         return new OriginContext(controller, record, authority, new ChamberLifecycleService(state.registry()));
     }
 
-    private static ActionResult result(PlayerEntity player, boolean accepted, String message) {
-        player.sendMessage(Text.literal(message), true);
+    /** M7 T7-2（T4 Phase A M8 交 T7；設計稿 8.1）：回傳值不變，actionbar 改成 translatable（不帶參數；zh_tw 沿用原本的字句）。 */
+    private static ActionResult result(PlayerEntity player, boolean accepted, Message message) {
+        player.sendMessage(Text.translatable(message.key()), true);
         return accepted ? ActionResult.SUCCESS : ActionResult.FAIL;
+    }
+
+    /** 維護與拆除的提示（{@code message.quantumchamber.maintenance.*}；兩份 locale 同 key，JUnit {@code M7HomeFeedbackTest} 核）。 */
+    enum Message {
+        IDENTITY_REQUIRED("identity_required"),
+        DISABLE_PENDING("disable_pending"),
+        ENABLE_PENDING("enable_pending"),
+        IDENTITY_CHANGED("identity_changed"),
+        ENABLED("enabled"),
+        DISABLED("disabled"),
+        DISMANTLE_REQUIRES_CREATIVE("dismantle_requires_creative"),
+        DISMANTLE_IDENTITY_MISMATCH("dismantle_identity_mismatch"),
+        DISMANTLE_NOT_RETURNED("dismantle_not_returned"),
+        DISMANTLED("dismantled"),
+        DISMANTLE_FAILED("dismantle_failed");
+
+        private final String key;
+
+        Message(String suffix) { this.key = "message.quantumchamber.maintenance." + suffix; }
+
+        String key() { return key; }
     }
 
     private record OriginContext(ChamberControllerBlockEntity controller, ChamberRecord record,

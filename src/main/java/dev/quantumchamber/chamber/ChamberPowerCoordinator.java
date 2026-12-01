@@ -18,8 +18,11 @@ public final class ChamberPowerCoordinator {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
     private static final ThreadLocal<Deferred> DEFERRED = new ThreadLocal<>();
     private static final ThreadLocal<Set<RefreshTarget>> REFRESHING = ThreadLocal.withInitial(LinkedHashSet::new);
-    /** T7-1：B 分支協調失敗的 WARN 去重（這座 B → 最近一次的原因）；成功一次就移除。只在 server thread 使用。 */
-    private static final java.util.Map<RefreshTarget, String> ENTRY_FAILURES = new java.util.HashMap<>();
+    /**
+     * T7-1：B 分支協調失敗的 WARN 去重（這座 B → 最近一次的原因）；成功一次就移除。只在 server thread 使用。T7-2（T7-1 品質審查 Q-M2）：key 是維度 key 加座標，不持有
+     * {@code ServerWorld}（動態宇宙卸載或同一個 JVM 關掉世界之後不留住世界物件）；原因只用例外類別名（訊息可能每次不同）。
+     */
+    private static final java.util.Map<EntryFailureKey, String> ENTRY_FAILURES = new java.util.HashMap<>();
     private final ChamberActivationService activation = new ChamberActivationService();
 
     public void refresh(ServerWorld world, BlockPos controllerPos) {
@@ -283,7 +286,7 @@ public final class ChamberPowerCoordinator {
      * 開頭）、玩家親手關門時由門 adapter 清（只限 PROJECTION）。A 的候選旗標語意不變。
      */
     private static ChamberState refreshEntry(ServerWorld world, ChamberControllerBlockEntity controller, boolean powered) {
-        var key = new RefreshTarget(world, controller.getPos().toImmutable());
+        var key = new EntryFailureKey(world.getRegistryKey(), controller.getPos().toImmutable());
         try {
             var gateway = ChamberSessions.gateway();
             var next = reconcileEntry(powered, new EntryActions() {
@@ -300,7 +303,7 @@ public final class ChamberPowerCoordinator {
             ENTRY_FAILURES.remove(key);
             return next;
         } catch (RuntimeException failure) {
-            var reason = failure.getClass().getName() + ":" + failure.getMessage();
+            var reason = failure.getClass().getName();
             if (!reason.equals(ENTRY_FAILURES.put(key, reason)))
                 LOGGER.warn("投影 B 的 Controller 協調失敗，比較器暫時顯示 11、不啟動也不取消：world={} pos={}", world.getRegistryKey().getValue(), controller.getPos(), failure);
             return ChamberState.ARMED;
@@ -459,4 +462,6 @@ public final class ChamberPowerCoordinator {
     }
     private static final class Deferred { final Set<RefreshTarget> pending = new LinkedHashSet<>(); }
     private record RefreshTarget(ServerWorld world, BlockPos pos) { }
+    /** T7-2（Q-M2）：{@link #ENTRY_FAILURES} 的 key（維度 key 與座標，不持有世界物件）。 */
+    private record EntryFailureKey(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, BlockPos pos) { }
 }

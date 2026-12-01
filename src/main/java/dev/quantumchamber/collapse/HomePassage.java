@@ -12,6 +12,7 @@ import dev.quantumchamber.chamber.ChamberOccupantService;
 import dev.quantumchamber.chamber.ChamberPowerCoordinator;
 import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.chamber.ChamberSpaceCoordinates;
+import dev.quantumchamber.chamber.M7HomeFeedback;
 import dev.quantumchamber.chamber.WorldChamberBlockView;
 import dev.quantumchamber.collapse.HomeEndpointAuthority.EntryStatus;
 import dev.quantumchamber.collapse.HomeEndpointAuthority.RootStatus;
@@ -674,6 +675,9 @@ public final class HomePassage {
             switch (result.outcome()) {
                 case MOVED -> {
                     var next = commitCrossed(current, state, player);
+                    // M7 T7-2（設計稿 8.1；spec §8 :221）：到達 A 的 title 排在 Crossed 的寫入之後，寫入的三種結果（確認、roll-forward 待確認、被拒）他都已在 A，都顯示
+                    // （比照 M5 PassageService 的到達提示）。只有 MOVED 走到這裡。
+                    M7HomeFeedback.title(player, M7HomeFeedback.Reason.HOME_ARRIVED);
                     if (next == null) return;
                     current = next;
                 }
@@ -769,11 +773,15 @@ public final class HomePassage {
                 () -> ((PlayerManagerSaveInvoker) server.getPlayerManager()).quantumchamber$savePlayerData(player));
     }
 
-    /** FAILED_ROLLED_BACK、REJECTED_BEFORE_MOVE（spec §8 :220）：玩家仍在 B，通道仍開著、可以在原期限內再試；依原因去重記 WARN（成功傳送時清除）。玩家訊息屬 T7。 */
+    /**
+     * FAILED_ROLLED_BACK、REJECTED_BEFORE_MOVE（spec §8 :220）：玩家仍在 B，通道仍開著、可以在原期限內再試；依原因去重記 WARN（成功傳送時清除）。M7 T7-2（設計稿 8.1）：
+     * 每次失敗對這位玩家送 actionbar「傳送失敗，你仍在投影艙。」（比照 M5 的通道傳送失敗提示；不送到達 title）。
+     */
     private void transferFailed(HomeSessionRecord row, Row state, ServerPlayerEntity player, HomeTransferResult result) {
         var failure = new IllegalStateException("回程跨越的傳送沒有完成，玩家仍在 B：" + result.outcome() + " decision=" + result.decision() + " move=" + result.move().outcome()
                 + " rollback=" + result.rollback().outcome());
         warn(row.sessionUuid(), state, TRANSFER, failure, null, "通道仍開著，可以在原期限內再試：玩家=" + player.getUuid() + " 位置=" + player.getPos() + " detail=" + result.detail());
+        M7HomeFeedback.actionbar(player, M7HomeFeedback.Reason.TRANSFER_FAILED);
     }
 
     /** FAILED_RECOVERY_REQUIRED 的 root cause：移動與回滾的實際證據（source、move、rollback、detail）。 */
