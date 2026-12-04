@@ -121,7 +121,18 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-12-01 最新：T6 已結案（最終 code pin `ef9f885`；完整回歸依使用者裁示在午夜後重跑 `run-all-dae1fcf8…`，自然 `END ALL exit=0`；同 SHA CI 46409488251 的 12 個 job 全 success）；下一步 T7。** 先讀 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「最新：T6 結案（2026-12-01）」節，以及 plan 檔尾「2026-11-29～30 T6 切片與追加（controller）」節最後的「2026-12-01：T6 結案（controller）」小節（Minor 與交接事項分派到 T7／T8）。
+**2026-12-04 最新：T7 已結案（最終 code pin `c1bcd9b`；本機完整回歸 `run-all-60e798f0…` 自然 `END ALL exit=0`；同 SHA CI 46702435007 依使用者「只重跑失敗的 job 一次（建議）」只重跑失敗的 transfer 分片，attempt 2 的 12 個 job 全 success）；下一步 T8。** 先讀 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「最新：T7 結案（2026-12-04）」節與其後的「M7 已知限制與技術債」節，以及 plan 檔尾「2026-12-04：T7 結案（controller）」小節。M7 的完成定義與 T8 範圍以 note「使用者裁示 M7 T7、T8 收斂（2026-12-01）」節的原文為準（要點見下方「M7 完成定義與收斂」段）。
+- 狀態：T7 分 T7-0～T7-4 五片（依收斂裁示第 1 條由規劃的六段收斂，controller 落實）。`bcae70b..c1bcd9b` 共 29 筆 commit（含照錄收斂裁示的 docs `038830f`），分 8 次正常 push；`ls-remote` 讀回 feature `c1bcd9bcf71463549dbe4b3ef97c5a4265a5c664`、main `2255027`。production 最後一筆是 `57c94e7`（`57c94e7..c1bcd9b` 沒有 `src/main` 變更）。M7 沒有合併 main、沒有 tag。
+- 完整回歸：`run-all-60e798f0…`（12-04 10:44～12:47，2 時 03 分，沒有跨午夜）自然 `END ALL exit=0`，`summary.json` SHA-256 `09AE861CB2E03498E5EBBB33C8C236BD8166EA157DD1BC79CCAC34A73400A98E`；`m7native=COMPLETE:65`、`m7game=Main:36,Corridor:37,Select:28,Passage:18,HomeDoor:23,Entry:15,EntryTrip:6`、`m6=35/35`、`junit=1245`、單份 SelfTest 負控 632；accept-check 正例 `ACCEPT_FAILS=0`、舊值負控 `ACCEPT_FAILS=5`、M7 fixture 最終正例 PASS。之前 `b8f5639` 與 `c27801f` 各一次 FAIL、`c27801f` 一次依指示中止、`c1bcd9b` 一次電腦重啟中斷，root 與原判都保留。
+- CI run `46702435007`（head `c1bcd9b`，push）：attempt 1 唯一失敗是原生 transfer 分片 `move-before-crossed` 的 `homeStarted：startHome=REJECTED`（checkpoint 能力預檢的 WARN 亂碼，推測非 NTFS，未驗），原紀錄保留；attempt 2 只重跑該 job，12 個 job 全 success：Windows 10 個（default GameTest 1484 秒；M7 Main 300、Corridor 276、Select 243、Passage 188、HomeDoor 271、Entry 187、EntryTrip 134、Scale 224 秒；原生六片與 aggregate `summaries=8 rows=65 phases=130 negativeChecks=712`）。Ubuntu 只照錄：`build`、`m7-validation` Ubuntu success，Passage、HomeDoor、Entry、EntryTrip 依略過規則各留一行（Ubuntu 未採計，暫停雙平台驗證）。T7 期間另有 5 個 Windows 失敗的 run，原判保留、不重跑，見 note。
+- 審查：T7-0 設計第一版 C1／I4 → 第二版窄審關閉；T7-1～T7-4 A 各片兩席 C／I 清零（T7-3 品質 I-1 在 fix1 關閉）；T7-4 fix、fix2 各一席窄審 C0／I0。
+- plan Task 7 與追加項的 12 個核取框勾 1 個（:379），其餘 11 個依從嚴規則不勾並在行末註明。
+- 止損與額度（只計 Windows）：新案 `formal_projection_trip_uses_real_controls` 累計 2／3（T7-1、T7-3 各一次；各片報告逐片記 1／3，controller 結案時更正為累計，不是使用者裁示）、`entry_low_after_selection_keeps_home` 與 `root_stop_unlocks_only_after_checkpoint` 各 1／3；`c1bcd9b` 的真實 AccessDenied 用 1 次（fix2c 驗證）、剩 1 次；CI 單一 job 重跑在 `46702435007` 用 1 次；熔岩額度未用；跨午夜 1 次（`run-all-e544446c…`）。
+- 本輪的常駐規則：使用者裁示有 M7 完成定義與收斂、M7 驗證分段（現為七段 GameTest 加 Scale）、M7 CI 單一 job 偶發失敗重跑一次；「完整回歸不得跨本機午夜」目前是 controller 執行規則（不是使用者裁示）。見下方各段；HomeDoor 失敗「診斷後再放行（建議）」與 Main 失敗「停掉回歸，診斷後修（建議）」是一次性裁示，見 note。
+- 已知限制：M7 不做的待辦列在 note「M7 已知限制與技術債」表（一行一項）；`m7-ci-gametest.ps1` 仍只讀 `latest.log`，完整回歸不得跨本機午夜（controller 執行規則，不是使用者裁示）。
+- 下一步：T8（收斂裁示第 5 條）。main ff-only、tag `m7`、人工 smoke 由誰操作、worktree 退役各自另問使用者。
+
+**（歷史）2026-12-01：T6 已結案（最終 code pin `ef9f885`；完整回歸依使用者裁示在午夜後重跑 `run-all-dae1fcf8…`，自然 `END ALL exit=0`；同 SHA CI 46409488251 的 12 個 job 全 success）；下一步 T7。** 先讀 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「最新：T6 結案（2026-12-01）」節，以及 plan 檔尾「2026-11-29～30 T6 切片與追加（controller）」節最後的「2026-12-01：T6 結案（controller）」小節（Minor 與交接事項分派到 T7／T8）。
 - 狀態：T6 共 32 筆 commit（`43a511f..ef9f885`，T6-1～T6-7a；T6-0、T6-7b 只寫 SDD），分 9 次正常 push；`ls-remote` 讀回 feature `ef9f8857bee3a5523cd378fbaba968652f0b273c`、main `2255027`。production 最後一筆是 `30c279b`。M7 沒有合併 main、沒有 tag。
 - 完整回歸：第一次 `run-all-84a7e536…`（M6 GameTest）與重跑 `run-all-ca3121d4…`（M7 選門段）都是同 pin 的真實 AccessDenied FAIL，原判保留；使用者選「今晚再重跑一次（建議）」，因 21:00 前沒有啟動，再選「午夜過後立刻跑（建議）」；`run-all-dae1fcf8…`（12-01 00:02～01:56）自然 `END ALL exit=0`，`m7native=COMPLETE:64`、`m7game=Main:36,Corridor:37,Select:28,Passage:18,HomeDoor:23`、`m6=35/35`、`junit=1226`、單份 SelfTest 負控 607；accept-check 正例 `ACCEPT_FAILS=0`、舊值負控 `ACCEPT_FAILS=5`、M7 fixture 最終正例 PASS。
 - CI run `46409488251`（head `ef9f885`，push，attempt 1）completed／success，12 個 job：Windows 10 個全 success（default GameTest step 1877 秒，45 分上限的約 70%；M7 Main 384、Corridor 311、Select 320、Passage 237、HomeDoor 332、Scale 197 秒；原生六片與 aggregate `negativeChecks=677`）。Ubuntu 只照錄：`build`、`m7-validation` Ubuntu success，Passage、HomeDoor 依略過規則各留一行紀錄（Ubuntu 未採計，暫停雙平台驗證）。
@@ -296,6 +307,7 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 - 本規則取代下方各節的舊規則：M7 AccessDenied 額度 1/1 已用完、不刷新，再遇到就停下來問使用者（各節原文用詞不完全相同）；舊文保留為歷史。
 - **2026-11-25 擴充（使用者裁示）**：題目「這是 M7 第 2 次碰到「AccessDenied 加上它連帶的失敗」（上次是 11-18 T4 完整回歸，當時你也授權重跑一次）。之後再遇到同樣情況，要不要也併入「每個版本重跑一次」的規則，不必每次問你？」，使用者選「併入，追得到起點才算（建議）」。選項說明原文：「M7 之後的完整回歸與 focused：唯一的起點是真實 AccessDenied，而且其餘失敗都能從 log 追到是被它連帶時，視同只有 AccessDenied，保留原 root、換新 nonce 重跑一次，不必再問。每個版本仍只一次，同一版本第 2 次就停報；追不到連帶關係就停下問你。」原文檔：M7 SDD `user-t5-3-accessdenied-ruling-20261125.md`。
   - controller 的執行說明（不是使用者裁示）：「版本」指 code pin，只改 docs 不重置次數；「真實 AccessDenied」依上方「判定說明補充」辨識，路徑含 `m7-t4p2-native-fault` 的刻意注入不算；`852f27c` 的額度已由同日第 1 題授權的重跑用掉。上面「混有其他 FAIL 不適用」那一點，對能追到起點的連坐失敗由本擴充取代。focused 只遇到真實 AccessDenied、沒有其他失敗時，「其餘失敗」是空集合，同樣適用本擴充：每個 code pin 一次。完整回歸與 focused 共用同一個 code pin 的一次額度。
+- **2026-12-01 額度改為兩次（使用者收斂裁示第 7 條）**：原文「唯一起點是真實 AccessDenied（含追得到的連坐）時，同一個 code pin 可換新 nonce 自動重跑 2 次，第 3 次才停下回報。其餘條款（保留原 root 與原判、只改 docs 不重置次數、混有追不到的失敗不適用）不變。」本段上面「每個 code pin 一次」的說法自此改為兩次；見下方「M7 完成定義與收斂」段。T7 的使用：`c1bcd9b` 1 次（fix2c 驗證），剩 1 次（controller 記錄，不是使用者裁示）。
 
 **M5 投影不變格熔岩偶發的 CI 處理（使用者 2026-11-18）：** 題目「M5 既有測試「投影不變格」在 Windows CI 約 3.5% 會因自然熔岩搶先流入而失敗（和 M7 無關）。要怎麼處理？」，三個選項（修測試 fixture、記為已知偶發並可重跑一次、維持現狀每次都問）使用者都沒有選，以「Other」自行輸入，原文：「可以忽略，我記的玩家穿越到水底下或岩漿裡面就要承擔風險，盒子照樣生成」。原文檔：M7 SDD `user-m5-water-flake-ruling-20261118.md`，題目與選項由 controller 撰寫；選項原文與調查見 M7 note「最新：T4A CLOSED（2026-11-18）」節的「M5 熔岩偶發與使用者裁示」小節。
 - 對象：M5 既有 GameTest `m5universeprojectiongametests.projection_invariant_cells_resist_breaking_placing_explosions_pistons_and_fluids` 的對照組，在 normal 地形上被自然熔岩搶先流入而等待逾時（M7 SDD `m5-water-control-flake-investigation.md`）。同簽章已出現 4 次：42355698932（`dfed554`）、44078380354（`a8755ce`）、44259424086（`c091581`）、45406804011（`8d868e7`，2026-11-24，依這條讀法不阻擋，逐筆紀錄見 M7 note「最新：T5-3 結案（2026-11-25）」節「補記」）。
@@ -337,7 +349,7 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
   - SelfTest 的 `segment-class-missing` 改成把最後一個類別換成不存在的 `M7SelfTestPhantomGameTests`，錯因 `M7_GAME_SEGMENT_CLASS_UNLISTED：<原最後一個類別>` 不變。
   - 已知缺口交 T8：`Get-M7PlatformSkip` 不看段名，Main 段若在 Ubuntu 沒有 GameTest 會連 JUnit 一起略過（T6-1 品質 M-6）；略過紀錄行印的 HEAD 沒有與 checkout 比對（T6-1 品質 M-7）。
 
-**M7 驗證分段與新案放段（使用者 2026-11-29、2026-11-30）：** M7 驗證現為六段：GameTest 五段 `Main`、`Corridor`、`Select`、`Passage`、`HomeDoor`，加上只跑 JUnit 的 `Scale`；各自一次 Gradle 呼叫、各自的 root，約 450 秒的回報線逐段計算。`Main`／`Corridor` 來自 2026-11-25「拆成兩段（建議）」，`Select` 來自 2026-11-25「加第三段（建議）」（見上方「（歷史）2026-11-25」各段與 plan 檔尾 T5-3、T5-4 小節），`Scale` 依 2026-11-18 的規模測試裁示（plan Task 4 擴檔段）。T6 的兩段，題目與選項都由 controller 撰寫：
+**M7 驗證分段與新案放段（使用者 2026-11-29、2026-11-30、2026-12-01）：** M7 驗證現為八段：GameTest 七段 `Main`、`Corridor`、`Select`、`Passage`、`HomeDoor`、`Entry`、`EntryTrip`，加上只跑 JUnit 的 `Scale`（2026-12-04 更新；T6 結案時是 GameTest 五段加 `Scale` 共六段，第七、八段見下方）；各自一次 Gradle 呼叫、各自的 root，約 450 秒的回報線逐段計算。`Main`／`Corridor` 來自 2026-11-25「拆成兩段（建議）」，`Select` 來自 2026-11-25「加第三段（建議）」（見上方「（歷史）2026-11-25」各段與 plan 檔尾 T5-3、T5-4 小節），`Scale` 依 2026-11-18 的規模測試裁示（plan Task 4 擴檔段）。T6 的兩段，題目與選項都由 controller 撰寫：
 - 第五段 `Passage`：題目「T6（從入口量子膜回原艙）預估會新增約 27～32 個 M7 GameTest。照現在 CI 的速度，放進既有任何一段（Main 299 秒、Corridor 253 秒、Select 247 秒）都會超過約 450 秒的回報線。之前兩次加段都是你裁示的。T6 的新 GameTest 要怎麼放？」，使用者選「加第 5 段 Passage（建議）」。選項說明原文：「T6 新案都放進新的 Passage 段，自己的 Gradle 呼叫與 root，CI 估 250～330 秒。要改 m7-inventory、build.yml、ci-rule-check 與 README，經一席審查。CI 多一個 step，約 5 分鐘。」原文檔：M7 SDD `user-t6-slice-ruling-20261129.md` 第 1 題。
 - 第六段 `HomeDoor`：題目「T6 新的 GameTest 都放在你選的 Passage 段。做完 T6-3 後，Passage 有 18 案，本機 86 秒。T6 全部做完預估約 39 案、本機約 180 秒，照最近兩次 CI 的快慢 runner 推算，CI 約 320～620 秒，慢的時候會超過你定的 450 秒回報線。按之前的規則，加 CI 段要問你。T6-4 開工前要怎麼處理？」，使用者選「T6-4 起新案放第 6 段（建議）」。選項說明原文：「T6-4～T6-6 的新案放進新的第 6 段（例如 HomeDoor），Passage 段停在約 18 案。兩段各約 90～100 秒本機，CI 都遠低於 450 秒。接線沿用 T6-1 的做法（inventory、build.yml、ci-rule-check、README 一筆 CI commit，一席審查），Ubuntu 略過規則已經通用。CI 多一個 step，約 2～3 分鐘。」原文檔：M7 SDD `user-t6-4-sixth-segment-ruling-20261130.md`。
 - controller 的執行說明（不是使用者裁示）：
@@ -345,6 +357,11 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
   - 新案放段的原則：新案放進所屬類別的段。某段的 Windows CI 實測超過約 450 秒，或外推會超過，先停下問使用者，不自行加段或放寬時限（加段一向由使用者裁示）。
   - 加段的接線比照 T6-1／T6-4：test commit 先把新類別暫放既有段，再以獨立一筆 CI commit 建段並搬移（`m7-inventory.json` 的 `gametestSegments`、`build.yml` 的執行／驗證／artifact step 與段名守門、`ci-rule-check.ps1`、`m7-ci-gametest.ps1` 註解、README），一席審查；不得用空段 PASS（切片規劃檔尾的 Q1 採用決定）。
   - T6 結案時的實測：本機完整回歸 Main 165.3、Corridor 108.7、Select 103.8、Passage 94.3、HomeDoor 128.2 秒；CI 46409488251 Main 384、Corridor 311、Select 320、Passage 237、HomeDoor 332 秒；T6 期間最高是 CI 46335026164 的 Main 400 秒（回報線的約 89%）。
+- T7 的兩段，題目與選項都由 controller 撰寫：
+  - 第七段 `Entry`：題目「T7（開放 B 艙正常操作與端到端回歸）預估要新增約 15～22 個 M7 GameTest，其中 3～4 個是很長的端到端旅程。照現在 CI 的速度（最慢的一次 Main 384、Corridor 311、Select 320、Passage 237、HomeDoor 332 秒），放進既有任何一段都會超過約 450 秒的回報線（例如放 Passage 估 460～900 秒）。之前三次加段都是你裁示的。T7 的新 GameTest 要怎麼放？」，使用者選「加第 7 段 Entry（建議）」。選項說明原文：「T7 新案都放進新的 Entry 段，有自己的 Gradle 呼叫與 root，CI 估 250～450 秒。要改 m7-inventory、build.yml、ci-rule-check 與 README，CI 多一個步驟約 5～7 分鐘。」原文檔：M7 SDD `user-t7-slice-ruling-20261201.md` 第 1 題。
+  - 第八段 `EntryTrip`：設計審查發現 Entry 段的 CI 推算算錯（約 510 秒）之後，使用者選「拆成兩段（建議）」。選項說明原文：「T7 的 GameTest 分成兩段：Entry（B 艙入口與提示的短案）與 EntryTrip（長的端到端旅程），各估 CI 250～300 秒。接線比照既有加段，CI 總時間多約 1～2 分鐘（多一次 Gradle 啟動）。」原文檔：M7 SDD `user-t7-entry-split-ruling-20261201.md`。
+  - controller 的執行說明（不是使用者裁示）：類別 `M7HomeEntryGameTests`（短案）、`M7HomeEntryTripGameTests`（端到端）；接線比照 T6-1／T6-4（T7-1 的 CI commit `787ded4`）；兩段的案例都只在 Windows，Ubuntu 依「Ubuntu 平台略過沒有本平台案例的 GameTest 段」各留一行紀錄（最終 CI 46702435007 的 Ubuntu 有 Passage、HomeDoor、Entry、EntryTrip 四行）。
+  - T7 結案時的實測：本機完整回歸 Main 170.0、Corridor 115.0、Select 107.5、Passage 90.3、HomeDoor 125.4、Entry 87.0、EntryTrip 62.3 秒；CI 46702435007 Main 300、Corridor 276、Select 243、Passage 188、HomeDoor 271、Entry 187、EntryTrip 134 秒；T7 期間最高是 CI 46599023386 的 Main 378 秒（回報線的約 84%）。
 
 **M7 執行節奏（使用者 2026-11-29）：** 22:2x 使用者原話（主 chat，非選項題）：「不要一直鬼打牆了能夠該快下一步」。出處：M7 SDD `STATUS.md` 2026-11-29 22:2x 條目（沒有另立原文檔）。之後的原話「繼續，T6-3 好了直接往下」（2026-11-30 00:4x）、「繼續，T6-5 好了直接往下，看一下背景任務」（2026-11-30 13:3x）照同一方式落實。
 - controller 的落實（不是使用者裁示；`STATUS.md` 同一條目）：
@@ -354,6 +371,31 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
   - push 後不等同 SHA CI 就開下一片，CI 在背景讀回；各片依段落結案仍以自己的同 SHA CI 為準。
   - 結案 docs 只在 task 結束做一次（T6 是 T6-7 之後）。
   - 安全底線不變：不假造、原判保留、git 規則、額度、權限。
+- 2026-12-01 起，子代理用量另照下方「M7 完成定義與收斂」段的第 8 條（controller 補註，不是使用者裁示）。
+
+**M7 完成定義與收斂（使用者 2026-12-01）：** 13:52 使用者在主 chat 下的裁示（非選項題；原文要求照錄、不改寫成選項題、不逐條回問）。全文照錄在 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「使用者裁示 M7 T7、T8 收斂（2026-12-01）」節與 M7 SDD `user-t7-t8-convergence-ruling-20261201.md`，這裡只摘錄要點（引號內是原文）：
+- 第 0 條：「M7 的完成定義只有四件事：(a) 玩家能用正常操作（紅石、親手關門、點門、過膜）從 B 回到原艙，並看得到提示；(b) 最終 code pin 的本機 Windows 完整 run-all 自然 END ALL exit=0，同 SHA CI 的 Windows 各 job 全 success；(c) 人工 smoke 有結果；(d) main ff-only 與 tag m7。不在這四件事裡的工作，除非是審查的 Critical／Important，一律不做。」
+- 第 3 條：「不再回補舊 task 的證據。」「T2～T6 還沒勾的核取框維持現狀與行末註記，不為了勾選補具名案例、不補只有讀碼的路徑。」「M7 以各 task 的結案為準，不以核取框數量為準。」
+- 第 7 條：「AccessDenied：production 不加重試、不動 Defender 與索引，10-21 裁示不變。」額度改為「同一個 code pin 可換新 nonce 自動重跑 2 次，第 3 次才停下回報」（見上方 AccessDenied 段）。
+- 第 8 條：「每片 1 個實作加規格、品質 2 席審查並行；fix round 只由提出的那一席窄審。」「盤點、抽事實、彙整文件都由該子代理自己讀檔，不再往下開子代理。」「結案文件 T7、T8 各一次，一個起草加一席審查。note 的結案節只記最終證據（run-all summary、CI run、各片審查結論、額度與止損），不逐檔列 SDD 簡報與報告的 SHA 表。」
+- 第 9 條：「不變的底線：Critical／Important 清零才往下、原判保留、不假造、git 規則、改 spec／放寬時限／加 CI 段／改 T4 檔仍要問我。本訊息已涵蓋的縮減不必再問。」
+- 第 4、5 條（T8 不做的項目列成「M7 已知限制與技術債」表、T8 只做的事）與第 1、2、6 條見 note 原文。
+- controller 的執行說明（不是使用者裁示）：
+  - T7 收斂為 T7-0～T7-4（T7-5 併入 T7-4），原生只做 `formal-home-trip` 一列、併入 restart-receipt 分片（原文檔檔尾「controller 落實」）。
+  - 第 4 條的表放在 note 的「M7 已知限制與技術債」節，T8 結案時再往下加（T7 結案 docs 起草簡報）。
+- 現況：T7 已於 2026-12-04 結案。依第 5 條，T7 結案之後若 `src`、`scripts`、workflow 都沒有再變（只有 docs），T8 直接沿用 `run-all-60e798f0…` 與 CI 46702435007 當 milestone 最終證據。
+
+**M7 CI 單一 job 偶發失敗重跑一次（2026-12-02 提問；使用者回覆後於 2026-12-04 落實）：** 題目由 controller 撰寫，原文檔只記題目要點：從 `b8f5639` 起每個新版本的 CI 都剛好有一個不同的偶發失敗，「失敗的 CI 不重跑」加上完成定義 (b)「同 SHA CI 全綠」會讓 M7 一直換版。使用者選「只重跑失敗的 job 一次（建議）」。選項說明原文：「對 c1bcd9b 的 CI 只重跑失敗的 transfer 分片一次（原失敗記錄照留）；通過就把 c1bcd9b 當最終 pin，重跑本機完整回歸、窄審收尾後進 T7 結案。之後的 pin 若再遇到有證據指向環境的單一 job 失敗，同樣允許重跑該 job 一次；第二次或追不到環境證據就停下。」原文檔：M7 SDD `user-ci-flake-rerun-ruling-20261202.md`。
+- controller 的執行說明（不是使用者裁示；原文檔「controller 落實」節）：
+  - 以 `gh run rerun <run> --failed` 只重跑失敗的 job（GitHub 會連帶重跑依賴它而 skipped 的 job，例如 aggregate）；原 attempt 的失敗紀錄保留。
+  - 這條只是「失敗的 CI 不重跑」在上述條件下的例外，其餘情況照舊不重跑。
+- T7 的使用（紀錄）：CI 46702435007（`c1bcd9b`）的 transfer 分片 1 次（attempt 1 失敗 `homeStarted：startHome=REJECTED`，attempt 2 success）。
+
+**完整回歸跨本機午夜（使用者 2026-12-01 收斂裁示第 6 條；目前的執行規則是 controller 決定）：** 第 6 條原文：「latest.log 跨午夜：現在修，排在下一片的 Step 0，只改腳本、一席審查。m7-home-probe.ps1 讀 latest.log 的那一處，改成連同 phase 開始之後輪替出的 .log.gz 一起讀（gate-evidence.ps1 已有選取輪替檔的做法可沿用）；m6-universe-probe.ps1 同樣寫法的那一處一起改。其他 gate 不盤點。修好並有一個跨日的正例之後，「完整回歸不得跨午夜」的執行規則取消。」
+- controller 的執行說明與目前狀態（不是使用者裁示）：
+  - T7-3 Step 0（`00a0d81`）照第 6 條改了 `m7-home-probe.ps1`、`m6-universe-probe.ps1`，SelfTest 各加合成的跨日正例與 3 個負控；品質席一席審查 C0／I0／M1。controller 解讀「合成跨日正例加一席審查 C/I=0」就算「跨日的正例」，在 2026-12-01 17:3x 取消「完整回歸不得跨午夜」。
+  - 2026-12-02 00:2x：`c27801f` 的完整回歸 `run-all-e544446c…` 在 HomeDoor 段跨過午夜，以 `M7_RUNTIME_MODS` 失敗（`scripts/verification/m7-ci-gametest.ps1` :213–215 只讀 `latest.log` 找 mod 清單；第 6 條「其他 gate 不盤點」，不在 T7 修）。controller 判定取消的前提（修好）不成立，「完整回歸不得跨午夜」恢復生效，至今仍生效：啟動前確認「開始時間＋預估總時長（最近一次實際時長加 20%）」不跨本機午夜，會跨就等午夜之後再開始。
+  - 最近一次實際時長：`run-all-60e798f0…`（65 列）2 小時 03 分 28 秒。`m7-ci-gametest.ps1` 的限制列在 note「M7 已知限制與技術債」表。
 
 **（歷史）2026-11-18：T4 Phase B 與 P1／P2 完成，各段審查清零（B2b-5 C0/I0/M2）；下一步 T4 完整回歸與同 SHA CI。** 先讀 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「T4 Phase B 與 P1／P2 完成，待完整回歸與同 SHA CI」節。
 - HEAD `e28784c`（已 push）；`926425c` 的 CI 44117707536 與 `e28784c` 的 CI 44198806056，十個 job 都全部 success（都是過程中的 CI，T4 結案以最終 SHA 為準）。Phase B 拆成 B0、B1、B2a、B2b-1～B2b-5，P1、P2 是期間插入的 production 修正輪；這個切分是 controller 的決定，不是使用者裁示。
