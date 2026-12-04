@@ -1,8 +1,95 @@
 # M7 正規回程：實作紀錄
 
-本檔記錄 M7（正規回程）的範圍裁示、Step0 與之後各 task 的實際狀態。binding spec 與 plan 已經獨立審查清零採用，T1 已以同 SHA 五 job CI 全綠結案；使用者已授權 T2 起依審查清零連續推進，T2 已以同 SHA 五 required CI 全綠結案，T3曾獲明確授權恢復並通過N1，但完整回歸兩JUnit失敗；2026-11-16 起由 Claude 接手續作 fix2，T3 已於 2026-11-17 以同 SHA 五 required CI 全綠結案，T4 已於 2026-11-18 以同 SHA 十個 required CI 全綠結案（見「最新：T4 CLOSED（2026-11-18）」節）；依 2026-11-18 遊玩條件組合裁示的 spec v1.6 與 plan 修訂已採用（見「最新：spec v1.6 修訂（2026-11-18）」節），T4A 已於 2026-11-18 結案（見「最新：T4A CLOSED（2026-11-18）」節），T4B 已於 2026-11-19 結案（見「最新：T4B CLOSED（2026-11-19）」節）；同日依使用者指示交給 Codex 接手，T5-0 未結案（見「最新：交給 Codex 接手（2026-11-19）」節）；2026-11-24 由 Claude 接回，T5-0 已以 `98036e8` 的 CI 45342810380（Windows 各 job 全 success）結案（見「最新：T5-0 結案（2026-11-24）」節）；T5 分 5 段，T5-1、T5-2 已依段落結案，T5 整體未完成（見「最新：T5-1、T5-2 結案（2026-11-24）」節）；T5-3 於 2026-11-25 依段落結案，同日依使用者裁示把 M7 Main 的 GameTest 拆成兩段（見「最新：T5-3 結案（2026-11-25）」節）；T5-4 的 Step 0 已完成，本體曾暫停等使用者裁示（見「最新：T5-4 進行中，暫停等使用者裁示（2026-11-25）」節），2026-11-26 恢復後本體已實作、本機驗證通過，但兩席審查未過，交給新對話做 fix round（見「最新：T5-4 本體實作完成、兩席審查未過（2026-11-26）」節）；同日新對話完成 fix1 與 CI 卡住自動快照並已 push，兩席複審 C／I 清零，T5-4 已以 `f8ee0bf` 的 CI 45767504067（Windows 各 job 全 success）依段落結案，T5 整體未完成（見「最新：T5-4 結案（2026-11-26）」節）；T5-5 完成後，T5 已於 2026-11-29 以最終 code pin `eedf2fc` 的完整回歸重跑與同 SHA CI 46173905988（Windows 各 job 全 success）結案（見「最新：T5 結案（2026-11-29）」節）；T6 分 T6-0～T6-7 八片完成後，已於 2026-12-01 以最終 code pin `ef9f885` 的完整回歸（依使用者裁示在午夜後重跑）與同 SHA CI 46409488251（12 個 job 全 success）結案（見「最新：T6 結案（2026-12-01）」節）；同日 T7 進行中，使用者裁示 M7 的完成定義與 T7、T8 收斂範圍（見「最新：使用者裁示 M7 T7、T8 收斂（2026-12-01）」節）；T7 分 T7-0～T7-4 五片完成後，已於 2026-12-04 以最終 code pin `c1bcd9b` 的完整回歸與同 SHA CI 46702435007（依使用者裁示只重跑失敗的 transfer 分片一次，attempt 2 的 12 個 job 全 success）結案，沒有做的待辦列在「M7 已知限制與技術債」節（見「最新：T7 結案（2026-12-04）」節）。本檔的範圍裁示（含本輪追加與釐清）是 M7 範圍唯一的使用者決策來源，規格據此定義技術契約；流程與授權另見「流程指示」節與 AGENTS。
+本檔記錄 M7（正規回程）的範圍裁示、Step0 與之後各 task 的實際狀態。binding spec 與 plan 已經獨立審查清零採用，T1 已以同 SHA 五 job CI 全綠結案；使用者已授權 T2 起依審查清零連續推進，T2 已以同 SHA 五 required CI 全綠結案，T3曾獲明確授權恢復並通過N1，但完整回歸兩JUnit失敗；2026-11-16 起由 Claude 接手續作 fix2，T3 已於 2026-11-17 以同 SHA 五 required CI 全綠結案，T4 已於 2026-11-18 以同 SHA 十個 required CI 全綠結案（見「最新：T4 CLOSED（2026-11-18）」節）；依 2026-11-18 遊玩條件組合裁示的 spec v1.6 與 plan 修訂已採用（見「最新：spec v1.6 修訂（2026-11-18）」節），T4A 已於 2026-11-18 結案（見「最新：T4A CLOSED（2026-11-18）」節），T4B 已於 2026-11-19 結案（見「最新：T4B CLOSED（2026-11-19）」節）；同日依使用者指示交給 Codex 接手，T5-0 未結案（見「最新：交給 Codex 接手（2026-11-19）」節）；2026-11-24 由 Claude 接回，T5-0 已以 `98036e8` 的 CI 45342810380（Windows 各 job 全 success）結案（見「最新：T5-0 結案（2026-11-24）」節）；T5 分 5 段，T5-1、T5-2 已依段落結案，T5 整體未完成（見「最新：T5-1、T5-2 結案（2026-11-24）」節）；T5-3 於 2026-11-25 依段落結案，同日依使用者裁示把 M7 Main 的 GameTest 拆成兩段（見「最新：T5-3 結案（2026-11-25）」節）；T5-4 的 Step 0 已完成，本體曾暫停等使用者裁示（見「最新：T5-4 進行中，暫停等使用者裁示（2026-11-25）」節），2026-11-26 恢復後本體已實作、本機驗證通過，但兩席審查未過，交給新對話做 fix round（見「最新：T5-4 本體實作完成、兩席審查未過（2026-11-26）」節）；同日新對話完成 fix1 與 CI 卡住自動快照並已 push，兩席複審 C／I 清零，T5-4 已以 `f8ee0bf` 的 CI 45767504067（Windows 各 job 全 success）依段落結案，T5 整體未完成（見「最新：T5-4 結案（2026-11-26）」節）；T5-5 完成後，T5 已於 2026-11-29 以最終 code pin `eedf2fc` 的完整回歸重跑與同 SHA CI 46173905988（Windows 各 job 全 success）結案（見「最新：T5 結案（2026-11-29）」節）；T6 分 T6-0～T6-7 八片完成後，已於 2026-12-01 以最終 code pin `ef9f885` 的完整回歸（依使用者裁示在午夜後重跑）與同 SHA CI 46409488251（12 個 job 全 success）結案（見「最新：T6 結案（2026-12-01）」節）；同日 T7 進行中，使用者裁示 M7 的完成定義與 T7、T8 收斂範圍（見「最新：使用者裁示 M7 T7、T8 收斂（2026-12-01）」節）；T7 分 T7-0～T7-4 五片完成後，已於 2026-12-04 以最終 code pin `c1bcd9b` 的完整回歸與同 SHA CI 46702435007（依使用者裁示只重跑失敗的 transfer 分片一次，attempt 2 的 12 個 job 全 success）結案，沒有做的待辦列在「M7 已知限制與技術債」節（見「最新：T7 結案（2026-12-04）」節）；T8 依收斂裁示第 5 條沿用 T7 的最終證據，完成交付檢查負控、整分支規格與品質兩席審查（都是 C0／I0）、人工 smoke（使用者選「由 Claude 代操作（建議）」，H01～H07 與 client log 檢查都是 PASS）與文件；T8 工作完成，待本 commit 的同 SHA CI（見「最新：T8 結案（2026-12-04，待本 commit 的同 SHA CI）」節）。本檔的範圍裁示（含本輪追加與釐清）是 M7 範圍唯一的使用者決策來源，規格據此定義技術契約；流程與授權另見「流程指示」節與 AGENTS。
 
-## 最新：T7 結案（2026-12-04）
+## 最新：T8 結案（2026-12-04，待本 commit 的同 SHA CI）
+
+狀態：T8 工作完成，待本 commit 的同 SHA CI。T8（整分支驗收、人工 smoke 與整合交回）依使用者 2026-12-01 收斂裁示第 5 條完成五項工作：完整回歸與同 SHA CI 沿用 T7 的最終證據（`c1bcd9b..HEAD` 只有 docs）；交付檢查負控只補既有工具沒涵蓋的；整分支規格、品質兩席並行各一輪，都是 C0／I0；人工 smoke 依使用者「由 Claude 代操作（建議）」執行兩輪，H01～H07 與 client log 檢查都是 PASS；README、本檔、plan、AGENTS 與人工清單的文件更新就是本筆。依 plan :424，本筆 docs 推送後同 SHA CI 的 required job 全部成功才關 task；起草時本筆還沒有 commit、push，這個 CI 未驗。M7 沒有合併 main，也沒有 tag；main ff-only、tag `m7`、worktree 退役各自另問使用者。完成定義（收斂裁示第 0 條）的現況：(a) 人工 smoke 實機判定達成；(b) 沿用 T7 的完整回歸與 CI 46702435007 attempt 2；(c) 人工 smoke 有結果；(d) 待使用者決定。
+
+依收斂裁示第 8 條，本節只記最終證據與 T8 結果，不逐檔列 SDD 簡報與報告的 SHA 表。S、V 的意思同「最新：T7 結案」節。事實讀自 S `STATUS.md` 2026-12-04 的 T8 條目與 S 的 `t8-list.md`、`t8-negative-controls-report.md`、`t8-review-spec.md`、`t8-review-quality.md`、`t8-smoke-report.md`、`user-t8-smoke-operator-ruling-20261204.md`；起草者以 `git`、`git ls-remote`、`gh run view`／`gh api` 唯讀讀回，並重算下文列出的 SHA-256。
+
+### 最終證據（沿用 T7）
+
+- 沿用的依據（收斂裁示第 5 條第 1 點）：起草時 HEAD `996e5d7c2a85bb5d2f88d366ead5f0646452141e`；`git diff --stat c1bcd9b HEAD -- src scripts .github build.gradle gradle.properties` 沒有輸出，`c1bcd9b..996e5d7` 只改 `AGENTS.md`、本檔、plan 三份 docs。T8 的文件只改 README、本檔、plan、AGENTS 與人工清單，也沒有 code 變更。
+- 本機完整回歸 `V/run-all-60e798f024814a4dbfb74c602f5d1512`：`END ALL exit=0 HEAD=c1bcd9bcf71463549dbe4b3ef97c5a4265a5c664`，`summary.json` SHA-256 `09AE861CB2E03498E5EBBB33C8C236BD8166EA157DD1BC79CCAC34A73400A98E`；SUMMARY、原生與各 step 的數字見「最新：T7 結案（2026-12-04）」節。
+- 同 SHA CI `46702435007`（起草時以 `gh run view` 與 `gh api …/runs/46702435007/attempts/2/jobs` 讀回）：attempt 2、headSha `c1bcd9b…`、completed／success；12 個 job 全 success。runner 標籤 `windows-latest` 的 10 個：`windows-native`、`m6-native`、`m7-validation (windows-latest, Windows)`、`m7-home-native` 六片、`m7-home-native-aggregate`；`ubuntu-latest` 的 2 個（`build`、`m7-validation (ubuntu-latest, Ubuntu)`）未採計。
+- release JAR：`build/libs/quantumchamber-0.1.0-SNAPSHOT.jar`，SHA-256 `06201CA6B578F37BFB380C5970B29449D71CBE9313726B3ABD2510A14EB2E3B3`（人工 smoke 前執行 `remapJar`，全部 UP-TO-DATE；677 entries／629 classes，testmod／gametest 0，只命中合法的 `ModPresenceProbe`；起草者重算 SHA-256 相同）。
+- `git ls-remote`（起草時）：feature `996e5d7c2a85bb5d2f88d366ead5f0646452141e`、main `225502728bd7839809ee5a6e4696ce079aebd42e`；沒有 `m7` tag。
+
+### 交付檢查負控（plan :406）
+
+- 已涵蓋、不重做（收斂裁示第 5 條第 2 點），出處都是最終 root 實際執行過的負控：
+  - 複本中把 M7 一例改 skipped：七段與 Scale 的 SelfTest `skip`／`junit-skip`（`M7_GAME_NOT_PASS`／`M7_JUNIT_NOT_PASS`）；CI 的驗證 step 也帶 `-SelfTest`。
+  - 移除 chain：原生 SelfTest 的 `row-missing` 等（計入 `negativeChecks=632`）；GameTest 段最後重驗的 `final-missing-entry`／`final-missing-entrytrip`，以及 T7-1、T7-4 的 clone 負控。
+  - 篡改 HEAD：SelfTest 的 `wrong-head`（`M7_INPUT_IDENTITY`）、`live-head-mismatch`（`M7_HEAD_CHANGED`）、原生的 `head-mismatch`；main-only 的 `ci-main-wrong-head-red`（`M6_MAIN_HEAD_MISMATCH`）。
+  - GameTest receipt 充當 main-only：`ci-main-gametest-red`（`M6_MAIN_SCOPE_MISMATCH`）、`ci-main-testmod-red`（`M6_MAIN_TESTMOD_LEAK`）。
+- 補跑（交付檢查層）：唯一的自動交付檢查 `S/t7-4-accept-check.ps1` 以前沒有對篡改過的複本跑過。本次在複本上補跑 11 案（3 個對照、7 個負控、1 個觀察）：`V/t8-negctl-02d3853d/result.json` 為 `T8_NEGCTL cases=11 asExpected=11 mismatch=0`，原件 30 檔的 hash 前後相同。拒絕的具名項目：改 skipped 是 `fixture.rootsFromRunAll`；刪原生列是 `native.rowsExact`；刪段是 `seg.EntryTrip.summary`、`segments.keys`、`segments.union`；改寫 `END ALL` 的 HEAD 之後，仍綁 `c1bcd9b` 的 16 項失敗；失敗是 `endAll`、`consoleNoFail`、`seg.EntryTrip.end`；PENDING 是 `native.status`、`seg.EntryTrip.summary`。
+- 沒有涵蓋：「漏 H 列」。沒有任何腳本或 workflow 讀人工清單，也沒有工具讀 CI job 結論。controller 決定（不是使用者裁示）不加腳本，T8 收尾人工核對三件事，見下方「收尾人工核對」。
+- 其他發現：accept-check 不論失敗幾項，exit 都是 0，只能看 `ACCEPT_FAILS` 那一行；真實 FAIL root（沒有 `summary.json`）被拒，但是腳本自身丟錯，不是具名 marker；在 docs HEAD 上，accept-check 正例會因 `fixture.worktreePin` 失敗，所以引用 T7-4 B 在 pin 上的紀錄；CI 分片彙總的 `aggregate-missing`、`aggregate-head` 與 M6 刪鏈一案沒有逐案核對（未驗）。
+
+### 整分支審查（plan :410、:583）
+
+- 範圍 `2255027..996e5d7`（code 與 `c1bcd9b` 相同）；plan 五個焦點加焦點 6～10、V01～V15、H 列；兩席並行各一輪（收斂裁示第 5 條第 3 點）。
+- 規格席：通過 C0／I0／M6。十個焦點與 V01～V15 都對到有效的具名見證；完成定義 (a) 的正式路徑在 production 接通，(b) 的抽核與 T7 節相符；H 列在審查時對到 T8 人工 smoke。
+- 品質席：C0／I0／M5。controller 指定評估的「restore 類寫出失敗留下的 `pending` 不主動收斂」維持 Minor：會在下一次原生存檔或 checked flush 自動收斂、影響有上限、沒有資料遺失、不卡死；只把技術債表該列的範圍寫準。
+- 沒有 C／I，不回 owning task。Minor 依收斂裁示第 5 條不修：規格 M-1（README 頂端狀態）、M-5（pending 列補收斂點）、M-6（V11 核對清單）在本筆文件處理；規格 M-2～M-4、品質 M-1～M-5 進技術債表（規格 M-5 與品質 M-5 合併為改寫既有的 pending 列）。
+
+### 人工 smoke（plan :412～:422、:582）
+
+- 使用者裁示：controller 以 AskUserQuestion 問由誰操作（題目原文見 S `user-t8-smoke-operator-ruling-20261204.md`），使用者選「由 Claude 代操作（建議）」。選項說明原文：「比照 M6：我用鍵鼠自動輸入加截圖、唯讀指令代測，在有備份、已核路徑／鎖／身分的專用測試世界操作（可在測試世界改檔、下載 Fabric 官方 server launcher）。證據放 repo 外，結果寫回清單。操作期間你的電腦會被模擬鍵鼠佔用。」這是一次性授權，只記在本節，不寫成 AGENTS 常駐規則（controller 決定，不是使用者裁示）。
+- 執行：2026-12-04 16:18～17:43（本機時間，沒有跨午夜），代操作員（子代理）兩輪。輪次一：單人開發 client（`runClient`），新建世界 `QC-M7-SP-20261204`。輪次二：repo 外的 release dedicated 伺服器（Fabric 官方 server launcher，loader 0.17.2／launcher 1.1.2；`mods/` 只有 fabric-api 0.102.0+1.21 與上述 release JAR），加上兩個同 HEAD 的開發 client，新建世界 `QC-M7-MP`。執行時 HEAD `996e5d7`，code 與 `c1bcd9b` 相同。
+- 結果：[人工清單](../manual-acceptance/2026-11-13-m7-manual-smoke.md) 的 H01～H07 與 client log 檢查都是 PASS，沒有 FAIL。部分子項是「PASS（部分）」或「PASS（觀察）」：H02 g 只驗了「藥效還在」那一支；H04 第 7 步看不出重生時是否先到主世界出生點；H05 第 5 步準備中（不可穿過）的膜沒截到。選做沒做：H02 f「收尾後拆 A」、H04 第 5 步「檢查中 `/reload`」。代操作報告判定完成定義 (a) 達成：紅石、親手關門、點門、過膜與提示都有截圖或 log。
+- 證據：repo 外 `C:\Users\Ben\Documents\QC-acceptance-evidence\2026-12-04-m7\`；`evidence-index.json` 525 檔、293,455,298 bytes，SHA-256 `B0088D35F51BE62C7B5045F07B2A232F97BD29AE0FF6E5B7B8283327F46FD615`（起草者重算相同；逐檔核對 bad 0／missing 0 是代操作報告的結果）。伺服器資料夾 `C:\Users\Ben\Documents\QC-acceptance-evidence\release-server-2026-12-04-m7\`；兩個世界的收尾複本與 manifest 在證據資料夾的 `world-backup\`。
+- 偏差（清單「本輪實際操作」）：單人世界第一趟回程前有備份，dedicated 世界沒有（只有收尾複本）；量子態一律用 `/effect give`，沒有釀造或喝藥水；B 的紅石方塊用 `/setblock` 放；H06 第 1 案第一次操作有誤，已重做；H04 第 4 步輪次一的牛奶沒喝下去（原因未查），在輪次二補做。
+- controller 對代操作回報的處置（不是使用者裁示）：
+  1. H03 第 3 步：P1 在通道期間於 A 親手開關門，A 的 latch 由 1b 清成 0b；回程到期收尾的下一 tick，A 以 P1 為參與者自動開始新 session。符合規格的解鎖規則，記入「M7 已知限制與技術債」節表後的「已知行為」，不是技術債。
+  2. H04 第 7 步：走廊死亡時 server WARN「HOME 入場交易保留 RETURNING（返回 B）」附 `IllegalStateException: 活動中的 B 身分或完整 cohort 效果失效` 的 stack trace；行為照「走廊死亡的前提更正」節收尾。進技術債表。
+  3. H01 第 5 步：清單預期「全員被送回 B 艙內出發時的位置」，實際是依整組的出發位置排序，從靠門那一排起分配 B 艙內的地板格（`ChamberReturnPlacement.java:58–70` 排序、:31–:47 分配；單人時每次同一格），朝向沿用出發時的朝向。清單預期改成實際行為並保留原文；H04 第 1 步同一句一併改（起草者判斷，不是使用者裁示）。
+  4. 準備階段（不可穿過的膜、比較器 11）每一趟都和通道開啟在同一秒，人工看不到；照清單記錄（規格 :541 已說明這段主要由自動驗收負責）。
+  5. 用 Controller 關門時提示被蓋掉：技術債表已列。
+
+### 收尾人工核對（controller 決定，不是使用者裁示）
+
+交付檢查負控確認「漏 H 列」沒有工具涵蓋之後，controller 決定在 T8 收尾人工核對三件事。起草者 2026-12-04 讀原件核對：
+
+1. 人工清單每列有結果：總表 8 列（H01～H07、log）都是 PASS；各節子項表中，除了 H05 的「client 用哪一種」資訊列（結果欄是「—」）之外，每一列都有結果（PASS、PASS（部分）或 PASS（觀察）），沒有空白、PENDING 或 FAIL。
+2. `S/t7-4b-v5-accept-pos.out`（T7-4 B 在 pin `c1bcd9b` 上的 accept-check 正例）：最後一行是 `ACCEPT_FAILS=0`（第 223 行；55 項都是 `"ok": true`）。
+3. CI `46702435007` attempt 2：headSha `c1bcd9b…`、completed／success；`windows-latest` 的 10 個 job 都是 success（見上方「最終證據」）。
+
+### V11 獨立核對清單（plan :442；規格席 M-6）
+
+V11（規格 :337）原文：「TravelCapabilityVersion=1且FamilyCapabilityVersion仍0；Nether／End維持共用原版，舊session語義與M6宇宙內重生回歸不變。」下列 JUnit 與 GameTest 都在最終 root `run-all-60e798f0…` 的 `gate-full`、`gate-m6-gametest`、`gate-legacy` 結果檔中，失敗 0（起草者讀 XML 與 `m6-summary.json`）。
+
+| 項目 | 具名證據 | 判定 |
+| --- | --- | --- |
+| TravelCapabilityVersion=1 | production `HomeJournalCodec.java:27` 寫 1、`:41` `fixed(n,"TravelCapabilityVersion",1)`；JUnit `M7HomeHistoryTest.bothReadersRejectRawDuplicateAtEveryHomeDepth`（:60；codec 輸出的這個鍵重複時兩個 reader 都拒，:69）、`M7BudgetSpikeTest.legalHomeAtAndBeyondTrackerLimit`（經 `validateHome` 核 1，:92） | 有效；「版本不是 1 就拒」沒有具名負例，只有讀碼（`:41`） |
+| FamilyCapabilityVersion=0 | JUnit `CandidateResolverTest.policyThreeContextKeepsSchemaWeightsAndCapability`（:85，核 0）、`CandidateResolverTest.m6PolicyRejectsFutureVersionsAndWrongCapability`（:288，-1、1、2 都拒）、`CandidateJournalCodecTest.unknownOrExtraNewFieldsAreRejected`（:84，1 拒）、`SessionJournalSchemaFiveTest.journalRejectsWrongSnapshotOrCapability`（:671，1 拒） | 有效 |
+| Nether／End 維持共用原版 | M6 GameTest `m6universerespawngametests.universe_death_with_nether_anchor_uses_anchor`、`nether_death_without_spawn_point_stays_vanilla`、`end_exit_with_universe_bed_returns_to_universe_bed`、`end_exit_without_bed_returns_to_canonical`（M6 35/35） | 有效（回歸） |
+| 舊 session 語義 | JUnit `M7HomeJournalTest.mixedRowsAndEmptyJournalKeepSix`（:16，schema 5 舊列與 HOME 列在同一份 journal exact 讀回）；M6 GameTest `m6universegametests.formal_entry_freezes_policy_three_without_changing_older_sessions`、`existing_legacy_new_never_becomes_random`；legacy gate `m4candidatedoorgametests.isolated_legacy_schema2_then_empty_schema3_authority_gates_windows`（1/1）；M5 GameTest 60/60、recovery 25、m5collapse 69 | 有效（回歸） |
+| M6 宇宙內重生 | M6 GameTest `m6universerespawngametests` 13 案（例如 `universe_death_without_spawn_point_stays_in_same_universe`、`respawn_player_after_universe_death_stays_in_same_universe`）；M6 原生 `M6_NATIVE_VERIFIED PASS chains=9 phases=27 negativeChecks=482` | 有效（回歸） |
+
+- 這張表補上「最新：T7 結案」節「plan Task 7 核取框」:393 記的「home capability 1、family 0 沒有查到 T7 的具名證據」（起草者把 home capability 讀成 `TravelCapabilityVersion`）。依收斂裁示第 3 條，Task 7 :393 的核取框不動。
+
+### plan Task 8 核取框
+
+判定規則同 T7（controller 的派工要求，不是使用者裁示）：條件全部有具名證據才勾；改由別的方式證明、只有讀碼、部分沒達成或 Ubuntu 未採計就不勾，在該行末註明。依收斂裁示第 5 條改變做法的行，行末另寫明依據。
+
+- 勾（7）：:410、:414、:418、:420、:422、:582、:583。
+- 不勾（6）：
+  - :406：「漏 H 列」改由收尾人工核對；CI 分片彙總與 M6 刪鏈一案沒有逐案核對；真實 FAIL root 的拒絕不是具名 marker。
+  - :408：沒有重新執行，依收斂裁示第 5 條沿用 T7 的證據；Ubuntu 未採計。
+  - :412：dedicated 世界第一趟回程前沒有備份；路徑、鎖、身分的核對沒有逐項紀錄。
+  - :416：「管理員拆除停止」沒有實測（旅程中 A 受保護）。
+  - :424：本筆文件的一席審查結果 C0／I1／M10；fix1 窄審關閉 I-1、另查出 I-2（T2-M03 漏列）與 M-11，controller 補列 I-2 後同席確認；commit、push 與同 SHA CI 待做。
+  - :426：main ff-only、tag `m7` 另問使用者。
+
+### 下一步
+
+1. 本筆文件的一席審查結果 C0／I1／M10（M7 SDD `t8-docs-review.md`）：I-1（note 舊節交給 T8 整分支審查的兩項沒有處置）在 fix1 補進技術債表；Minor 中 M-2～M-9 在 fix1 修，M-1、M-10 不修（controller 決定，不是使用者裁示）；fix1 由同席窄審：I-1 關閉，另查出 I-2（T2-M03 漏列，controller 補一行並修正本檔技術債表後的掃描說明）與 M-11（舊標題引用，controller 一併更新）→ 同席確認 I-2 → 逐檔 stage → commit → 正常 push → 讀回本 commit 的同 SHA CI（plan :424）。
+2. main ff-only、tag `m7`、worktree 退役各自另問使用者（收斂裁示第 5 條）。M7 工作樹的 `run/` 有本次人工 smoke 的單人世界 `run/client-base/saves/QC-M7-SP-20261204`，`.superpowers/` 有 M7 SDD 與驗證 root；退役前依 AGENTS 的一般規則或使用者另給的專屬裁示處理。
+3. 「完整回歸不得跨本機午夜」仍是 controller 的執行規則（不是使用者裁示），直到 `m7-ci-gametest.ps1` 的限制修好。
+
+## 最新：T7 結案（2026-12-04）（歷史）
 
 狀態：T7（開放正常 B 操作、在地提示與端到端回歸）結案。最終 code pin `c1bcd9bcf71463549dbe4b3ef97c5a4265a5c664`；production 的最後一筆是 `57c94e7`（`57c94e7..c1bcd9b` 沒有 `src/main` 變更）。只讀規劃員的 T7-0～T7-5 六段，依使用者 2026-12-01 收斂裁示第 1 條收斂為 T7-0～T7-4 五片（controller 落實，不是使用者裁示）。`bcae70b..c1bcd9b` 共 29 筆 commit（含照錄收斂裁示的 docs `038830f`），分 8 次正常 push。本機完整回歸 `run-all-60e798f0…` 在 2026-12-04 自然 `END ALL exit=0`；同 SHA CI run `46702435007` attempt 1 唯一失敗的原生 transfer 分片，依使用者「只重跑失敗的 job 一次（建議）」只重跑該 job，attempt 2 的 12 個 job 全 success（Windows 10 個；Ubuntu 2 個也 success，未採計）。plan Task 7 與追加項 12 個核取框勾 1 個。M7 沒有合併 main，也沒有 tag。結案日期以完整回歸 PASS 的 2026-12-04 為準（controller 決定，本筆起草簡報）。
 
@@ -182,6 +269,12 @@
 | 部分案的測試票跨過 production 會期 | 腳本與測試整理 | T7-4 fix2 窄審 M-3 |
 | testmod 收尾收斂只看 `pending`，`removeFixture` 的 fixtureFlush 未接上 | 腳本與測試整理 | T7-4 fix 窄審 M-2 |
 | HomeDoor／Passage 快照底層進水以封固最底層處理（方向 A；B／C／D 未採），封固效果本身沒有負控 | 腳本與測試整理 | HomeDoor 診斷與 controller 處置；T7-3 Step 1 |
+| 焦點 7 的變異「忽略 rollForwardPending」GameTest 沒有殺到，只由 JUnit `onlyCheckedPermanentRowsQualify` 殺 | 腳本與測試整理 | T8 規格席 M-2 |
+| 其他 gate（例如 `probe-common.ps1`）讀 `latest.log` 的跨午夜風險沒有盤點（含 CI 在 UTC 午夜，即台灣 08:00） | 腳本與測試整理 | plan「2026-11-29：T5 結案（controller）」節 :877；本檔「最新：T5 結案（2026-11-29）」節；收斂裁示第 6 條「其他 gate 不盤點」 |
+| 測試耦合 production 的私有欄位名 | 腳本與測試整理 | plan :878（T5-5 品質 M-10，與「log 文字耦合」同一項 Minor） |
+| testmod 的 `RemovalWatch` 只記曾經移除、沒有記首次 checked 移除的 server tick，不能單靠最後的查詢排除未來 owner 在 retryAt 之前提早收尾 | 腳本與測試整理 | 本檔「最新：T5-0 結案（2026-11-24）」節「殘留與交接」（fix2 審查 Minor）；原交 T8 整分支審查，T8 兩席沒有評估 |
+| Windows 測試 helper 沒有先排除 `GetFileAttributes`＝-1（只影響診斷） | 腳本與測試整理 | plan :170（T2-M03「交wholebranch」）；本檔 :2944「交wholebranch」、:3033「留wholebranch」；原交 whole-branch 審查，T8 兩席沒有評估 |
+| HOME 與 legacy 平行重複的 production 程式沒有整理 | 程式整理 | plan「T5-1、T5-2 的追加」節 :716（品質 M-11） |
 | SSM 兩條開服失敗路徑 | 沒有測試的路徑 | 收斂裁示第 4 條 |
 | 設計稿 11.2 的 M-5 跨 JVM 見證 | 沒有測試的路徑 | 收斂裁示第 4 條 |
 | `M7_HOME_TRANSFER_CLOSE`／`CROSSED`／`RESTART_VERIFY` 的 SelfTest 負控 | 沒有測試的路徑 | 收斂裁示第 4 條 |
@@ -208,19 +301,39 @@
 | 選門 WARN 只比前綴，去重與每次點門提示沒有見證 | 沒有測試的路徑 | T7-4A 品質 M-1 |
 | testmod 收尾寫出失敗的新程式沒有以受控故障實跑 | 沒有測試的路徑 | T7-4 fix 報告第 4、7 節 |
 | `7726ed4` 的修法路徑在真 pin 沒有被自然觸發的紀錄 | 沒有測試的路徑 | T7-4 fix 窄審 M-1 |
+| 焦點 6 子情境「Controller 未載入時，在 `CLOSE_AFTER_TERMINAL` 的 `applyTarget` 之前補設 latch」沒有具名測試，兩個單點變異預期存活、沒有實跑 | 沒有測試的路徑 | T8 規格席 M-3 |
+| V01「舊 build 拒 schema 6」只有 T2 一次性的 SDD 見證，沒有可由 run-all／CI 重跑的 tracked gate | 沒有測試的路徑 | T8 規格席 M-4 |
 | 退休移除已落盤而走廊幾何未存時的殘塊 | 行為限制 | 收斂裁示第 4 條 |
 | 開服轉 RETURNING 寫出失敗退避期間參與者不被凍結 | 行為限制 | 收斂裁示第 4 條 |
-| restore 類寫出失敗留下的 `pending` 不主動收斂，擋住全服 HOME 提交與入場 | 行為限制 | formal 選門診斷建議 2；T7-4A 規格席；controller 決定 |
+| restore 類寫出失敗留下的 `pending` 不主動收斂：期間擋住全服 HOME 的提交與入場，所有 HOME 列的 PREPARE、跨越、收尾與原艙 latch 都暫停，別座艙已 READY 的通道可能因此到期（EXPIRED）；直到下一次 checked flush 或原生 autosave 才收斂，`/save-off` 時持續到 `/save-on`、其他 checked flush 或重啟（`/save-off` 這段是讀碼推論，未驗） | 行為限制 | formal 選門診斷建議 2；T7-4A 規格席；controller 決定；T8 規格席 M-5、品質席 M-5（範圍與收斂點） |
 | B 斷電時協調器沒認出自己的 STAGING，玩家在下一次斷電刷新前恢復供電，B 停在 3、要親手開關門 | 行為限制 | T7-1 規格 M-1 |
 | 重試記號設定後、B Controller chunk 存檔前 crash，記號遺失 | 行為限制 | T7-0 設計 D12（controller 決定，已告知使用者） |
 | 用 Controller 方塊關門時，在地提示被 Controller 狀態字句蓋掉 | 行為限制 | T7-2 品質 M-1 |
 | 停服時 STAGING 的 cohort 也收到「原艙檢查逾時」 | 行為限制 | T7-2 規格 M-3、品質 M-3 |
 | `corridor_building` 的條件較寬，且在身分與 cohort 檢查之前送 | 行為限制 | T7-2 品質 M-2 |
 | 選門 WARN 固定寫「寫出未確認」，REJECTED 時易誤讀 | 行為限制 | T7-4A 品質 M-2 |
+| `HomeReceiptStore` 的 `requireAdmissible`／`publishOrVerify` 中途失敗時，`probe-*.tmp`、`probe-*.link`、`publish-*.tmp` 留在收據目錄 | 行為限制 | T8 品質席 M-1 |
+| `ChamberPowerCoordinator.ENTRY_FAILURES` 是 static、停服不清，單人同一個 JVM 換世界時同座標同例外的第一則 WARN 被去重 | 行為限制 | T8 品質席 M-2 |
+| `admitHome` 因全域暫時條件（任一列 roll-forward 待確認、有隔離列、寫出未確認等）被拒時 cohort 沒有提示，要重新開關門 | 行為限制 | T8 品質席 M-3 |
+| 點 HOME 門的 B 側預檢失敗（多人：B 被非參與者開門、B 端點非 VALID）沒有提示，與規格 §4.2「提示原因」不符 | 行為限制 | T8 品質席 M-4 |
+| 走廊死亡時 server WARN「HOME 入場交易保留 RETURNING（返回 B）」附 `IllegalStateException` stack trace（行為正常；同一字句也用在 SUPERPOSITION 失敗與斷線） | 行為限制 | T8 人工 smoke H04 第 7 步；plan「T5-1、T5-2 的追加」節 :716（品質 M-11） |
+| `prepareHome` 在取得走廊票之前丟出（`homeSourceTicket` 或 :932–:935 的狀態檢查；正常遊玩走不到，只有非預期例外）：cohort 留在 B、列轉 RETURNING，但走廊 chunk 沒有票，返還引擎拿不到 pins、不會 `releaseHome`，艙在本次伺服器執行期間維持 BUSY；重啟（單人即存檔退出再進入）後由開服接手重建 space、取票並收尾；玩家不被困（讀碼推論，未實跑） | 行為限制 | plan「T5-1、T5-2 的追加」節 :715（品質 M-3）；T8 文件審查讀碼：`CorridorPageManager.java:117–131、:930–937、:1132–1140、:1900–1906`、`SuperpositionSessionManager.java:603–604、:975–999`、`SessionRecoveryManager.java:543–558` |
+| journal 有其他 SID 的未確認寫入時，HOME 換頁與退休會整組回 B（與 legacy 一致） | 行為限制 | plan「T5-3 的追加」節 :767（品質 M-3） |
+| T5-3 的 M-7 修正只約束 `retryHomeRollForward`；同一個 tick 較早執行的 legacy RETRY_FLUSH，或另一個 SID 的 `retryHomeReturning`，仍可能多寫一次 | 行為限制 | plan :768（T5-3 品質 fix2 複審 N-1） |
+| 負載下全新 slot 的換頁可能要約 1000 tick 才完成，玩家在頁邊界等待（走廊世界的 chunk 載入特性，legacy 相同） | 行為限制 | plan :769（T5-3 報告） |
+| 其他 owner（例如 `HomeRootFence`）在未選定的 SUPERPOSITION 列寫出未確認時，gateway 仍以 Buff 失效的字串送回 B | 行為限制 | plan :770（T5-3 fix2 報告；與 :716 的訊息整理同一類） |
+| 容量 pending 期間走回原頁會連退避一起清掉，玩家在頁邊界來回時，每次越界都整份量測並記一則 INFO | 行為限制 | plan「T5-4 的追加」節 :791（T5-4 Step 0 審查 M-3） |
+| B 收尾票 FULL 不等於 checkpoint ready：正式票 level 31，entity 載入要等 5×5 全部 FULL，所以 5×5 的 worldgen 須在租期內完成（20 TPS 約 10 秒；正式遊玩中的實際後果未查） | 行為限制 | 本檔「最新：T5-0 結案（2026-11-24）」節「殘留與交接」（門夾具設計第 6 節）；原交 T8 整分支審查評估，T8 兩席沒有評估 |
 | 殘留世界 `run/gametest/world` 照規則不刪，W10 鎖數多 1 | 測試環境 | T7-4 B 段；controller 決定 |
 | T4B relatch 變異 | Ubuntu | 收斂裁示第 4 條 |
 | `Get-M7PlatformSkip` 不看段名 | Ubuntu | 收斂裁示第 4 條 |
 | 略過紀錄行的 HEAD 未比對 | Ubuntu | 收斂裁示第 4 條 |
+
+T8 增補（起草者依 T8 簡報整理，不是使用者裁示）：整分支規格席 M-2～M-4、品質席 M-1～M-4 與人工 smoke H04 第 7 步的 WARN 各加一行；「restore 類寫出失敗留下的 `pending`」一列依規格席 M-5、品質席 M-5 改寫範圍與收斂點；規格席 M-1、M-6 在 T8 文件處理，不列。另依 controller 決定（不是使用者裁示；收斂裁示第 4 條的精神），plan 原本交給 T8、T8 不做的項目也各加一行：plan :715、:716（重複程式部分）、:767～:770、:791、:877（其他 gate）、:878（私有欄位名）。新增「程式整理」類別放 production 的重複程式。plan 其他交 T8 的項目，已在表上、已由 T8 做完，或已在更早的切片處理，對照見 M7 SDD `t8-docs-draft-report.md` 第 7 節。T8 文件審查 I-1 之後（controller 決定，不是使用者裁示），本檔舊節交給「T8 整分支審查」的兩項（「最新：T5-0 結案」節的 `RemovalWatch` 與 B 收尾票 FULL／checkpoint ready）也各加一行；fix1 窄審另查出 T2-M03（原文寫「交wholebranch」，不帶連字號，起草時以「whole-branch」搜尋而漏掉）也加一行。本檔以「T8」與「wholebranch」關鍵字掃過的其他交辦項目，都已在表上、已由 T8 做完或已在更早的切片處理（對照見同一報告第 8 節）；只以關鍵字掃描，不宣稱逐句讀過。`prepareHome` 那一列依 T8 文件審查的讀碼改成現況措辭。
+
+已知行為（規格行為的提醒，不是技術債）：
+
+- 回程通道期間，到達 A 的玩家在 A 親手開門、再關門，就解除 A「要親手開關一次才再出發」的鎖；回程收尾後，若這位玩家仍在 A 艙內、帶著藥效、門關著，A 會在下一 tick 自動開始新的旅程（2026-12-04 人工 smoke H03 第 3 步實測；符合規格的解鎖規則）。不想被帶走，先喝牛奶或把門打開。
 
 ## 最新：使用者裁示 M7 T7、T8 收斂（2026-12-01）（歷史；裁示本文仍適用 T8）
 

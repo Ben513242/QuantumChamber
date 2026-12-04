@@ -403,27 +403,27 @@ N3後source0a首次完整full已自然ENDALL0/actualExit0（HEAD5df/summaryDFAC8
 **消費與產出**　讀上方 gate 原件、V01–V11 索引及 H01–H05；產出逐項結果、已知 crash 界線、未驗事項、基準範圍與待核可整合狀態。
 
 
-- [ ] 先驗具名負控：把複本中的 M7 一例改 skipped、移除 chain／篡改 HEAD、將 GameTest receipt 充當 main-only，各應拒絕；確認 PENDING、失敗或漏 H 列的交付檢查不能記里程碑已完成。只動 fixture，保留原件。
+- [ ] 先驗具名負控：把複本中的 M7 一例改 skipped、移除 chain／篡改 HEAD、將 GameTest receipt 充當 main-only，各應拒絕；確認 PENDING、失敗或漏 H 列的交付檢查不能記里程碑已完成。只動 fixture，保留原件。（T8：依收斂裁示第 5 條「既有 SelfTest 與 ci-rule 負控已涵蓋的不重做，只補沒涵蓋的」。skipped、移除 chain、篡改 HEAD、GameTest receipt 充當 main-only 四項，由最終 root `run-all-60e798f0…` 實際執行過的 SelfTest 與 ci-rule 負控（例如七段與 Scale 的 `skip`→`M7_GAME_NOT_PASS`、`wrong-head`→`M7_INPUT_IDENTITY`、原生 `negativeChecks=632`、`ci-main-gametest-red`→`M6_MAIN_SCOPE_MISMATCH`）及 T7 的 fixture／clone 負控涵蓋；交付檢查層（`t7-4-accept-check.ps1`）在複本補跑 11 案（`.superpowers/verification/t8-negctl-02d3853d`，`T8_NEGCTL cases=11 asExpected=11 mismatch=0`，原件 hash 不變），失敗與 PENDING 都以具名項目拒絕。不勾的原因：(1)「漏 H 列」沒有工具涵蓋，改由 controller 決定的收尾人工核對（不是使用者裁示）；(2) CI 分片彙總的 `aggregate-missing`、`aggregate-head` 與 M6 刪鏈一案沒有逐案核對（未驗）；(3) 真實 FAIL root 被拒，但不是具名 marker（腳本自身丟錯），見 M7 note）
 
-- [ ] 核 final code pin、重新執行 milestone 完整 run-all／Windows正式當期M7 native/negative oracle（T1 PoC不存在）、兩平台JUnit/GT精確集合／release+sources／Windows獨立main-only（mod list、runtime classpath/argfiles/DLI、exact PID class-load，唯一合法 production ModPresenceProbe）。產出各種集合、hash、全 SHA 與零略過 M7。純 docs 本身豁免 production mutation／另跑 local full，此處明定的是 milestone 最終 full。
+- [ ] 核 final code pin、重新執行 milestone 完整 run-all／Windows正式當期M7 native/negative oracle（T1 PoC不存在）、兩平台JUnit/GT精確集合／release+sources／Windows獨立main-only（mod list、runtime classpath/argfiles/DLI、exact PID class-load，唯一合法 production ModPresenceProbe）。產出各種集合、hash、全 SHA 與零略過 M7。純 docs 本身豁免 production mutation／另跑 local full，此處明定的是 milestone 最終 full。（T8：依收斂裁示第 5 條第 1 點，`c1bcd9b..HEAD` 在 `src`、`scripts`、`.github`、`build.gradle`、`gradle.properties` 都沒有變更（只有 docs），沒有重新執行，直接沿用 T7 的 `run-all-60e798f0…`（自然 `END ALL exit=0`；SUMMARY 含 `junit=1245`、`release=677entries/629classes sources=284 testmodHits=0 mainOnly=PASS`、`m7native=COMPLETE:65`、M7 七段與 Scale）與同 SHA CI 46702435007 attempt 2（Windows 10 個 job 全 success）當 milestone 最終證據。不勾的原因：(1) 本行要求「重新執行」，改由沿用；(2) 兩平台 JUnit／GT 的 Ubuntu 部分未採計，見 M7 note）
 
-- [ ] 對 `2255027..候選` 做 whole-branch 規格／品質審查，檢五個焦點、完整路徑與 V/H 對照。C/I 有事項回 owning task，production 修正再跑完整門檻；任何修正均保舊原判，採新的有效 code pin。文檔列出的 READY 跨檔窗口不可宣稱原子。
+- [x] 對 `2255027..候選` 做 whole-branch 規格／品質審查，檢五個焦點、完整路徑與 V/H 對照。C/I 有事項回 owning task，production 修正再跑完整門檻；任何修正均保舊原判，採新的有效 code pin。文檔列出的 READY 跨檔窗口不可宣稱原子。（T8 勾選：依收斂裁示第 5 條，規格、品質兩席並行各一輪，範圍 `2255027..996e5d7`（code 與 `c1bcd9b` 相同）。規格席 C0／I0／M6：五焦點加焦點 6～10、V01～V15 都對到具名見證，完成定義 (a) 的正式路徑在 production 接通，H 列對到 T8 人工 smoke；品質席 C0／I0／M5。沒有 C／I，不回 owning task；Minor 依收斂裁示記入技術債表。T8 文件沒有把 READY 跨檔窗口寫成原子，見 M7 note）
 
-- [ ] 取得本次人工代操作同意後才由 Claude 操作，使用有備份、已核路徑／鎖／身分的專用世界。紀錄環境、JAR SHA、實際按鍵與畫面、兩端狀態、玩家位置及 evidence digest。沒有同意時交回可審清單，等待授權，保持 T8 OPEN。
+- [ ] 取得本次人工代操作同意後才由 Claude 操作，使用有備份、已核路徑／鎖／身分的專用世界。紀錄環境、JAR SHA、實際按鍵與畫面、兩端狀態、玩家位置及 evidence digest。沒有同意時交回可審清單，等待授權，保持 T8 OPEN。（T8：使用者選「由 Claude 代操作（建議）」之後才操作；只用新建的專用測試世界（單人 `QC-M7-SP-20261204`、dedicated `QC-M7-MP`），受保護世界沒有開啟；清單與證據記了 HEAD、release JAR SHA-256 `06201CA6…E3B3`、按鍵與畫面、兩端比較器、玩家位置與 log，證據索引 `evidence-index.json` SHA-256 `B0088D35…D615`。不勾的原因：(1) dedicated 世界第一趟回程前沒有備份，只有收尾複本；(2) 路徑、鎖、身分的核對在清單與證據中沒有逐項紀錄（起草者沒有找到），見 M7 note 與人工清單「本輪實際操作」）
 
-- [ ] H01 單人 A 探索 → 真 B → HOME → B 膜 → A；觀察到達 title、同XYZ、A 容器內容，另列 A 原門當時關閉之落點／碰撞實況，重登與完全重啟實際存檔世界。任何玩法變更需求先交使用者。
+- [x] H01 單人 A 探索 → 真 B → HOME → B 膜 → A；觀察到達 title、同XYZ、A 容器內容，另列 A 原門當時關閉之落點／碰撞實況，重登與完全重啟實際存檔世界。任何玩法變更需求先交使用者。（T8 勾選：人工清單 H01 子項 1～10 全 PASS（輪次一單人）：到達 title「已回到原本世界。」、A 同 XYZ 與朝向、A 箱子內容不變、收據多一個、存檔退出重進與完全重啟都仍在 A；A 原門關閉時的落點在輪次二另列（門格內，約 1 秒內被推進艙內約 1.1 格，無傷，系統不開門）。沒有玩法變更需求；送回 B 的位置與清單原預期不同，清單預期已改成實際行為（controller 處置，不是使用者裁示），見人工清單與 M7 note）
 
-- [ ] H02 A 未載入、啟動前 OFF、選前 OFF、選後 OFF 四案各核行為；selected 後 disabled／管理員拆除停止，B 普通開門、鎖釋放、歷史保留，修 A 不復活；有效 Buff 新操作新 SID。
+- [ ] H02 A 未載入、啟動前 OFF、選前 OFF、選後 OFF 四案各核行為；selected 後 disabled／管理員拆除停止，B 普通開門、鎖釋放、歷史保留，修 A 不復活；有效 Buff 新操作新 SID。（T8：人工清單 H02 a～d 四案 PASS；e 選門後停用 PASS（還沒過膜的 P1 收到「回程已停止，回家的選擇已保留。」、留在 B，B 門一般開門，收據保留）；g 修 A 不復活、沿用有效藥效親手關門開新回程 PASS。不勾的原因：「管理員拆除停止」沒有實測：旅程中 A 受保護，生存與創造模式都拆不掉（H02 f），選做的「收尾後拆 A」沒做；比照 T7 :391 只做停用的判定，見人工清單）
 
-- [ ] H03 dedicated 兩人一跨一留、其他端同時啟動被 busy 拒絕，原期限到已跨者不回拉、未跨者留 B。
+- [x] H03 dedicated 兩人一跨一留、其他端同時啟動被 busy 拒絕，原期限到已跨者不回拉、未跨者留 B。（T8 勾選：人工清單 H03 1～4 全 PASS（輪次二，release JAR dedicated 兩人）：一跨一留、只有過膜者有標題；通道期間 P1 在 A 親手開關門，A 不出發、比較器 11（「這座艙已有旅程進行中」被 Controller 字句蓋掉，技術債表已列）；到期時留下者收到「量子通道已關閉。」，已過膜者不被拉回，B 門一般開門，收據多一個。收尾後 A 自動再出發記為規格行為的提醒，見 M7 note）
 
-- [ ] H04 B 牛奶／Buff 到期回 B，記錄兩個不同 world 身分；B 與 A 各一次 `/reload` 後開新 session，A 一般探索正常。
+- [x] H04 B 牛奶／Buff 到期回 B，記錄兩個不同 world 身分；B 與 A 各一次 `/reload` 後開新 session，A 一般探索正常。（T8 勾選：人工清單 H04 第 1～3、5、6 步 PASS（輪次一）：牛奶與藥效到期都整組回 B、不退回藥效、不上鎖；B 是 `quantumchamber:universe/<UUID>/overworld`、A 是 `minecraft:overworld`，兩艙 Controller 同座標同朝向；B、A 各一次 `/reload` 後都開了新旅程，A 一般探索正常，log 沒有 M6 設定 lifecycle WARN。選做的第 4 步與走廊死亡第 7 步見人工清單）
 
-- [ ] H05 以 release JAR、真 client、main-only 實跑；看唯一可辨識 HOME 門、其他位置為牆、B 量子膜與回家 title，不能用 testmod run 抵用。
+- [x] H05 以 release JAR、真 client、main-only 實跑；看唯一可辨識 HOME 門、其他位置為牆、B 量子膜與回家 title，不能用 testmod run 抵用。（T8 勾選：人工清單 H05 1～5（輪次二）：repo 外 dedicated 伺服器的 `mods/` 只有 fabric-api 與 release JAR（SHA-256 `06201CA6…E3B3`），mod 清單沒有 testmod、沒有 mixin 錯誤；client 是同 HEAD、不帶 testmod 的開發 client（比照 M6）；青色面板的 HOME 門、唯一 HOME 門與其他門位的基岩牆、可穿過的 B 量子膜、回家標題都有截圖。準備中（不可穿過）的膜沒截到（與通道開啟在同一秒），見人工清單）
 
-- [ ] Controller 更新 note／入口／人工清單，逐檔 stage T8 清單，提交 `docs: 記錄 M7 完整驗證與人工結果`。文件一席獨立審查、定向核文件連結與證據、正常 push，同 SHA CI 全部 required job 成功才關 task。保留未解實測差異，不提前勾選。
+- [ ] Controller 更新 note／入口／人工清單，逐檔 stage T8 清單，提交 `docs: 記錄 M7 完整驗證與人工結果`。文件一席獨立審查、定向核文件連結與證據、正常 push，同 SHA CI 全部 required job 成功才關 task。保留未解實測差異，不提前勾選。（T8：README、M7 note、本計畫、AGENTS 與人工清單的文件更新已起草；文件一席審查結果 C0／I1／M10，fix1 窄審關閉 I-1、另查出的 I-2 由 controller 補列後同席確認。不勾的原因：逐檔 stage、commit、push 與本 commit 的同 SHA CI 都還沒有，見 M7 note）
 
-- [ ] 收尾證據齊全後分別取得 main ff-only、tag 授權；先核主 checkout 的 6 份未追蹤原檔與 note hashes，有阻擋照 note 交使用者決定。整合後讀回遠端 main／tag object 與 peeled，docs 寫真實順序。worktree 退役獨立授權；M8 另確認。PR／LICENSE 未經特別指示不建立。
+- [ ] 收尾證據齊全後分別取得 main ff-only、tag 授權；先核主 checkout 的 6 份未追蹤原檔與 note hashes，有阻擋照 note 交使用者決定。整合後讀回遠端 main／tag object 與 peeled，docs 寫真實順序。worktree 退役獨立授權；M8 另確認。PR／LICENSE 未經特別指示不建立。（T8：不勾。main ff-only、tag `m7` 依收斂裁示第 5 條「照舊各自另問我」，起草時都還沒有問；worktree 退役另行授權）
 
 ## 驗收索引
 
@@ -579,8 +579,8 @@ B 門攔截屬 T6；T5 期間 B 門照一般門，T5 的 GameTest 不斷言攔�
 
 ### Task 8 追加項
 
-- [ ] （v1.6 F）人工清單加 H06、H07，取得代操作授權後與 H01～H05 同輪執行。
-- [ ] whole-branch 審查加入下方焦點 6～10。
+- [x] （v1.6 F）人工清單加 H06、H07，取得代操作授權後與 H01～H05 同輪執行。（T8 勾選：人工清單含 H06、H07；使用者選「由 Claude 代操作（建議）」之後，與 H01～H05 在同兩輪執行（H06 第 1、3 案在輪次一、第 2 案在輪次二；H07 在輪次二），全 PASS。H06 第 3 案與 H07 第 3 步實際落在通道期間（準備階段與通道開啟在同一秒），清單允許並記錄，見人工清單）
+- [x] whole-branch 審查加入下方焦點 6～10。（T8 勾選：規格席逐一對照焦點 1～10，品質席依同一焦點清單審查，兩席 C0／I0。焦點 7 的「忽略 rollForwardPending」只由 JUnit 殺（規格 M-2）、焦點 6 子情境沒有具名測試（規格 M-3），記入技術債表，見 M7 note）
 
 ### 審查焦點追加
 
@@ -982,3 +982,16 @@ B 門攔截屬 T6；T5 期間 B 門照一般門，T5 的 GameTest 不斷言攔�
 - Minor 與交接：各片審查的 Minor 依收斂裁示第 0、4 條不修，沒有在後續片處理的都列在 M7 note「M7 已知限制與技術債」表。T7 沒有交給 T8 的功能項目；T8 只做收斂裁示第 5 條。
 - 執行規則（controller，不是使用者裁示）：「完整回歸不得跨午夜」在 12-01 17:3x 依收斂裁示第 6 條取消（T7-3 Step 0 經品質席 C0／I0）；12-02 00:2x 因 `S/m7-ci-gametest.ps1` 仍只讀 `latest.log`（M7 GameTest 段跨午夜以 `M7_RUNTIME_MODS` 失敗）恢復生效，至今仍生效。
 - 下一步：T8（收斂裁示第 5 條：沿用 T7 的完整回歸與同 SHA CI 的條件、交付檢查負控、whole-branch 審查、人工 smoke 清單、文件）。main ff-only、tag `m7`、人工 smoke 由誰操作、worktree 退役各自另問使用者。
+
+#### 2026-12-04：T8（controller）
+
+本段只有加引號的使用者選項標籤是使用者裁示；其餘都是 controller 的決定，或 controller 採用的審查判定。事實紀錄見 M7 note「最新：T8 結案（2026-12-04，待本 commit 的同 SHA CI）」節與「M7 已知限制與技術債」節；依收斂裁示第 8 條，不另列 SDD 檔的 SHA 表。
+
+- 做法：T8 不寫設計稿，由 controller 列一頁清單（M7 SDD `t8-list.md`）直接派工（收斂裁示第 8 條）。完整回歸與同 SHA CI 沿用 T7 的 `run-all-60e798f0…` 與 CI 46702435007 attempt 2（`c1bcd9b..HEAD` 只有 docs）；交付檢查負控、整分支規格席、整分支品質席與人工 smoke 清單起草並行；人工 smoke 依使用者「由 Claude 代操作（建議）」由代操作員兩輪執行；之後一個起草員寫文件、一席審查。
+- 核取框：Task 8（:406～:426 的 11 行）與追加項（:582、:583）共 13 行，勾 7 行（:410、:414、:418、:420、:422、:582、:583）；不勾 6 行（:406 漏 H 列改由人工核對、部分負控未逐案核對；:408 沿用 T7 證據而沒有重新執行、Ubuntu 未採計；:412 dedicated 世界第一趟前沒有備份、路徑／鎖／身分核對沒有逐項紀錄；:416 管理員拆除停止沒有實測；:424 本筆文件的 commit、push 與同 SHA CI 待做；:426 main ff-only 與 tag 另問使用者），理由寫在各行末。
+- V11（:442）的「T8 final full 獨立核清單」寫在 M7 note 的 T8 節（規格席 M-6）；它補上 T7 結案時「home capability 1、family 0 沒有具名證據」的缺口，但依收斂裁示第 3 條，Task 7 :393 的核取框不動。
+- 交付檢查的「漏 H 列」：負控報告確認現有工具不涵蓋；controller 決定不加腳本，T8 收尾人工核對三件事（人工清單每列有結果、T7-4 B 在 pin 上的 accept-check 正例 `ACCEPT_FAILS=0`、CI 46702435007 attempt 2 的 Windows job 全 success），結果記在 M7 note。
+- Minor：整分支兩席的 Minor 依收斂裁示第 5 條不修。規格席 M-1（README 頂端狀態）、M-5（pending 列的收斂點）、M-6（V11 核對清單）在本次文件處理；M-2～M-4、品質席 M-1～M-5 與人工 smoke 的走廊死亡 WARN 進 M7 note 技術債表（規格 M-5 與品質 M-5 合併為改寫既有的 pending 列）。
+- 人工 smoke 回報的處置：H03 第 3 步收尾後 A 自動再出發，符合規格的解鎖規則，記為已知行為；H04 第 7 步的 WARN 帶 stack trace 進技術債表；H01 第 5 步（與 H04 第 1 步同一句）「送回 B 的位置」的清單預期改成實測行為並保留原文；準備階段與通道開啟同一秒完成，照清單記錄；Controller 關門時提示被蓋掉，技術債表已列。
+- 文件審查：一席審查結果 C0／I1／M10。I-1（M7 note 舊節交給「T8 整分支審查」的兩項沒有處置）在 fix1 補進技術債表，同時以關鍵字（「T8」、fix1 窄審後補「wholebranch」）掃 M7 note 全檔的交 T8 項目；Minor 中 M-2～M-9 在 fix1 修，M-1、M-10 不修；fix1 窄審關閉 I-1，另查出 I-2（T2-M03 漏列）與 M-11，controller 補列 I-2、更新舊標題引用後同席確認。
+- 下一步：fix1 窄審之後逐檔 stage、commit、正常 push，讀回本 commit 的同 SHA CI（plan :424）。main ff-only、tag `m7`、worktree 退役各自另問使用者。
