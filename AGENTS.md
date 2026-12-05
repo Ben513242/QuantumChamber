@@ -13,7 +13,7 @@
 - Repository（主 checkout，停在 `main`）：`C:/Users/Ben/Documents/minecraft QuantumChamber`。不要在主 checkout 或 `main` 上實作。
 - M5 歷史開發 worktree／本次退役目標：`C:/Users/Ben/Documents/minecraft QuantumChamber/.worktrees/m5-collapse`，分支 `feature/m5-collapse`。M5 已合併 main 並建立 tag m5；此目錄依使用者指定不備份退役，不再作為新任務工作區。目錄是否已移除以 `git worktree list` 與實際路徑為準；後續以主 checkout 的已合併 M5 為基準，先確認 M6 範圍，再建立新 worktree，不直接在 main 實作。（M6 範圍已確認，工作樹已建立，見「目前接手入口」。）
 - M6 開發 worktree：`C:/Users/Ben/Documents/minecraft QuantumChamber/.worktrees/m6-universe-generation`，分支 `codex/m6-universe-generation`。M6 已合併 main 並建立 tag `m6`；依「M6／`.worktrees` 退役專屬裁示」，已於 2026-11-12 連同整個 `.worktrees` 不備份刪除，結果見 M7 note「`.worktrees` 退役結果」節。分支 `codex/m6-universe-generation` 在本機與 origin 都保留。
-- M7 開發 worktree：`C:/Users/Ben/Documents/minecraft QuantumChamber/.worktrees/m7-return-home`，分支 `codex/m7-return-home`，2026-11-13 從 main `2255027` 開出。範圍見「目前接手入口」與 `docs/implementation-notes/2026-11-13-m7-return-home.md`。
+- M7 開發 worktree：`C:/Users/Ben/Documents/minecraft QuantumChamber/.worktrees/m7-return-home`，分支 `codex/m7-return-home`，2026-11-13 從 main `2255027` 開出。範圍見「目前接手入口」與 `docs/implementation-notes/2026-11-13-m7-return-home.md`。M7 已合併 main 並建立 tag `m7`；依「M7 整合與工作樹退役專屬裁示」，已於 2026-12-05 不備份刪除，結果見 M7 note「最新：M7 整合與工作樹退役（2026-12-05）」節。分支 `codex/m7-return-home` 在本機與 origin 都保留。`.worktrees/m6-w10-m5-producer`（W10 producer）不在退役範圍，仍保留。
 - M1–M4 的 worktree `.worktrees/m1-chamber` 已於 2026-10-01 完成外部備份與驗證後刪除；分支 `feature/m1-chamber` 仍在本機與 `origin`。它的 `run/`、`.superpowers/`（含 M1–M4 SDD ledger 與 evidence owner）與 `.tools/` 只存在於 repo 外的備份 `C:\Users\Ben\Documents\QC-m1-m4-worktree-backup-20261001\`（資料夾名稱去掉開頭的點：`run`、`superpowers`、`tools`；`MANIFEST-sha256.txt`、`BACKUP-LOG.txt`）。這份備份只讀參考，不得修改。
 - 主 checkout 的 git 會報 dubious ownership：對主 checkout 下指令時，每次單獨加 `git -c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber" -C <path> ...`，不要改全域設定。
 - 每個 milestone 要等前一個 milestone ff 進 `main` 並打 tag 之後，才另開新的 worktree 與 branch。
@@ -63,7 +63,13 @@ milestone implementation → automated gates → required manual smoke → task�
   5. 兩個已登記的 worktree 以 `git worktree remove --force` 移除後 prune，兩個 clone 直接移除，最後移除空的 `.worktrees`。
 - 不授權刪除其他 worktree、主 repo 的本機或遠端分支（T12 clone 內自己的分支隨 clone 刪除），也不授權移動 tag。刪除後沒有工作樹可以補 commit，實際狀態以 `git worktree list` 與檔案系統為準；刪除結果由下一個 milestone 的 Step0 docs 記錄（已記錄於 M7 note「`.worktrees` 退役結果」節）。
 
-一般規則（上述 M5 與 M6 專屬裁示取代各自指定範圍的搬出世界與外部備份要求）：刪除其他 worktree（包括當時的 `.worktrees/m1-chamber`）之前，必須先完成：
+**M7 整合與工作樹退役專屬裁示（2026-12-04）**：使用者以 AskUserQuestion 三題分別作答，都選建議項；題目與選項說明原文見 M7 note「最新：M7 整合與工作樹退役（2026-12-05）」節。以下是選項說明的要點：
+- main：「CI 綠後快轉，6 檔先移出（建議）」。`f2b2c1c` 的 CI 全綠（或依單一 job 重跑規則）之後，主 checkout 的 6 份未追蹤檔移到 repo 外備份並記 SHA-256，`--ff-only` 到 `f2b2c1c` 並 push main；備份保留到使用者說可以刪。
+- tag：「建立 tag m7（建議）」。在 `f2b2c1c` 建立 annotated tag `m7` 並 push，之後不移動。
+- 工作樹：「比照 M6 文字紀錄取代備份後刪除（建議）」。只限 `.worktrees/m7-return-home`：核對唯一路徑、非 reparse、沒有 live Java、`session.lock` 已釋放之後移除並 prune，不做外部備份；分支在本機與 origin 保留。
+- 三項都已於 2026-12-05 各用一次；不外推為其他 main 前進、tag 或工作樹退役的授權（controller 的讀法）。
+
+一般規則（上述 M5、M6 與 M7 專屬裁示取代各自指定範圍的搬出世界與外部備份要求）：刪除其他 worktree（包括當時的 `.worktrees/m1-chamber`）之前，必須先完成：
 
 - 使用者世界與驗收世界移到 repo 外，例如使用者自有世界 `run/client-base/saves/新的世界test (1)`（2026-09-29 做過 B-5 預驗，已含 DORMANT receipt；處置見人工驗收清單 2.5 (a)）。
 - `run/` 與 `.superpowers/` 備份到 repo 外，建立 SHA-256 manifest，並驗證備份可讀。
@@ -121,7 +127,15 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-12-04 最新：T8 工作完成，待本 commit 的同 SHA CI（沿用 T7 的最終證據；交付檢查負控；整分支規格、品質兩席都是 C0／I0；人工 smoke 依使用者「由 Claude 代操作（建議）」執行，H01～H07 與 client log 檢查都是 PASS；文件一席審查 C0／I1／M10，fix1 後由同席窄審）；之後由使用者決定 main ff-only、tag `m7`、worktree 退役。** 先讀 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「最新：T8 結案（2026-12-04，待本 commit 的同 SHA CI）」節與「M7 已知限制與技術債」節、plan 檔尾「2026-12-04：T8（controller）」小節，以及 [M7 人工 smoke 清單](docs/manual-acceptance/2026-11-13-m7-manual-smoke.md)。
+**2026-12-05 最新：M7 已完成並整合，工作樹已退役；下一步是和使用者確認 M8 的範圍與優先序。** 使用者 2026-12-04 以三題分別選「CI 綠後快轉，6 檔先移出（建議）」「建立 tag m7（建議）」「比照 M6 文字紀錄取代備份後刪除（建議）」（見上方「M7 整合與工作樹退役專屬裁示」），2026-12-05 指示「繼續，回歸過了直接寫結案」。先讀 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「最新：M7 整合與工作樹退役（2026-12-05）」節。
+- CI：T8 文件 `f2b2c1c` 的同 SHA CI 47320260196 attempt 1 唯一失敗是 Windows `m7-validation` 的 Passage 段（既有案 `live_commit_failure_falls_back_to_dormant`，推論是 CI 機器慢造成的時序問題）；controller 只重跑該 job、沒有另問，attempt 2 的 12 個 job 全 success。單一 job 重跑規則的「pin」若指 code pin，`c1bcd9b` 的一次已用掉、這次應停下，兩種讀法見 note 該節，待使用者確認。main 快轉（第 1 題的前提是 CI 全綠）與 plan :424、:426 的勾選，都以「pin 指 commit」為前提；若採 code pin 讀法，main 與 tag 由 controller 決定不回退（不是使用者裁示）。
+- main 與 tag：main 以 `--ff-only` 從 `2255027` 前進到 `f2b2c1c` 並 push；annotated tag `m7` object `33fc7c682b1ee661dd8a3b44e75604fbfa1e8d28`、peeled `f2b2c1c`，已 push 並讀回。tag 不移動。
+- 主 checkout 原本的 6 份未追蹤 docs 檔，合併前移到 repo 外 `C:\Users\Ben\Documents\QC-main-untracked-backup-20261205\`（`MANIFEST-sha256.json`），合併後由 git 寫回：4 張 png 逐位元相同，兩份 `.md` 只差換行（備份 LF、checkout CRLF；commit 內的 blob 與備份 SHA-256 相同，和選項說明「hash 與備份相同」的差異見 note）。備份保留到使用者說可以刪。
+- 工作樹：`.worktrees/m7-return-home` 於 2026-12-05 00:08～00:10 不備份刪除；`run/` 與 `.superpowers/` 一起刪除，M7 SDD 與驗證 root 都不在了，以 note 的文字紀錄取代。分支 `codex/m7-return-home` 在本機與 origin 保留。`.worktrees/m6-w10-m5-producer`（W10 producer）保留。
+- 本筆整合結案 docs 只在 feature 分支，在 repo 外的暫用 clone 提交；起草時尚未 commit、push，同 SHA CI 待讀回。main 是否再前進到本筆，另問使用者。
+- 下一步：M8（連續穿越，方向「一律以 B 為準」）開工前先和使用者確認範圍與優先序，再另開新的 worktree 與 branch。main 若還沒前進到本筆，從 main 開出的 worktree 讀到的入口仍是 T8 那段；開 M8 之前先問使用者是否把 main 前進到本筆，否則 M8 的 Step0 要先把本筆帶進來。下方各段的 M7 常駐規則是否沿用到 M8，開工時一併確認（controller 的建議，不是使用者裁示）。「完整回歸不得跨本機午夜」仍是 controller 的執行規則，直到 `m7-ci-gametest.ps1` 只讀 `latest.log` 的限制修好（M7 note 技術債表）。
+
+**（歷史）2026-12-04：T8 工作完成，待本 commit 的同 SHA CI（沿用 T7 的最終證據；交付檢查負控；整分支規格、品質兩席都是 C0／I0；人工 smoke 依使用者「由 Claude 代操作（建議）」執行，H01～H07 與 client log 檢查都是 PASS；文件一席審查 C0／I1／M10，fix1 後由同席窄審）；之後由使用者決定 main ff-only、tag `m7`、worktree 退役。** 先讀 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「最新：T8 結案（2026-12-04，待本 commit 的同 SHA CI）」節與「M7 已知限制與技術債」節、plan 檔尾「2026-12-04：T8（controller）」小節，以及 [M7 人工 smoke 清單](docs/manual-acceptance/2026-11-13-m7-manual-smoke.md)。
 - 狀態：最終 code pin 仍是 `c1bcd9b`；`c1bcd9b..HEAD` 只有 docs（T8 的文件只改 README、M7 note、plan、AGENTS 與人工清單）。起草時 `ls-remote` 讀回 feature `996e5d7`、main `2255027`，沒有 `m7` tag。M7 沒有合併 main、沒有 tag。
 - 最終證據（依收斂裁示第 5 條沿用 T7，不重跑）：本機完整回歸 `run-all-60e798f0…` 自然 `END ALL exit=0`；同 SHA CI 46702435007 attempt 2 的 12 個 job 全 success，其中 Windows 10 個（Ubuntu 2 個未採計）。
 - 交付檢查負控：skipped、移除 chain、篡改 HEAD、GameTest receipt 充當 main-only 由既有 SelfTest 與 ci-rule 負控涵蓋；accept-check 層在複本補跑 11 案，全部如預期。「漏 H 列」沒有工具涵蓋，controller 決定（不是使用者裁示）不加腳本，收尾人工核對三件事，都符合：人工清單每列有結果、T7-4 B 在 pin 上的 accept-check 正例 `ACCEPT_FAILS=0`、CI 46702435007 attempt 2 的 Windows job 全 success。
@@ -392,13 +406,14 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 - controller 的執行說明（不是使用者裁示）：
   - T7 收斂為 T7-0～T7-4（T7-5 併入 T7-4），原生只做 `formal-home-trip` 一列、併入 restart-receipt 分片（原文檔檔尾「controller 落實」）。
   - 第 4 條的表放在 note 的「M7 已知限制與技術債」節，T8 結案時再往下加（T7 結案 docs 起草簡報）。
-- 現況：T7 已於 2026-12-04 結案。依第 5 條，T7 結案之後若 `src`、`scripts`、workflow 都沒有再變（只有 docs），T8 直接沿用 `run-all-60e798f0…` 與 CI 46702435007 當 milestone 最終證據。
+- 現況：M7 已於 2026-12-05 完成並整合，完成定義四件事都已達成（見「目前接手入口」最上段）。T8 依第 5 條沿用 `run-all-60e798f0…` 與 CI 46702435007 當 milestone 最終證據（T7 結案之後 `src`、`scripts`、workflow 都沒有再變）。
 
 **M7 CI 單一 job 偶發失敗重跑一次（2026-12-02 提問；使用者回覆後於 2026-12-04 落實）：** 題目由 controller 撰寫，原文檔只記題目要點：從 `b8f5639` 起每個新版本的 CI 都剛好有一個不同的偶發失敗，「失敗的 CI 不重跑」加上完成定義 (b)「同 SHA CI 全綠」會讓 M7 一直換版。使用者選「只重跑失敗的 job 一次（建議）」。選項說明原文：「對 c1bcd9b 的 CI 只重跑失敗的 transfer 分片一次（原失敗記錄照留）；通過就把 c1bcd9b 當最終 pin，重跑本機完整回歸、窄審收尾後進 T7 結案。之後的 pin 若再遇到有證據指向環境的單一 job 失敗，同樣允許重跑該 job 一次；第二次或追不到環境證據就停下。」原文檔：M7 SDD `user-ci-flake-rerun-ruling-20261202.md`。
 - controller 的執行說明（不是使用者裁示；原文檔「controller 落實」節）：
   - 以 `gh run rerun <run> --failed` 只重跑失敗的 job（GitHub 會連帶重跑依賴它而 skipped 的 job，例如 aggregate）；原 attempt 的失敗紀錄保留。
   - 這條只是「失敗的 CI 不重跑」在上述條件下的例外，其餘情況照舊不重跑。
 - T7 的使用（紀錄）：CI 46702435007（`c1bcd9b`）的 transfer 分片 1 次（attempt 1 失敗 `homeStarted：startHome=REJECTED`，attempt 2 success）。
+- T8 文件的使用（紀錄）：CI 47320260196（`f2b2c1c`，程式同 `c1bcd9b`）的 `m7-validation (windows-latest, Windows)` 1 次（attempt 1 Passage 段 `LIVE_FAILURE_BACKOFF_SKIPPED`，attempt 2 success）。上面原文的「pin」若指 code pin，這是 `c1bcd9b` 程式的第二次，應停下而沒有停；兩種讀法見 M7 note「最新：M7 整合與工作樹退役（2026-12-05）」節，待使用者確認。
 
 **完整回歸跨本機午夜（使用者 2026-12-01 收斂裁示第 6 條；目前的執行規則是 controller 決定）：** 第 6 條原文：「latest.log 跨午夜：現在修，排在下一片的 Step 0，只改腳本、一席審查。m7-home-probe.ps1 讀 latest.log 的那一處，改成連同 phase 開始之後輪替出的 .log.gz 一起讀（gate-evidence.ps1 已有選取輪替檔的做法可沿用）；m6-universe-probe.ps1 同樣寫法的那一處一起改。其他 gate 不盤點。修好並有一個跨日的正例之後，「完整回歸不得跨午夜」的執行規則取消。」
 - controller 的執行說明與目前狀態（不是使用者裁示）：
