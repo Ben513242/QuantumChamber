@@ -133,7 +133,14 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-12-06 最新：M8（連續穿越）範圍已確認，工作樹已開出，Step0（只改文件）進行中；下一步是 binding spec。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md) 全文（範圍裁示原文、範圍摘要、沿用 M7 的常駐規則與 M8 對應、不在 M8 範圍）。
+**2026-12-07 最新：M8 binding spec v1.5 已採用（兩席 C／I 清零）；下一步是 plan。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：binding spec v1.5 採用（2026-12-07）」節，再讀 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)。
+- spec：v1.5，SHA-256 `EBEE8EC7438C6A2E27F046D43167022456095D168F8FEEC257D859417E9B3E4F`。規格席初審 C0／I4／M13 → 窄審 C0／I0／M4；技術席初審 C0／I5／M11 → 窄審五輪，最後 C0／I0／M2。審查期間 controller 的決定列在 spec 第 16 節（待使用者知悉），要點見 M8 note 該節。
+- 玩法補充裁示（使用者 2026-12-06，四題都選建議項，原文見 M8 note 第 7～10 題）：「變 Dead Chamber（建議）」「先點的人贏（建議）」「不檢查，點 HOME 才查（建議）」「沿用現行（建議）」。
+- 依常駐規則⑥留到 plan 審查清零後、實作前問使用者（spec 第 17 節）：修改 M7 T4 檔 `HomeClosure.java`；M8 GameTest 是否加 CI 段；原生列與 SelfTest 上限、CI job 或分片；既有原生列若必須減少。
+- Step0 `4561036` 已 push，同 SHA CI 47662929796：attempt 1 唯一失敗是 Windows Entry 段卡在原版區塊生成（Allay 實體的同步 `getChunk`），依「每個 commit 各一次」只重跑該 job，attempt 2 全 success；細節見 M8 note「Step0 的同 SHA CI」節。把「非本次改動造成、由隨機地形觸發的原版卡住」算成規則要求的「環境證據」，是 controller 的讀法，待使用者確認（M7 的兩次前例證據都指向 CI 機器；堆疊中的 testmod `paceTick` 與卡住無關也沒有驗證）。
+- 工作區、範圍裁示、沿用 M7 常駐規則的對應與「不在 M8 範圍」，仍以下方 2026-12-06 段與 M8 note 為準（該段標為歷史，只是因為「下一步」已過時）。
+
+**（歷史；除「下一步」外仍有效）2026-12-06：M8（連續穿越）範圍已確認，工作樹已開出，Step0（只改文件）進行中；下一步是 binding spec。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md) 全文（範圍裁示原文、範圍摘要、沿用 M7 的常駐規則與 M8 對應、不在 M8 範圍）。
 - 工作區：`.worktrees/m8-continuous-travel`，分支 `codex/m8-continuous-travel`，從 main `acec10f` 開出。M7 已合併（main `acec10f`、tag `m7` peeled `f2b2c1c`），`.worktrees/m6-w10-m5-producer` 保留。
 - 範圍（使用者 2026-12-06 六題都選建議項，原文見 M8 note「範圍裁示（2026-12-06）」節）：「只做連續穿越（建議）」「可以一直往下（建議）」「回原艙 A（建議）」「一次做完，穿越優先（建議）」「全部沿用（建議）」「由 Claude 代操作（建議）」。要點（controller 的整理，以 M8 note 原文為準）：B（及之後各站）的走廊同時有 HOME 門與一般候選門，一般門照 M7 範圍裁示第 15 題「一律以 B 為準」、每一站以自己所在的宇宙為準；可以一直往下走；任何一站的 HOME 門都回原艙 A；一次做完再合併。11-18 列為「放 M8」的四項（停用與拆除權限、離線參與者、原地重建艙、等待上限與狀態提示）改到下一個 milestone。
 - 常駐規則：下方 M7 各常駐規則段（Windows 優先驗證、AccessDenied 單次重跑規則與其擴充、M5 熔岩偶發兩段、Windows default GameTest 步驟上限 45 分鐘、Ubuntu 平台略過沒有本平台案例的 GameTest 段、驗證分段與新案放段、執行節奏、完成定義與收斂（第 1、2、4 條不直接沿用，第 5 條改為 M8 最後一個 task 比照辦理，見 M8 note）、CI 單一 job 重跑、完整回歸跨午夜）依第 5 題「全部沿用（建議）」適用於 M8；M7 專屬字眼的 M8 對應（完成定義 (a)、Minor 的處理、T4 檔的範圍與「plan 審查清零後問使用者一次」、GameTest 段、額度以 M8 各 code pin 計）見 M8 note「沿用 M7 的常駐規則」節，都是 controller 的對應。
