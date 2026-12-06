@@ -1,6 +1,6 @@
 # M7 正規回程：實作紀錄
 
-本檔記錄 M7（正規回程）的範圍裁示、Step0 與之後各 task 的實際狀態。binding spec 與 plan 已經獨立審查清零採用，T1 已以同 SHA 五 job CI 全綠結案；使用者已授權 T2 起依審查清零連續推進，T2 已以同 SHA 五 required CI 全綠結案，T3曾獲明確授權恢復並通過N1，但完整回歸兩JUnit失敗；2026-11-16 起由 Claude 接手續作 fix2，T3 已於 2026-11-17 以同 SHA 五 required CI 全綠結案，T4 已於 2026-11-18 以同 SHA 十個 required CI 全綠結案（見「最新：T4 CLOSED（2026-11-18）」節）；依 2026-11-18 遊玩條件組合裁示的 spec v1.6 與 plan 修訂已採用（見「最新：spec v1.6 修訂（2026-11-18）」節），T4A 已於 2026-11-18 結案（見「最新：T4A CLOSED（2026-11-18）」節），T4B 已於 2026-11-19 結案（見「最新：T4B CLOSED（2026-11-19）」節）；同日依使用者指示交給 Codex 接手，T5-0 未結案（見「最新：交給 Codex 接手（2026-11-19）」節）；2026-11-24 由 Claude 接回，T5-0 已以 `98036e8` 的 CI 45342810380（Windows 各 job 全 success）結案（見「最新：T5-0 結案（2026-11-24）」節）；T5 分 5 段，T5-1、T5-2 已依段落結案，T5 整體未完成（見「最新：T5-1、T5-2 結案（2026-11-24）」節）；T5-3 於 2026-11-25 依段落結案，同日依使用者裁示把 M7 Main 的 GameTest 拆成兩段（見「最新：T5-3 結案（2026-11-25）」節）；T5-4 的 Step 0 已完成，本體曾暫停等使用者裁示（見「最新：T5-4 進行中，暫停等使用者裁示（2026-11-25）」節），2026-11-26 恢復後本體已實作、本機驗證通過，但兩席審查未過，交給新對話做 fix round（見「最新：T5-4 本體實作完成、兩席審查未過（2026-11-26）」節）；同日新對話完成 fix1 與 CI 卡住自動快照並已 push，兩席複審 C／I 清零，T5-4 已以 `f8ee0bf` 的 CI 45767504067（Windows 各 job 全 success）依段落結案，T5 整體未完成（見「最新：T5-4 結案（2026-11-26）」節）；T5-5 完成後，T5 已於 2026-11-29 以最終 code pin `eedf2fc` 的完整回歸重跑與同 SHA CI 46173905988（Windows 各 job 全 success）結案（見「最新：T5 結案（2026-11-29）」節）；T6 分 T6-0～T6-7 八片完成後，已於 2026-12-01 以最終 code pin `ef9f885` 的完整回歸（依使用者裁示在午夜後重跑）與同 SHA CI 46409488251（12 個 job 全 success）結案（見「最新：T6 結案（2026-12-01）」節）；同日 T7 進行中，使用者裁示 M7 的完成定義與 T7、T8 收斂範圍（見「最新：使用者裁示 M7 T7、T8 收斂（2026-12-01）」節）；T7 分 T7-0～T7-4 五片完成後，已於 2026-12-04 以最終 code pin `c1bcd9b` 的完整回歸與同 SHA CI 46702435007（依使用者裁示只重跑失敗的 transfer 分片一次，attempt 2 的 12 個 job 全 success）結案，沒有做的待辦列在「M7 已知限制與技術債」節（見「最新：T7 結案（2026-12-04）」節）；T8 依收斂裁示第 5 條沿用 T7 的最終證據，完成交付檢查負控、整分支規格與品質兩席審查（都是 C0／I0）、人工 smoke（使用者選「由 Claude 代操作（建議）」，H01～H07 與 client log 檢查都是 PASS）與文件；T8 工作完成（見「最新：T8 結案（2026-12-04，待本 commit 的同 SHA CI）（歷史）」節）；T8 文件的同 SHA CI 47320260196 只重跑失敗的一個 job，attempt 2 全 success（這次重跑合不合單一 job 重跑規則有兩種讀法，待使用者確認），M7 於 2026-12-05 整合：main 以 `--ff-only` 前進到 `f2b2c1c`，annotated tag `m7` 指向 `f2b2c1c`，M7 工作樹依使用者裁示不備份刪除（見「最新：M7 整合與工作樹退役（2026-12-05）」節）。本檔的範圍裁示（含本輪追加與釐清）是 M7 範圍唯一的使用者決策來源，規格據此定義技術契約；流程與授權另見「流程指示」節與 AGENTS。
+本檔記錄 M7（正規回程）的範圍裁示、Step0 與之後各 task 的實際狀態。binding spec 與 plan 已經獨立審查清零採用，T1 已以同 SHA 五 job CI 全綠結案；使用者已授權 T2 起依審查清零連續推進，T2 已以同 SHA 五 required CI 全綠結案，T3曾獲明確授權恢復並通過N1，但完整回歸兩JUnit失敗；2026-11-16 起由 Claude 接手續作 fix2，T3 已於 2026-11-17 以同 SHA 五 required CI 全綠結案，T4 已於 2026-11-18 以同 SHA 十個 required CI 全綠結案（見「最新：T4 CLOSED（2026-11-18）」節）；依 2026-11-18 遊玩條件組合裁示的 spec v1.6 與 plan 修訂已採用（見「最新：spec v1.6 修訂（2026-11-18）」節），T4A 已於 2026-11-18 結案（見「最新：T4A CLOSED（2026-11-18）」節），T4B 已於 2026-11-19 結案（見「最新：T4B CLOSED（2026-11-19）」節）；同日依使用者指示交給 Codex 接手，T5-0 未結案（見「最新：交給 Codex 接手（2026-11-19）」節）；2026-11-24 由 Claude 接回，T5-0 已以 `98036e8` 的 CI 45342810380（Windows 各 job 全 success）結案（見「最新：T5-0 結案（2026-11-24）」節）；T5 分 5 段，T5-1、T5-2 已依段落結案，T5 整體未完成（見「最新：T5-1、T5-2 結案（2026-11-24）」節）；T5-3 於 2026-11-25 依段落結案，同日依使用者裁示把 M7 Main 的 GameTest 拆成兩段（見「最新：T5-3 結案（2026-11-25）」節）；T5-4 的 Step 0 已完成，本體曾暫停等使用者裁示（見「最新：T5-4 進行中，暫停等使用者裁示（2026-11-25）」節），2026-11-26 恢復後本體已實作、本機驗證通過，但兩席審查未過，交給新對話做 fix round（見「最新：T5-4 本體實作完成、兩席審查未過（2026-11-26）」節）；同日新對話完成 fix1 與 CI 卡住自動快照並已 push，兩席複審 C／I 清零，T5-4 已以 `f8ee0bf` 的 CI 45767504067（Windows 各 job 全 success）依段落結案，T5 整體未完成（見「最新：T5-4 結案（2026-11-26）」節）；T5-5 完成後，T5 已於 2026-11-29 以最終 code pin `eedf2fc` 的完整回歸重跑與同 SHA CI 46173905988（Windows 各 job 全 success）結案（見「最新：T5 結案（2026-11-29）」節）；T6 分 T6-0～T6-7 八片完成後，已於 2026-12-01 以最終 code pin `ef9f885` 的完整回歸（依使用者裁示在午夜後重跑）與同 SHA CI 46409488251（12 個 job 全 success）結案（見「最新：T6 結案（2026-12-01）」節）；同日 T7 進行中，使用者裁示 M7 的完成定義與 T7、T8 收斂範圍（見「最新：使用者裁示 M7 T7、T8 收斂（2026-12-01）」節）；T7 分 T7-0～T7-4 五片完成後，已於 2026-12-04 以最終 code pin `c1bcd9b` 的完整回歸與同 SHA CI 46702435007（依使用者裁示只重跑失敗的 transfer 分片一次，attempt 2 的 12 個 job 全 success）結案，沒有做的待辦列在「M7 已知限制與技術債」節（見「最新：T7 結案（2026-12-04）」節）；T8 依收斂裁示第 5 條沿用 T7 的最終證據，完成交付檢查負控、整分支規格與品質兩席審查（都是 C0／I0）、人工 smoke（使用者選「由 Claude 代操作（建議）」，H01～H07 與 client log 檢查都是 PASS）與文件；T8 工作完成（見「最新：T8 結案（2026-12-04，待本 commit 的同 SHA CI）（歷史）」節）；T8 文件的同 SHA CI 47320260196 只重跑失敗的一個 job，attempt 2 全 success（這次重跑合不合單一 job 重跑規則有兩種讀法；使用者 2026-12-05 裁示「每個 commit 各一次（建議）」，這次合規），M7 於 2026-12-05 整合：main 以 `--ff-only` 前進到 `f2b2c1c`，annotated tag `m7` 指向 `f2b2c1c`，M7 工作樹依使用者裁示不備份刪除（見「最新：M7 整合與工作樹退役（2026-12-05）」節）。本檔的範圍裁示（含本輪追加與釐清）是 M7 範圍唯一的使用者決策來源，規格據此定義技術契約；流程與授權另見「流程指示」節與 AGENTS。
 
 ## 最新：M7 整合與工作樹退役（2026-12-05）
 
@@ -33,6 +33,7 @@ controller 以 AskUserQuestion 一次提三題，各自作答，使用者三題�
   - 「pin」指 code pin（比照 AccessDenied「只改 docs 不重置次數」）：`f2b2c1c` 的程式就是 `c1bcd9b`，它的一次已在 46702435007 用掉，這次是第二次，規則要求停下回報，不應重跑。
   - 第 1 題的選項說明只寫「依你的單一 job 重跑規則」，本身沒有另給一次額度。環境證據也只有上面的推論。
   - 這個讀法要請使用者事後確認。之後的 main 快轉、plan :424 與 :426 的勾選，都以第一種讀法為前提。若使用者採第二種讀法：T8 文件 `f2b2c1c` 的 CI 47320260196 只能算 attempt 1 failure；第 1 題的前提「等 f2b2c1c 的 CI 全綠（或依你的單一 job 重跑規則）」不成立，main 的快轉就缺了前提；:424、:426 都改回不勾。因為 main 只允許 fast-forward、tag 不移動，controller 決定不回退 main 與 tag（不是使用者裁示），這一點也請使用者一併確認。
+  - 已裁示（2026-12-06 M8 Step0 補記）：使用者 2026-12-05 選「每個 commit 各一次（建議）」，採第一種讀法；這次重跑合規，main 快轉的前提成立，:424、:426 維持勾選。上一點「不回退 main 與 tag」只在第二種讀法下才需要，採第一種讀法後這個問題不成立。題目與選項說明原文見 M8 note「M7 結案的兩項事後裁示（2026-12-05）」節與 AGENTS「M7 結案事後裁示（2026-12-05）」。
 - attempt 2（2026-12-04 23:19～2026-12-05 00:02）completed／success；起草時以 `gh api …/runs/47320260196/attempts/2/jobs` 讀回 12 個 job 全 success（重跑的只有 `m7-validation (windows-latest, Windows)`，其他 11 個沿用 attempt 1 的結果）。重跑 job 的段落秒數：Main 371、Corridor 357、Select 328、Passage 284、HomeDoor 337、Entry 254、EntryTrip 161、Scale 203（Main 是約 450 秒回報線的約 82%）。`windows-latest` 的 10 個 job 採計；`ubuntu-latest` 的 2 個（`build`、`m7-validation (ubuntu-latest, Ubuntu)`）success，未採計。
 
 ### main 合併（2026-12-05 00:04）
@@ -40,7 +41,7 @@ controller 以 AskUserQuestion 一次提三題，各自作答，使用者三題�
 1. 移出前：主 checkout 在 `main`，HEAD `225502728bd7839809ee5a6e4696ce079aebd42e`，tracked 變更 0，未追蹤檔恰 6 份。
 2. 6 份檔移到 repo 外 `C:\Users\Ben\Documents\QC-main-untracked-backup-20261205\docs\`，清單 `MANIFEST-sha256.json` 在備份資料夾的根目錄；移動前後 SHA-256 相同，6 個值與「納入 git 的使用者檔案」節的表一致（起草時再核對一次）。
 3. `git fetch origin` 之後 `git merge --ff-only f2b2c1c…`，HEAD 成為 `f2b2c1c`，工作區乾淨。
-4. 6 份檔由 git 寫回、都是 tracked：4 張 png 與備份逐位元相同；兩份 `.md` 只差換行。備份是原檔的 LF（5468、56796 bytes），checkout 依 `core.autocrlf=true` 是 CRLF（5539、57648 bytes），換行正規化後內容相同；和「納入 git 的使用者檔案」節的說明一致。和第 1 題選項說明「hash 與備份相同」的差異：兩份 `.md` 在工作區的 hash 和備份不同，只因換行；起草時另以 `git cat-file blob f2b2c1c:<path>` 取出 commit 內的內容，SHA-256（`9546014A…`、`EBA1D7D4…`）和備份相同。備份保留到使用者說可以刪。
+4. 6 份檔由 git 寫回、都是 tracked：4 張 png 與備份逐位元相同；兩份 `.md` 只差換行。備份是原檔的 LF（5468、56796 bytes），checkout 依 `core.autocrlf=true` 是 CRLF（5539、57648 bytes），換行正規化後內容相同；和「納入 git 的使用者檔案」節的說明一致。和第 1 題選項說明「hash 與備份相同」的差異：兩份 `.md` 在工作區的 hash 和備份不同，只因換行；起草時另以 `git cat-file blob f2b2c1c:<path>` 取出 commit 內的內容，SHA-256（`9546014A…`、`EBA1D7D4…`）和備份相同。備份保留到使用者說可以刪。（2026-12-06 已依使用者指示刪除，見 M8 note「6 檔備份資料夾的刪除（2026-12-06）」節。）
 5. `git push origin main`：`2255027..f2b2c1c  main -> main`；`ls-remote` 讀回 main 與 feature 都是 `f2b2c1c9781947b311a93ecb70e2e5206278971d`。
 
 ### tag m7（2026-12-05 00:05）
@@ -55,7 +56,7 @@ controller 以 AskUserQuestion 一次提三題，各自作答，使用者三題�
 - 和裁示選項說明的差異：說明寫「以 git worktree remove --force 移除並 prune」；實際是 remove 因路徑過長失敗後，改用 PowerShell 刪除再 prune，刪除範圍不變（同 M6 的做法，見「`.worktrees` 退役結果（2026-11-12）」節）。腳本在當時對話的 scratchpad，不在 repo。
 - 結果（00:11）：工作樹路徑不存在；`git worktree list` 只剩主 checkout（`f2b2c1c`）與 W10 producer；主 checkout `git status --porcelain --untracked-files=all` 是 0 行；分支 `codex/m7-return-home` 在本機與 origin 都是 `f2b2c1c`。
 - 一起刪除、沒有備份的：`run/`（含人工 smoke 單人世界 `run/client-base/saves/QC-M7-SP-20261204` 與各次 GameTest 世界）、`.superpowers/`（M7 SDD 的 STATUS、簡報、報告、審查、使用者裁示原文檔，以及 `run-all-60e798f0…` 等驗證 root）。本檔各節引用的 S、V 檔案都已不存在，記下的 SHA-256 不能再重驗，以本檔的文字紀錄取代。
-- 保留在 repo 外：人工 smoke 證據 `C:\Users\Ben\Documents\QC-acceptance-evidence\2026-12-04-m7\`（`evidence-index.json` SHA-256 `B0088D35F51BE62C7B5045F07B2A232F97BD29AE0FF6E5B7B8283327F46FD615`，起草時重算相同；`world-backup\` 有單人世界回程前與收尾的複本、多人世界收尾的複本，各附 SHA-256 清單）、release 伺服器 `C:\Users\Ben\Documents\QC-acceptance-evidence\release-server-2026-12-04-m7\`、上面的 6 檔備份。
+- 保留在 repo 外：人工 smoke 證據 `C:\Users\Ben\Documents\QC-acceptance-evidence\2026-12-04-m7\`（`evidence-index.json` SHA-256 `B0088D35F51BE62C7B5045F07B2A232F97BD29AE0FF6E5B7B8283327F46FD615`，起草時重算相同；`world-backup\` 有單人世界回程前與收尾的複本、多人世界收尾的複本，各附 SHA-256 清單）、release 伺服器 `C:\Users\Ben\Documents\QC-acceptance-evidence\release-server-2026-12-04-m7\`、上面的 6 檔備份。（2026-12-06：6 檔備份已依使用者指示刪除，見 M8 note「6 檔備份資料夾的刪除（2026-12-06）」節。）
 - `.worktrees/m6-w10-m5-producer` 是完整回歸的 W10 producer，不在這次範圍，沒有動。
 
 ### 整合結案文件審查
@@ -64,13 +65,13 @@ controller 以 AskUserQuestion 一次提三題，各自作答，使用者三題�
 
 ### plan Task 8 核取框
 
-本筆勾 :424、:426（理由寫在各行末；兩行都以上方「重跑」的第一種讀法為前提，待使用者確認）。Task 8 與追加項的 13 個核取框勾 9 個；不勾的 4 個（:406、:408、:412、:416）理由不變，見「最新：T8 結案」節。
+本筆勾 :424、:426（理由寫在各行末；兩行都以上方「重跑」的第一種讀法為前提，使用者 2026-12-05 已裁示採這種讀法，兩行維持勾選）。Task 8 與追加項的 13 個核取框勾 9 個；不勾的 4 個（:406、:408、:412、:416）理由不變，見「最新：T8 結案」節。
 
 ### 下一步
 
-1. 本筆整合結案 docs 只在 feature 分支。M7 工作樹已刪，本筆在 repo 外的暫用 clone（從 origin clone 的 `codex/m7-return-home`，不是 git worktree）提交與 push；起草時尚未 commit、push，同 SHA CI 待讀回。main 是否再前進到本筆，另問使用者（比照 M6）；tag `m7` 不移動。
-2. 6 檔備份 `QC-main-untracked-backup-20261205` 保留到使用者說可以刪。
-3. M8（連續穿越，方向「一律以 B 為準」）開工前先和使用者確認範圍與優先序；M7 已合併、已打 tag，可另開新的 worktree 與 branch。main 若還沒前進到本筆，從 main 開出的 M8 worktree 讀到的 AGENTS 入口仍是 T8 那段；開 M8 之前先問使用者是否把 main 前進到本筆，否則 M8 的 Step0 要先把本筆帶進來。跑 W10 preflight 的入口之前，仍照 `scripts/verification/README.md` 核對 W10 producer 與 UTF-8 console。
+1. 本筆整合結案 docs 只在 feature 分支。M7 工作樹已刪，本筆在 repo 外的暫用 clone（從 origin clone 的 `codex/m7-return-home`，不是 git worktree）提交與 push；起草時尚未 commit、push，同 SHA CI 待讀回。main 是否再前進到本筆，另問使用者（比照 M6）；tag `m7` 不移動。（之後：本筆是 `acec10f`，同 SHA CI 47493653483 的 12 個 job 全 success；使用者 2026-12-05 選「CI 綠後快轉到 acec10f（建議）」，main 已以 `--ff-only` 前進到 `acec10f` 並 push。）
+2. 6 檔備份 `QC-main-untracked-backup-20261205` 保留到使用者說可以刪。（2026-12-06 已依使用者指示刪除。）
+3. M8（連續穿越，方向「一律以 B 為準」）開工前先和使用者確認範圍與優先序；M7 已合併、已打 tag，可另開新的 worktree 與 branch。main 若還沒前進到本筆，從 main 開出的 M8 worktree 讀到的 AGENTS 入口仍是 T8 那段；開 M8 之前先問使用者是否把 main 前進到本筆，否則 M8 的 Step0 要先把本筆帶進來。（2026-12-06：使用者 2026-12-05 選「CI 綠後快轉到 acec10f（建議）」，main 已前進到本筆；M8 範圍已確認、工作樹已從 `acec10f` 開出，見 M8 note。）跑 W10 preflight 的入口之前，仍照 `scripts/verification/README.md` 核對 W10 producer 與 UTF-8 console。
 4. 「完整回歸不得跨本機午夜」仍是 controller 的執行規則，直到 `m7-ci-gametest.ps1` 的限制修好（技術債表）。
 
 ## 最新：T8 結案（2026-12-04，待本 commit 的同 SHA CI）（歷史）
