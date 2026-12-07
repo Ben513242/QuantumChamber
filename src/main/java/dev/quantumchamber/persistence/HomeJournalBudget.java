@@ -14,11 +14,9 @@ import static dev.quantumchamber.superposition.SessionState.*;
 
 /**
  * 量測整檔與每個 SID 的可達峰值，都以原生 NBT 計量為準。M7 列與 M8 列各自列舉還走得到的形狀（M8 spec 7.6）；候選的追加不預留（D-13），
- * 容量不足時以 {@link CapacityExceeded} 拒絕那一批。成長計算只丟 {@link CapacityExceeded}：其他例外會讓同一份 journal 的所有列都寫不出。
+ * 容量不足時以 {@link CapacityExceeded} 拒絕那一批。成長計算只能丟 {@link CapacityExceeded}：其他例外會讓同一份 journal 的所有列都寫不出。
  */
 public final class HomeJournalBudget {
-    /** SOURCE 列只會因當站權威封存，與 {@link HomeSessionRecord} 的同名集合相同（M8 spec 5.2）。 */
-    private static final List<ExploreSeal> SOURCE_SEALS=List.of(ExploreSeal.ENTRY_AUTHORITY_INVALID,ExploreSeal.AUTHORITY_CORRUPT,ExploreSeal.AUTHORITY_UNREADABLE);
     private HomeJournalBudget() {}
     /** 僅由已知大小上限觸發；嚴格內容、深度與 IO 問題一律交原本錯誤路徑。 */
     public static final class CapacityExceeded extends IllegalArgumentException {
@@ -71,8 +69,14 @@ public final class HomeJournalBudget {
     }
     private static NbtCompound participants(NbtCompound row) { var n=new NbtCompound(); n.put("Participants",row.get("Participants")); return n; }
     /**
-     * 去掉來源快照，租約只留筆數（見 {@link #leases}）；未選定的 M8 列另把 ledger 換成編碼最大的一筆，空的時候換成合法最壞形狀的 NEW。ledger 只會在選擇邊縮成一筆
-     * 或整個移除，所以選定之後的成長只和被選中的那一筆有關。其他欄位都不變。
+     * 去掉來源快照，租約只留筆數（見 {@link #leases}）；未選定的 M8 列另把 ledger 換成編碼最大的一筆，空的時候換成合法最壞形狀的 NEW。其他欄位都不變。
+     * <p>要守住的不變量：除了候選追加，每一條單步邊的「用量＋成長」與最壞收據都不變大，所以寫得進的列，之後每一步也都寫得進（{@code M7ExploreBudgetTest} 逐邊核對）。
+     * <ul>
+     * <li>ledger 只會在選擇邊縮成一筆或整個移除，所以選定之後的成長只和被選中的那一筆有關。</li>
+     * <li>取編碼最大的一筆就夠：大小的次序是 SOURCE、EXISTING、NEW，而 SOURCE 不開通道、不結案，之後的形狀也比另外兩種少。增加候選種類或欄位時要重新確認。</li>
+     * <li>空 ledger 的列只能換頁、取消或選 HOME。一般門的最大形狀去掉那一筆 NEW 之後，仍大於最大的 HOME 形狀，所以也夠。</li>
+     * <li>租約只留筆數，前提是每一筆租約的用量固定。租約若加上長度會變的欄位，這裡要跟著改。</li>
+     * </ul>
      */
     private static HomeSessionRecord proxy(HomeSessionRecord r,NbtCompound encoded) {
         var people=r.participants().stream().map(p -> new SessionRecoveryRecord.Participant(p.playerUuid(),
@@ -114,7 +118,10 @@ public final class HomeJournalBudget {
         return GenerationSettingsSnapshot.fromNbt(n);
     }
 
-    /** 代理列 {@code r} 自己，以及它之後還走得到的最大形狀。每個形狀都經 {@link HomeSessionRecord} 的建構子，不合法的拼裝當場就會丟出。 */
+    /**
+     * 代理列 {@code r} 自己，以及它之後還走得到的最大形狀。每個形狀都經 {@link HomeSessionRecord} 的建構子：拼出不合法的形狀會丟 {@link IllegalArgumentException}，
+     * 整份 journal 因此寫不出，所以每一種列都要有測試走過。
+     */
     static List<HomeSessionRecord> shapes(HomeSessionRecord r) {
         var result=new ArrayList<>(List.of(r));
         // 永久封存不再成長。一般門列的可重試與重啟限定封存還能回到 COLLAPSING 走完全程，所以照樣預留（M8 spec 5.6）。

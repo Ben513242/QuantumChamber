@@ -451,7 +451,8 @@
         "dev.quantumchamber.persistence.M7HomeHistoryScaleTest.moreThan4096DistinctHomeTripsKeepSingleFileHistoryWithoutDirectoryScan",
         "dev.quantumchamber.persistence.M7ExploreBudgetScaleTest.growthComputationUnderHundredMillis",
         "dev.quantumchamber.persistence.M7ExploreBudgetScaleTest.growthInputHasAtMostOneLedgerEntry",
-        "dev.quantumchamber.persistence.M7ExploreBudgetScaleTest.fullestWritableLedgerReadsBack"
+        "dev.quantumchamber.persistence.M7ExploreBudgetScaleTest.fullestWritableLedgerReadsBack",
+        "dev.quantumchamber.persistence.M7ExploreBudgetScaleTest.reservedStepsCommitAtLimit"
       ]
     },
     "windows": {

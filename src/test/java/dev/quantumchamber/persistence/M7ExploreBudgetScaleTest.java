@@ -1,8 +1,12 @@
 package dev.quantumchamber.persistence;
 
+import static dev.quantumchamber.persistence.M7ExploreBudgetTest.homeSelected;
+import static dev.quantumchamber.persistence.M7ExploreBudgetTest.padded;
+import static dev.quantumchamber.persistence.M7ExploreBudgetTest.submit;
 import static dev.quantumchamber.persistence.M7ExploreRecordTest.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.quantumchamber.persistence.HomeJournalBudget.CapacityExceeded;
 import dev.quantumchamber.persistence.SessionRecoveryState.CommitResult;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
@@ -19,7 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * M8 T4（spec 7.6、D-24；V19）：滿載 ledger 的成長計算。滿載是 25 人、64 租約、4096 筆 NEW。4096 筆 NEW 的用量約 16.6 MiB，超過 journal 的 16 MiB，所以這一列
- * 只能在記憶體裡計時；「寫得進的都讀得回」用容量內最長的 NEW ledger 驗。
+ * 只能在記憶體裡計時；「寫得進的都讀得回」用容量內最長的 NEW ledger 驗。每次都寫出約 16 MiB 的案也放在這裡，不占 Main 段的時間。
  */
 class M7ExploreBudgetScaleTest {
     private static final int CAPACITY = 4096, WARMUP = 5, ROUNDS = 10;
@@ -64,16 +68,46 @@ class M7ExploreBudgetScaleTest {
         var before = filledNew(most - 1); var fullest = filledNew(most); var file = directory.resolve("data/session.dat");
         Files.createDirectories(file.getParent()); NbtIo.writeCompressed(M7BudgetSpikeTest.wrap(List.of(before)), file);
         var journal = load(file);
-        assertTrue(submit(journal, file, before, fullest).committed(), "第 " + most + " 筆");
+        assertTrue(submit(journal, file, before, fullest, true).committed(), "第 " + most + " 筆");
         byte[] disk = Files.readAllBytes(file);
         assertTrue(Map.of(M7BudgetSpikeTest.SID, HomeJournalCodec.decode(fullest)).equals(load(file).allFlushedSessions()), "strict 讀回");
-        var refused = submit(journal, file, fullest, filledNew(most + 1));
-        assertEquals(CommitResult.Status.REJECTED, refused.status()); assertInstanceOf(HomeJournalBudget.CapacityExceeded.class, refused.failure().orElseThrow());
+        var refused = submit(journal, file, fullest, filledNew(most + 1), true);
+        assertEquals(CommitResult.Status.REJECTED, refused.status()); assertInstanceOf(CapacityExceeded.class, refused.failure().orElseThrow());
         assertArrayEquals(disk, Files.readAllBytes(file));
         var chosen = choose(fullest, most / 2);
-        assertTrue(submit(journal, file, fullest, chosen).committed(), "容量用完之後仍選得成");
+        assertTrue(submit(journal, file, fullest, chosen, true).committed(), "容量用完之後仍選得成");
         assertEquals(Map.of(M7BudgetSpikeTest.SID, HomeJournalCodec.decode(chosen)), load(file).allFlushedSessions());
     }
+
+    /**
+     * 恰好占滿 16 MiB 的列，之後已預留的每一步都經正式提交寫得進：一般門、通道、SOURCE 與空 ledger 各走一段，換頁用真實分散的 64 格租約。
+     * 每條邊的用量比較在 {@link M7ExploreBudgetTest#selectionsCloseCrossedAndSealsFitReserve}；JUnit 拿不到回程終局 owner 的 mint，所以這裡沒有 CLOSE。
+     */
+    @Test void reservedStepsCommitAtLimit() throws Exception {
+        var corridor = ledger(active(), without(entries(active()), NEW)); var measured = choose(wide(corridor), 1); var ready = open(collapsing(EXISTING)); var empty = ledger(active(), List.of());
+        commitsAtLimit("general", corridor, wide(corridor), measured, commit(measured));
+        commitsAtLimit("passage", ready, cross(ready, 1), seal(cross(ready, 1), "ENTRY_AUTHORITY_INVALID"));
+        commitsAtLimit("source", collapsing(SOURCE), seal(collapsing(SOURCE), "ENTRY_AUTHORITY_INVALID"));
+        // 空 ledger 的代理列比實際列多一筆 NEW；那一筆只供計算，不得另外占用 16 MiB。
+        commitsAtLimit("empty", state(empty, "ARMING"), empty, wide(empty), homeSelected(wide(empty)));
+    }
+    /** {@code rows} 的第一列恰好頂到先碰到的那道檢查（再多一個位元組就寫不進），其餘各列依序經正式提交。 */
+    private void commitsAtLimit(String label, NbtCompound... rows) throws Exception {
+        var first = padded(rows[0], 0); var reserve = M7ExploreBudgetTest.reserve(first); var file = Files.createDirectory(directory.resolve(label)).resolve("data/session.dat");
+        int room = (int) Math.min(M7ExploreBudgetTest.room(first, reserve.growth()), M7BudgetSpikeTest.LIMIT - reserve.receipt());
+        assertThrows(CapacityExceeded.class, () -> SessionJournalStore.write(file, M7BudgetSpikeTest.wrap(List.of(padded(rows[0], room + 1)))), label);
+        SessionJournalStore.write(file, M7BudgetSpikeTest.wrap(List.of(padded(rows[0], room))));
+        var journal = load(file);
+        for (int i = 1; i < rows.length; i++) {
+            boolean restore = !rows[i].getString("State").equals(rows[i - 1].getString("State")) && !rows[i].getString("State").equals("SEALED");
+            var result = submit(journal, file, padded(rows[i - 1], room), padded(rows[i], room), restore);
+            assertTrue(result.committed(), label + " 第 " + i + " 步：" + result);
+        }
+        assertTrue(Map.of(M7BudgetSpikeTest.SID, HomeJournalCodec.decode(padded(rows[rows.length - 1], room))).equals(load(file).allFlushedSessions()), label);
+    }
+
+    /** 租約換成 64 格分散的真實配置。 */
+    private static NbtCompound wide(NbtCompound row) { var next = row.copy(); next.put("SpaceLeases", M7BudgetSpikeTest.home(64).getList("SpaceLeases", 10)); return next; }
 
     /** 25 人、64 租約、{@code count} 筆 NEW；每一筆都是編碼最大的 toggle。 */
     private static NbtCompound filledNew(int count) {
@@ -82,12 +116,9 @@ class M7ExploreBudgetScaleTest {
             var entry = entry(i, "NEGATIVE_LATERAL", "NEW", 1); byte[] id = ByteBuffer.allocate(32).putInt(i).array();
             entry.getCompound("Candidate").putByteArray("CandidateId", id); at(entry, "Candidate/Intent").putByteArray("AllocationToken", id); entries.add(entry);
         }
-        var row = ledger(active(), entries); row.put("SpaceLeases", M7BudgetSpikeTest.home(64).getList("SpaceLeases", 10)); return row;
+        return wide(ledger(active(), entries));
     }
     private static SessionRecoveryState load(Path file) {
-        var journal = SessionRecoveryState.load(file, intents -> { }); journal.requireHealthy(); return journal;
-    }
-    private static CommitResult submit(SessionRecoveryState journal, Path file, NbtCompound from, NbtCompound to) {
-        return journal.commitHome(() -> journal.checkedSave(file.toFile(), null), HomeJournalCodec.decode(from), HomeJournalCodec.decode(to), true);
+        var journal = SessionRecoveryState.load(file, intents -> { }); journal.requireHealthy(); journal.markCollapseAuthoritiesInitialized(); return journal;
     }
 }

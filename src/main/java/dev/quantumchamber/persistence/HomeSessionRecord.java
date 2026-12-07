@@ -25,8 +25,8 @@ import static dev.quantumchamber.superposition.SessionState.*;
 public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOriginAuthority rootAnchor,
         EntryEndpoint entryEndpoint, List<SessionRecoveryRecord.Participant> participants,
         List<SessionRecoveryRecord.SpaceLease> spaceLeases, SessionState state, Home home, Optional<Explore> explore) implements JournalSession {
-    /** SOURCE 列只會因當站權威失效而封存（M8 spec 5.2、D-32）。 */
-    private static final Set<ExploreSeal> SOURCE_SEALS = Set.of(ExploreSeal.ENTRY_AUTHORITY_INVALID, ExploreSeal.AUTHORITY_CORRUPT, ExploreSeal.AUTHORITY_UNREADABLE);
+    /** SOURCE 列只會因當站權威失效而封存（M8 spec 5.2、D-32）。{@link HomeJournalBudget} 依它預留封存。 */
+    static final Set<ExploreSeal> SOURCE_SEALS = Set.of(ExploreSeal.ENTRY_AUTHORITY_INVALID, ExploreSeal.AUTHORITY_CORRUPT, ExploreSeal.AUTHORITY_UNREADABLE);
 
     /** 沒有 {@link Explore} 的列，也就是 M7 列（M8 spec D-22）。 */
     public HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOriginAuthority rootAnchor,
@@ -348,7 +348,7 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
     public HomeSessionRecord withState(SessionState next) { return with(participants, spaceLeases, next, home, explore); }
     public HomeSessionRecord withLeases(List<SessionRecoveryRecord.SpaceLease> leases) { return with(participants, leases, state, home, explore); }
     public HomeSessionRecord withProgress(List<SessionRecoveryRecord.Participant> people) { return with(people, spaceLeases, state, home, explore); }
-    /** Explore 不變，所以一般門列只有開通道與跨越用它；提交、封存與重試要同時改 Explore，用 {@link #withExplore}。 */
+    /** Explore 不變，所以一般門列只有開通道、跨越與結案（{@link #withClose}）用它；提交、封存與重試要同時改 Explore，用 {@link #withExplore}。 */
     public HomeSessionRecord withHome(SessionState next, Home fields) { return with(participants, spaceLeases, next, fields, explore); }
     public HomeSessionRecord withClose(CloseIntent intent) { return withHome(state, home.withClose(intent)); }
     /** 一筆寫入同時換狀態、Home 與 Explore：候選追加、選一般門、提交、封存與重試。 */

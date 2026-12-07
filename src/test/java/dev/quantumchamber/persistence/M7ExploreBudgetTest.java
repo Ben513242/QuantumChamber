@@ -22,12 +22,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * M8 T4（spec 7.6、D-13、D-24；V19）：M8 列的完成預留與單 SID 收據。期望的峰值都是手寫的列，用量是原生 tracker 的實測值（{@link M7BudgetSpikeTest#measure}）。
- * 耗時與滿載的 ledger 在 {@link M7ExploreBudgetScaleTest}。帶 16 MiB 填充的列用 {@code assertTrue(equals)} 比較，失敗訊息才不會印出整份填充。
+ * 耗時、滿載的 ledger 與整趟在 16 MiB 邊界上的提交在 {@link M7ExploreBudgetScaleTest}。帶 16 MiB 填充的列用 {@code assertTrue(equals)} 比較，失敗訊息才不會印出整份填充。
  */
 class M7ExploreBudgetTest {
     private static final long LIMIT = M7BudgetSpikeTest.LIMIT;
-    /** 當站權威的三種封存：SOURCE 列只有這三種（spec 5.2）；通道開了之後，除了傳送待恢復也只有這三種。 */
-    private static final List<String> ENTRY_SEALS = List.of("ENTRY_AUTHORITY_INVALID", "AUTHORITY_CORRUPT", "AUTHORITY_UNREADABLE");
 
     @TempDir Path directory;
     /** 一列在 journal 的兩道檢查中占多少：{@code hot} 是用量加完成預留，{@code receipt} 是最壞的單 SID 收據。 */
@@ -53,8 +51,8 @@ class M7ExploreBudgetTest {
 
     /**
      * 除了候選追加，一趟 M8 旅程的每一步都不會讓 journal 的兩道檢查變大：整份的「用量＋完成預留」，以及單 SID 的最壞收據。所以寫得進的列，之後每一步也都寫得進。
-     * 走五種 ledger，以及只有一位參與者的旅程；逐位返還、逐位跨越合併成一步。最後在恰好 16 MiB 的邊界上經正式提交各走一段；JUnit 拿不到回程終局 owner 的 mint，
-     * 所以 CLOSE 只比用量。
+     * 走五種 ledger，以及只有一位參與者的旅程；逐位返還、逐位跨越合併成一步。這裡只比用量；在恰好 16 MiB 的邊界上經正式提交的是
+     * {@link M7ExploreBudgetScaleTest#reservedStepsCommitAtLimit}。
      */
     @Test void selectionsCloseCrossedAndSealsFitReserve() throws Exception {
         var three = entries(active()); var empty = ledger(active(), List.of());
@@ -74,13 +72,6 @@ class M7ExploreBudgetTest {
             assertEquals(size(seal(source, "ENTRY_AUTHORITY_INVALID")) - size(source), growth(source), "SOURCE：只剩封存");
         }
         assertEquals(growth(ledger(active(), List.of(three.get(NEW)))), growth(empty), "空 ledger 比照一筆 NEW");
-
-        var corridor = ledger(active(), without(three, NEW)); var measured = choose(wide(corridor), 1); var ready = open(collapsing(EXISTING));
-        commitsAtLimit("general", corridor, wide(corridor), measured, commit(measured));
-        commitsAtLimit("passage", ready, cross(ready, 1), seal(cross(ready, 1), "ENTRY_AUTHORITY_INVALID"));
-        commitsAtLimit("source", collapsing(SOURCE), seal(collapsing(SOURCE), "ENTRY_AUTHORITY_INVALID"));
-        // 空 ledger 的代理列比實際列多一筆 NEW；那一筆只供計算，不得另外占用 16 MiB。
-        commitsAtLimit("empty", state(empty, "ARMING"), empty, wide(empty), homeSelected(wide(empty)));
     }
 
     /** 形狀用 {@code getSizeInBytes} 量；對列舉到的每個形狀與它的收據，都等於有界 tracker 的用量。 */
@@ -107,7 +98,7 @@ class M7ExploreBudgetTest {
         long reserve = size(commit(choose(one, 0))) - size(one); int room = (int) room(padded(one, 0), reserve);
         var before = padded(one, room); var after = padded(two, room);
         assertTrue(M7BudgetSpikeTest.measure(M7BudgetSpikeTest.wrap(List.of(after))) <= LIMIT, "前提：追加本身還在 16 MiB 之內，擋下它的是完成預留");
-        var file = save("append"); SessionJournalStore.write(file, M7BudgetSpikeTest.wrap(List.of(before)));
+        var file = directory.resolve("data/session.dat"); SessionJournalStore.write(file, M7BudgetSpikeTest.wrap(List.of(before)));
         var journal = load(file); var rows = journal.allSessions(); byte[] disk = Files.readAllBytes(file);
         var refused = submit(journal, file, before, after, true);
         assertEquals(CommitResult.Status.REJECTED, refused.status());
@@ -213,33 +204,24 @@ class M7ExploreBudgetTest {
         var reserve = reserve(row); var value = new Claim(size(row) + reserve.growth(), reserve.receipt()); claims.put(row, value); return value;
     }
 
-    /** {@code rows} 的第一列恰好頂到先碰到的那道檢查（再多一個位元組就寫不進），其餘各列依序經正式提交。 */
-    private void commitsAtLimit(String label, NbtCompound... rows) throws Exception {
-        var first = padded(rows[0], 0); var file = save(label);
-        int room = (int) Math.min(room(first, growth(first)), LIMIT - reserve(first).receipt());
-        assertThrows(CapacityExceeded.class, () -> SessionJournalStore.write(file, M7BudgetSpikeTest.wrap(List.of(padded(rows[0], room + 1)))), label);
-        SessionJournalStore.write(file, M7BudgetSpikeTest.wrap(List.of(padded(rows[0], room))));
-        var journal = load(file);
-        for (int i = 1; i < rows.length; i++) {
-            boolean restore = !rows[i].getString("State").equals(rows[i - 1].getString("State")) && !rows[i].getString("State").equals("SEALED");
-            var result = submit(journal, file, padded(rows[i - 1], room), padded(rows[i], room), restore);
-            assertTrue(result.committed(), label + " 第 " + i + " 步：" + result);
+    // ---- 手寫的列與量測（沒有 private 的，M7ExploreBudgetScaleTest 也用）----
+
+    /** 租約加到 64 格，也就是新舊聯集。加的都排得很緊：用量和座標無關，而 64 格分散的租約每解碼一次要重播二十多毫秒的 ticket 覆蓋。 */
+    private static NbtCompound wide(NbtCompound row) {
+        var next = row.copy(); var leases = next.getList("SpaceLeases", 10);
+        for (int slot = leases.size(); slot < 64; slot++) {
+            int x = slot % 8 * 8, y = slot / 8 * 8; var lease = new NbtCompound(); lease.putInt("SlotId", slot); lease.putIntArray("Bounds", new int[] {x, y, 0, x + 6, y + 6, 6}); leases.add(lease);
         }
-        assertTrue(Map.of(M7BudgetSpikeTest.SID, row(padded(rows[rows.length - 1], room))).equals(load(file).allFlushedSessions()), label);
+        return next;
     }
-
-    // ---- 手寫的列與量測 ----
-
-    /** 租約換成 64 格的新舊聯集。 */
-    private static NbtCompound wide(NbtCompound row) { var next = row.copy(); next.put("SpaceLeases", M7BudgetSpikeTest.home(64).getList("SpaceLeases", 10)); return next; }
     private static int people(NbtCompound row) { return row.getList("Participants", 10).size(); }
     /** 只留第一位參與者；他也是手寫列的選門者與關門者。 */
     private static NbtCompound alone(NbtCompound row) {
         var next = row.copy(); var people = next.getList("Participants", 10); while (people.size() > 1) people.remove(people.size() - 1); return next;
     }
     /** {@code held} 選了 HOME 之後的 M7 列。 */
-    private static NbtCompound homeSelected(NbtCompound held) {
-        var next = M7HomeJournalTest.measured(held.getList("SpaceLeases", 10).size()); next.put("Participants", held.getList("Participants", 10).copy()); return next;
+    static NbtCompound homeSelected(NbtCompound held) {
+        var next = M7HomeJournalTest.measured(1); for (var key : List.of("SpaceLeases", "Participants")) next.put(key, held.getList(key, 10).copy()); return next;
     }
     private static NbtCompound homeCollapsing(int slots) {
         var next = state(M7HomeJournalTest.measured(slots), "COLLAPSING"); next.getCompound("Home").putLong("CommittedAtGameTime", 21); return next;
@@ -267,19 +249,18 @@ class M7ExploreBudgetTest {
         return result;
     }
     /** 第一位參與者的來源快照多帶 {@code bytes} 個位元組；整趟旅程都不變，用量恰好多這麼多。 */
-    private static NbtCompound padded(NbtCompound row, int bytes) {
+    static NbtCompound padded(NbtCompound row, int bytes) {
         var next = row.copy(); next.getList("Participants", 10).getCompound(0).getCompound("QuantumState").putByteArray("Padding", new byte[bytes]); return next;
     }
-    private static long room(NbtCompound row, long reserve) throws Exception { return LIMIT - size(M7BudgetSpikeTest.wrap(List.of(row))) - reserve; }
+    static long room(NbtCompound row, long reserve) throws Exception { return LIMIT - size(M7BudgetSpikeTest.wrap(List.of(row))) - reserve; }
     private static long size(NbtCompound nbt) throws Exception { return M7BudgetSpikeTest.measure(nbt); }
     private static HomeSessionRecord row(NbtCompound nbt) { return HomeJournalCodec.decode(nbt); }
-    private static Reserve reserve(NbtCompound row) { return HomeJournalBudget.reserve(row(row), row); }
+    static Reserve reserve(NbtCompound row) { return HomeJournalBudget.reserve(row(row), row); }
     private static long growth(NbtCompound row) { return reserve(row).growth(); }
-    private Path save(String label) throws Exception { return Files.createDirectory(directory.resolve(label)).resolve("data/session.dat"); }
     private static SessionRecoveryState load(Path file) {
         var journal = SessionRecoveryState.load(file); journal.requireHealthy(); journal.markCollapseAuthoritiesInitialized(); return journal;
     }
-    private static CommitResult submit(SessionRecoveryState journal, Path file, NbtCompound from, NbtCompound to, boolean restore) {
+    static CommitResult submit(SessionRecoveryState journal, Path file, NbtCompound from, NbtCompound to, boolean restore) {
         return journal.commitHome(() -> journal.checkedSave(file.toFile(), null), row(from), row(to), restore);
     }
 }

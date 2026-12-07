@@ -48,8 +48,8 @@ class M7ExploreRecordTest {
     static final String RECOVERY = "TRANSFER_RECOVERY_REQUIRED";
     static final List<String> PERMANENT = List.of("EXISTING_INELIGIBLE", "AUTHORITY_CORRUPT", "PROJECTION_CONFLICT", "ENTRY_AUTHORITY_INVALID", RECOVERY);
     static final List<String> SEALS = Stream.concat(RETRYABLE.stream(), PERMANENT.stream()).toList();
-    /** 當站權威的三種原因（spec 5.2）。 */
-    private static final List<String> ENTRY_SEALS = List.of("ENTRY_AUTHORITY_INVALID", "AUTHORITY_CORRUPT", "AUTHORITY_UNREADABLE");
+    /** 當站權威的三種原因：SOURCE 列只有這三種（spec 5.2）；通道開了之後，除了傳送待恢復也只有這三種。 */
+    static final List<String> ENTRY_SEALS = List.of("ENTRY_AUTHORITY_INVALID", "AUTHORITY_CORRUPT", "AUTHORITY_UNREADABLE");
     /** M8 之前的 HomeJournalCodec（b33dc3b）編碼 {@code M7HomeJournalTest.measured(1)} 的未壓縮 bytes。 */
     private static final String M7_SELECTED_ROW_SHA256 = "dc8c09785321667ed6385691eba7ae80133822aaf4117ac4670829f5d901d471";
 
