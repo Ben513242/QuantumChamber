@@ -435,7 +435,7 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
     }
 
     /**
-     * plan :319「一般門不產生候選」、spec §4.2 :97：HOME Space 的門與牆格都不定位成候選門（{@code candidateDoor} 為 empty），候選互動不接手、不發布候選；
+     * M8 spec 第 13 節：HOME 門格永不定位成候選門，候選互動不接手；其餘門位是一般 bulkhead（{@code assertSingleHomeDoor}），候選由 M8 T7 發佈，在那之前也不定位成候選門。
      * 整趟（入場到返回 B）不消耗 entropy、不追加 discovery（兩個檔前後逐位元相同，T5-2 規格 M-7）。RED：{@code HOME_DOOR_LOCATED_AS_CANDIDATE}。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_select_walls_windows", tickLimit = 2000)
@@ -456,12 +456,11 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
                 var located = new ArrayList<BlockPos>();
                 for (var pos : BlockPos.iterate(box.getMinX(), box.getMinY(), box.getMinZ(), box.getMaxX(), box.getMaxY(), box.getMaxZ()))
                     if (e.pages.candidateDoor(e.corridor(), pos).isPresent()) located.add(pos.toImmutable());
-                c.assertTrue(located.isEmpty(), "HOME_DOOR_LOCATED_AS_CANDIDATE：HOME Space 的門與牆格不得定位成候選門：count=" + located.size() + " " + located.stream().limit(3).toList());
+                c.assertTrue(located.isEmpty(), "HOME_DOOR_LOCATED_AS_CANDIDATE：HOME 門格永不定位成候選門，一般門在發佈之前也不：count=" + located.size() + " " + located.stream().limit(3).toList());
+                e.assertSingleHomeDoor(sid, view, "其餘門位是一般 bulkhead");
                 var use = new dev.quantumchamber.candidate.CandidateDoorInteraction().onBulkheadUse(e.corridor(), doorCell(e, sid), player);
                 c.assertTrue(use.isEmpty(), "HOME 門不交候選互動：" + use);
-                // 品質 M-2：這一項只是防禦。現架構下 HOME Space 一律走 tickHome、refreshCandidates 不可達，selectable 恆為空；「refresh 走一般 resolver」的變異
-                // 由 selectableDoors → durable() 的 fail closed（legacy 列核對丟出）殺掉，不是這一則斷言。
-                c.assertTrue(e.pages.selectableDoors(sid).isEmpty(), "HOME_CANDIDATE_PUBLISHED_DEFENSIVE：HOME Space 不發布候選門（防禦性斷言）");
+                c.assertTrue(e.pages.selectableDoors(sid).isEmpty(), "一般門還沒有發佈候選（由 M8 T7 發佈）");
                 c.assertTrue(!gate().returnToOrigin(e.b, e.bController), "正式取消（返回 B）開始");
                 e.awaitReleased(sid, label + "/cancel", null, () -> {
                     c.assertTrue(Arrays.equals(entropy, bytes(root.resolve("quantumchamber_candidate_entropy.dat")))
@@ -979,11 +978,12 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
      * plan :706 前半（T5-5 設計稿第 9 節第 1 案、設計審查 M-6、第二版複審 N-5）：{@code admitHome} 走 QUARANTINED 時，ARMING 從未落盤、玩家零移動、沒有 B 票；
      * 未確認的嘗試收斂之前，暫占與走廊 reservation 一直持鎖，收斂之後才解除；WARN 帶 {@code QUARANTINED}。
      * <ul>
-     * <li>注入：flush 探針（{@code M5GameTestSupport.installFlushProbe}）在第一次「current 帶本 SID 的 ARMING、尚未隔離」的寫出（{@code admitHome} 的 checked flush）HEAD
+     * <li>注入：出發是同步的，SID 在 startHome 內產生，所以在 {@code admitHome} 寫出之前（{@code HomeEntry.onAdmit}）才安裝 flush 探針
+     *     （{@code M5GameTestSupport.installFlushProbe}）；它在第一次「current 帶本 SID 的 ARMING、尚未隔離」的寫出（{@code admitHome} 的 checked flush）HEAD
      *     呼叫 {@code journal.quarantine(sid)}。這次寫出以 flushed 取代隔離列、flushed 沒有就不寫（{@code SessionRecoveryState.writable}），讀回不等於 next，
      *     {@code finishHome} 因此走隔離分支（{@code SessionRecoveryState.java:888}）回 QUARANTINED。</li>
-     * <li>觀察點：同一個 tick 內依序是 QUARANTINED（{@code continueHomeStarts}）、recovery 的收斂寫出（{@code convergeUnchecked}）、{@code finishHomeAbandoned} 解除，
-     *     tick 之間看不到鎖（M-6），所以在收斂寫出的 HEAD 見證暫占（{@code globalChamberBusy}）與 reservation 仍在。收斂寫出以狀態辨識（N-5）：第一次觸發之後，flush HEAD 時
+     * <li>觀察點：startHome 回 STAGING 時沒有 checked 列、暫占與 reservation 保留；recovery 的收斂寫出（{@code convergeUnchecked}）與 {@code finishHomeAbandoned} 的解除在同一個
+     *     END tick，tick 之間看不到解除之前的鎖（M-6），所以在收斂寫出的 HEAD 見證暫占（{@code globalChamberBusy}）與 reservation 仍在。收斂寫出以狀態辨識（N-5）：第一次觸發之後，flush HEAD 時
      *     本 SID 已不在隔離、也不在 current（{@code convergeQuarantined} 已以移除取代並解除隔離），不以「下一次寫出」的順序認定。收斂那個 tick 的 END tick（testmod 觀察者，
      *     排在正式 owner 之後）兩者都已解除。</li>
      * <li>與 plan :706 字面的差異：plan 寫的是「admitHome CAS 不符」；本案以預先隔離讓 {@code finishHome} 走到同一個 quarantine 分支，前提不同、終局相同。</li>
@@ -999,10 +999,13 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
             hooks.add(capture::close);
             var player = e.player(0);
             var pose = player.getPos();
+            var watch = new QuarantineWatch[1];
+            var admitted = e.onAdmit(id -> watch[0] = watchQuarantinedArming(e, id));
             e.requireStarted();
-            var sid = M7HomeCorridorGameTests.provisionalSid(e.chamber);
-            c.assertTrue(sid != null && HomeTicketFaultFixture.count(e.a, sid) > 0, "前提：startHome 受理後有暫占與 A 的 START_CHECK 票");
-            var w = watchQuarantinedArming(e, sid);
+            var sid = admitted.get();
+            var w = watch[0];
+            c.assertTrue(sid.equals(M7HomeCorridorGameTests.provisionalSid(e.chamber)) && e.pages.hasReservation(sid) && e.homeRow() == null && HomeTicketFaultFixture.count(e.a, sid) == 0,
+                    "QUARANTINED_LOCK_NOT_HELD：ARMING 沒有 checked 時保留同一個 SID 的暫占與 reservation，沒有取 A 的票：" + ticketState(e, sid));
             M7HomeClosureGameTests.until(c, label + "/converged", 300,
                     () -> w.endTick >= 0 || w.error != null || (w.quarantinedTick >= 0 && !w.quarantineAccepted), e.step(() -> {
                 var warned = capture.matching(Level.WARN, "ARMING", "（QUARANTINED）", sid.toString());
@@ -1016,7 +1019,8 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
                         "QUARANTINED_ARMING_ON_DISK：沒有 checked ARMING 就不得有入場副作用（玩家零移動、沒有 B 票）：pos=" + player.getPos() + " " + ticketState(e, sid));
                 c.assertTrue(w.releasedAtEnd && w.endTick == w.convergedTick && !gate().globalChamberBusy(e.server, e.chamber) && !e.pages.hasReservation(sid)
                                 && M7HomeCorridorGameTests.provisionalSid(e.chamber) == null && HomeTicketFaultFixture.count(e.a, sid) == 0,
-                        "QUARANTINED_NOT_RELEASED：收斂那個 tick 結束時暫占、走廊 reservation 與 START_CHECK 票都必須已解除：" + w + " " + ticketState(e, sid));
+                        "QUARANTINED_NOT_RELEASED：收斂那個 tick 結束時暫占與走廊 reservation 都必須已解除：" + w + " " + ticketState(e, sid));
+                requireNoRootAcquire(e);
                 e.finish();
             }), e.step(() -> {
                 throw new GameTestException((w.quarantinedTick < 0 ? "QUARANTINED_PATH_NOT_TAKEN" : "QUARANTINED_NOT_RELEASED")
@@ -1027,11 +1031,11 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
     }
 
     /**
-     * plan :706 後半（T5-5 設計稿第 9 節第 2 案）：{@code admitHome} 在寫出之前 REJECTED。注入：startHome 受理之後、A 的 START_CHECK FULL 之前（同一個 callback；FULL 最早在
-     * 本 tick 的 END tick），在收據目錄放一個同 SID 的檔（{@link #occupyReceipt}），{@code HomeReceiptStore.requireAdmissible} 讀它時丟出 IOException，{@code admitHome} 在
-     * {@code stageHome} 之前回 REJECTED（{@code SessionRecoveryState.java:774}、:776）。這時走廊 reservation 已經取得（{@code reserveHomeInitial} 在 {@code admitHome} 之前），
-     * 所以走的是 {@code homeAbandons} 的「沒有任何殘留、立即解除」：journal 的三份與隔離從未出現本 SID、玩家零移動、沒有 B 票，WARN 之後 1 tick 內解除暫占、reservation 與
-     * START_CHECK 票，不再 busy。觀察點是 testmod 的 END tick 觀察者（排在正式 owner 之後）與 flush 探針。
+     * plan :706 後半（T5-5 設計稿第 9 節第 2 案）：{@code admitHome} 在寫出之前 REJECTED。注入：出發是同步的，SID 在 startHome 內產生，所以在 {@code admitHome} 寫出之前
+     * （{@code HomeEntry.onAdmit}）於收據目錄放一個同 SID 的檔（{@link #occupyReceipt}），{@code HomeReceiptStore.requireAdmissible} 讀它時丟出 IOException，{@code admitHome} 在
+     * {@code stageHome} 之前回 REJECTED。這時走廊 reservation 已經取得（{@code reserveHomeInitial} 在 {@code admitHome} 之前）；journal 沒有任何殘留，所以 startHome 當場歸還
+     * reservation 與暫占、回 REJECTED：journal 的三份與隔離從未出現本 SID、玩家零移動、沒有 A 或 B 的票、不再 busy。觀察點是回傳的當下、testmod 的 END tick 觀察者
+     * （排在正式 owner 之後）與 flush 探針。
      * <p>與設計稿第 9 節的差異：放的是非 NBT 的位元組，{@code lookup} 讀檔時就丟出 IOException（gzip 標頭錯），不是「旅程識別碼已有歷史」那一行；兩者都在
      * {@code requireAdmissible} 內、走同一個 IOException 分支回 REJECTED（WARN 的 cause 是 {@code UncheckedIOException}，與前置條件不符的 {@code IllegalStateException} 區分）。
      * 合法的結案收據要用 package-private 的編碼器才寫得出來，testmod 不偽造。hooks 收尾刪除這個檔。
@@ -1046,12 +1050,19 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
             hooks.add(capture::close);
             var player = e.player(0);
             var pose = player.getPos();
-            e.requireStarted();
-            var sid = M7HomeCorridorGameTests.provisionalSid(e.chamber);
-            c.assertTrue(sid != null && HomeTicketFaultFixture.count(e.a, sid) > 0 && gate().globalChamberBusy(e.server, e.chamber),
-                    "前提：startHome 受理後有暫占與 A 的 START_CHECK 票");
-            occupyReceipt(e, sid);
-            var w = watchRejectedArming(e, sid, capture);
+            var watch = new RejectWatch[1];
+            var heldAtAdmit = new boolean[1];
+            var admitted = e.onAdmit(id -> {
+                heldAtAdmit[0] = id.equals(M7HomeCorridorGameTests.provisionalSid(e.chamber)) && e.pages.hasReservation(id) && gate().globalChamberBusy(e.server, e.chamber);
+                occupyReceipt(e, id);
+                watch[0] = watchRejectedArming(e, id, capture);
+            });
+            var result = gate().startHome(e.b, e.bController, e.ids());
+            var sid = admitted.get();
+            var w = watch[0];
+            c.assertTrue(heldAtAdmit[0], "前提：admitHome 寫出之前有暫占與走廊 reservation");
+            c.assertTrue(result == ChamberSessionGateway.StartResult.REJECTED && !gate().globalChamberBusy(e.server, e.chamber) && !e.pages.hasReservation(sid),
+                    "REJECTED_LOCK_HELD：寫出之前被拒時 startHome 當場解除暫占與 reservation、回 REJECTED：" + result + " " + ticketState(e, sid));
             M7HomeClosureGameTests.until(c, label + "/released", 300, () -> w.releasedTick >= 0 || w.error != null, e.step(() -> {
                 var warned = capture.matching(Level.WARN, "ARMING", "（REJECTED）", sid.toString());
                 c.assertTrue(w.error == null && w.warnTick >= 0 && warned.size() == 1 && warned.getFirst().thrown() instanceof java.io.UncheckedIOException,
@@ -1063,7 +1074,13 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
                         "REJECTED_ARMING_RESIDUE：寫出之前被拒不得有入場副作用（玩家零移動、沒有 B 票）：pos=" + player.getPos() + " " + ticketState(e, sid));
                 c.assertTrue(w.releasedTick - w.warnTick <= 1 && !gate().globalChamberBusy(e.server, e.chamber) && !e.pages.hasReservation(sid)
                                 && M7HomeCorridorGameTests.provisionalSid(e.chamber) == null && HomeTicketFaultFixture.count(e.a, sid) == 0,
-                        "REJECTED_LOCK_HELD：寫出之前被拒時 1 tick 內解除暫占、走廊 reservation 與 START_CHECK 票，不再 busy：" + w + " " + ticketState(e, sid));
+                        "REJECTED_LOCK_HELD：寫出之前被拒之後沒有暫占、走廊 reservation，不再 busy：" + w + " " + ticketState(e, sid));
+                // 條件仍成立時，協調器每次刷新都會再試：同一座艙、同一個原因的 WARN 只記一次。
+                requireNoRootAcquire(e);
+                var again = e.onAdmit(id -> occupyReceipt(e, id));
+                var second = gate().startHome(e.b, e.bController, e.ids());
+                c.assertTrue(second == ChamberSessionGateway.StartResult.REJECTED && !again.get().equals(sid) && capture.matching(Level.WARN, "ARMING", "（REJECTED）").size() == 1,
+                        "REJECTED_WARN_NOT_DEDUPED：再次以同一個原因被拒不再記 WARN：" + second + " warned=" + capture.matching(Level.WARN, "ARMING", "（REJECTED）").size());
                 e.finish();
             }), e.step(() -> {
                 throw new GameTestException((w.warnTick < 0 ? "REJECTED_BEFORE_WRITE_NOT_TAKEN" : "REJECTED_LOCK_HELD") + "：300 tick 內沒有走完寫出前 REJECTED 與解除：" + w
@@ -1497,6 +1514,12 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
     private static boolean noEntryTickets(M7HomeCorridorGameTests.HomeEntry e, UUID sid) {
         return M5GameTestSupport.tickets(e.b, "quantumchamber_source", sid).isEmpty() && M5GameTestSupport.tickets(e.b, "quantumchamber_home_entry", sid).isEmpty()
                 && M5GameTestSupport.tickets(e.a, "quantumchamber_source", sid).isEmpty();
+    }
+
+    /** 從投影艙出發不取 A 的票（M8 spec 2.2、勘誤 E-2）：整段連取了又放的都沒有，A 世界現在也沒有 {@code quantumchamber_home_root} 票。 */
+    private static void requireNoRootAcquire(M7HomeCorridorGameTests.HomeEntry e) {
+        e.c.assertTrue(M7HomeProbe.rootAcquires(e.chamber) == 0 && e.homeRootTickets() == 0,
+                "ROOT_TICKET_TAKEN：出發不得取 A 的票：acquires=" + M7HomeProbe.rootAcquires(e.chamber) + " tickets=" + e.homeRootTickets());
     }
 
     /** 票的診斷（只放進失敗訊息）：B 的來源票與收尾票、A 的來源票與 START_CHECK 票數。 */

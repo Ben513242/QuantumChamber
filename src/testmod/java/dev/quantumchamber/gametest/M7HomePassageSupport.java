@@ -673,6 +673,7 @@ final class M7HomePassageSupport {
     /**
      * 擋住這個 SID 的 START_CHECK 票：把票的 backend 換成 200 tick 內不會 FULL 的 {@link HomeTicketFaultFixture.DelayedFull}（加票與移除仍是原生），回傳還原原本 backend 的動作
      * （還原之後下一個 END tick 照原生判斷 FULL）。只在 START_CHECK 受理的同一個 callback 內呼叫。
+     * M8 起出發不取這張票，出發的案例不再使用；依 M8 spec 第 13 節保留。
      */
     static Runnable holdStartCheck(MinecraftServer server, UUID sid) {
         var owner = ((Map<?, ?>) M4CandidateTestAccess.get(dev.quantumchamber.collapse.HomeRootTickets.class, "servers")).get(server);
@@ -975,8 +976,22 @@ final class M7HomePassageSupport {
             try { closeOutResidue(); }
             finally {
                 try { release.run(); }
-                finally { f.close(); }
+                finally {
+                    if (departure == null) f.close();
+                    else M7HomeCorridorGameTests.FailureSettle.settleThen(departure, f::close);
+                }
             }
+        }
+
+        /** {@link #settleOnFailure} 登記的出發；沒有登記時立即斷開。 */
+        private M7HomeCorridorGameTests.Departure departure;
+
+        /**
+         * M8 T6：參與者從這座 B 同步出發、已有 checked 列之後登記。{@link #closeOutResidue} 只收本 fixture 自建的舊 SID；失敗時另外請求這座艙正式返還，等它收尾才斷開玩家
+         * （{@code FailureSettle}）。成功路徑已收尾，所以照舊立即斷開。
+         */
+        void settleOnFailure() {
+            departure = new M7HomeCorridorGameTests.Departure(server, chamber, b, M7HomeEntryGameTests.controller(b, frame));
         }
 
         private void closeAfter(Throwable failure) {

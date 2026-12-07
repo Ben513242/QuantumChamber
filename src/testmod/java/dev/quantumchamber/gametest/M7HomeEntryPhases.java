@@ -96,13 +96,13 @@ import org.apache.logging.log4j.Level;
  * <ul>
  * <li>{@code crash}：fresh 世界蓋 A（正式 {@code attemptArm} 登記），兩位參與者 P1、P2 在 A 艙內。<b>正式 A 旅程</b>：P1 親手開 A 門 → A 供電 → 親手關 A 門（協調器出發）→
  *     走廊 → P1 以原生互動點 NEW 候選門 → 塌縮、RESOLVE、PREPARE（投影寫入 U）→ PASSAGE_READY → 兩人越過 A 門板中線到 U（M5 的 (b) 全員跨過收尾）——B＝U 的投影
- *     COMPLETE。之後兩人進 B 艙、B 供電，P2 親手關 B 門 → 真實協調器 START_CHECK → 走廊 → P1 點唯一 HOME 門 → 返還 → PREPARE → READY（B 15）→ P1 越過 B 門板中線到 A
+ *     COMPLETE。之後兩人進 B 艙、B 供電，P2 親手關 B 門 → 真實協調器同步出發（checked ARMING）→ 走廊 → P1 點唯一 HOME 門 → 返還 → PREPARE → READY（B 15）→ P1 越過 B 門板中線到 A
  *     （到達 title）→ P2 在 B 艙內親手關 B 門（PARTICIPANT_CLOSED）→ 回程終局 owner 收尾，在既有 cut {@code after-remove}（{@code M7HomeCloseWindowMixin} 經
  *     {@link M7HomeProbe#reached}）寫 {@code halt.json} 並 {@code Runtime.halt(77)}。halt 之前核對 T7-3 規格席 D-1 條件 (c)：P2 在 B 艙內、藥效未到期、門 CLOSED、B 有電。</li>
  * <li>{@code reopen}：新 JVM 開同一個世界。{@link M7HomeProbe#enableEntryAll} 在 runner 的 {@code start}（mod 初始化、{@code SERVER_STARTING} 之前）生效並記下序號；
  *     開服之前以 raw MCA 讀 B Controller 已存 NBT 的 latch（{@code latchFromDiskWithoutClose}）。P2、P1 依真檔登入：P2 在 B 艙內、門 CLOSED、B 有電、藥效未到期（具名前提），
  *     P1 在 A 同 XYZ；收據 exact；A 艙體不變。B 開始 block ticking 之後至少 100 tick、B 的協調器評估至少 3 次：B 3、沒有暫占或新 SID（{@code noStartBeforeReclose}），
- *     第一次評估晚於 SSM attach（{@code evaluatedAfterAttach}）。之後 P2 親手開關一次 B 門 → 2 tick 內新 SID 的 STAGING（{@code newSidAfterReclose}）→ 正常停服
+ *     第一次評估晚於 SSM attach（{@code evaluatedAfterAttach}）。之後 P2 親手開關一次 B 門 → 2 tick 內以新 SID 出發（{@code newSidAfterReclose}）→ 正常停服
  *     （{@code final.json}）。這一列同時是 plan :385「startup recovery、stop」的真重啟見證。</li>
  * </ul>
  */
@@ -470,7 +470,7 @@ final class M7HomeEntryPhases {
 
         // ---- crash phase：正式回程（HOME） ----
 
-        /** B 開始 block ticking、B 的 chunks 就緒 → P2 親手關 B 門 → 真實協調器 START_CHECK（暫占、B 7、重試記號為真）。 */
+        /** B 開始 block ticking、B 的 chunks 就緒 → P2 親手關 B 門 → 真實協調器同步出發（checked ARMING、暫占已釋放、B 7、重試記號為假）。 */
         private void bStart() {
             expect("bNotStartedWhileOpen", M7HomeCorridorGameTests.provisionalSid(chamber) == null && M7RearmGameTests.sessionsOf(server, chamber).isEmpty(),
                     () -> "provisional=" + M7HomeCorridorGameTests.provisionalSid(chamber));
@@ -480,10 +480,12 @@ final class M7HomeEntryPhases {
             }
             int before = M7HomeProbe.entryEvaluations(b.getRegistryKey(), FRAME.controllerPos());
             expect("bDoorClosedByHand", M7HomePassageSupport.useDoor(b, FRAME, player(1)) && CLOSED_DOOR.equals(doorSummary(b)), () -> "B 門=" + doorSummary(b));
-            sid = M7HomeCorridorGameTests.provisionalSid(chamber);
-            expect("bStartedByCoordinator", sid != null && M7HomePassageSupport.comparator(b, FRAME) == 7 && bController.candidateRetryRequiresLow()
+            var departed = M7HomeCorridorGameTests.homeRow(server, chamber);
+            expect("bStartedByCoordinator", departed != null && departed.state() == SessionState.ARMING && departed.explore().isPresent()
+                    && M7HomeCorridorGameTests.provisionalSid(chamber) == null && M7HomePassageSupport.comparator(b, FRAME) == 7 && !bController.candidateRetryRequiresLow()
                     && M7HomeProbe.entryEvaluations(b.getRegistryKey(), FRAME.controllerPos()) > before,
-                    () -> "provisional=" + sid + " comparator=" + M7HomePassageSupport.comparator(b, FRAME) + " retry=" + bController.candidateRetryRequiresLow());
+                    () -> "row=" + departed + " comparator=" + M7HomePassageSupport.comparator(b, FRAME) + " retry=" + bController.candidateRetryRequiresLow());
+            sid = departed.sessionUuid();
             setup().put("sid", sid.toString());
             LOGGER.info("M7_ENTRY_HOME_STARTED sid={}", sid);
             next(Step.HOME_SUPERPOSITION);
@@ -754,7 +756,7 @@ final class M7HomeEntryPhases {
             expect("evaluatedAfterAttach", first != null && Boolean.TRUE.equals(first.get("attached")), () -> "first=" + first);
             expect("entryAllBeforeFirstEvaluation", first != null && enabled != null && starting != null && seq(enabled) < seq(starting) && seq(enabled) < seq(first),
                     () -> "enabled=" + enabled + " starting=" + starting + " first=" + first);
-            // P2 親手開、關一次 B 門 → 解鎖、新 SID 的 STAGING。
+            // P2 親手開、關一次 B 門 → 解鎖、以新 SID 出發。
             expect("p2DoorOpenedByHand", M7HomePassageSupport.useDoor(b, FRAME, player(1)) && OPEN_DOOR.equals(doorSummary(b)), () -> "B 門=" + doorSummary(b));
             noNewSid();
             expect("p2DoorClosedByHand", M7HomePassageSupport.useDoor(b, FRAME, player(1)) && CLOSED_DOOR.equals(doorSummary(b)), () -> "B 門=" + doorSummary(b));
@@ -763,11 +765,12 @@ final class M7HomeEntryPhases {
             reclose();
         }
 
-        /** 親手關門之後 2 tick 內：新 SID 的 STAGING（暫占、B 7、latch 解除），之後正常停服。 */
+        /** 親手關門之後 2 tick 內：以新 SID 出發（checked ARMING、B 7、latch 解除），之後正常停服。 */
         private void reclose() {
-            newSid = M7HomeCorridorGameTests.provisionalSid(chamber);
+            var departed = M7HomeCorridorGameTests.homeRow(server, chamber);
+            newSid = departed == null ? null : departed.sessionUuid();
             if (newSid == null || M7HomePassageSupport.comparator(b, FRAME) != 7) {
-                require(++recloseTicks <= RECLOSE_TICKS, "M7_ENTRY_RECLOSE_NOT_STARTED：親手開關一次之後 " + RECLOSE_TICKS + " tick 內沒有新 SID 的 STAGING：provisional=" + newSid
+                require(++recloseTicks <= RECLOSE_TICKS, "M7_ENTRY_RECLOSE_NOT_STARTED：親手開關一次之後 " + RECLOSE_TICKS + " tick 內沒有以新 SID 出發：newSid=" + newSid
                         + " comparator=" + M7HomePassageSupport.comparator(b, FRAME));
                 return;
             }

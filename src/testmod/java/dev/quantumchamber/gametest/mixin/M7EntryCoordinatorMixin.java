@@ -5,10 +5,13 @@ import dev.quantumchamber.chamber.ChamberPowerCoordinator;
 import dev.quantumchamber.chamber.ChamberSessionGateway;
 import dev.quantumchamber.chamber.ChamberState;
 import dev.quantumchamber.gametest.M7HomeProbe;
+import dev.quantumchamber.persistence.HomeSessionRecord;
+import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.superposition.SuperpositionSessionManager;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
 import org.spongepowered.asm.mixin.Mixin;
@@ -23,7 +26,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * <li>{@code ChamberPowerCoordinator.refreshEntry} 的 HEAD：只計數（{@link M7HomeProbe#entryEvaluated}），不改參數與結果。</li>
  * <li>{@code entryStart} 的 HEAD：這座 B 沒有經 {@link M7HomeProbe#enableEntry} 登記（原生 entry 族另以整個 JVM 開放）時回 REJECTED，不進 session gateway；
  *     比較器與 production 的 STAGING 同為 7。</li>
- * <li>{@code entryReturn} 的 HEAD：沒有登記時回 false（比較器 11；列已存在時與 production 相同，自己的 STAGING 遇到 B 斷電時 production 會取消並顯示 0）。</li>
+ * <li>{@code entryReturn} 的 HEAD：沒有登記時回 false（比較器 11，與 production 的返還中相同）。</li>
  * </ul>
  * 只攔協調器的這兩個呼叫點，不攔 {@code startHome}、{@code start}、{@code returnToOrigin} 本體（T7-0 盤點 A1 界線 1）：testmod 直接呼叫正式 owner 的既有案不受影響。
  * 三個注入點都是 {@code require=1}、{@code allow=1}：正式程式改名、改簽章、刪除或多出第二處時，套用 mixin 就失敗。
@@ -47,6 +50,19 @@ abstract class M7EntryCoordinatorMixin {
             at=@At("HEAD"),cancellable=true,remap=false,require=1,allow=1)
     private static void quantumchamberTest$return(ServerWorld world,ChamberControllerBlockEntity controller,CallbackInfoReturnable<Boolean> callback) {
         if(!M7HomeProbe.entryAllowed(world.getRegistryKey(),controller.getPos())) callback.setReturnValue(false);
+    }
+}
+
+/**
+ * 僅 testmod（M8 T6）：{@code SessionRecoveryState.admitHome} 的 HEAD，寫出初始 ARMING 之前呼叫 {@link M7HomeProbe#admitting}。沒有登記時不做任何事，不改參數與結果。
+ * {@code require=1}、{@code allow=1}。
+ */
+@Mixin(value=SessionRecoveryState.class,remap=false)
+abstract class M7HomeAdmitHookMixin {
+    @Inject(method="admitHome(Lnet/minecraft/server/MinecraftServer;Ldev/quantumchamber/persistence/HomeSessionRecord;)Ldev/quantumchamber/persistence/SessionRecoveryState$CommitResult;",
+            at=@At("HEAD"),remap=false,require=1,allow=1)
+    private void quantumchamberTest$admitting(MinecraftServer server,HomeSessionRecord row,CallbackInfoReturnable<SessionRecoveryState.CommitResult> callback) {
+        M7HomeProbe.admitting(row);
     }
 }
 

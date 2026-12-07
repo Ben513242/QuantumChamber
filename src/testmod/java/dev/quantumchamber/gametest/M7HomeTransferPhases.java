@@ -483,7 +483,7 @@ final class M7HomeTransferPhases {
             var closed = new ChamberDoorService().applyTarget(b, FRAME, ChamberDoorService.DoorState.CLOSED);
             expect("bDoorClosed", closed.succeeded() && CLOSED_DOOR.equals(doorSummary(b)), () -> closed + " door=" + doorSummary(b));
             var power = FRAME.controllerPos().offset(FRAME.outwardFacing());
-            // 第 1～3 列比照 corridor 族同時供電 A（正式入場的 START_CHECK 沿用同一 fixture）；第 4～7 列 A 不供電（參與者在 A 艙內等待，不會出發；HomePassage 不查 A 電位）。
+            // 第 1～3 列比照 corridor 族同時供電 A（出發不看 A；點 HOME 門的 SELECT_CHECK 要 A 有電）；第 4～7 列 A 不供電（參與者在 A 艙內等待，不會出發；HomePassage 不查 A 電位）。
             ChamberProtectionService.get().authorizedMutation(() -> {
                 b.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState(), 3);
                 if (row.formalEntry()) overworld.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState(), 3);
@@ -571,8 +571,9 @@ final class M7HomeTransferPhases {
             if (row.formalEntry()) {
                 var result = gate().startHome(b, bController, List.of(participantId));
                 expect("homeStarted", result == ChamberSessionGateway.StartResult.STAGING, () -> "startHome=" + result);
-                sid = M7HomeCorridorGameTests.provisionalSid(chamber);
-                require(sid != null, "M7_TRANSFER_NO_PROVISIONAL");
+                var departed = M7HomeCorridorGameTests.homeRow(server, chamber);
+                require(departed != null, "M7_TRANSFER_NO_CHECKED_ROW");
+                sid = departed.sessionUuid();
                 setup().put("sid", sid.toString());
                 LOGGER.info("M7_TRANSFER_STARTED row={} sid={}", row.rowName, sid);
                 step = Step.AWAIT_SUPERPOSITION;

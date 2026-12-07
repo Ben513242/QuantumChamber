@@ -95,8 +95,8 @@ $corridorNoClose=@('noEntryTicket','noRootTicket','noCloseEvents')
 $corridorRemoved=@('convertedToReturning','releaseAcked','ticketReleased','notBusy')
 $corridorDormant=@('selectionKept','ticketReleased','dormantLockHeld')
 $corridorSpecs=[ordered]@{
-    'arming'=@(@('checkedArming'),@($corridorNoClose+$corridorRemoved+@('stayedInB')),@())
-    'superposition'=@(@('corridorBaselineSaved'),@($corridorNoClose+$corridorRemoved+@('doorWitnessPrecondition','restoredHomeDoorConsumed','entranceDoorNotHome')),@())
+    'arming'=@(@('checkedArming','recordVersionThree'),@($corridorNoClose+$corridorRemoved+@('aDoorUnchanged','stayedInB')),@())
+    'superposition'=@(@('corridorBaselineSaved','recordVersionThree'),@($corridorNoClose+$corridorRemoved+@('aDoorUnchanged','doorWitnessPrecondition','restoredHomeDoorConsumed','entranceDoorNotHome')),@())
     'select-pending'=@(@($corridorSelect+@('selectPendingAtHalt')),@($corridorNoClose+$corridorRemoved+@('noSelectionEver')),@())
     'select-unconfirmed'=@(@($corridorSelect+@('selectUnconfirmedAtHalt')),@($corridorNoClose+$corridorDormant+@('selectionFromDisk')),@())
     'measured'=@(@($corridorSelect+@('selectedNoneReturned')),@($corridorNoClose+$corridorDormant),@())
@@ -559,7 +559,7 @@ function Assert-M7EntryCrash($receipt,$spec,[string]$Nonce,[string]$StartupNonce
     if(-not $ok){throw "M7_HOME_ENTRY_CRASH_STATE：$($spec.row) reason=$($h.receipt.close.reason) bDoor=$($h.bDoor) p2InB=$($h.p2InB) latch=$($h.bLatched)"}
 }
 # T7-4 entry 族的 reopen：開服之前讀到的 B latch（磁碟）、enableEntryAll 早於 SERVER_STARTING 與第一次評估（D-1 (a)）、第一次評估晚於 SSM attach、JOIN 之後的窗口（至少 100 tick、
-# 評估至少 3 次、B 3，D-1 (b)）、依真檔登入（P2 在 B、P1 在 A 同 XYZ）與前提、A 艙體不變、收據 exact、親手開關之後 2 tick 內新 SID 的 STAGING，以及 Java 斷言。
+# 評估至少 3 次、B 3，D-1 (b)）、依真檔登入（P2 在 B、P1 在 A 同 XYZ）與前提、A 艙體不變、收據 exact、親手開關之後 2 tick 內以新 SID 出發，以及 Java 斷言。
 function Assert-M7EntryReopen($receipt,$spec,$crash,[string]$Nonce,[string]$StartupNonce) {
     Assert-M7Identity $receipt $spec 'reopen' $Nonce $StartupNonce
     if($receipt.status -cne 'PASS' -or $receipt.ending -cne 'STOP' -or $receipt.stopRequested -ne $true -or $receipt.stoppingSeen -ne $true -or $receipt.stoppedSeen -ne $true){throw "M7_HOME_REOPEN_FAILED：$($spec.row)"}

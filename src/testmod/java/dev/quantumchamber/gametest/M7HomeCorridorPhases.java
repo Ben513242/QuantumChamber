@@ -417,15 +417,25 @@ final class M7HomeCorridorPhases {
                     && !gate().globalChamberBusy(server, chamber) && !"ABSENT".equals(baseline.get("registrySha256")), () -> "baseline=" + baseline);
             var result = gate().startHome(b, bController, List.copyOf(ids));
             expect("homeStarted", result == ChamberSessionGateway.StartResult.STAGING, () -> "startHome=" + result);
-            sid = M7HomeCorridorGameTests.provisionalSid(chamber);
-            require(sid != null, "M7_CORRIDOR_NO_PROVISIONAL");
+            var departed = M7HomeCorridorGameTests.homeRow(server, chamber);
+            require(departed != null, "M7_CORRIDOR_NO_CHECKED_ROW");
+            sid = departed.sessionUuid();
             ((Map<String, Object>) proof.get("setup")).put("sid", sid.toString());
             LOGGER.info("M7_CORRIDOR_STARTED row={} sid={}", row.rowName(), sid);
             step = row == Row.ARMING ? Step.AWAIT_ARMING : Step.AWAIT_SUPERPOSITION;
             stepTicks = 0;
+            // 出發是同步的：checked ARMING 已在 journal。第 1 列在同一個 callback 就 halt，走廊還沒有機會寫幾何。
+            if (row == Row.ARMING) awaitArming();
         }
 
-        /** 第 1 列：checked ARMING（current＝flushed、沒有 pending）的那個 END tick，還沒寫任何幾何、玩家仍在 B，就 halt。 */
+        /** V10 的重啟子情境：halt 當下的列是未選定的 M8 列（RecordVersion 3，磁碟上的原始 NBT 也是）。ARMING 的 ledger 另外必須是空的；SUPERPOSITION 可以已有候選，不核。 */
+        private void expectRecordVersionThree(HomeSessionRecord flushed) {
+            var disk = M7HomeCorridorGameTests.diskRow(server, sid);
+            expect("recordVersionThree", flushed.explore().isPresent() && flushed.home().selection() instanceof HomeSessionRecord.Unselected && disk != null
+                    && (flushed.state() != SessionState.ARMING || flushed.explore().orElseThrow().candidateLedger().isEmpty()) && disk.getInt("RecordVersion") == 3 && disk.getInt("TravelCapabilityVersion") == 2, () -> "row=" + flushed + " disk=" + disk);
+        }
+
+        /** 第 1 列：startHome 回傳的同一個 callback，checked ARMING（current＝flushed、沒有 pending）、還沒寫任何幾何、玩家仍在 B，就 halt。 */
         private void awaitArming() {
             var journal = SessionRecoveryState.get(server);
             var flushed = homeRow(journal.allFlushedSessions().get(sid));
@@ -433,6 +443,7 @@ final class M7HomeCorridorPhases {
                 expect("checkedArming", flushed.home().selection() instanceof HomeSessionRecord.Unselected && !flushed.spaceLeases().isEmpty()
                         && participants.stream().allMatch(connection -> inB(connection.player())) && homeTicket() != null && !rootLeasePresent(),
                         () -> "row=" + flushed + " ticket=" + homeTicket() + " root=" + rootLeasePresent() + " poses=" + poses());
+                expectRecordVersionThree(flushed);
                 cut();
                 return;
             }
@@ -465,12 +476,12 @@ final class M7HomeCorridorPhases {
             expect("corridorBaselineSaved", before.equals(after) && flushed.equals(journal.allFlushedSessions().get(sid)) && flushed.equals(journal.allSessions().get(sid)),
                     () -> "journal " + before + "→" + after + " row=" + journal.allSessions().get(sid));
             var marker = homeDoorCell(pages, flushed);
-            var entrance = entranceBulkhead(flushed);
+            var entrance = entranceBulkhead(pages, flushed);
             superposition.put("homeDoorCell", posText(marker));
             superposition.put("entranceBulkhead", entrance == null ? "NONE" : posText(entrance));
             superposition.put("leases", leaseText(flushed));
             proof.put("superposition", superposition);
-            if (row == Row.SUPERPOSITION) { cut(); return; }
+            if (row == Row.SUPERPOSITION) { expectRecordVersionThree(flushed); cut(); return; }
             var player = participants.get(0).player();
             walkHome(pages, player, 11.5);
             var result = click(player, marker);
@@ -915,6 +926,9 @@ final class M7HomeCorridorPhases {
                 expect("releaseAcked", !pages.releaseComplete(sid) && !pages.hasReservation(sid), () -> "完成收據未消費");
                 expect("ticketReleased", homeTicket() == null, () -> "B 票未釋放");
                 expect("notBusy", !gate().globalChamberBusy(server, chamber), () -> "仍 busy");
+                // V10 的重啟子情境：未選定的旅程回 exact B、列移除，A 不變。
+                if (row == Row.ARMING || row == Row.SUPERPOSITION) expect("aDoorUnchanged", registryEnabled()
+                        && text(crash.getAsJsonObject("baseline"), "aDoor").equals(doorSummary(overworld)), () -> "A 門=" + doorSummary(overworld) + " enabled=" + registryEnabled());
                 if (row == Row.ARMING) expect("stayedInB", !moved, () -> "第 1 列的參與者在 B 原地，不應移動");
                 if (row == Row.SELECT_PENDING) expect("noSelectionEver", !selectedSeen, () -> "journal 出現過選定列");
             } else if (row.dormantEnd()) {
@@ -1021,9 +1035,12 @@ final class M7HomeCorridorPhases {
             return cells.get(12);
         }
 
-        /** 走廊租約內第一個 marker=false 的 bulkhead（入口門格，N-3 的反向見證）；沒有時為 null。 */
-        private BlockPos entranceBulkhead(HomeSessionRecord row0) {
-            return bulkheads(row0, false).stream().sorted(java.util.Comparator.comparingInt(BlockPos::getY).thenComparingInt(BlockPos::getX).thenComparingInt(BlockPos::getZ))
+        /** 入口 replica 正門的第一格（marker=false 的 bulkhead，N-3 的反向見證）；沒有時為 null。M8 的走廊另有一般門，所以限定在入口正門。 */
+        private BlockPos entranceBulkhead(CorridorPageManager pages, HomeSessionRecord row0) {
+            var entrance = pages.entrance(sid);
+            var front = new java.util.HashSet<BlockPos>();
+            for (int x = 1; x <= 5; x++) for (int y = 1; y <= 5; y++) front.add(ChamberSpaceCoordinates.block(entrance, x, y, 0));
+            return bulkheads(row0, false).stream().filter(front::contains).sorted(java.util.Comparator.comparingInt(BlockPos::getY).thenComparingInt(BlockPos::getX).thenComparingInt(BlockPos::getZ))
                     .findFirst().orElse(null);
         }
 

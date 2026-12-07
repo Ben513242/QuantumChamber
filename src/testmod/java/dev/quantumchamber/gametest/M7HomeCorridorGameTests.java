@@ -3,6 +3,7 @@ package dev.quantumchamber.gametest;
 import dev.quantumchamber.chamber.*;
 import dev.quantumchamber.collapse.*;
 import dev.quantumchamber.corridor.CorridorPageManager;
+import dev.quantumchamber.corridor.HomeDoorLayout;
 import dev.quantumchamber.persistence.*;
 import dev.quantumchamber.persistence.HomeSessionRecord.EntryEndpoint;
 import dev.quantumchamber.persistence.HomeSessionRecord.Unselected;
@@ -48,9 +49,9 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
     // ---- 入場 ----
 
     /**
-     * 正式入場：A 檢查通過後 checked ARMING → 逐人原生移動 → checkpoint → checked SUPERPOSITION → 發布 mapping。Entry 是 exact B、參與者快照取自 B；
-     * 走廊只有一扇帶 home_marker 的 HOME 門（25 格），入口 overlay（50 格）寫完後它仍完整（T5-1 審查 M-3，以真 Space 驗）；HOME 門不進候選、M4 ledger 零追加
-     * （T5-1 審查 M-1）。最後以正式取消返回 B 收尾。
+     * 正式入場：checked ARMING → 逐人原生移動 → checkpoint → checked SUPERPOSITION → 發布 mapping。Entry 是 exact B、參與者快照取自 B；
+     * 走廊只有一扇帶 home_marker 的 HOME 門（25 格），入口 overlay（50 格）寫完後它仍完整（T5-1 審查 M-3，以真 Space 驗）；HOME 門不進候選，點 HOME 門格走不到候選互動、
+     * 不改 journal（M8 spec 第 13 節：只有候選 ledger 可以不同，而且沒有 HOME key）。最後以正式取消返回 B 收尾。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_corridor_entry_windows", tickLimit = 2000)
     public void home_entry_commits_superposition_with_entry_b(TestContext c) {
@@ -79,13 +80,14 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
                     c.assertTrue(e.corridor().getBlockState(cell).isAir(), "入口 overlay 已寫成 AIR：" + cell);
                     c.assertTrue(!markers.contains(cell), "OVERLAY_HITS_HOME_DOOR：" + cell);
                 }
-                // T5-1 審查 M-1：HOME Space 不發布候選、不寫 M4 ledger；正式 bulkhead 互動路徑也不成功、不追加。
-                c.assertTrue(e.pages.selectableDoors(sid).isEmpty(), "HOME Space 不發布候選門");
+                c.assertTrue(!e.pages.selectableDoors(sid).contains(HomeDoorLayout.key(sid)), "HOME_KEY_PUBLISHED：HOME 門不發佈成候選");
                 var rowsBefore = e.journal.allSessions();
                 var use = new dev.quantumchamber.candidate.CandidateDoorInteraction().onBulkheadUse(e.corridor(), markers.iterator().next(), player);
                 c.assertTrue(use.map(result -> result != ActionResult.SUCCESS).orElse(true), "HOME 門不走候選選擇：" + use);
-                c.assertTrue(rowsBefore.equals(e.journal.allSessions()) && legacyBefore.equals(e.journal.records()),
-                        "M4_LEDGER_APPENDED：HOME 門與 HOME Space 不得追加任何候選 ledger");
+                c.assertTrue(withoutLedgers(rowsBefore).equals(withoutLedgers(e.journal.allSessions())) && legacyBefore.equals(e.journal.records()),
+                        "HOME_DOOR_CHANGED_JOURNAL：點 HOME 門格之後，除 Explore.CandidateLedger 外 journal 要全等：" + e.journal.allSessions().get(sid));
+                c.assertTrue(e.journal.allSessions().get(sid) instanceof HomeSessionRecord now && now.explore().orElseThrow().candidateLedger().stream()
+                        .noneMatch(entry -> entry.doorKey().equals(HomeDoorLayout.key(sid))), "HOME_KEY_IN_LEDGER：候選 ledger 不得有 HOME key：" + e.journal.allSessions().get(sid));
                 c.assertTrue(gate().localPresence(e.b, e.frame.controllerPos()) == ChamberSessionGateway.Presence.ACTIVE
                         && gate().localPresence(e.a, e.frame.controllerPos()) == ChamberSessionGateway.Presence.BUSY,
                         "B 顯示 ACTIVE、A 顯示 BUSY");
@@ -419,44 +421,6 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         });
     }
 
-    /** A 的 START_CHECK 票與暫占：{@code /reload} 立即釋放；A 200 tick 內都沒有 FULL 時，在第 200 tick 釋放、拒絕啟動（不寫 ARMING、不動玩家）。 */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_corridor_start_check_windows", tickLimit = 2000)
-    public void start_check_released_on_reload_and_timeout(TestContext c) {
-        var hooks = new M2CorridorGameTests.TestHooks();
-        var e = new HomeEntry(c, 1, hooks, true);
-        e.guard(() -> {
-            var player = e.player(0);
-            var pose = player.getPos();
-            e.requireStarted();
-            var reloaded = e.delayRootTicket();
-            c.assertTrue(HomeTicketFaultFixture.count(e.a, reloaded) > 0 && gate().globalChamberBusy(e.server, e.chamber), "START_CHECK 持有 A 的票與暫占");
-            e.nextTick(() -> {
-                c.assertTrue(reloaded.equals(provisionalSid(e.chamber)) && e.homeRow() == null, "A 未 FULL 前只等待，不寫 ARMING");
-                if (!(e.server.getResourceManager() instanceof net.minecraft.resource.LifecycledResourceManager resources))
-                    throw new GameTestException("RELOAD_FIXTURE：resource manager 不是 LifecycledResourceManager");
-                net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.START_DATA_PACK_RELOAD.invoker().startDataPackReload(e.server, resources);
-                net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.END_DATA_PACK_RELOAD.invoker().endDataPackReload(e.server, resources, true);
-                c.assertTrue(provisionalSid(e.chamber) == null && HomeTicketFaultFixture.count(e.a, reloaded) == 0 && !gate().globalChamberBusy(e.server, e.chamber),
-                        "RELOAD_KEPT_START_CHECK：/reload 必須釋放 START_CHECK 票與暫占");
-                e.requireStarted();
-                var timed = e.delayRootTicket();
-                int claimed = e.server.getTicks();
-                boolean[] armed = {false};
-                M7HomeClosureGameTests.until(c, "start_check_released_on_reload_and_timeout/timeout", 260, () -> {
-                    armed[0] |= e.homeRow() != null;
-                    return !gate().globalChamberBusy(e.server, e.chamber);
-                }, e.step(() -> {
-                    int elapsed = e.server.getTicks() - claimed;
-                    c.assertTrue(elapsed >= 199 && elapsed <= 202, "START_CHECK 逾時恰在 200 tick 釋放：" + elapsed);
-                    c.assertTrue(!armed[0] && HomeTicketFaultFixture.count(e.a, timed) == 0 && provisionalSid(e.chamber) == null,
-                            "逾時拒絕：沒有 ARMING、票已釋放");
-                    c.assertTrue(e.inB(player) && pose.equals(player.getPos()), "逾時與 reload 都不移動玩家");
-                    e.finish();
-                }), e.timeout("start_check_released_on_reload_and_timeout/timeout"));
-            });
-        });
-    }
-
     /**
      * 平台不支援原生玩家 checkpoint（Windows 上以 {@link CheckpointPlatformFault} 模擬，使用者 2026-11-24 Windows 優先）：startHome 在任何 claim、ticket、reservation 或
      * ARMING 之前受控拒絕（v1.6 A、plan :317 的順序 latch → unsupportedReason → claim）。暫占會撤銷 A 的斷電協調結果，所以 A 的保護狀態不變就證明沒有 claim。
@@ -498,9 +462,9 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
     // ---- T5-3 Step 0：T5-2 品質審查分給 T5-3 Step 0 的 Minor ----
 
     /**
-     * 品質 M-1：checked ARMING 之後的清理丟出例外（A 的 START_CHECK 票第一次原生移除失敗）不得留下沒有 runtime 的 ARMING 列：入場照常到 SUPERPOSITION，
-     * START_CHECK 票由原艙票 owner 之後續清；最後以正式取消返回 B 收尾。修正前：例外回到 {@code continueHomeStarts} 的 catch 只取消暫占，ARMING 列沒有 runtime、
-     * 沒有人收斂，艙一直 BUSY（{@code HOME_START_LEAKED_AFTER_CHECKED_ARMING}）。
+     * 品質 M-1（M8 spec 第 13 節：故障點改到同步出發的 {@code finishProvisional}）：checked ARMING 之後釋放暫占丟出例外，不得留下沒有 runtime 的 ARMING 列：入場照常到
+     * SUPERPOSITION；最後以正式取消返回 B 收尾。先釋放暫占、後建立 runtime 的寫法會讓 ARMING 列沒有 runtime、沒有人收斂，艙一直 BUSY
+     * （{@code HOME_START_LEAKED_AFTER_CHECKED_ARMING}）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_corridor_start_fault_windows", tickLimit = 2000)
     public void home_start_cleanup_fault_after_checked_arming_keeps_runtime(TestContext c) {
@@ -509,16 +473,17 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         e.guard(() -> {
             var capture = new LogCapture("quantumchamber");
             hooks.add(capture::close);
+            var injected = new int[1][];
+            var admitted = e.onAdmit(id -> injected[0] = e.failFirstRootTicketRemoval(id));
             e.requireStarted();
-            var sid = provisionalSid(e.chamber);
-            c.assertTrue(sid != null, "受理後有暫占");
-            var faults = e.failFirstRootTicketRemoval(sid);
+            var sid = admitted.get();
+            var faults = injected[0];
             var label = "home_start_cleanup_fault_after_checked_arming_keeps_runtime";
             e.awaitSuperposition(label, row -> {
-                c.assertTrue(row.sessionUuid().equals(sid) && faults[0] == 1, "前提：同一個 SID、START_CHECK 票的第一次移除丟出例外：faults=" + faults[0]);
+                c.assertTrue(row.sessionUuid().equals(sid) && faults[0] == 1, "前提：同一個 SID、暫占的釋放丟出例外：faults=" + faults[0]);
                 c.assertTrue("HomeRuntime".equals(ownerType(e.chamber)), "checked ARMING 之後由 HOME runtime 持有這座艙：" + ownerType(e.chamber));
-                c.assertTrue(HomeTicketFaultFixture.count(e.a, sid) == 0, "START_CHECK 票由原艙票 owner 之後續清：" + HomeTicketFaultFixture.count(e.a, sid));
-                c.assertTrue(capture.matching(Level.WARN, "HOME 入場已 checked ARMING，但暫占與 START_CHECK 票的釋放丟出例外", sid.toString()).size() == 1,
+                c.assertTrue(HomeTicketFaultFixture.count(e.a, sid) == 0, "測試取的票由原艙票 owner 之後續清：" + HomeTicketFaultFixture.count(e.a, sid));
+                c.assertTrue(capture.matching(Level.WARN, "HOME 入場已 checked ARMING，但暫占的釋放丟出例外", sid.toString()).size() == 1,
                         "清理例外記一則 WARN");
                 c.assertTrue(!gate().returnToOrigin(e.b, e.bController), "正式取消（返回 B）開始");
                 e.awaitReleased(sid, label + "/cancel", null, () -> {
@@ -533,8 +498,8 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
     }
 
     /**
-     * T5-4 Step 0（T5-3 品質 M-6）：初始 ARMING 的寫出結果不明（{@link M7NativeSaveFault}），而未確認路徑的 {@code cancelProvisional}（釋放 START_CHECK 票）第一次丟出例外：
-     * {@code settleFailedHomeStart} 的第二分支（還有走廊 reservation）保留暫占與 reservation，交 {@code finishHomeAbandoned}；收斂之前一直持鎖、不移動玩家，寫出恢復、
+     * T5-4 Step 0（T5-3 品質 M-6；M8 spec 第 13 節：故障點改到同步出發）：初始 ARMING 的寫出結果不明（{@link M7NativeSaveFault}），而未確認路徑的 {@code cancelProvisional}
+     * 第一次丟出例外：{@code settleFailedHomeStart} 的第二分支（還有走廊 reservation）保留暫占與 reservation，交 {@code finishHomeAbandoned}；收斂之前一直持鎖、不移動玩家，寫出恢復、
      * 未確認的嘗試收斂之後才解除。T5-3 Step 0 已修，所以沒有 RED；以 mutation「移除 homeAbandons.put」驗證（收斂者消失，暫占與 reservation 永久留下）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_corridor_unchecked_cleanup_fault_windows", tickLimit = 2000)
@@ -551,10 +516,12 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
             try { fault = M7NativeSaveFault.arm(e.server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve(SessionRecoveryState.STATE_ID + ".dat")); }
             catch (java.io.IOException failure) { throw new GameTestException("M7NativeSaveFault 武裝失敗：" + failure); }
             hooks.add(fault::close);
+            var injected = new int[1][];
+            var admitted = e.onAdmit(id -> injected[0] = e.failFirstRootTicketRemoval(id));
             e.requireStarted();
-            var sid = provisionalSid(e.chamber);
-            c.assertTrue(sid != null, "受理後有暫占");
-            var faults = e.failFirstRootTicketRemoval(sid);
+            var sid = admitted.get();
+            var faults = injected[0];
+            c.assertTrue(sid.equals(provisionalSid(e.chamber)), "寫出結果不明時保留同一個 SID 的暫占：" + provisionalSid(e.chamber));
             M7HomeClosureGameTests.until(c, label + "/attempted", 200, () -> fault.hits() >= 1 && faults[0] == 1, e.step(() -> {
                 c.assertTrue(!e.journal.allSessions().containsKey(sid) && !e.journal.allFlushedSessions().containsKey(sid)
                         && e.journal.pendingSessions().containsKey(sid), "前提：ARMING 寫出結果不明（沒有 checked 列、pending 保留這次嘗試）");
@@ -571,7 +538,7 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
                             e.step(() -> {
                                 c.assertTrue(!e.journal.allSessions().containsKey(sid) && !e.journal.allFlushedSessions().containsKey(sid), "收斂後沒有殘留列");
                                 c.assertTrue(e.inB(player) && pose.equals(player.getPos()), "全程未移動玩家");
-                                c.assertTrue(HomeTicketFaultFixture.count(e.a, sid) == 0, "START_CHECK 票已釋放");
+                                c.assertTrue(HomeTicketFaultFixture.count(e.a, sid) == 0, "測試取的票已釋放");
                                 e.assertNoSourceTicket(sid);
                                 e.finish();
                             }), e.step(() -> {
@@ -750,8 +717,8 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
 
     /**
      * 正式 reposition 為 HOME 走廊換頁（plan :319「remap／頁面伸展同一 HOME mode」、:325「換頁無第二扇」）：玩家走到 page 1，正式 tick 準備新實例、搬移、提交並退休舊實例。
-     * 新實例以同一個 HOME mode 建造：帶 home_marker 的 bulkhead 恰為一扇 25 格 HOME 門，其餘 bulkhead 只有入口 replica 的正門（沒有 legacy 每站兩側的一般側門）；舊實例清空，
-     * 沒有第二扇。列仍是原 SID、未選定的 SUPERPOSITION，租約只剩新實例。最後以正式取消返回 B 收尾。RED：正式 reposition 只看 legacy 列，HOME 不換頁
+     * 新實例以同一個幾何模式建造：帶 home_marker 的 bulkhead 恰為一扇 25 格 HOME 門，其餘 bulkhead 恰為入口 replica 的正門與 M8 候選門位（{@link HomeEntry#assertSingleHomeDoor}）；
+     * 舊實例清空，沒有第二扇。列仍是原 SID、未選定的 SUPERPOSITION，租約只剩新實例。最後以正式取消返回 B 收尾。RED：正式 reposition 只看 legacy 列，HOME 不換頁
      * （{@code HOME_REMAP_NOT_ATTEMPTED}）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_corridor_remap_door_windows", tickLimit = 3000)
@@ -784,7 +751,7 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
                         c.assertTrue(player.getServerWorld() == e.corridor() && Math.abs(e.logicalZ(sid, player) - 96.5) < 1e-6, "玩家以同一個邏輯座標搬到新實例");
                         e.assertSingleHomeDoor(sid, view, "SECOND_HOME_DOOR（換頁後）");
                         c.assertTrue(e.bulkheads(oldView.bounds()).isEmpty() && e.allAir(oldView.bounds()), "OLD_HOME_DOOR_LEFT：舊實例已清空，沒有第二扇 HOME 門");
-                        c.assertTrue(e.pages.selectableDoors(sid).isEmpty(), "HOME 換頁後仍不發布候選門");
+                        c.assertTrue(!e.pages.selectableDoors(sid).contains(HomeDoorLayout.key(sid)), "HOME_KEY_PUBLISHED：換頁之後 HOME 門仍不發佈成候選");
                         c.assertTrue(!gate().returnToOrigin(e.b, e.bController), "正式取消（返回 B）開始");
                         e.awaitReleased(sid, label + "/cancel", null, () -> {
                             c.assertTrue(e.inB(player), "取消後回到 exact B");
@@ -1137,6 +1104,14 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
 
     // ---- fixture ----
 
+    /** {@code rows} 去掉 M8 列的候選 ledger（spec 第 13 節唯一允許的「整列全等」替換）；其他列與欄位照原樣。 */
+    static Map<UUID, JournalSession> withoutLedgers(Map<UUID, ? extends JournalSession> rows) {
+        var result = new HashMap<UUID, JournalSession>();
+        rows.forEach((sid, row) -> result.put(sid, row instanceof HomeSessionRecord home && home.explore().isPresent()
+                ? home.withExplore(home.state(), home.home(), home.explore().get().withLedger(List.of())) : row));
+        return result;
+    }
+
     /** 這座艙在 gateway 的暫占（{@code Provisional}）的 SID；沒有暫占時為 null。只讀反射，不改狀態。 */
     static UUID provisionalSid(UUID chamber) {
         var owner = ((Map<?, ?>) M4CandidateTestAccess.get(gate(), "sessions")).get(chamber);
@@ -1310,13 +1285,32 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
             c.assertTrue(result == ChamberSessionGateway.StartResult.STAGING, "HOME_START_REJECTED：合法 B 的 startHome 必須受理：" + result);
         }
 
-        /** mutation 讓 startHome 不該受理卻受理時，取消自己的暫占（test 本身照樣失敗）。 */
-        void cancelOwnStart() {
-            var sid = provisionalSid(chamber);
-            if (sid != null) gate().cancelProvisional(server, chamber, sid);
+        /** mutation 讓 startHome 不該受理卻受理時，以正式取消（全員返還當站）結束自己的出發（test 本身照樣失敗）。 */
+        void cancelOwnStart() { gate().returnToOrigin(b, bController); }
+
+        /**
+         * 這座艙下一次入場在 {@code admitHome} 寫出之前（同步出發的 SID 已產生、暫占與 reservation 都在、guard 內）執行一次 {@code hook}（{@link M7HomeProbe#onNextAdmit}）。
+         * 例外不丟進 production：回傳的 supplier 給這次出發的 SID，hook 沒有執行或丟出時在那裡失敗。
+         */
+        java.util.function.Supplier<UUID> onAdmit(Consumer<UUID> hook) {
+            var sid = new UUID[1];
+            var failure = new Throwable[1];
+            M7HomeProbe.onNextAdmit(chamber, row -> {
+                sid[0] = row.sessionUuid();
+                try { hook.accept(sid[0]); }
+                catch (RuntimeException | Error thrown) { failure[0] = thrown; }
+            });
+            hooks.add(() -> M7HomeProbe.clearAdmit(chamber));
+            return () -> {
+                c.assertTrue(sid[0] != null && failure[0] == null, "M8_T6_ADMIT_HOOK：出發必須走到 admitHome，注入不得丟出：sid=" + sid[0] + " failure=" + failure[0]);
+                return sid[0];
+            };
         }
 
-        /** 把這座艙的 START_CHECK 票換成 200 tick 內不會 FULL 的 backend（加票與移除仍是原生），回傳暫占的 SID。只在 startHome 受理的同一個 callback 內呼叫。 */
+        /**
+         * 把這座艙的 START_CHECK 票換成 200 tick 內不會 FULL 的 backend（加票與移除仍是原生），回傳暫占的 SID。只在 startHome 受理的同一個 callback 內呼叫。
+         * M8 起出發不取這張票，出發的案例不再使用；依 M8 spec 第 13 節保留。
+         */
         UUID delayRootTicket() {
             var sid = provisionalSid(chamber);
             c.assertTrue(sid != null, "START_CHECK 有暫占");
@@ -1347,11 +1341,13 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         }
 
         /**
-         * T5-3 Step 0（品質 M-1）：把這座艙 START_CHECK 票的 backend 換成第一次原生移除丟出例外的代理（加票與之後的移除照原生）。FULL 判斷不照原生 FULL ticket 層級，
-         * 改為「該 chunk 已載入為 WorldChunk」（{@code getWorldChunk != null}；T5-4 Step 0 更正 T5-3 品質 M-6 指出的說明不符）。回傳丟出次數的計數格。
-         * 只在 startHome 受理的同一個 callback 內呼叫；票 owner 的租約是 package-private 介面，以 {@link java.lang.reflect.Proxy} 在同一個 package 建立代理。
+         * 暫占的釋放（{@code finishProvisional}、{@code cancelProvisional}）第一次丟出例外，之後照常。出發不再取 A 的票（M8），所以由這裡以暫占的資格取一張 START_CHECK 票，
+         * 再把它的 backend 換成第一次原生移除丟出例外的代理（加票與之後的移除照原生）：兩個釋放方法都會釋放同 SID 的原艙票，例外因此從它們丟出。FULL 判斷改為
+         * 「該 chunk 已載入為 WorldChunk」。回傳丟出次數的計數格。只在 {@link #onAdmit} 內呼叫（暫占仍有效）；票 owner 的租約是 package-private 介面，以
+         * {@link java.lang.reflect.Proxy} 在同一個 package 建立代理。
          */
         int[] failFirstRootTicketRemoval(UUID sid) {
+            c.assertTrue(HomeRootTickets.acquire(server, sid, root, HomeRootTickets.Purpose.START_CHECK).isPresent(), "測試以暫占的資格取得 A 的票");
             var owner = ((Map<?, ?>) M4CandidateTestAccess.get(HomeRootTickets.class, "servers")).get(server);
             var lease = ((Map<?, ?>) M4CandidateTestAccess.get(owner, "leases")).get(sid);
             c.assertTrue(lease != null, "START_CHECK 已取得 A 的票");
@@ -1642,18 +1638,27 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         }
 
         /**
-         * {@code view} 以 HOME mode 建造：帶 home_marker 的 bulkhead 恰 25 格（一扇 HOME 門），不帶 marker 的 bulkhead 恰為入口 replica 的正門 25 格
-         * （legacy mode 會在每一站兩側都放一般 bulkhead；第二扇 HOME 門會讓 marker 變成 50 格）。
+         * {@code view} 以 M8 幾何模式建造：帶 home_marker 的 bulkhead 恰 25 格（一扇 HOME 門；第二扇會變成 50 格），不帶 marker 的 bulkhead 恰為入口 replica 的正門 25 格與候選門位。
+         * 候選門位（M8 spec 3.1）：每 8 格一站、兩側各 5×5，扣掉入口 replica 的範圍（z 0..6）與 HOME 門。期望值由邏輯座標算出，不用 production 的幾何輸出。
          */
         void assertSingleHomeDoor(UUID sid, CorridorPageManager.MappingView view, String label) {
             var cells = bulkheads(view.bounds());
             var markers = cells.entrySet().stream().filter(Map.Entry::getValue).map(Map.Entry::getKey).toList();
             var plain = cells.entrySet().stream().filter(entry -> !entry.getValue()).map(Map.Entry::getKey).collect(java.util.stream.Collectors.toSet());
             var entrance = pages.entrance(sid);
-            var frontDoor = new HashSet<BlockPos>();
-            for (int x = 1; x <= 5; x++) for (int y = 1; y <= 5; y++) frontDoor.add(ChamberSpaceCoordinates.block(entrance, x, y, 0));
-            c.assertTrue(markers.size() == 25 && plain.equals(frontDoor), label + "：實例內只能有一扇 25 格 HOME 門，其他 bulkhead 只有入口正門：marker="
-                    + markers.size() + " plain=" + plain.size() + " frontDoor=" + frontDoor.size() + " plainOutsideDoor=" + plain.stream().filter(pos -> !frontDoor.contains(pos)).limit(5).toList());
+            var expected = new HashSet<BlockPos>();
+            for (int x = 1; x <= 5; x++) for (int y = 1; y <= 5; y++) expected.add(ChamberSpaceCoordinates.block(entrance, x, y, 0));
+            for (long z = view.aliasStartBlock(); z < view.aliasEndBlock(); z++) {
+                if (Math.floorMod(z, 8) < 1 || Math.floorMod(z, 8) > 5 || z >= 0 && z <= 6) continue;
+                for (int x : new int[]{0, 6}) {
+                    if (x == 6 && z >= 9 && z <= 13) continue;
+                    for (int y = 1; y <= 5; y++) expected.add(BlockPos.ofFloored(
+                            pages.toPhysical(view.ref(), new CorridorPageManager.LogicalPose(x + 0.5, y + 0.5, z + 0.5, Vec3d.ZERO, 0, 0)).position()));
+                }
+            }
+            c.assertTrue(markers.size() == 25 && plain.equals(expected), label + "：實例內恰一扇 25 格 HOME 門，其他 bulkhead 恰為入口正門與候選門位：marker="
+                    + markers.size() + " plain=" + plain.size() + " expected=" + expected.size() + " extra=" + plain.stream().filter(pos -> !expected.contains(pos)).limit(5).toList()
+                    + " missing=" + expected.stream().filter(pos -> !plain.contains(pos)).limit(5).toList());
         }
 
         /** 入口 replica 兩側牆的連接開口（lateral：x 0、6，y 1..5，深度 1..5），以 production 的入口 frame 推導。 */

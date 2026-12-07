@@ -57,8 +57,8 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
 
     /**
      * plan :379 RED、:381、:577（T7-1 只寫前段；T7-3 延伸到全程）。對照：A 的舊探索以真實門控制（玩家親手開門、進艙、親手關門）正常入場，再以 A 斷電正式返還。
-     * 之後同一位參與者回到確認合法、完整供電的 B：門開著的一個刷新週期內不出發；玩家親手關門 → 真實協調器開始 START_CHECK（STAGING、B 7、重試記號為真）→ ARMING
-     * （記號為假）→ SUPERPOSITION（B 11、A 11）；SID／Entry／Root 正確、registry 沒有新 ORIGIN、B 仍是沒有 chamber UUID 的 PROJECTION。RED（B 分支 inert）：{@code ENTRY_INERT}。
+     * 之後同一位參與者回到確認合法、完整供電的 B：門開著的一個刷新週期內不出發；玩家親手關門 → 真實協調器同步出發（checked ARMING、B 7、重試記號為假）
+     * → SUPERPOSITION（B 11、A 11）；SID／Entry／Root 正確、registry 沒有新 ORIGIN、B 仍是沒有 chamber UUID 的 PROJECTION。RED（B 分支 inert）：{@code ENTRY_INERT}。
      * T7-3 延伸到全程（{@link #homeTrip}、{@link #homeReentry}；plan :389 的 GameTest 部分、:577，併入原 {@code second_projection_reentry_creates_no_origin}）：唯一 HOME 門 →
      * 回 B → READY（B 15、A 11）→ 膜 → A（同 XYZ、到達 title、A latch）→ ALL_CROSSED 收尾（已抵達者不收到通道關閉、A 的方塊／門／容器不變）→ 收尾之後 B 3、B latch，
      * 親手開關一次才有新 SID → B 再入場沒有新 ORIGIN → B 斷電由協調器取消（RETURNING）→ 回 B。
@@ -113,24 +113,21 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
     }
 
     /**
-     * formal 的 B 段（續）：玩家親手關 B 門 → 真實協調器 STAGING → SUPERPOSITION；T7-3 起接全程（{@link #homeTrip}）。{@code releaseBTicking} 是 {@link #enterB} 取得的測試票，
+     * formal 的 B 段（續）：玩家親手關 B 門 → 真實協調器出發（ARMING）→ SUPERPOSITION；T7-3 起接全程（{@link #homeTrip}）。{@code releaseBTicking} 是 {@link #enterB} 取得的測試票，
      * SUPERPOSITION 時放掉。
      */
     private static void closeB(TestContext c, M7HomeCorridorGameTests.HomeEntry e, String label, java.util.Map<java.util.UUID, String> originsBefore, Runnable releaseBTicking) {
         var player = e.player(0);
         {
             c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "玩家親手關 B 門");
-            var sid = M7HomeCorridorGameTests.provisionalSid(e.chamber);
-            int b = comparator(e.b, e.frame);
-            c.assertTrue(sid != null && b == 7, "ENTRY_INERT：合法、完整供電的 B 在玩家親手關門之後必須由真實協調器開始 START_CHECK（STAGING、比較器 7）：comparator=" + b
-                    + " provisional=" + sid + " evaluations=" + entryEvaluations(e.b, e.frame) + " row=" + e.homeRow());
-            c.assertTrue(e.bController.candidateRetryRequiresLow(), "RETRY_MARK_NOT_SET：START_CHECK 受理之後 B 的重試記號為真");
+            var sid = e.requireArming("ENTRY_INERT（合法、完整供電的 B 在玩家親手關門之後；evaluations=" + entryEvaluations(e.b, e.frame) + "）").sessionUuid();
+            c.assertTrue(comparator(e.b, e.frame) == 7, "ENTRY_INERT：真實協調器出發之後 B 7：" + comparator(e.b, e.frame));
             e.awaitSuperposition(label, row -> {
                 // T7-4 fix2b：參與者已進走廊，B 由 production 的來源票保持；放掉 enterB 的測試票，之後與修正前相同。
                 releaseBTicking.run();
                 c.assertTrue(row.sessionUuid().equals(sid) && row.entryEndpoint().equals(e.entry) && row.rootAnchor().equals(e.root) && row.chamberUuid().equals(e.chamber),
-                        "SID／Entry／Root：入場的 HOME 列是這次 START_CHECK 的 SID、Entry 是 exact B、Root 是 A：" + row);
-                c.assertTrue(!e.bController.candidateRetryRequiresLow(), "RETRY_MARK_KEPT：checked ARMING 之後 B 的重試記號為假");
+                        "SID／Entry／Root：入場的 HOME 列是這次出發的 SID、Entry 是 exact B、Root 是 A：" + row);
+                c.assertTrue(!e.bController.candidateRetryRequiresLow(), "RETRY_MARK_SET：出發不設 B 的重試記號");
                 c.assertTrue(M7HomePassageSupport.origins(e.server).equals(originsBefore), "NEW_ORIGIN：B 的正式入口不得 registerOrigin：before=" + originsBefore
                         + " after=" + M7HomePassageSupport.origins(e.server));
                 c.assertTrue(e.bController.chamberUuid() == null && e.bController.instanceKind() == ChamberInstanceKind.PROJECTION, "B_IDENTITY_WRITTEN：B 仍是沒有 chamber UUID 的 PROJECTION");
@@ -193,8 +190,8 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      *     還沒有收據、沒有新 SID；解除故障、寫出確認之後才收尾移除（unlock only after checkpoint）；</li>
      * <li>[R2] 舊 SID 另以收據保留（ROOT_DISABLED、Crossed 只有已跨者），已跨者留 A、未跨者留 B；收尾之後 A（停用、斷電）解除保護；</li>
      * <li>:577：收尾之後 B latch、B 3：系統把門關上、一個刷新窗口內不出發；A 重新啟用並復電也不是 start（§9.3 :290）；</li>
-     * <li>[R4] 未跨者不先出艙、沿用未到期藥效，親手開關一次 → 新 SID 從 START_CHECK 開始（未選定、cohort 只有他）；舊收據不變；B 斷電返還；</li>
-     * <li>藥效過期（測試移除）之後 B 再上電不出發；補喝之後才開始新的 START_CHECK。</li>
+     * <li>[R4] 未跨者不先出艙、沿用未到期藥效，親手開關一次 → 以新 SID 出發（未選定、cohort 只有他）；舊收據不變；B 斷電返還；</li>
+     * <li>藥效過期（測試移除）之後 B 再上電不出發；補喝之後才出發。</li>
      * </ol>
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_root_stop_unlocks_windows", tickLimit = 6000)
@@ -210,8 +207,8 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
             M7HomeClosureGameTests.until(c, label + "/b_ticking", 400, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
                 M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
                 ChamberControllerBlock.refreshState(e.b, pos);
-                var sid = M7HomeCorridorGameTests.provisionalSid(e.chamber);
-                c.assertTrue(sid != null && comparator(e.b, e.frame) == 7, "START_CHECK_NOT_ADMITTED：真實協調器開始 START_CHECK：provisional=" + sid);
+                var sid = e.requireArming("DEPARTURE_NOT_ADMITTED（真實協調器）").sessionUuid();
+                c.assertTrue(comparator(e.b, e.frame) == 7, "DEPARTURE_NOT_ADMITTED：出發之後 B 7：" + comparator(e.b, e.frame));
                 e.awaitSuperposition(label, row -> {
                     c.assertTrue(row.sessionUuid().equals(sid) && row.participants().size() == 2, "M7_T73_PRECONDITION：兩位參與者以這個 SID 入場：" + row);
                     selectAndReturn(c, e, sid, 0, label, () -> awaitReady(c, e, sid, label, () -> {
@@ -290,8 +287,8 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                 c.assertTrue(comparator(e.b, e.frame) == 3 && stayer.hasStatusEffect(ModEffects.QUANTUM_STATE), "M7_T73_PRECONDITION：B 3、未跨者的藥效還沒到期");
                 c.assertTrue(useDoor(e.b, e.frame, stayer) && plainDoor(e.b, e.frame, true), "未跨者親手開 B 門（不先出艙）");
                 c.assertTrue(useDoor(e.b, e.frame, stayer) && plainDoor(e.b, e.frame, false), "未跨者親手關 B 門");
-                var next = M7HomeCorridorGameTests.provisionalSid(e.chamber);
-                c.assertTrue(next != null && !next.equals(sid) && comparator(e.b, e.frame) == 7, "RECLOSE_NOT_STARTED：親手開關一次之後以新 SID 開始 START_CHECK：provisional=" + next
+                var next = e.requireArming("RECLOSE_NOT_STARTED（親手開關一次之後）").sessionUuid();
+                c.assertTrue(!next.equals(sid) && comparator(e.b, e.frame) == 7, "RECLOSE_NOT_STARTED：親手開關一次之後以新 SID 出發：next=" + next
                         + " comparator=" + comparator(e.b, e.frame));
                 e.awaitSuperposition(label + "/new", row -> {
                     c.assertTrue(row.sessionUuid().equals(next) && row.home().selection() instanceof HomeSessionRecord.Unselected
@@ -316,22 +313,23 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
         // T7-4 fix2：未跨者剛由新 SID 的取消送回 B；B ticking 仍由 afterRootStop 取得的測試票保持（本案收尾才釋放），不靠它的原版 PLAYER ticket。
         whenBTicking(c, e.b, e.frame, label + "/b_ticking_expired", noStart, e::step, () -> M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "藥效過期之後", e::nextTick, noStart, () -> {
             stayer.addStatusEffect(new StatusEffectInstance(ModEffects.QUANTUM_STATE, 1_000_000));
-            M7HomeClosureGameTests.until(c, label + "/refilled", 60, () -> M7HomeCorridorGameTests.provisionalSid(e.chamber) != null, e.step(() -> {
-                c.assertTrue(comparator(e.b, e.frame) == 7, "補喝之後開始 START_CHECK（7）：" + comparator(e.b, e.frame));
-                M7HomePassageSupport.power(e.b, e.frame, false);
-                c.assertTrue(M7HomeCorridorGameTests.provisionalSid(e.chamber) == null, "收尾：B 斷電取消");
-                c.assertTrue(old.equals(receipt(e.server, sid)), "OLD_RECEIPT_CHANGED：舊 SID 的收據不得修改");
-                e.finish();
-            }), e.step(() -> { throw new GameTestException("REFILL_NOT_STARTED：補喝之後 60 tick 內沒有開始 START_CHECK：comparator=" + comparator(e.b, e.frame)); }));
+            M7HomeClosureGameTests.until(c, label + "/refilled", 60, () -> e.homeRow() != null, e.step(() -> {
+                var refilled = e.requireArming("補喝之後").sessionUuid();
+                c.assertTrue(comparator(e.b, e.frame) == 7, "補喝之後出發（7）：" + comparator(e.b, e.frame));
+                e.lowCancel(refilled, label + "/refilled", () -> {
+                    c.assertTrue(old.equals(receipt(e.server, sid)), "OLD_RECEIPT_CHANGED：舊 SID 的收據不得修改");
+                    e.finish();
+                });
+            }), e.step(() -> { throw new GameTestException("REFILL_NOT_STARTED：補喝之後 60 tick 內沒有出發：comparator=" + comparator(e.b, e.frame)); }));
         }));
     }
 
     /**
      * T7-3（plan :393 前半；spec §10 :312）：
      * <ol>
-     * <li>B 的 START_CHECK（A 檢查）進行中 {@code /reload}：取消、釋放 A 的票，重試記號為真；之後一個刷新窗口不重試、B 3；</li>
-     * <li>玩家親手開關一次門 → B 端照常開新的 session（新 SID 入場）；</li>
-     * <li>已 checked 的 HOME（SUPERPOSITION）遇到 {@code /reload}：列與 runtime 都不變、B 仍 11；之後 B 斷電返還；</li>
+     * <li>B 的 ARMING（同 SID 的 session guard 被占，入場不推進）遇到 {@code /reload}：列與 runtime 都不變、沒有 A 的票；之後一個刷新窗口內不另開 SID、B 仍 7；</li>
+     * <li>放開之後照常入場；SUPERPOSITION 遇到 {@code /reload}：列與 runtime 都不變、B 仍 11；之後 B 斷電返還；</li>
+     * <li>玩家親手開關一次門 → B 端照常以新 SID 出發，B 斷電返還；</li>
      * <li>A 端：{@code /reload} 之後 A 的舊探索照常以真實門控制開新 session，A 斷電返還。</li>
      * </ol>
      */
@@ -341,49 +339,54 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
         var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, true);
         e.guard(() -> {
             var label = "formal_a_and_b_reload_independently";
-            var player = e.player(0);
             var pos = e.frame.controllerPos();
-            // T7-4 fix2b：/reload 取消 A 檢查之後的窗口沒有 session、也沒有來源票；B ticking 由測試票保持到第二個 SID 的 SUPERPOSITION（之後由來源票接手）。
+            // T7-4 fix2b：B ticking 由測試票保持到 SUPERPOSITION（之後由來源票接手）。
             var releaseBTicking = holdBTicking(e.b, e.frame, hooks);
             M7HomeClosureGameTests.until(c, label + "/b_ticking", 400, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
                 M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
                 ChamberControllerBlock.refreshState(e.b, pos);
-                var first = M7HomeCorridorGameTests.provisionalSid(e.chamber);
-                c.assertTrue(first != null && comparator(e.b, e.frame) == 7, "START_CHECK_NOT_ADMITTED：真實協調器開始 START_CHECK：provisional=" + first);
-                M7HomePassageSupport.holdStartCheck(e.server, first);
-                c.assertTrue(M7HomePassageSupport.rootTickets(e.server, first) > 0, "M7_T73_PRECONDITION：A 檢查進行中（持有 START_CHECK 票）");
+                var arming = e.requireArming("DEPARTURE_NOT_ADMITTED（真實協調器）");
+                var first = arming.sessionUuid();
+                var held = e.occupySessionGuard(first);
+                Runnable kept = () -> {
+                    if (!arming.equals(e.homeRow()) || !M7RearmGameTests.sessionsOf(e.server, e.chamber).equals(List.of(first))
+                            || !"HomeRuntime".equals(M7HomeCorridorGameTests.ownerType(e.chamber)) || M7HomePassageSupport.rootTickets(e.server, first) != 0 || comparator(e.b, e.frame) != 7)
+                        throw new GameTestException("RELOAD_DROPPED_ARMING：/reload 不動已 checked 的 ARMING 列與它的 runtime、不另開 SID、B 7：row=" + e.homeRow()
+                                + " sessions=" + M7RearmGameTests.sessionsOf(e.server, e.chamber) + " owner=" + M7HomeCorridorGameTests.ownerType(e.chamber) + " comparator=" + comparator(e.b, e.frame));
+                };
                 M7HomePassageSupport.reload(e.server);
-                c.assertTrue(M7HomeCorridorGameTests.provisionalSid(e.chamber) == null && M7HomePassageSupport.rootTickets(e.server, first) == 0 && e.homeRow() == null,
-                        "RELOAD_KEPT_A_CHECK：/reload 取消重疊的 A 檢查並釋票：provisional=" + M7HomeCorridorGameTests.provisionalSid(e.chamber)
-                                + " refs=" + M7HomePassageSupport.rootTickets(e.server, first));
-                var noRetry = noNewSid(e.server, e.chamber, "/reload 取消 A 檢查之後");
-                ChamberControllerBlock.refreshState(e.b, pos);
-                noRetry.run();
-                M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "/reload 取消 A 檢查之後", e::nextTick, noRetry, () -> {
-                    c.assertTrue(comparator(e.b, e.frame) == 3, "/reload 之後 B 3：" + comparator(e.b, e.frame));
-                    c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "玩家親手開 B 門");
-                    c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "玩家親手關 B 門");
-                    var second = M7HomeCorridorGameTests.provisionalSid(e.chamber);
-                    c.assertTrue(second != null && !second.equals(first) && comparator(e.b, e.frame) == 7,
-                            "B_RELOAD_NO_NEW_SESSION：/reload 之後玩家重新開關門，B 端照常開新的 START_CHECK：provisional=" + second);
+                kept.run();
+                M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "ARMING 中 /reload 之後", e::nextTick, kept, () -> {
+                    held.run();
                     e.awaitSuperposition(label, row -> {
                         releaseBTicking.run();
-                        c.assertTrue(row.sessionUuid().equals(second), "入場的是新的 SID：" + row.sessionUuid());
+                        c.assertTrue(row.sessionUuid().equals(first), "入場的是原本的 SID：" + row.sessionUuid());
                         M7HomePassageSupport.reload(e.server);
                         e.nextTick(() -> {
-                            var kept = e.homeRow();
+                            var now = e.homeRow();
                             var owner = M7HomeCorridorGameTests.ownerType(e.chamber);
-                            c.assertTrue(row.equals(kept) && "HomeRuntime".equals(owner) && e.superpositionReady(),
-                                    "RELOAD_DROPPED_CHECKED_HOME：/reload 不動已 checked 的 HOME 列與它的 runtime：before=" + row + " after=" + kept + " owner=" + owner);
-                            M7HomeClosureGameTests.until(c, label + "/eleven", 45, () -> comparator(e.b, e.frame) == 11, e.step(() -> {
-                                M7HomePassageSupport.power(e.b, e.frame, false);
-                                e.awaitReleased(second, label + "/b_returned", null, () -> reloadA(c, e, label));
-                            }), e.step(() -> { throw new GameTestException("ENTRY_COMPARATOR：/reload 之後 SUPERPOSITION 仍是 B 11：" + comparator(e.b, e.frame)); }));
+                            c.assertTrue(row.equals(now) && "HomeRuntime".equals(owner) && e.superpositionReady(),
+                                    "RELOAD_DROPPED_CHECKED_HOME：/reload 不動已 checked 的 HOME 列與它的 runtime：before=" + row + " after=" + now + " owner=" + owner);
+                            M7HomeClosureGameTests.until(c, label + "/eleven", 45, () -> comparator(e.b, e.frame) == 11,
+                                    e.step(() -> e.lowCancel(first, label + "/b_returned", () -> reloadedB(c, e, label, first))),
+                                    e.step(() -> { throw new GameTestException("ENTRY_COMPARATOR：/reload 之後 SUPERPOSITION 仍是 B 11：" + comparator(e.b, e.frame)); }));
                         });
                     });
                 });
             }), e.timeout(label + "/b_ticking"));
         });
+    }
+
+    /** reload 案的 B 端再出發：玩家親手開門、B 復電（門開著不出發）、親手關門 → 新 SID；B 斷電返還之後接 {@link #reloadA}。 */
+    private static void reloadedB(TestContext c, M7HomeCorridorGameTests.HomeEntry e, String label, UUID first) {
+        var player = e.player(0);
+        c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "玩家親手開 B 門");
+        M7HomePassageSupport.power(e.b, e.frame, true);
+        c.assertTrue(M7RearmGameTests.sessionsOf(e.server, e.chamber).isEmpty(), "B 門開著時復電不出發");
+        c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "玩家親手關 B 門");
+        var second = e.requireArming("B_RELOAD_NO_NEW_SESSION（/reload 之後玩家重新開關門）").sessionUuid();
+        c.assertTrue(!second.equals(first) && comparator(e.b, e.frame) == 7, "B_RELOAD_NO_NEW_SESSION：/reload 之後 B 端照常以新 SID 出發、7：" + second);
+        e.lowCancel(second, label + "/b_second", () -> reloadA(c, e, label));
     }
 
     /** reload 案的 A 端：{@code /reload} 之後 A 的舊探索照常以真實門控制入場，A 斷電返還。 */
@@ -416,7 +419,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      * <li>原玩家斷線再 JOIN（真 JOIN callback；仍在 B、藥效仍在）；</li>
      * <li>B 的 Controller chunk 完全卸載再載入（load-sync；latch 從 NBT 讀回），玩家移回，三個刷新窗口。</li>
      * </ol>
-     * 之後玩家親手開關一次 → 新 SID 的 STAGING，B 斷電取消收尾。真正的停服／開服（含設計稿第 5 節 M-8 的子情境）需要跨 JVM，不在本 GameTest（見 T7-3 報告）。
+     * 之後玩家親手開關一次 → 以新 SID 出發，B 斷電取消收尾。真正的停服／開服（含設計稿第 5 節 M-8 的子情境）需要跨 JVM，不在本 GameTest（見 T7-3 報告）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_join_startup_never_start_windows", tickLimit = 4000)
     public void entry_join_startup_and_stop_never_start_new_sid(TestContext c) {
@@ -483,7 +486,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
         ((Runnable) M4CandidateTestAccess.get(t, "release")).run();
         M4CandidateTestAccess.set(t, "release", (Runnable) () -> { });
         var chunk = new ChunkPos(pos);
-        // 真的卸載：WorldChunk 不在，而且 chunk holder 已移出現行與待卸載集合（存檔完成）；holder 還在時重新取票會沿用同一個 block entity，不是從 NBT 讀回（比照 Entry 段的 reloadB）。
+        // 真的卸載：WorldChunk 不在，而且 chunk holder 已移出現行與待卸載集合（存檔完成）；holder 還在時重新取票會沿用同一個 block entity，不是從 NBT 讀回。
         var manager = (dev.quantumchamber.gametest.mixin.ServerChunkLoadingManagerTestAccessor) t.b.getChunkManager().chunkLoadingManager;
         M7HomeClosureGameTests.until(c, label + "/b_unloaded", 300, () -> t.b.getChunkManager().getWorldChunk(chunk.x, chunk.z) == null
                 && !manager.quantumchamberTest$currentChunkHolders().containsKey(chunk.toLong()) && !manager.quantumchamberTest$chunksToUnload().containsKey(chunk.toLong()), t.step(() -> {
@@ -501,11 +504,10 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                         var player = t.player(0);
                         c.assertTrue(useDoor(t.b, t.frame, player) && plainDoor(t.b, t.frame, true), "原玩家親手開 B 門");
                         c.assertTrue(useDoor(t.b, t.frame, player) && plainDoor(t.b, t.frame, false), "原玩家親手關 B 門");
-                        var next = M7HomeCorridorGameTests.provisionalSid(t.chamber);
-                        c.assertTrue(next != null && !latched(t) && comparator(t.b, t.frame) == 7, "RECLOSE_NOT_STARTED：親手開關一次之後解鎖、新 SID 的 STAGING：provisional=" + next);
-                        M7HomePassageSupport.power(t.b, t.frame, false);
-                        c.assertTrue(M7HomeCorridorGameTests.provisionalSid(t.chamber) == null, "收尾：B 斷電取消");
-                        t.finish();
+                        var next = M7HomeCorridorGameTests.requireArming(c, t.server, t.chamber, "RECLOSE_NOT_STARTED（親手開關一次之後）").sessionUuid();
+                        t.settleOnFailure();
+                        c.assertTrue(!latched(t) && comparator(t.b, t.frame) == 7, "RECLOSE_NOT_STARTED：親手開關一次之後解鎖、以新 SID 出發、7：" + comparator(t.b, t.frame));
+                        M7HomeCorridorGameTests.lowCancel(c, t.b, t.frame, t.chamber, next, label, t::step, t::finish);
                     })), t.step(() -> { throw new GameTestException("ENV_B_NOT_TICKING：玩家移回 B 之後 400 tick 內 B 的 Controller chunk 沒有開始 block ticking"); }));
         }), t.step(() -> { throw new GameTestException("ENV_B_NOT_UNLOADED：放掉測試票、玩家移出之後 300 tick 內 B 的 Controller chunk 沒有完全卸載（holder 仍在）"); }));
     }
@@ -565,9 +567,9 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                 c.assertTrue(comparator(e.b, e.frame) == 3, "B_NOT_IDLE_AFTER_CLOSURE：收尾之後 B 3：" + comparator(e.b, e.frame));
                 c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "玩家親手開 B 門");
                 c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "玩家親手關 B 門");
-                var next = M7HomeCorridorGameTests.provisionalSid(e.chamber);
-                c.assertTrue(next != null && !next.equals(sid) && comparator(e.b, e.frame) == 7 && !e.bController.rearmRequiresPlayerClose(),
-                        "RECLOSE_NOT_STARTED：親手開關一次之後解鎖、新 SID 的 STAGING：provisional=" + next + " comparator=" + comparator(e.b, e.frame));
+                var next = e.requireArming("RECLOSE_NOT_STARTED（親手開關一次之後）").sessionUuid();
+                c.assertTrue(!next.equals(sid) && comparator(e.b, e.frame) == 7 && !e.bController.rearmRequiresPlayerClose(),
+                        "RECLOSE_NOT_STARTED：親手開關一次之後解鎖、以新 SID 出發：next=" + next + " comparator=" + comparator(e.b, e.frame));
                 e.awaitSuperposition(label + "/reentry", row -> {
                     c.assertTrue(row.sessionUuid().equals(next) && row.entryEndpoint().equals(e.entry) && row.rootAnchor().equals(e.root),
                             "B 再入場的列是新 SID、同一個 Entry 與 Root：" + row);

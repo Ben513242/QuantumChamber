@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import net.fabricmc.api.ModInitializer;
 
 /**
@@ -214,6 +215,25 @@ public final class M7HomeProbe implements ModInitializer {
 
     /** mixin 專用：{@code HomeRootTickets.acquire} 的開頭。 */
     public static void rootAcquiring(UUID chamber) { ROOT_ACQUIRES.merge(chamber, 1, Integer::sum); }
+
+    // ---- M8 T6：同步出發的 admitHome 接縫（mixin.M7HomeAdmitHookMixin 呼叫，GameTest 依艙登記） ----
+
+    private static final Map<UUID, Consumer<dev.quantumchamber.persistence.HomeSessionRecord>> ADMIT = new ConcurrentHashMap<>();
+
+    /**
+     * 這座艙下一次 HOME 入場在 {@code SessionRecoveryState.admitHome} 寫出之前執行一次 {@code hook}（參數是要寫出的 ARMING 列）。出發是同步的，SID 在 {@code startHome} 內產生，
+     * 受理之後已來不及注入故障。{@code hook} 不得丟出例外（{@code HomeEntry.onAdmit} 會接住並在事後斷言）。
+     */
+    static void onNextAdmit(UUID chamber, Consumer<dev.quantumchamber.persistence.HomeSessionRecord> hook) { ADMIT.put(Objects.requireNonNull(chamber, "chamber"), Objects.requireNonNull(hook, "hook")); }
+
+    /** 撤銷尚未用掉的 {@link #onNextAdmit}。 */
+    static void clearAdmit(UUID chamber) { ADMIT.remove(chamber); }
+
+    /** mixin 專用：{@code admitHome} 的開頭。 */
+    public static void admitting(dev.quantumchamber.persistence.HomeSessionRecord row) {
+        var hook = ADMIT.remove(row.chamberUuid());
+        if (hook != null) hook.accept(row);
+    }
 
     /** mixin 專用：這張（原本會回 FULL 的）票是否要被擋住。已擋住的票一直擋；還有額度時把新票記下並擋住。 */
     public static boolean rootFullBlocked(UUID sid, Object lease) {
