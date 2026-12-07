@@ -133,7 +133,13 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-12-07 最新：M8 T1 已結案（code pin `b33dc3b`）；T2 進行中，之後直接接 T3。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：T1 結案（2026-12-07）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄「T1 結案與 T2 備稿時的調整」）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
+**2026-12-07 最新：M8 T2～T4 已一起結案（code pin `6ca400d`）；T5 進行中，之後直接接 T6。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：T2～T4 結案（2026-12-07）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄「T2～T4 期間的調整」）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
+- 使用者 2026-12-07 15:40 原話：「回歸過了直接做 T5，T5 好了接 T6」。同日裁示：T2～T4 合併成一次完整回歸（只限這三片，已用）；完整回歸變慢逾時每個版本可重跑 1 次（見下方「M8 完整回歸變慢逾時的單次重跑規則」段）。原文見 M8 note 該節。
+- 完整回歸之後以 `scripts/verification/m8-accept-check.ps1` 核對數字，加 `-ExpectedHead <pin>`；預期值逐片寫在 plan 與各 task 報告。T2～T4 這次是 `-JUnit 1300`，SUMMARY 另看 `m7scale=PASS:14`；實際時長 2 時 30 分。
+- T5、T6 的備稿與草稿審查在 M8 SDD 的 `t5/`、`t6/`（gitignored）；逐項進度看 SDD `progress.md`。
+- 中間版本不作試玩版：T12 結案前 feature 分支的玩法不完整（plan [P-6]）。main 合併、tag `m8`、人工代操作的開始、工作樹退役各自另問。
+
+**（歷史）2026-12-07：M8 T1 已結案（code pin `b33dc3b`）；T2 進行中，之後直接接 T3。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「T1 結案（2026-12-07）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄「T1 結案與 T2 備稿時的調整」）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
 - T1（目的端共用元件純搬移，不改行為）：本機完整回歸 `run-all-98327a33…` 自然 `END ALL exit=0`；同 SHA CI 47730230187 的 Windows 10 個 job 全 success（Ubuntu `build` 失敗，未採計）；規格、品質兩席都是 C0／I0。`b33dc3b` 的 AccessDenied 額度用 1 次、剩 1 次。
 - 使用者 2026-12-07 指示：「回歸過了直接進 T2」「T2 好了直接接 T3」。
 - 完整回歸之後用 `scripts/verification/m8-accept-check.ps1` 核對數字，各 task 的預期值在 plan。T1 的實際時長是 2 時 16 分。
@@ -447,6 +453,10 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 - T8 文件的使用（紀錄）：CI 47320260196（`f2b2c1c`，程式同 `c1bcd9b`）的 `m7-validation (windows-latest, Windows)` 1 次（attempt 1 Passage 段 `LIVE_FAILURE_BACKOFF_SKIPPED`，attempt 2 success）。上面原文的「pin」若指 code pin，這是 `c1bcd9b` 程式的第二次，應停下而沒有停；兩種讀法見 M7 note「最新：M7 整合與工作樹退役（2026-12-05）」節。（已裁示：使用者 2026-12-05 選「每個 commit 各一次（建議）」，這次合規；見上方「M7 結案事後裁示（2026-12-05）」。）
 - 「pin」的計法（使用者 2026-12-05 裁示）：每個 commit 各一次，只改文件的 commit 也有自己的一次。依 M8 範圍第 5 題「全部沿用（建議）」，本規則適用於 M8。
 - 「環境證據」的範圍（使用者 2026-12-07 裁示，題目與選項說明原文見 M8 note「plan 採用與使用者裁示（2026-12-07）」節第 6 題）：使用者選「算，可以重跑（建議）」。選項說明原文：「這次重跑記為合規。以後同類情況（程式與已通過的 commit 相同，卡在原版程式或隨機內容）也可以用掉該 commit 的一次重跑；第二次，或追不到原因，仍然停下。」M8 Step0 CI 47662929796 的重跑因此合規。
+
+**M8 完整回歸變慢逾時的單次重跑規則（使用者 2026-12-07）：** 題目「之後的完整回歸如果又因為電腦變慢而讓限時測試逾時，要不要也訂成固定規則，不用每次問你？」，使用者選「每個版本可重跑 1 次（建議）」。選項說明原文：「條件：失敗的只有限時逾時，log 能證明伺服器當時跑得明顯比通過的那輪慢，而且失敗的測試不經過這一片改的程式。保留失敗紀錄，換新 root 重跑 1 次，額度和 AccessDenied 分開算。同一版本第 2 次，或有一項條件不符，就停下問你。」原文檔：M8 SDD `user-m8-slow-rerun-ruling-20261207.md`，題目與選項由 controller 撰寫。
+- controller 的讀法（不是使用者裁示）：「版本」指 code pin，只改 docs 不重置；只適用本機完整回歸，focused 遇到就停下判讀並回報，CI 照單一 job 規則；「明顯比通過的那輪慢」要有逐案或逐 batch 的對照數字（ticks、秒）；T2～T4 合併回歸時，「這一片改的程式」指三片的改動。
+- 起因是 `run-all-ba8b100c…`（M2 經驗球案的 30 秒牆鐘上限），見 M8 note「最新：T2～T4 結案」節；那一次由同日第 1 題處理，沒有用這條規則。
 
 **完整回歸跨本機午夜（使用者 2026-12-01 收斂裁示第 6 條；目前的執行規則是 controller 決定）：** 第 6 條原文：「latest.log 跨午夜：現在修，排在下一片的 Step 0，只改腳本、一席審查。m7-home-probe.ps1 讀 latest.log 的那一處，改成連同 phase 開始之後輪替出的 .log.gz 一起讀（gate-evidence.ps1 已有選取輪替檔的做法可沿用）；m6-universe-probe.ps1 同樣寫法的那一處一起改。其他 gate 不盤點。修好並有一個跨日的正例之後，「完整回歸不得跨午夜」的執行規則取消。」
 - controller 的執行說明與目前狀態（不是使用者裁示）：

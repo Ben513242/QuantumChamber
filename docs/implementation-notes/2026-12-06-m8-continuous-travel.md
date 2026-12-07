@@ -2,7 +2,37 @@
 
 本檔記錄 M8（連續穿越）的範圍裁示、Step0 與之後各 task 的實際狀態。本檔的「範圍裁示（2026-12-06）」節是 M8 範圍唯一的使用者決策來源，binding spec 據此定義技術契約；M7 沿用的規則見「沿用 M7 的常駐規則」節與 AGENTS。
 
-## 最新：T1 結案（2026-12-07）
+## 最新：T2～T4 結案（2026-12-07）
+
+狀態：T2、T3、T4 一起結案，最後一個 code pin 是 `6ca400d`。三片依使用者裁示合併成一次完整回歸，在 T4 的候選上跑，已通過。還沒有任何 production 流程會建立 RecordVersion 3 的列，玩法沒有改變。
+
+| | T2 RecordVersion 3 | T3 複製點、謂詞與封存存取 | T4 預算代理列 |
+| --- | --- | --- | --- |
+| commit | `b8434aa`、`1379640`、`4f591d6` | `dc177bb`、`bfdefbb`、`6ccc97d` | `02c08f6`（T3 審查 Minor）、`6a03036`、`6ca400d` |
+| 新增 JUnit | 25 | 15 | 13（Main 10、Scale 3） |
+| mutation | 9 項（plan 5＋追加 4） | 14 項（plan 5＋追加 9） | 14 項（plan 4＋追加 10） |
+| 草稿審查（實作前） | 四個角度 C0／I0，Minor 7 件併入 | 三個角度 C0／I0／M2，併入 | 三個角度，Important 1 項（空 ledger 時，收據的中間量測會誤擋已預留的換頁），改程式前修正；Minor 9 項（含 1 項由 Important 降級）併入 |
+| 正式審查 | 規格 C0／I0／M1、品質 C0／I0／M5 | 規格 C0／I0／M1、品質 C0／I0／M2 | 規格 C0／I0／M2、品質 C0／I0／M4 |
+| focused | 全過，AccessDenied 0 | JUnit 10 類與 M7 七段全過，AccessDenied 0 | JUnit 10 類與 Main、Scale、Corridor 段全過，AccessDenied 0 |
+| 同 SHA CI（三次都是 attempt 1，Windows 10 個 job 全 success；Ubuntu 2 個也 success，未採計） | 47748594897（`fdaf90f`） | 47756422855（`6ccc97d`） | 47763118193（`6ca400d`） |
+
+- T2 單獨的完整回歸跑過兩次（HEAD `fdaf90f`，是 `4f591d6` 加 T1 結案文件），都 FAIL，原判與 root 保留：
+  - `run-all-5c9ee4420f42490dbf99092fd2d72130`（12:12～12:31）：m5-gametest 60 案 1 失敗 `prepare_seals_a_conflict_when_another_chamber_completed_an_overlapping_projection`；唯一起點是真實 AccessDenied（`quantumchamber_projections.dat` 的原子移動）。依常駐規則換新 nonce 重跑，`4f591d6` 的額度用 1 次。
+  - `run-all-ba8b100ce76b46cbbe83d2ea14adf737`（12:31～12:50）：default GameTest 166 案 1 失敗，M2 既有案 `native_experience_orb_crosses_seam_and_returns_before_cleanup_windows` 等換頁超過 30 秒。同案前兩輪約 1400 ticks、8～9 秒建完第二頁，這次 30 秒只推進約 1190 ticks；逐 batch 比對，那一分鐘慢 4.0 倍。推論是本機變慢；拖慢的來源沒有查明。log 中的 AccessDenied 都來自既有案例的刻意注入（12:37 的 M5 H3 受控案、前一案 `m2_final_flush` 的兩則；T1 通過的 root 也有），不是起點。這不符合當時任何重跑規則，所以停下問使用者。
+- 使用者裁示（2026-12-07；原文檔 M8 SDD `user-m8-t3-t4-regression-ruling-20261207.md`、`user-m8-slow-rerun-ruling-20261207.md`）：
+  1. controller 在主 chat 提議 T3、T4 合併成一次完整回歸（「好處：省約 2 小時 16 分。」「代價：回歸如果失敗，要多花時間分辨是哪一片造成的。兩片各自的審查、指定測試和 CI 照常做。」），使用者原話：「好，T3 和 T4 合併成一次回歸」。
+  2. AskUserQuestion（題目與選項由 controller 撰寫）第 1 題：「T2 的完整回歸重跑又失敗了，這次原因不同。166 個測試中有 1 個 M2 的舊測試（經驗球換頁）限時 30 秒，當時電腦突然變慢約 4 倍，所以逾時。同一份程式上一輪這個測試是通過的，T2 也沒有改到它用的程式；是什麼拖慢電腦還沒查出來。現有規則只准 AccessDenied 和熔岩自動重跑，這種情況要問你。T2 的回歸要怎麼補？」使用者選「併入 T3、T4 那次（建議）」。選項說明：「T2、T3、T4 合併成一次完整回歸，在 T4 做完的版本上跑，現在直接開始 T3。省約 2 小時 16 分。T2 先以指定測試、兩席審查和 CI 的 Windows 各 job 通過為準，回歸通過後三片一起結案。代價：回歸若失敗，要多花時間分辨是哪一片造成的。」未選：「現在單獨重跑 T2」。
+  3. 同一次呼叫第 2 題（常駐規則）：「之後的完整回歸如果又因為電腦變慢而讓限時測試逾時，要不要也訂成固定規則，不用每次問你？」使用者選「每個版本可重跑 1 次（建議）」。選項說明：「條件：失敗的只有限時逾時，log 能證明伺服器當時跑得明顯比通過的那輪慢，而且失敗的測試不經過這一片改的程式。保留失敗紀錄，換新 root 重跑 1 次，額度和 AccessDenied 分開算。同一版本第 2 次，或有一項條件不符，就停下問你。」未選：「每次都問我」。
+- controller 的讀法（不是使用者裁示）：合併只適用 T2～T4，其他 task 仍每片一次；變慢逾時規則的讀法見 AGENTS「M8 完整回歸變慢逾時的單次重跑規則」。
+- controller 在這三片的決定寫在 plan 變更紀錄「T2～T4 期間的調整」。待使用者知悉的有兩件：T4 的封存判斷採較嚴的讀法；4096 筆全是新宇宙的走廊本來就寫不進存檔，最多約 3945 筆（journal 裡只有這一列時）；碰到 16 MiB 之後，後面的門不出現、旅程照常（spec 7.4、D-20；4096 筆的上限是 D-27）。
+- 合併的完整回歸：`run-all-f84c589fefc743a6b728e62bc50c5a61`（14:21:14～16:51:03，2 時 30 分，沒有跨午夜）自然 `END ALL exit=0 HEAD=6ca400d…`；`summary.json` SHA-256 `12DA3B8498ADF700809E0BB2F188E0CA8D14E70C476835E9D04C455880CDF3F7`；`m7native=COMPLETE:65`、`m7game` 七段案數與 T1 相同、`m7scale=PASS:14`、`m6=35/35`、`junit=1300`。`m8-accept-check` 正例 `ACCEPT_FAILS=0`；舊值負控 `ACCEPT_FAILS=4`、exit 1。第一次就通過，沒有動用任何重跑額度。
+- 耗時（T4 S5）：`growthComputationUnderHundredMillis` 的中位數本機 14.9 ms，CI Scale 段 21.8 ms，CI windows-native 18.8 與 25.8 ms；上限 100 ms，plan 的風險線 50 ms。
+- M7 各段的 CI 秒數（約 450 秒回報線）：Main 段在 T3 是 396 秒、T4 是 408 秒（91%）。T5 的 Step 0 會把 T4 的四段長測試移到 Scale 段，降低 Main（controller 的決定）。
+- 額度：`4f591d6` 的 AccessDenied 用 1 次、剩 1 次；`6ca400d` 的 AccessDenied（2 次）與變慢逾時（1 次）都沒有動用。
+- plan 核取框：Task 2 勾 7 個（S4 不勾）；Task 3 勾 5 個（S2 不勾）；兩者都是做法和寫法有差異，行末註明；Task 4 的 7 個全勾。
+- 本節文件一席審查 C0／I1／M10（M8 SDD `docs-t2t4/review.md`），都在提交前改完；Important 是 plan Task 2 的 S4 誤勾。同席窄審 C0／I0／M1，同輪修。
+
+## T1 結案（2026-12-07）
 
 狀態：T1（D-4 目的端共用元件純搬移）結案，code pin `b33dc3b0f712d29c33475f7c8aaf1019f25b76e9`；push 後 `ls-remote` 讀回 feature `b33dc3b`、main `acec10f`。T2 已開始；使用者同日指示「回歸過了直接進 T2」「T2 好了直接接 T3」。
 
@@ -239,6 +269,7 @@ Step0 之後的唯讀盤點（M8 SDD `inventory-m8-20261206.md`，SHA-256 `14456
   - 不算在內：T4 修改過的共用檔（例如 `SuperpositionSessionManager`、`OriginDoors`、`SessionRecoveryState`），以及 T4 新增、之後被 T7 依 M7 plan :372 修改的原生 probe 入口 `M7HomeProbe`。依據是 M7 的實際做法：T6-4～T7-2 依 plan 修改過 `SuperpositionSessionManager`（例如 `f3c0399`、`6daad7f`）與 `OriginDoors`（例如 `0928b30`、`516fee5`），沒有另問。
   - M7 的 `f3c0399`、`6daad7f` 也依 plan 改了 `HomeClosure`，同樣沒有另問；M8 對上列核心檔要求「plan 列出也要問一次」，比 M7 的實際做法嚴，這是 controller 的選擇。
   - 做法：M8 plan 若列出要改上列的檔，在 plan 審查清零之後、實作之前，就這些檔問使用者一次；plan 沒有列出、實作中才發現要改時，改之前先問。plan 由 controller 撰寫與派審，所以不以「plan 已列出」當成授權。
+- M8 新增（使用者 2026-12-07，不在第 5 題之內）：完整回歸變慢逾時，每個 code pin 可重跑 1 次，條件見 AGENTS「M8 完整回歸變慢逾時的單次重跑規則」段。
 - M7 GameTest 的段：既有 M7 七段（`Main`、`Corridor`、`Select`、`Passage`、`HomeDoor`、`Entry`、`EntryTrip`）與 `Scale` 照跑。M8 新增的 GameTest 放進所屬類別的段；要新增 M8 段時依⑥先問使用者（AGENTS「M7 驗證分段與新案放段」段的放段原則與加段接線照用）。Windows default GameTest 步驟上限 45 分鐘、Ubuntu 略過沒有本平台案例的段，都照現行設定。
 - 「完整回歸不得跨本機午夜」：controller 的執行規則，照 AGENTS 該段執行，直到腳本修好。
 
@@ -280,5 +311,6 @@ controller 的讀法（不是使用者裁示）：
 3. （已完成）spec 採用的文件（spec、本檔、AGENTS）一席審查 C0／I1／M5（I-1：Step0 重跑的「環境證據」前提沒寫清楚）→ fix1 → 同席窄審 C0／I0／M1（Minor 同輪修）→ commit `efef17c`、push，同 SHA CI 47676899652 全 success。
 4. （已完成）plan 採用，Q1～Q5 與「環境證據」已裁示；spec 勘誤節生效（spec 檔 SHA-256 變為 `AE882BB7379B3957D5084C3434A99BFC7555CD73AE2391BA443FCFE39DFD009F`，plan `8AF394B61E99652501F33E5C6027637AB5E436D65774C30D614CCD0028A50B9E`，本筆一起 commit）。
 5. （已完成）plan 採用的文件一席審查 C0／I0／M3（Minor 同輪修）→ commit `db497d9`、push，同 SHA CI 47724909115 全 success。
-6. （已完成）T1 結案，見「最新：T1 結案（2026-12-07）」節。
-7. T2（RecordVersion 3 的型別、codec 與 validator）進行中，之後直接接 T3，依 plan 以 Subagent-Driven Development 推進。
+6. （已完成）T1 結案，見「T1 結案（2026-12-07）」節。
+7. （已完成）T2～T4 結案，見「最新：T2～T4 結案（2026-12-07）」節。
+8. T5（走廊幾何模式）進行中；使用者 2026-12-07 15:40 原話：「回歸過了直接做 T5，T5 好了接 T6」。
