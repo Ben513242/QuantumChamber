@@ -133,7 +133,14 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-12-08 最新：M8 T6 已結案（code pin `69d32b5`，第一個改變玩法的 task）；T7、T8 已實作，回歸與剩下的測試進行中。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：T6 結案（2026-12-08）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄最後三段）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
+**2026-12-08 最新：M8 T7（`caeda57`）、T8（`a18d2a4`）已結案；T9 接著開始，T10～T12 的草稿已審查、等實作。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：T7、T8 結案（2026-12-08）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄最後一段）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
+- T7 之後的次序是 controller 依 plan 續做，不是新的裁示；使用者關於次序的原話是 2026-12-07 15:40「回歸過了直接做 T5，T5 好了接 T6」；23:49 當機之後的原話是「剛剛電腦重啟繼續」。
+- 完整回歸之後以 `scripts/verification/m8-accept-check.ps1` 核對數字，加 `-ExpectedHead <pin>`；T8 這次是 `-JUnit 1317`，`-M7Game` 多 `ExploreSelect:22`；實際時長 1 時 59 分。
+- 跑測試之前先看下方 AccessDenied 規則段的「2026-12-07 調查與 T7 的額度」（VS Code 排除、環境變數、不掃 `run/`）。
+- T9～T12 的備稿、草稿審查與開工指示在 M8 SDD 的 `t9/`～`t12/`（gitignored；開工指示是各目錄 `phase2-instructions.md` 的 B 節）；T12 動工前要先請使用者答覆 4 處 spec 字句勘誤（都不改程式行為，其中一處改驗收的時點；內容見 plan Task 12）；逐項進度與 controller 的決定看 SDD `progress.md`。
+- 中間版本不作試玩版：目前分支選一般門之後整座艙會一直忙碌，要到 T10 或 T12 才走得完；T12 結案前玩法不完整（plan [P-6]）。main 合併、tag `m8`、人工代操作的開始、工作樹退役各自另問。
+
+**（歷史）2026-12-08：M8 T6 已結案（code pin `69d32b5`，第一個改變玩法的 task）；T7、T8 已實作，回歸與剩下的測試進行中。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「T6 結案（2026-12-08）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄「T6 結案時的調整」為止）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
 - 使用者 2026-12-07 15:40 原話：「回歸過了直接做 T5，T5 好了接 T6」。T6 之後接 T7 是 controller 依 plan 的次序續做，不是新的裁示。
 - 完整回歸之後以 `scripts/verification/m8-accept-check.ps1` 核對數字，加 `-ExpectedHead <pin>`；預期值逐片寫在 plan 與各 task 報告。T6 這次是 `-JUnit 1310`、`Corridor:36`、`Entry:22`，SUMMARY 另看 `m7scale=PASS:15`；實際時長 2 時 02 分。
 - T7（`caeda57`）、T8（`a18d2a4`）的 commit 已在分支上，還沒結案：各自還缺的測試與完整回歸看 SDD `progress.md`。T9、T10 的備稿與草稿審查在 SDD 的 `t9/`、`t10/`（gitignored）。逐項進度與 controller 的決定看 SDD `progress.md`。

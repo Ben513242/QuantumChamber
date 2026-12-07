@@ -2,7 +2,36 @@
 
 本檔記錄 M8（連續穿越）的範圍裁示、Step0 與之後各 task 的實際狀態。本檔的「範圍裁示（2026-12-06）」節是 M8 範圍唯一的使用者決策來源，binding spec 據此定義技術契約；M7 沿用的規則見「沿用 M7 的常駐規則」節與 AGENTS。
 
-## 最新：T6 結案（2026-12-08）
+## 最新：T7、T8 結案（2026-12-08）
+
+狀態：T7（投影走廊發佈以當站為準的候選）以 code pin `caeda57924938fcd27c96d3520a56dad6a095f00`、T8（一般門選定與 HOME 占住）以 `a18d2a4f006d0d1d39c1b13a6270b93ba5557626` 結案，各自有完整回歸。選了一般門之後整座艙會一直忙碌，要到 T10（前往另一個宇宙）或 T12（留在當站）才走得完，feature 分支仍不作試玩版（plan [P-6]）。
+
+玩家看到的改變：
+- 投影走廊裡 HOME 門以外的側門都是候選門，內容以當站宇宙與出發當下為準；產生不了或寫不進存檔的門先不能選，稍後自動重試（一條走廊最多 4096 扇，滿了就不再出現新門），HOME 門不受影響（寫入結果不明的例外見已知限制）。
+- 一般門可以選定。有人點了 HOME 門、還在檢查原艙時，其他人點任何門會提示「已有人在選回家門」。選一般門時寫入沒有成立，提示「選門沒有完成，請稍後再點一次門。」，一般情況下不會整組送回（寫入結果不明或被隔離時依 spec 7.4：前者要等下一次存檔才點得成，後者整組回當站）。選定之後，點門者看到「量子候選已鎖定，等待塌縮」，全員回到當站。
+- 原艙已拆除時點 HOME 門會說明原因（原本沒有反應），一般門仍可以選。
+
+| | T7 | T8 |
+| --- | --- | --- |
+| 內容 | `69d32b5..caeda57` 四筆：Step 0、RED、production、建 `ExploreSelect` 段 | `caeda57..a18d2a4` 三筆：Step 0、RED、production |
+| 新增測試 | GameTest 6、JUnit 6 | GameTest 16、JUnit 1，延伸 1 案；`ExploreSelect` 共 22 案 |
+| mutation | 21 項全殺 | 32 項（33 次執行）全殺 |
+| 審查 | 草稿 C0／I1／M8；正式 規格 C0／I0／M2、品質 C0／I0／M2（production 1、測試 1） | 草稿 C0／I0／M5；正式 規格 C0／I0／M0、品質 C0／I0／M3（production 1、測試 2） |
+| focused | JUnit 3 類、八段 175 案、M4 normal 13 案；原生 corridor 10 列、transfer 7 列、entry 1 列（12-07 22:26 因 AccessDenied 停下，12-08 凌晨補完） | JUnit 4 類、`Select`、`Corridor`、`ExploreSelect`、`Entry` 四段、M4 normal 13 案 |
+
+- T7 的每 tick 成本：一次 tick 約 7 次整列比較，357 筆由 1.46～1.48 ms 降到 0.41～0.52 ms，1000 筆由 4.05 ms 降到 1.19 ms（判準 1、2.5 ms）。
+- T7 完整回歸：`run-all-8f03d769d13d46d2bfb0a2625d5b9cdb`（2026-12-08 02:25:43～04:23:25，1 時 58 分）自然 `END ALL exit=0 HEAD=caeda57…`；`summary.json` SHA-256 `17B596CB990443B01293AF23AE4F34D8BFFE86946F939CA07DB8524575033BD8`；`m7native=COMPLETE:65`、`m7game` 多 `ExploreSelect:6`、其他段不變、`m7scale=PASS:15`、`m6=35/35`、`junit=1316`。`m8-accept-check` 正例 `ACCEPT_FAILS=0`；舊值負控 `ACCEPT_FAILS=4`、exit 1。
+- T8 完整回歸：`run-all-94be2a9773244f5da37d24cd952183ea`（2026-12-08 04:24:06～06:22:50，1 時 59 分）自然 `END ALL exit=0 HEAD=a18d2a4…`；`summary.json` SHA-256 `898CC2F56D6515B7570C4C88B5D78B893E8AE162B77EB32E098BDB4D91E28891`；`m7native=COMPLETE:65`、`m7game` 的 `ExploreSelect` 由 6 增為 22、其他段不變、`m7scale=PASS:15`、`m6=35/35`、`junit=1317`。`m8-accept-check` 正例 `ACCEPT_FAILS=0`；舊值負控 `ACCEPT_FAILS=4`、exit 1。
+- T7 同 SHA CI：run 47850356186 attempt 1，Windows 10 個 job 全 success（Ubuntu 2 個也 success，未採計）；default GameTest 1127 秒；M7 Main 301、Corridor 256、Select 250、Passage 200、HomeDoor 243、Entry 247、EntryTrip 125、ExploreSelect 160、Scale 245 秒。
+- T8 同 SHA CI：run 47862891710 attempt 1，Windows 10 個 job 全 success（Ubuntu 2 個也 success，未採計）；default GameTest 1292 秒；M7 Main 314、Corridor 250、Select 285、Passage 197、HomeDoor 271、Entry 267、EntryTrip 131、ExploreSelect 287、Scale 275 秒。
+- 額度：`caeda57` 的 AccessDenied 額度 4 次（使用者 2026-12-07 加 2 次）用 3 次、剩 1 次，都用在 focused；變慢逾時（1 次）沒有動用。`a18d2a4` 的 AccessDenied（2 次）與變慢逾時（1 次）都沒有動用。
+- 2026-12-07 23:32 電腦藍畫面（0x000000D1，驅動程式；2026-11-30 08:45 也是同一個代碼），打斷 T8 的 mutation 與一個審查角度。工作樹留著當時那一項變異，controller 以變異前的備份逐位元還原並核對 SHA-256；中斷的那一次不採計，其餘在午夜後補跑。審查缺的測試角度另派一席完成。
+- plan Task 7 的 7 個核取框全勾；Task 8 勾 6 個，S2 的做法和寫法有差異，不勾並在行末註明。
+- controller 在 T7、T8 結案與 T9～T12 備稿時的決定（不是使用者裁示）寫在 plan 變更紀錄「T7、T8 結案與 T9～T12 備稿時的調整」。
+- 上一筆文件的同 SHA CI：`13c508f` 的 run 47887988939 attempt 1，12 個 job 全 success。
+- 本節文件一席審查：C0／I1／M8（M8 SDD `docs-t78/review.md`），都在提交前改完；Important 是「已告知使用者」缺少紀錄，從對話紀錄查到原文後補記。
+
+## T6 結案（2026-12-08）
 
 狀態：T6（從投影艙同步出發、Dead Chamber）結案，code pin `69d32b540cb5a0e7f0cab98d8b3197d6da4937fa`。這是 M8 第一個改變玩法的 task；在這個 pin，走廊裡的一般門還沒有候選（T7）、不能選（T8），所以 feature 分支仍不作試玩版（plan [P-6]）。
 
@@ -43,7 +72,7 @@ M5 起記為「外部持有者未查明」的 Windows 原子移動 AccessDenied�
 第 1 輪、下面的檔案操作數與輪詢測試的原始輸出沒有保留，數字取自當時的紀錄；其他輪的輸出在 `diag-ad/`。
 
 - 被拒的都是 Windows 錯誤 5，約五十毫秒內第一次重試就成功。另以「只讀屬性、共享全開」的方式輪詢目標檔，1,889 次替換有 1,418 次先被拒：有人在那一瞬間開著目標檔就足以造成。
-- 第 1～4 輪（排除之前）：失敗只出現在專案資料夾內，所以不像是 Defender 掃描或 Windows 搜尋索引（專案外的 `Documents` 是 0）。最可能是監看專案資料夾的程式，這是推測：在專案內寫檔時，Gradle daemon 的檔案操作是 576,543 次、專案外 576 次，VS Code 是 234,672 對 340（兩輪合計）。還沒有抓到是哪一個：失敗當下查占用程式都是空的；停掉 Gradle daemon 後，條件相同的對照沒有下降（第 2、4 輪）；VS Code 預設不監看的 `.git/objects` 路徑下也有失敗。
+- 第 1～4 輪（排除之前）：失敗只出現在專案資料夾內，所以不像是 Defender 掃描或 Windows 搜尋索引（專案外的 `Documents` 是 0）。最可能是監看專案資料夾的程式，這是推測：在專案內寫檔時，Gradle daemon 的檔案操作是 576,543 次、專案外 576 次，VS Code 是 234,672 對 340（兩輪合計）。還沒有抓到是哪一個：失敗當下查占用程式都是空的；停掉 Gradle daemon 後，條件相同的對照沒有下降（第 2、4 輪）；VS Code 預設不監看的 `.git/objects` 路徑下也有失敗。第 5 輪專案外有 3 次，所以不能完全排除 Defender 或索引。
 - 措施只影響測試環境：controller 啟動 focused 與完整回歸時設 `GRADLE_OPTS=-Dorg.gradle.vfs.watch=false`（controller 的決定，不改 repo；對失敗率的效果沒有證實）；VS Code 的排除由使用者同意，見下一點。production 不加重試、不動 Defender 與索引的裁示（2026-10-21）不變。
 - 使用者裁示（2026-12-07 22:57，主 chat，原話）：「兩個都同意，T7 再給 2 次，VS Code 也排除」。原文檔 M8 SDD `user-m8-accessdenied-ruling-20261207.md`。回應的兩題由 controller 撰寫：
   1. 「T7 這個版本要不要再給 2 次重跑額度？我建議給。三次失敗都能追到這個問題，T7 的審查和一般測試都已通過，只差三組重啟測試和完整回歸。」
@@ -382,6 +411,9 @@ controller 的讀法（不是使用者裁示）：
 | 候選資料檔（discovery 或 entropy）遺失或損壞時，投影艙不能出發，也就走不到 HOME 門；M7 在同樣情況下可以回家（T6 起，讀碼）；重啟不會恢復，要還原存檔備份。spec 第 4 節要求出發時凍結 watermark 與 entropy 指紋，放行要改資料契約 | 玩家可見的限制 | T6 備稿；controller 決定（不是使用者裁示；2026-12-07 約 16:40 在對話中告知使用者，尚未回覆；「重啟不會恢復」於約 18:06 補告知） |
 | 走廊的 checked 寫入結果不明（例如 AccessDenied）之後、下一次存檔之前，走到換頁點的整組人會被送回當站，不遺失物品，之後可以再出發（讀碼與推論，未實測）。若那次寫入其實已經落盤，要重啟伺服器才能繼續（spec 第 14 節）。M7 的回程走廊就有這條路徑；T7 起每一頁都寫 journal，遇到的機會變多（推論） | 玩家可見的限制 | T7 備稿；spec 7.4 情況二、第 14 節；controller 決定（不是使用者裁示；2026-12-07 約 17:30 在對話中告知使用者，尚未回覆；「已經落盤要重啟」於約 18:06 補告知） |
 | 根目錄 `README.md` 的「M7 正規回程」節仍寫 M7 的出發規則（兩端都要有電、先檢查原艙、走廊其他門位是牆），與 T6 起的 feature 分支不符 | 文件 | T6 規格席 minor-2；T15 更新，合併 main 之前處理 |
+| 選定一扇門之後，還沒返還的參與者再點其他門，看不到「候選已鎖定。」：選定後系統凍結他們的互動，封包到不了門（讀碼；伺服器互動層有測試）。M4 起就是這樣；使用者 2026-09-30 對 M4 的走廊決定依設計更正人工預期（`docs/manual-acceptance/2026-09-24-m1-m4-manual-acceptance.md` :461），M8 沿用。M8 spec 3.2 與 :807 的字面沒有寫這一點，列入下次勘誤 | 玩家可見的限制 | T8 草稿審查；controller 決定不改（不是使用者裁示；2026-12-07 約 21:23 在對話中告知使用者，尚未回覆） |
+| 有人正在選 HOME 門時換頁，這次檢查會作廢而且沒有提示，要再點一次（沿 M7，讀碼） | 玩家可見的限制 | T8 備稿；controller 決定（不是使用者裁示；2026-12-08 04:31 在對話中告知使用者，尚未回覆） |
+| M5 的 A→B 寫投影失敗而進 SEALED 之後，沒有人主動重寫投影 ledger，要等有人重新進艙、另一趟旅程或重啟；期間全服的投影艙可能被判成未核實（讀碼）。M8 的一般門列由 T10 自己收斂，不含 M5 的列 | 既有行為 | T10 草稿審查；controller 決定不在 M8 改（不是使用者裁示；2026-12-08 04:31 在對話中告知使用者，尚未回覆） |
 
 ## 下一步
 
@@ -393,5 +425,6 @@ controller 的讀法（不是使用者裁示）：
 6. （已完成）T1 結案，見「T1 結案（2026-12-07）」節。
 7. （已完成）T2～T4 結案，見「T2～T4 結案（2026-12-07）」節。
 8. （已完成）T5 結案，見「T5 結案（2026-12-07）」節。
-9. （已完成）T6 結案，見「最新：T6 結案（2026-12-08）」節。
-10. T7（投影走廊發佈以當站為準的候選）、T8（選門）已實作，剩下的測試與完整回歸進行中；T9、T10 備稿完成。這是 controller 依 plan 的次序續做，不是新的裁示。
+9. （已完成）T6 結案，見「T6 結案（2026-12-08）」節。
+10. （已完成）T7、T8 結案，見「最新：T7、T8 結案（2026-12-08）」節。
+11. T9（UNIVERSE 終局）接著開始；T10、T11、T12 的草稿都已審查、等實作。這是 controller 依 plan 的次序續做，不是新的裁示。
