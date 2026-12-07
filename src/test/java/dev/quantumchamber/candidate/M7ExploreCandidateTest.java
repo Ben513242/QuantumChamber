@@ -6,6 +6,7 @@ import dev.quantumchamber.candidate.CandidateLedgerService.CandidateInputs;
 import dev.quantumchamber.candidate.CandidateLedgerService.ExploreProgress;
 import dev.quantumchamber.chamber.ChamberInstanceKind;
 import dev.quantumchamber.chamber.ChamberOriginAuthority;
+import dev.quantumchamber.collapse.CollapseLogCapture;
 import dev.quantumchamber.corridor.DoorKey;
 import dev.quantumchamber.corridor.DoorKey.DoorWallSide;
 import dev.quantumchamber.corridor.HomeDoorLayout;
@@ -28,6 +29,7 @@ import dev.quantumchamber.universe.UniverseProfileRegistry;
 import dev.quantumchamber.universe.UniverseRecord;
 import dev.quantumchamber.universe.UniverseRegistryState;
 import dev.quantumchamber.universe.UniverseWorldDescriptor;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -54,6 +56,7 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import net.minecraft.world.dimension.DimensionOptions;
+import org.apache.logging.log4j.Level;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -189,7 +192,10 @@ class M7ExploreCandidateTest {
         assertEquals(crowd, refused.keys());
     }
 
-    /** 兩種容量：journal 的 16 MiB 是退避後重試，4096 筆是填滿之後不再試。兩種都不丟例外，已發佈的門不變。 */
+    /**
+     * 兩種容量：journal 的 16 MiB 是退避後重試，4096 筆是填滿之後不再試。讀不到 entropy 或 discovery 時整批延後，同樣退避後重試。都不丟例外，已發佈的門不變。
+     * 寫入沒有成立時，WARN 依 journal 還能不能寫，說明其他門是否照常。
+     */
     @Test void capacityStopsPublishingWithoutFailing() {
         var pad = new NbtCompound(); pad.putByteArray("Pad", new byte[17 << 20]);
         var full = assertThrows(HomeJournalBudget.CapacityExceeded.class, () -> HomeJournalBudget.requireReserved(pad));
@@ -203,6 +209,25 @@ class M7ExploreCandidateTest {
         port.refusal = null;
         tick(port, progress, union(published, waiting), refusing(), 1401);
         assertEquals(union(published, waiting), port.keys());
+
+        try (var logs = new CollapseLogCapture()) {
+            var unread = new Port(row(List.of())); var reading = new ExploreProgress(); int[] loads = {0};
+            tick(unread, reading, new HashSet<>(published), refusing(), 0); unread.appends = 0;
+            for (int tick = 1; tick <= 800; tick++) tick(unread, reading, union(published, waiting), () -> { loads[0]++; throw new IOException("受控讀檔失敗"); }, tick);
+            assertEquals(3, loads[0], "讀不到檔案：第 1、201、601 tick 各讀一次，不是每 tick"); assertEquals(0, unread.appends);
+            assertEquals(new HashSet<>(published), unread.keys());
+            assertEquals(1, warns(logs, "候選無法提交").size(), "同一個原因一則 WARN");
+            tick(unread, reading, union(published, waiting), refusing(), 1401);
+            assertEquals(union(published, waiting), unread.keys());
+
+            for (boolean writable : new boolean[] {true, false}) {
+                var refused = new Port(row(List.of())); refused.writableAfterRefusal = writable;
+                refused.refusal = new CommitResult(CommitResult.Status.RESTORED, Optional.of(new IllegalStateException("受控寫出失敗")));
+                tick(refused, new ExploreProgress(), new HashSet<>(published), refusing(), 0);
+                var warn = warns(logs, "候選寫入沒有成立（RESTORED）").getLast();
+                assertTrue(warn.contains(writable ? "HOME 門與其他門照常" : "HOME 門與其他門也選不了"), () -> "WARN 說明實際影響（寫入之後" + (writable ? "可寫" : "不可寫") + "）：" + warn);
+            }
+        }
 
         // 結果不明的寫出或隔離期間：這個 tick 什麼都不算，也不算失敗。
         var blocked = new Port(row(List.of())); blocked.writable = false; var fresh = new ExploreProgress();
@@ -250,6 +275,7 @@ class M7ExploreCandidateTest {
     private static SourceGenerationSnapshot source(SourceFamilyRef from, ServerSettingsContext lease, UniverseProfileRegistry registry, Supplier<UniverseRegistryState> catalog) {
         return CandidateLedgerService.sourceSnapshot(from, lease, registry, catalog, () -> CANONICAL_SEED);
     }
+    private static List<String> warns(CollapseLogCapture logs, String what) { return logs.messages(Level.WARN).stream().filter(message -> message.contains(what)).toList(); }
     /** 走廊的一個 tick：有該試的門才提交一批。 */
     private void tick(Port port, ExploreProgress progress, Set<DoorKey> doors, CandidateLedgerService.InputsLoader inputs, long tick) {
         var due = progress.due(port.missing(doors), tick);
@@ -320,13 +346,13 @@ class M7ExploreCandidateTest {
     }
     /** 記憶體裡的 M8 列。 */
     private static final class Port implements CandidateLedgerService.ExplorePort {
-        private HomeSessionRecord row; private boolean writable = true; private CommitResult refusal; private int appends;
+        private HomeSessionRecord row; private boolean writable = true, writableAfterRefusal = true; private CommitResult refusal; private int appends;
         Port(HomeSessionRecord row) { this.row = row; }
         @Override public HomeSessionRecord checkedRow(UUID sessionUuid) { return row; }
         @Override public boolean writable(UUID sessionUuid) { return writable; }
         @Override public CommitResult append(HomeSessionRecord expected, HomeSessionRecord next) {
             appends++; assertEquals(row, expected);
-            if (refusal != null) return refusal;
+            if (refusal != null) { writable = writableAfterRefusal; return refusal; }
             row = next; return new CommitResult(CommitResult.Status.COMMITTED, Optional.empty());
         }
         Set<DoorKey> keys() {

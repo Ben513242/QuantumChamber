@@ -324,6 +324,10 @@ public final class CandidateLedgerService {
      * 由走廊 space 持有，只在記憶體：重啟之後未選定的列一律返還，不再發佈候選。
      */
     public static final class ExploreProgress {
+        /** WARN 的影響說明：只有這些門延後。 */
+        private static final String DEFERRED = "這些門先不發佈，依退避重試；走廊、HOME 門與其他門照常";
+        /** WARN 的影響說明：寫入之後 journal 不能再寫（{@link ExplorePort#writable}）。 */
+        private static final String BLOCKED = "journal 的寫出結果未確認，或這個 session 已隔離：下一次存檔核對或收斂之前，HOME 門與其他門也選不了，換頁會返還當站";
         private final CollapseBackoff backoff = new CollapseBackoff();
         /** 失敗過、還在走廊上的門。最多是目前 mapping 的門數：離開 mapping 的由 {@link #due} 移除。 */
         private final Set<DoorKey> deferred = new HashSet<>();
@@ -350,9 +354,9 @@ public final class CandidateLedgerService {
             if (!retry) return;
             if (failed.isEmpty()) backoff.reset(); else backoff.failed(tick);
         }
-        private void warn(UUID sessionUuid, String what, Throwable failure) {
+        private void warn(UUID sessionUuid, String what, String effect, Throwable failure) {
             if (!warned.add(what + "｜" + FailureText.dedupeKey(failure))) return;
-            LOGGER.warn("{}，session={}：這些門先不發佈，依退避重試；走廊、HOME 門與其他門照常：{}", what, sessionUuid, FailureText.describe(failure));
+            LOGGER.warn("{}，session={}：{}：{}", what, sessionUuid, effect, FailureText.describe(failure));
         }
     }
 
@@ -380,6 +384,7 @@ public final class CandidateLedgerService {
     /**
      * 投影走廊的一批候選（{@link ExploreProgress#due}）。產生不了或寫不進時只延後那些門：不丟例外，所以走廊不失敗、沒有人被送回當站；
      * 也不呼叫 {@code onUnknownSourcePreset}（M8 spec D-11、D-20）。
+     * <p>例外是寫入之後 journal 不能再寫（M8 spec 7.4）：寫出結果不明時，下一次存檔核對之前換頁會返還當站；結果是 QUARANTINED 時由隔離收斂返還當站。
      */
     public void commitExplore(MinecraftServer server, UUID sessionUuid, List<DoorKey> due, ExploreProgress progress) {
         commitExplore(new ExplorePort() {
@@ -421,20 +426,21 @@ public final class CandidateLedgerService {
                 try { ledger.add(new CandidateLedgerEntry(key, loaded.resolver().resolve(key, context, pool, source))); }
                 catch (RuntimeException failure) {
                     failed.add(key);
-                    if (!source.unavailable()) progress.warn(sessionUuid, "投影走廊的候選無法產生", failure);
-                    else if (source.failure != null) progress.warn(sessionUuid, "投影走廊的 NEW 候選取不到當站的來源設定", source.failure);
+                    if (!source.unavailable()) progress.warn(sessionUuid, "投影走廊的候選無法產生", ExploreProgress.DEFERRED, failure);
+                    else if (source.failure != null) progress.warn(sessionUuid, "投影走廊的 NEW 候選取不到當站的來源設定", ExploreProgress.DEFERRED, source.failure);
                 }
             }
             if (failed.size() < batch.size()) {
                 var result = journal.append(row, row.withExplore(row.state(), row.home(), explore.withLedger(ledger)));
                 if (!result.committed()) {
                     failed.addAll(batch);
-                    progress.warn(sessionUuid, "投影走廊的候選寫入沒有成立（" + result.status() + "）", result.failure().orElseThrow());
+                    progress.warn(sessionUuid, "投影走廊的候選寫入沒有成立（" + result.status() + "）",
+                            journal.writable(sessionUuid) ? ExploreProgress.DEFERRED : ExploreProgress.BLOCKED, result.failure().orElseThrow());
                 }
             }
         } catch (IOException | RuntimeException failure) {
             failed.addAll(batch);
-            progress.warn(sessionUuid, "投影走廊的候選無法提交", failure);
+            progress.warn(sessionUuid, "投影走廊的候選無法提交", ExploreProgress.DEFERRED, failure);
         }
         progress.settle(failed, retry, tick);
     }

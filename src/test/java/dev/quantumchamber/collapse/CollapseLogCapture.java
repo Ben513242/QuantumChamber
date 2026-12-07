@@ -17,15 +17,16 @@ import org.apache.logging.log4j.core.config.Property;
  * 以及是否帶 {@link CollapseService#LOG_MARKER}（含子 marker）與子 marker {@link CollapseService#TICK_LOG_MARKER}。
  * <p>建立時先以 {@code LOG_MARKER} 送一則 INFO 探針，確認攔得到 log 與 marker，之後清空；攔不到時關閉並丟 {@link IllegalStateException}。
  * INFO 是三個 test 斷言的最低等級，所以探針同時證明 WARN 與 ERROR 也攔得到。以 try-with-resources 使用，關閉時移除 appender。
+ * <p>candidate package 的 {@code M7ExploreCandidateTest} 也用它，所以類別、建構子與 {@link #messages} 是 public。
  */
-final class CollapseLogCapture extends AbstractAppender implements AutoCloseable {
+public final class CollapseLogCapture extends AbstractAppender implements AutoCloseable {
     /** 一則 log：{@code marked} 是帶 {@code LOG_MARKER}（含子 marker），{@code tick} 是帶子 marker {@code TICK_LOG_MARKER}。 */
     record Entry(Level level, String message, Throwable thrown, boolean marked, boolean tick) { }
 
     private final LoggerContext context;
     private final List<Entry> events = Collections.synchronizedList(new ArrayList<>());
 
-    CollapseLogCapture() {
+    public CollapseLogCapture() {
         super("collapse-log-capture-" + UUID.randomUUID(), null, null, true, Property.EMPTY_ARRAY);
         context = ((org.apache.logging.log4j.core.Logger) LogManager.getLogger("quantumchamber")).getContext();
         start();
@@ -52,7 +53,7 @@ final class CollapseLogCapture extends AbstractAppender implements AutoCloseable
     List<Entry> entries() { synchronized (events) { return List.copyOf(events); } }
 
     /** 這個等級的 log 的訊息（依發生順序）。 */
-    List<String> messages(Level level) { return entries().stream().filter(entry -> entry.level() == level).map(Entry::message).toList(); }
+    public List<String> messages(Level level) { return entries().stream().filter(entry -> entry.level() == level).map(Entry::message).toList(); }
 
     /** 這個等級的 log 數。 */
     int count(Level level) { return (int) entries().stream().filter(entry -> entry.level() == level).count(); }

@@ -12,6 +12,7 @@ import static dev.quantumchamber.gametest.M7HomePassageSupport.power;
 import static dev.quantumchamber.gametest.M7HomePassageSupport.useDoor;
 
 import dev.quantumchamber.candidate.CandidateSelection;
+import dev.quantumchamber.candidate.QuantumCandidate;
 import dev.quantumchamber.candidate.SourceFamilyRef;
 import dev.quantumchamber.chamber.ChamberActivationService;
 import dev.quantumchamber.chamber.ChamberControllerBlock;
@@ -387,7 +388,7 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
 
     /**
      * {@code /reload} 失敗之後（設定 context 不可用，直到下一次成功的 reload 或重啟），投影艙照樣出發、走進走廊、點 HOME 門選定（M8 spec 第 6 節「候選失敗不擋 HOME」；M7 的回程本來就
-     * 不需要它）。對照：同一個人在條件齊全的 A 艙內，同一狀態下 A 的 {@code start} 仍被拒、零副作用。
+     * 不需要它）。走廊上只有 NEW 的門延後，SOURCE、EXISTING 的門照常可選（D-20）。對照：同一個人在條件齊全的 A 艙內，同一狀態下 A 的 {@code start} 仍被拒、零副作用。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_failed_reload_windows", tickLimit = 2400)
     public void projection_departure_reaches_home_door_after_failed_reload(TestContext c) {
@@ -414,6 +415,11 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
             var sid = row.sessionUuid();
             c.assertTrue(row.explore().isPresent(), "出發建立的是 M8 列：" + row);
             e.awaitSuperposition(label, entered -> {
+                var doors = e.candidateKeys(sid);
+                var expected = M7ExploreCorridorGameTests.withoutNew(e, sid, doors).keySet();
+                c.assertTrue(!expected.isEmpty() && expected.size() < doors.size(), "M8_T8_PRECONDITION：走廊上有 NEW，也有其他候選：" + expected.size() + "/" + doors.size());
+                c.assertTrue(e.pages.selectableDoors(sid).equals(expected) && e.ledger(sid).stream().noneMatch(entry -> entry.candidate() instanceof QuantumCandidate.New),
+                        "CONTEXT_FAILURE_HID_DOORS：設定 context 不可用時只延後 NEW，SOURCE、EXISTING 的門照常可選：selectable=" + e.pages.selectableDoors(sid).size() + " expected=" + expected.size());
                 e.walkHome(sid, player, 11.5);
                 M7HomeSelectGameTests.requireAccepted(e, sid, M7HomeSelectGameTests.click(e, player, M7HomeSelectGameTests.doorCell(e, sid)));
                 M7HomeClosureGameTests.until(c, label + "/selected", 300, () -> M7HomeSelectGameTests.selected(e, sid), e.step(() -> {

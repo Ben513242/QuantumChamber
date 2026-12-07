@@ -408,7 +408,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
     private static final class NeedsStation extends RuntimeException { }
 
     /** {@code doors} 中不需要當站來源設定的門（SOURCE、EXISTING）與各自的候選：以凍結的 context 重新推導，會去要來源的就是 NEW。 */
-    private static Map<DoorKey, QuantumCandidate> withoutNew(HomeEntry e, UUID sid, Set<DoorKey> doors) {
+    static Map<DoorKey, QuantumCandidate> withoutNew(HomeEntry e, UUID sid, Set<DoorKey> doors) {
         var context = e.homeRow().explore().orElseThrow().candidateContext();
         var result = new HashMap<DoorKey, QuantumCandidate>();
         try {
