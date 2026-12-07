@@ -122,7 +122,7 @@ public final class CorridorGeometry {
         private final CorridorPageManager.MappingView view;
         private final boolean frontOpen, rearOpen;
         private final SessionSemantics semantics;
-        private final boolean home;
+        private final HomeDoorLayout.Mode mode;
         private final long volume;
         private long index;
         private int overlay;
@@ -130,20 +130,21 @@ public final class CorridorGeometry {
             this(view,frontOpen,rearOpen,SessionSemantics.LEGACY_FORWARD_CONSUMED);
         }
         Builder(CorridorPageManager.MappingView view, boolean frontOpen, boolean rearOpen,SessionSemantics semantics) {
-            this(view,frontOpen,rearOpen,semantics,false);
+            this(view,frontOpen,rearOpen,semantics,HomeDoorLayout.Mode.LEGACY);
         }
-        Builder(CorridorPageManager.MappingView view, boolean frontOpen, boolean rearOpen,SessionSemantics semantics,HomeDoorLayout.Mode mode) {
-            this(view,frontOpen,rearOpen,semantics,mode==HomeDoorLayout.Mode.HOME_ONLY);
+        /** {@code home=true} 是 M7 HOME 走廊（{@link HomeDoorLayout.Mode#HOME_ONLY}），false 是 legacy。 */
+        Builder(CorridorPageManager.MappingView view, boolean frontOpen, boolean rearOpen,SessionSemantics semantics,boolean home) {
+            this(view,frontOpen,rearOpen,semantics,home ? HomeDoorLayout.Mode.HOME_ONLY : HomeDoorLayout.Mode.LEGACY);
         }
         /**
-         * {@code home=true}：M7 HOME 走廊（spec §4.2）。側門格只有 {@link HomeDoorLayout} 的 25 格是帶 HOME 標記的 bulkhead，
-         * 其餘側門格是牆（bedrock）；入口 overlay 與其他格和 legacy 相同。HOME 只用 lateral 語意。
+         * {@code mode} 只決定側門格：有 HOME 門時，{@link HomeDoorLayout} 的 25 格是帶 HOME 標記的 bulkhead；其餘側門格是一般 bulkhead 或牆（bedrock）。
+         * 入口 overlay 與其他格三種模式相同（M7 spec §4.2、M8 spec 3.1）。有 HOME 門的走廊只用 lateral 語意。
          */
-        Builder(CorridorPageManager.MappingView view, boolean frontOpen, boolean rearOpen,SessionSemantics semantics,boolean home) {
+        Builder(CorridorPageManager.MappingView view, boolean frontOpen, boolean rearOpen,SessionSemantics semantics,HomeDoorLayout.Mode mode) {
             this.view=view; this.frontOpen=frontOpen; this.rearOpen=rearOpen;
             this.semantics=java.util.Objects.requireNonNull(semantics);
-            if (home && semantics!=SessionSemantics.LATERAL_BUFF_MAINTAINED) throw new IllegalArgumentException("HOME 走廊只用 LATERAL_BUFF_MAINTAINED");
-            this.home=home;
+            if (mode.homeDoor() && semantics!=SessionSemantics.LATERAL_BUFF_MAINTAINED) throw new IllegalArgumentException("HOME 走廊只用 LATERAL_BUFF_MAINTAINED");
+            this.mode=mode;
             volume = Math.multiplyExact(view.aliasEndBlock()-view.aliasStartBlock(),49);
             if (!hasEntrance(view)) overlay=343;
         }
@@ -158,10 +159,9 @@ public final class CorridorGeometry {
                 boolean shell=side || y==0 || y==6 || logicalZ==view.aliasStartBlock() || logicalZ==view.aliasEndBlock()-1;
                 BlockState state=shell ? Blocks.BEDROCK.getDefaultState() : Blocks.AIR.getDefaultState();
                 if (side && y>0 && y<6 && Math.floorMod(logicalZ,8)>=1 && Math.floorMod(logicalZ,8)<=5) {
-                    if (!home) state=ModBlocks.QUANTUM_BULKHEAD.getDefaultState();
-                    else if (HomeDoorLayout.isHomeCell(x,y,logicalZ)) {
+                    if (mode.homeDoor() && HomeDoorLayout.isHomeCell(x,y,logicalZ)) {
                         state=ModBlocks.QUANTUM_BULKHEAD.getDefaultState().with(QuantumBulkheadBlock.HOME_MARKER,true);
-                    }
+                    } else if (mode.candidateDoors()) state=ModBlocks.QUANTUM_BULKHEAD.getDefaultState();
                 }
                 return new Cell(block(frame(view),x,y,Math.toIntExact(logicalZ-view.logicalAnchorBlock())),state);
             }

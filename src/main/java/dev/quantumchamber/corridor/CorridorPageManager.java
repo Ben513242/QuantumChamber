@@ -896,7 +896,7 @@ public final class CorridorPageManager {
      */
     static Space restoredHomeSpace(HomeSessionRecord row) {
         return new Space(row.sessionUuid(),row.rootAnchor(),row.entryEndpoint(),row.participants(),SessionSemantics.LATERAL_BUFF_MAINTAINED,
-                HomeDoorLayout.Mode.HOME_ONLY);
+                row.explore().isPresent() ? HomeDoorLayout.Mode.HOME_WITH_CANDIDATES : HomeDoorLayout.Mode.HOME_ONLY);
     }
 
     // ---- M7 HOME（T5-2）：從 B 入走廊與未選定的整組返回 B。legacy 方法本體不動，HOME Space 只經下列方法與 tick／fail 的 HOME 分派。 ----
@@ -2107,13 +2107,14 @@ public final class CorridorPageManager {
         }
         Space(UUID id,ChamberOriginAuthority origin,HomeSessionRecord.EntryEndpoint entry,List<SessionRecoveryRecord.Participant> source,SessionSemantics semantics,
                 HomeDoorLayout.Mode mode) {
+            if (mode.homeDoor()!=(entry!=null)) throw new IllegalArgumentException("走廊的幾何模式與來源端點不符："+mode);
             this.id=id; this.origin=origin; this.source=List.copyOf(source); this.semantics=Objects.requireNonNull(semantics);
             this.entry=entry; this.home=entry!=null; this.mode=mode;
         }
-        /** pending 的新實例各排一份建造工作；沿用的實例不重建。 */
+        /** pending 的新實例各排一份建造工作；沿用的實例不重建。初始與換頁都用同一個 {@link #mode}。 */
         void queueBuilds() {
             for (var view : pending.target().instances()) if (!current.instances().contains(view))
-                builds.put(view.ref().slotId(),new Build(view,frontOpen,rearOpen,semantics,home ? HomeDoorLayout.Mode.HOME_ONLY : HomeDoorLayout.Mode.LEGACY));
+                builds.put(view.ref().slotId(),new Build(view,frontOpen,rearOpen,semantics,mode));
         }
     }
 }
