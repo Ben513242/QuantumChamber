@@ -34,13 +34,17 @@
     "Entry": {
       "classes": [
         "M7HomeEntryGameTests",
-        "M7ExploreDepartureGameTests",
-        "M7ExploreCorridorGameTests"
+        "M7ExploreDepartureGameTests"
       ]
     },
     "EntryTrip": {
       "classes": [
         "M7HomeEntryTripGameTests"
+      ]
+    },
+    "ExploreSelect": {
+      "classes": [
+        "M7ExploreCorridorGameTests"
       ]
     }
   },
