@@ -1,0 +1,965 @@
+# M8 連續穿越實作計畫
+
+> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task.
+
+**Goal（目標）**　從任一站的投影艙（B、C、D…）出發時，走廊同時有一般候選門與 HOME 門：一般門以當站為準前往下一個宇宙，或留在當站（SOURCE）；HOME 門照 M7 回原艙 A。A 被拆除時，這座艙的投影變成 Dead Chamber。
+**Architecture（架構）**　沿用 M7 的 `HomeSessionRecord`，加 `Optional<Explore>`（RecordVersion 3），選 HOME 時列變回 M7 列。當站端由 `HomePassage` 推進，目的端從 M5 抽出共用元件（不寫 journal 列）。UNIVERSE 的終局沿 `HomeClosure` 的 CloseIntent 與單 SID 收據；SOURCE 由 `HomePassage` 以專用 finish 入口移除。
+**Tech Stack（技術基線）**　Minecraft 1.21、Yarn 1.21+build.9、Fabric Loader 0.17.2、Fabric API 0.102.0+1.21、Loom 1.7.4、Java 21、Gradle 8.8、PowerShell 7。
+**對應規格（Spec）**　[binding spec v1.5](../specs/2026-12-06-m8-continuous-travel-design.md)，SHA-256 `AE882BB7379B3957D5084C3434A99BFC7555CD73AE2391BA443FCFE39DFD009F`（921 行，含文末的勘誤節；使用者 2026-12-07 同意，已生效，第 13 節以勘誤節為準）。勘誤之前的版本是 commit `efef17c`，SHA-256 `EBEE8EC7438C6A2E27F046D43167022456095D168F8FEEC257D859417E9B3E4F`（892 行）。範圍與使用者裁示的唯一來源是 [M8 note](../../implementation-notes/2026-12-06-m8-continuous-travel.md)；本計畫與 spec 衝突時以 spec 為準。
+
+變更紀錄：
+- 初稿（2026-12-07）。
+- fix1（2026-12-07）：依規格席（C0／I3／M7）與技術席（C0／I3／M9）初審修正，並照 controller 的七點決定修改。主要改動：
+  - T3 的 `HomePassage` :216 改成兩段、`owns` 在 T10 之前只收 HOME 列；T8 加守門案、T10 改寫；[P-4] 改寫（技術席 I-1）；
+  - 加段拆到各段第一個類別出現的 task：T7 建 `ExploreSelect`、T9 建 `ExploreDoor`、T10 建 `ExploreTrip`（技術席 I-2）；
+  - T6 依 grep 盤點補齊受 START_CHECK、暫占或 STAGING 影響的既有案例，寫明同步出發的 `StartResult` 契約；spec 文末新增勘誤節（E-1、E-2），第 7 節新增 Q5（技術席 I-3、規格席 I-2）；
+  - T8 的 HOME 點門在借票前先判 Dead，送 `root_destroyed`，不改 `HomeRootTickets`（規格席 I-3）；
+  - V10 的重啟、V13 與 V14(b) 的「走完」、V14(c) 補具名案（規格席 I-1）；
+  - [P-6] 擴寫成 T6～T12 的暫時狀態；第 7 節開頭加「待使用者知悉」；其餘 Minor 照兩席建議。
+  - 逐項對照見 SDD `plan-fix1-report.md`。
+- fix2（2026-12-07）：依 fix1 兩席窄審（規格席 C0／I1／M2、技術席 C0／I1／M4，Important 是同一項）照 controller 的決定修改：T12 的寫出阻擋改用既有 flush 探針（V09 (a)）、Q1 只讀清單刪掉 T12；`entry_closure_latches_b_until_player_recloses` 改為精確替換、`reloadB` 隨 :404 案移除（spec 勘誤 E-2 同步）；1.2 第 7 點列出兩個例外；T8 守門案加 LogCapture 斷言；T9 的 production 與建段 commit 一起 push；T6 的 `StartResult` 契約補 ARMING 寫出結果不明的情形；T13、T14 的常數核對移到定向驗證之後。逐項對照見 SDD `plan-fix2-report.md`。
+- 審查清零（2026-12-07）：技術席 fix2 窄審 C0／I0／M1（SDD `plan-review-tech-seat-fix2.md`；兩席上一輪是同一項 Important，由技術席一席窄審）。唯一的 Minor（T8 守門案只看 COMMIT 類 WARN）由 controller 在同一輪修正：改為斷言 `HomePassage` 對這個 SID 沒有任何 WARN。狀態：plan 已採用；第 7 節 Q1～Q5 待使用者裁示，裁示前不開始 T1。
+- 使用者裁示（2026-12-07）：Q1～Q5 都選建議項（「同意兩檔（建議）」「加三段（建議）」「併入既有分片（建議）」「同意（建議）」「同意這節勘誤（建議）」），題目與選項說明原文見 M8 note「plan 採用與使用者裁示（2026-12-07）」節。spec 勘誤節已生效。可以開始 T1。
+
+---
+
+## 0. 讀法
+
+- 路徑記號：`P/`＝`src/main/java/dev/quantumchamber/`，`J/`＝`src/test/java/dev/quantumchamber/`，`G/`＝`src/testmod/java/dev/quantumchamber/gametest/`，`M/`＝`G/mixin/`，`S/`＝`scripts/verification/`，`R/`＝`src/main/resources/assets/quantumchamber/`，`TM`＝`src/testmod/resources/fabric.mod.json`。SDD workspace：`.superpowers/sdd/2026-12-06-m8-continuous-travel/`（下稱 SDD，gitignored）。
+- 程式行號以 `efef17c`（`src` 與 main `acec10f` 相同）為準；新程式還沒有行號的地方，以方法或敘述指明。
+- 「推論」是讀碼推得，沒有實跑。
+- `[P-n]` 是本計畫的決定（起草者提案、經 plan 審查採用；不是使用者裁示）。`[D-n]`、`[Qn]`、`[R⑤]`、`[R⑥]` 沿 spec 的記號；`E-1`、`E-2` 指 spec 文末的勘誤節。
+- 「T4 檔」以 M8 note「沿用 M7 的常駐規則」⑥ 的清單為準：`P/collapse/{HomeClosure,HomeRootFence,HomeRootTickets}.java`，以及 testmod 的 `M7HomeClosureGameTests`、`M7HomeClosurePhases`、`M7HomeChainPhases`、`M7HomeCloseWindowMixin`、`M7HomeFenceStartupProbe`、`M7HomeReceiptWindowMixin`、`M7NativeSaveFault`。
+
+## 1. 共通限制與門檻
+
+### 1.1 工作區與 git
+
+- 只在 `.worktrees/m8-continuous-travel`（分支 `codex/m8-continuous-travel`）實作，不在 main。git 每條指令加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber/.worktrees/m8-continuous-travel" -C "C:/Users/Ben/Documents/minecraft QuantumChamber/.worktrees/m8-continuous-travel"`。
+- 逐檔 stage 本 task 表列的檔，先核 staged 清單；不用 `git add -A`，不 force-add ignored 證據，不 force push，不 rebase 已推送的分支。
+- 刻意失敗的 RED commit 只留在本機，GREEN commit 之後才一起 push（比照 M7 的做法）。正常 push 有持續授權。
+- 合併 main、打 tag、人工代操作、退役 worktree、刪除備份、建立 PR 或 LICENSE，各自另問使用者。
+
+### 1.2 每片的流程（[R⑤]）
+
+1. Step 0：讀 AGENTS 入口、spec 相關節、本 task 與前一片的 SDD 報告；處理前一片留下的 Minor（同輪修，或記入 M8 note 技術債表）。
+2. 具名 RED → 最小 GREEN → 本 task 表列的 mutation（逐位元還原）→ focused。
+3. 凍結本機候選 commit（乾淨 pin），跑本 task 的門檻。
+4. 審查：production task 由規格、品質兩席並行；只改測試、腳本或文件的 task 或 commit 一席。fix round 由原 implementer 修，提出的那一席窄審。Critical／Important 清零才結案；Minor 不送複審。
+5. push 後不等同 SHA CI 就開下一片；各片結案仍以自己的同 SHA CI 為準（CI 在背景讀回）。
+6. controller 是 note、AGENTS、本計畫核取框與 SDD `STATUS.md` 的唯一 writer；核取框依實際證據勾選。
+7. 各片的測試不得把 [P-6] 列的暫時行為寫成最終斷言。例外只有兩個，都由後面的片改寫：T6 對 `M7HomeSelectGameTests` :442 的暫時斷言（「其餘門位是 bulkhead、尚未發佈」），由 T7 改成「其餘門位是候選」；T8 的守門案 `general_selected_row_waits_until_branch`，由 T10 改寫成 `general_selected_row_never_takes_home_path`。
+
+### 1.3 兩種門檻
+
+| 種類 | 門檻 |
+| --- | --- |
+| production 改動 | 具名 RED→GREEN；本 task 表列的 mutation 都被具名測試殺掉並逐位元還原；focused 全過；乾淨 pin 的 Windows 本機完整回歸 `pwsh -NoProfile -File scripts/verification/run-all.ps1` 自然印出 `END ALL exit=0 HEAD=<pin>`；push 後同 SHA CI 的 Windows 各 job success。 |
+| 只改測試、腳本或文件 | 一席審查；本 task 列的定向驗證；push 後同 SHA CI 的 Windows 各 job success。免 production mutation 與本機完整回歸。 |
+
+- 不得新增 CI 段、job 或分片，不得放寬時限，不得縮小驗收；需要時依第 7 節或另行先問使用者（[R⑥]）。
+- 改 T4 檔：只改第 7 節 Q1 列出、經使用者同意的部分；其他 T4 檔實作中若必須改，改之前先問。
+- 依賴 spec 勘誤節（E-1、E-2）的改寫，要等第 7 節 Q5 同意；沒有同意之前遇到，停下問 controller。
+
+### 1.4 常駐規則（照 M8 note「沿用 M7 的常駐規則」，這裡只列執行時要記得的）
+
+- ① 只以 Windows 驗證：結案看本機 Windows 與 CI 的 Windows 各 job；Ubuntu 一行照錄、不採計、不修。M8 的 GameTest 全是 `_windows` batch，Ubuntu 依「Ubuntu 平台略過沒有本平台案例的段」各留一行 `M7_SEGMENT_PLATFORM_SKIP`。
+- ② AccessDenied：唯一起點是真實 AccessDenied（含追得到的連坐）時，同一個 code pin 可換新 nonce 重跑 2 次，第 3 次停報；只改 docs 不重置。
+- ③ M5 熔岩偶發：CI 同簽章不擋；本機完整回歸每個 code pin 可重跑 1 次。
+- ④ CI 單一 job 有環境證據時，每個 commit 可只重跑該 job 一次。
+- 完整回歸不得跨本機午夜（controller 的執行規則）：開始時間＋預估總時長（最近一次實際時長加 20%）不得跨午夜。M7 結案時 2 小時 03 分；M8 加完原生列與新段後估約 2 小時 25 分（6.4），乘 1.2 約 2 小時 55 分，所以最晚約 21:00 開始。
+
+### 1.5 完整回歸與 CI 讀回
+
+- 跑任何會做 W10 preflight 的入口（完整或 `-PreflightOnly` 的 run-all、未限 `-Only` 的 `m5-collapse-probe.ps1`）之前，依 `S/README.md`「W10 每輪固定 m5 producer → 現版 consumer」節只讀核對 producer `.worktrees/m6-w10-m5-producer` 的身分（不重建、不重套 patch），console 先 `chcp 65001` 並讀回 65001。
+- 完整回歸之後，以 T1 新增的 `S/m8-accept-check.ps1` 核對 summary：`ACCEPT_FAILS=0` 且 exit 0。各 task 的預期值寫在該 task 的「門檻」。
+- CI：`gh run list -R Ben513242/QuantumChamber --branch codex/m8-continuous-travel --commit <sha>`、`gh run view <id> -R Ben513242/QuantumChamber --json headSha,status,conclusion,jobs`，逐 job 看 Windows 各 job 的 conclusion（不看 run 層）。
+
+## 2. 常用 focused 指令
+
+下表的 `<root>` 一律是本次新的、在 `.superpowers/` 底下的 gitignored 路徑，不在失敗的 root 上重跑。
+
+| 用途 | 指令 |
+| --- | --- |
+| JUnit 單一類別 | `pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6JUnit -TestClass <類別全名> -Label <唯一標籤>` |
+| M7 段（含本計畫的 `M7Explore*` 類別） | `pwsh -NoProfile -File scripts/verification/m7-ci-gametest.ps1 -Platform Windows -Segment <段> -ExpectedHead <完整SHA> -OutputRoot .superpowers/<root>/<段小寫>`，再以同參數加 `-VerifyOnly -SelfTest` 驗證，輸出 `M7_VERIFIED PASS platform=Windows segment=<段> …`。`Main` 段另含全部非規模 M7 JUnit 與兩個 JAR。 |
+| 規模段 | 同上，`-Segment Scale`（輸出 `M7_SCALE_VERIFIED PASS`）。 |
+| 本機逐段全跑 | `pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M7GameTest -Label <標籤>`（依清單逐段；`-M7Segment <段>` 只跑一段）。 |
+| M5 GameTest（60 案） | `pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M5GameTest -Label <標籤>` |
+| M4 normal（13 案） | `pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M4NormalGameTest -Label <標籤>` |
+| M5 collapse 原生鏈（不含 W10） | `pwsh -NoProfile -File scripts/verification/m5-collapse-probe.ps1 -Only w1,w2,w3,w5,w7,readycommit,terminaldoor,crossedpending,trr` |
+| M7 原生一族 | `pwsh -NoProfile -File scripts/verification/m7-home-probe.ps1 -Family <族>`，再 `-VerifySummary <m7-home-run-*.json> -ExpectedHead <完整SHA> -SelfTest`，輸出 `M7_HOME_VERIFIED_SHARD PASS … selection=family:<族> …` |
+| CI step 的 M7 fixture（單段） | `pwsh -NoProfile -File scripts/verification/ci-rule-check.ps1 -Label <標籤> -Workflow .github/workflows/build.yml -Step '<該段驗證 step 的名稱>' -GameTestXml <default GameTest XML> -M5GameTestXml <M5 GameTest XML> -JUnitDir <JUnit 結果目錄> -SourceRoot src/testmod/java -M7Segment <段> -M7GameTestXml <該段 root>/raw/gametest.xml`（`-Label`、`-Workflow`、`-Step`、`-GameTestXml`、`-M5GameTestXml`、`-JUnitDir`、`-SourceRoot` 都是必填，:17-21、:46-47；`-Step` 必須等於 :93 `$m7Steps` 表中該段的 step 名稱。XML 與 JUnit 目錄取自同一份完整回歸 root，比照 M7 T5-5 起的做法）；加 `-Mutation drop` 做負例 |
+| CI step 的 M7 fixture（最後一步） | 同上的必填參數，`-Step '確認 M7 各 GameTest 段都已執行' -M7Segment Final -M7SegmentRoots <root>,<root>,…`；少給一段 root 做負例 |
+| 完整回歸 | `pwsh -NoProfile -File scripts/verification/run-all.ps1`（自然 `END ALL exit=0 HEAD=<pin>`） |
+
+## 3. 本計畫的決定
+
+- **[P-1] 新測試類別沿用 M7 驗證工具**：新 GameTest 類別命名 `M7Explore*GameTests`，每案一個 batch，命名 `m7_home_explore_<案>_windows`，逐案列進 `S/m7-inventory.json` 的 `windows.gametest`；新 JUnit 類別命名 `M7Explore*Test`，逐案列進 `portable.junit`（規模測試列 `scale.portable.junit`）。理由：`m7-ci-gametest.ps1` 的段只接受 `^M7[A-Za-z0-9]*GameTests$`（:57），`runGameTestM7` 只選 `m7_home` 開頭的 batch（`M4LegacyGameTestFilterMixin.java:46`），JUnit 的 exact 集合只收 `M7*Test`；照這個命名，驗證工具、testmod 篩選與 CI 的集合守門都不必改。名稱裡的「M7」指驗證工具，不指 milestone。限制（`m7-ci-gametest.ps1:79-114` 的 `Assert-M7JUnitDeclarations`）：
+  - JUnit 方法只能是無參數的 `void`，annotation 只能是 `@Test` 或 `@org.junit.jupiter.api.Test`；不能用 `@ParameterizedTest`、`@RepeatedTest`、`@TestFactory`、`@TestTemplate`、`@Nested`；
+  - 「四個朝向逐格」「暖機 5 次、量 10 次」這類案例，要在單一方法內以迴圈與 `assertAll` 實作；
+  - 每個方法都要逐筆列進 inventory（:113 的 exact 比對）。
+- **[P-2] 原生列**：V16 與 V11 的原生列共 19 列，分兩族：`explore`（11 列，T13）與 `explore-trip`（8 列，T14）。列名都不超過 27 字元（`m7-home-probe.ps1` 的路徑預算以 `corridor-collapsing-partial` 27 字元為上限）。列名見 T13、T14。
+- **[P-3] 交付檢查**：M7 的 accept-check 只在 M7 SDD，已隨工作樹刪除。T1 新增 tracked 的 `S/m8-accept-check.ps1`，任何一項不符時 exit 1（M7 版本不論成敗都 exit 0，見 M7 note T8「交付檢查負控」）。
+- **[P-4] 謂詞與複製點的遷移**：T3 依 spec 7.1 遷移所有非 T4 檔的謂詞與複製點，對 M7 列行為不變（T3 時還沒有 RecordVersion 3 的列）。兩個例外：
+  - `HomePassage` :216 改成兩段：先 `selected()`，再 `homeSelected()`；一般門列在第二段 return，直到 T10 加上一般門支。`owns`（:1217）在 T10 之前只收 `homeSelected()`。理由：T8 起有已選一般門的列，只改成 `selected()` 會讓它走進 HOME 專用流程（`commit`、A 的準備票、HOME 膜、`moveToHome`；技術席 I-1）。
+  - T4 檔 `HomeClosure` 的 :137、:164、:203、:504 留到 T9。T9 之前 `HomeClosure.decide` 對一般門列回 empty（推論），而且依上一點，`HomePassage` 在 T10 之前不推進一般門列。
+- **[P-5] 切片順序**：先抽共用元件與資料層（T1～T4），再做幾何（T5），之後依玩家流程：出發（T6）→ 候選（T7）→ 選門（T8）→ 終局（T9）→ 旅程（T10）→ 權威與封存（T11）→ SOURCE（T12）→ 原生列（T13、T14）→ 收尾（T15）。每片結束時 M7 HOME 的既有行為都完整可用。
+- **[P-6] T6～T12 之間的暫時狀態**：各片結束時，M8 的新玩法還不完整。這些狀態不會出貨：T15 之前不合併 main。feature 分支照常 push，但 **T12 結案之前不作試玩版本**；使用者若要試玩，先告知當時的暫時狀態。
+  - T6 之後：投影走廊的一般門位是 bulkhead，還沒發佈；點了沒有反應。
+  - T7 之後：一般門已發佈；點一般門在 T8 之前不受理（推論：現行 `trySelect` 只處理舊候選列）。
+  - T8 之後：一般門可以選定；選了之後全員回當站，列停在 MEASURED，整座艙（含 A）一直 BUSY，直到 T10（UNIVERSE）或 T12（SOURCE）加上後續流程。T8 的守門案 `general_selected_row_waits_until_branch` 斷言這個等待，T10 改寫它。
+  - T9 之後：`HomeClosure` 能收 READY 的一般門列，但只有 fixture 造得出這種列。
+  - T10 之後：UNIVERSE 一般門旅程可以走完；當站權威持續失效時只等待、不封存（T11 補）。SOURCE 列仍停在 MEASURED（T12 補）。
+  - T11 之後：UNIVERSE 完整；SOURCE 仍停在 MEASURED。
+  - T12 之後：玩法完整；T13、T14 只加驗證。
+
+## 4. 檔案責任圖
+
+| 責任 | 主要檔案 |
+| --- | --- |
+| 資料層（RecordVersion 3、謂詞、封存存取、預算） | `P/persistence/{HomeSessionRecord,HomeJournalCodec,HomeJournalBudget,SessionJournalStore,SessionRecoveryState,SessionRecoveryManager,MeasuredWorldSaveCheckpoint}.java` |
+| 目的端共用元件（不寫 journal 列） | 新 `P/collapse/{CollapseTarget,DestinationPreparer,UniverseCrossing}.java`；`P/collapse/{CollapseService,DestinationResolver,PassageService}.java` |
+| 出發、選門、占用 | `P/superposition/SuperpositionSessionManager.java`、`P/chamber/{ChamberPowerCoordinator,M7HomeFeedback}.java`、`P/collapse/HomeEndpointAuthority.java` |
+| 走廊與候選 | `P/corridor/{CorridorGeometry,HomeDoorLayout,CorridorPageManager,CorridorRepositionService}.java`、`P/candidate/{CandidateLedgerService,CandidateDoorInteraction,SourceFamilyRef}.java` |
+| 當站端旅程、SOURCE、封存 | `P/collapse/{HomePassage,OriginDoors}.java` |
+| UNIVERSE 終局（T4 檔） | `P/collapse/HomeClosure.java` |
+| 提示 | `R/lang/{zh_tw,en_us}.json` |
+| 驗證接線 | `S/{m7-inventory.json,m7-ci-gametest.ps1,m7-home-probe.ps1,ci-rule-check.ps1,run-all.ps1,README.md}`、新 `S/m8-accept-check.ps1`、`.github/workflows/build.yml`、`TM` |
+
+---
+
+## 5. Tasks
+
+### Task 1：D-4 目的端共用元件純搬移（不改行為）
+
+**規模** M｜**T4 檔** 否｜**審查** 兩席｜**依賴** 無
+
+**新增**　`P/collapse/CollapseTarget.java`（record：sid、chamberUuid、目的投影的 frame、Destination、被選中的候選、selectedBy、SourceFamilyRef 的 role；附 `static CollapseTarget of(SessionRecoveryRecord)`）、`P/collapse/DestinationPreparer.java`（預載、projection ledger、實體交叉檢查與衝突、ProjectionWriter、不變量再驗、原生 checkpoint、COMPLETE；回傳結果值，封存與 journal 寫入留給呼叫端）、`P/collapse/UniverseCrossing.java`（`moveToUniverse` 的呼叫、到達提示的 key）、`J/collapse/CollapseTargetTest.java`、`S/m8-accept-check.ps1`。
+
+**修改**　`P/collapse/CollapseService.java`（`preload` :961、`project` :647-756、`repairedBeforeComplete` :757、`prepared` :770 的本體改為呼叫 `DestinationPreparer`；`ready` :796 與 `seal` :1016 留在原處）、`P/collapse/DestinationResolver.java`（`resolve(SessionRecoveryRecord)` :130 改成委派 `resolve(CollapseTarget)`）、`P/collapse/PassageService.java`（`transfer` :353、`arrived` :426 的本體改呼叫 `UniverseCrossing`）、`S/README.md`（m8-accept-check 一節）。
+
+**不變接點（純搬移的對照）**　下列既有程式一字不改，作為「行為不變」的證據；搬移時 `CollapseService` 保留它們用到的名稱與簽章（必要時改成委派）：
+- `J/collapse/CollapseServiceTest.java` :151-227 直接呼叫的 `CollapseService.preloadChunks`、`writeStep`、`WriteStep`、`writeMode`、`conflict`、`volumeChunks`（保留為委派）；
+- testmod mixin 以完整 descriptor 綁定的方法與巢狀型別：`CollapseReadyHoldMixin.java:25`（`ready(…, CollapseService$Track, CollapseService$Prepare, …)`）、`CollapseSealProbeMixin.java:25-26`（`sealCommitted(…, CollapseService$Track, …)`）、`CollapseServiceCrashWindowMixin.java:26`、`CollapseSuspendMixin.java:23`（`step`）、`OriginDoorUseFaultMixin.java:32`（descriptor 含 `CollapseService$Track`）；所以 `Track`、`Prepare` 留在 `CollapseService`，`DestinationPreparer` 以參數取得它需要的欄位；
+- `G/M5GameTestSupport.java:826-845` 以反射讀寫的 `CollapseService.INSTANCES`、`tracks`、`startupSessions` 與 `Track` 的 `doorLoaded`、`doorSeenLoaded`、`resolved`；
+- `P/collapse/PassageService.java` 的 `arrivalKey` :438（`static`，保留為委派）。
+若確實必須改上列任何一處，先列進本 task 的檔案清單、寫明為何仍是純搬移，再交審查。
+
+**消費**　M5 既有的 `CollapseAuthorities`、`ProjectionWriter`、`ProjectionProtectionIndex`、`ChunkSaveCheckpoint`、`UniverseTransferService.moveToUniverse`。
+
+**產出（給 T10、T11）**　`DestinationResolver.resolve(CollapseTarget): ResolveResult`；`DestinationPreparer` 的每 tick 一步，回傳「等待／完成／封存原因＋cause」，不寫 journal 列；`UniverseCrossing.cross(...)` 回傳 `UniverseTransferResult` 與到達提示 key。M8 的一般門列由 T10 以 `CollapseTarget` 的另一個 factory 建立。
+
+**交接**　log 字句與 marker 一字不改（`CollapseLogMarkerGuardTest` 會檢查）；`ChamberCollapseDependencyGuardTest` 的相依規則照舊成立。
+
+**具名 RED**　純搬移沒有行為 RED。以新 API 的編譯失敗當 RED：`CollapseTargetTest#legacyAdapterCarriesSelectedCandidateFrameAndDestination`、`#legacyAdapterRejectsUnsettledRows`（先寫測試、未建類別時編譯失敗，記下 root）。行為不變的證據是上面「不變接點」與 M5 的既有測試全數照舊通過。
+
+**步驟**
+- [ ] S0：讀 spec D-4 與第 12 節、M5 spec §7–§10；以 grep 列出上面各方法的呼叫者與「不變接點」，記在 SDD。
+- [ ] S1：寫 `CollapseTargetTest` 兩案，跑 `gates.ps1 -Mode M6JUnit -TestClass dev.quantumchamber.collapse.CollapseTargetTest`，記下編譯失敗的 RED root。
+- [ ] S2：建 `CollapseTarget` 與 `of(SessionRecoveryRecord)`；跑同一 JUnit 至 GREEN。
+- [ ] S3：`DestinationResolver` 加 `resolve(CollapseTarget)`，舊入口改委派；跑 `DestinationResolverTest`。
+- [ ] S4：把 `project` 一族的本體逐方法搬到 `DestinationPreparer`，`CollapseService` 留同名委派（每次只搬一個方法，搬完跑 `CollapseServiceTest`）。
+- [ ] S5：搬 `preload`、`releaseDestination` 的本體；跑 `CollapseServiceTest`、`CollapseLogMarkerGuardTest`、`ChamberCollapseDependencyGuardTest`。
+- [ ] S6：`PassageService` 的跨越與到達提示改呼叫 `UniverseCrossing`；跑 `PassageTransferPolicyTest`。
+- [ ] S7：以 `git diff --stat` 核對「不變接點」的檔案沒有變動；mutation（下表），逐項還原。
+- [ ] S8：寫 `S/m8-accept-check.ps1`（參數 `-RunRoot -Rows -Phases -NegCount -M7Game -RecoveryPhases -CollapsePhases`，另有可選的 `-JUnit`，給了才核 SUMMARY 行的 `junit=`；核 `END ALL exit=0`、SUMMARY 行的對應欄位、原生驗證行的 `negativeChecks`；任何一項不符時印 `ACCEPT_FAILS=<n> <項目>` 並 exit 1）。
+- [ ] S9：focused、凍結 pin、完整回歸、accept-check 正例與舊值負控。
+
+**mutation**
+
+| 改動 | 預期殺手 |
+| --- | --- |
+| `DestinationPreparer` 的衝突判斷（原 `conflict` :937 的本體）一律回 empty | `M5UniverseProjectionGameTests.prepare_seals_a_conflict_when_another_chamber_completed_an_overlapping_projection` |
+| `resolve(CollapseTarget)` 的 EXISTING 重驗略過 `gameplayEligible`（原 :242） | `DestinationResolverTest#existingIneligibleForEachRevalidationCondition` |
+| `DestinationPreparer` 的寫入模式（原 `writeMode` :928 的本體）一律 FIRST_WRITE | `M5UniverseProjectionGameTests.existing_revisit_repairs_only_the_invariant_cells_and_keeps_the_interior` |
+| `UniverseCrossing.cross` 在呼叫 `moveToUniverse` 之前就回成功 | `M5UniversePassageGameTests.passage_participant_crosses_to_the_same_pose_while_non_participants_and_riders_stay` |
+
+**focused**　JUnit：`CollapseTargetTest`、`DestinationResolverTest`、`CollapseServiceTest`、`PassageTransferPolicyTest`、`CollapseLogMarkerGuardTest`、`ChamberCollapseDependencyGuardTest`；`gates.ps1 -Mode M5GameTest`；`m5-collapse-probe.ps1 -Only w1,w2,w3,w5,w7,readycommit,terminaldoor,crossedpending,trr`；M7 段 `Passage`、`HomeDoor`（`HomePassage` 用到 `PassageService` 的靜態判定，推論）。
+
+**門檻**　production。accept-check 正例 `-Rows 65 -Phases 130 -NegCount 632 -M7Game 'Main:36,Corridor:37,Select:28,Passage:18,HomeDoor:23,Entry:15,EntryTrip:6' -RecoveryPhases 25 -CollapsePhases 69 -JUnit <本次實測>` 為 `ACCEPT_FAILS=0`；舊值負控（`-Rows 64 -Phases 128 -NegCount 607`）以具名項目失敗、exit 1。
+
+**commit**　`test(m8): CollapseTarget RED`（本機）→ `refactor(m8): 抽出目的端共用元件（純搬移）` → `ci(m8): 新增 m8-accept-check`。
+
+### Task 2：RecordVersion 3 的型別、codec 與 validator
+
+**規模** M｜**T4 檔** 否｜**審查** 兩席｜**依賴** 無（可與 T1 並行開發，依序 commit）
+
+**新增**　`J/persistence/M7ExploreRecordTest.java`。
+
+**修改**　`P/persistence/HomeSessionRecord.java`（第 9 個 component `Optional<Explore> explore`；巢狀 `Explore`、`ExploreSeal`、`Destination`；保留 8 參數建構子＝沒有 Explore；兩個謂詞 `selected()`、`homeSelected()`；7.3 的 exact keys 與單步邊：ledger 只在選一般門的邊縮成恰好一筆、選 HOME 的邊移除 Explore 並改 RecordVersion 2／TravelCapabilityVersion 1、已選一般門的 Home 欄位規則、CloseReason 只收 5.5 子集、Destination 只在 MEASURED→COLLAPSING 寫入一次、SOURCE 列只能以三種當站權威原因封存）、`P/persistence/HomeJournalCodec.java`（RecordVersion 2／3 分派；`decode:41` 的 2 不放寬）、`P/persistence/SessionJournalStore.java`（schema6 列依 RecordVersion 分派）、`P/persistence/SessionRecoveryState.java`（M6 intent validator :49-51 擴及 `Explore.CandidateLedger`）、`S/m7-inventory.json`（`portable.junit` 逐案加入）。
+
+**產出（給 T3 以後）**　上述型別、謂詞與 validator；`HomeSessionRecord` 的 strict decode／encode。還沒有任何 production 呼叫者建立 RecordVersion 3 的列。
+
+**具名 RED（V01、V17 的 JUnit 部分）**　`M7ExploreRecordTest`：
+- `exactKeysRoundTrip`（`RecordVersion=3`、`TravelCapabilityVersion=2`、`ExploreRevision=1`）；
+- 拒絕：`rejectsVanillaSourceFamilyRefOrForeignUniverse`、`rejectsHomeKeyInLedger`、`rejectsLedgerOverCapacity`、`rejectsExploreInRecordVersionTwo`、`rejectsRecordVersionFour`、`rejectsRawDuplicateKeyInExplore`、`rejectsHomeSealedReasonOnGeneralRow`、`rejectsUnknownExploreSeal`、`rejectsHomeSelectedWithExplore`、`rejectsSourceRowSealOutsideEntryAuthorityReasons`、`rejectsSourceRowRetryForNonUnreadableReason`；
+- ledger 邊界：`ledgerShrinkOutsideSelectEdgeFailsClosed`、`selectEdgeMustShrinkToSelectedEntry`、`removeReinsertFailsClosed`；
+- 選擇邊：`homeSelectEdgeMatchesM7EncodingBytes`、`generalSelectEdgeKeepsOnlySelectedEntry`；
+- `m7EnumsUnchanged`（`CloseReason`、`Seal` 值的集合）；
+- V17：`m7DecoderRejectsRecordVersionThree`。
+
+**步驟**
+- [ ] S0：讀 spec 7.1～7.3、D-1～D-3、D-12、D-22、D-23。
+- [ ] S1：寫 exact keys 與 round trip 的 RED；跑 `gates.ps1 -Mode M6JUnit -TestClass dev.quantumchamber.persistence.M7ExploreRecordTest`，記 RED root。
+- [ ] S2：加 `Explore`、`ExploreSeal`、`Destination` 與第 9 個 component；8 參數建構子委派成 `Optional.empty()`。
+- [ ] S3：codec 的 RecordVersion 分派與 Explore 的 exact keys；round trip GREEN。
+- [ ] S4：逐一寫拒絕案（每案一步），逐一 GREEN。
+- [ ] S5：寫 ledger 邊界與兩條選擇邊的 RED，再實作 validator 的邊。
+- [ ] S6：M6 intent validator 擴及 Explore 的 ledger；`m7DecoderRejectsRecordVersionThree`。
+- [ ] S7：mutation、focused、凍結 pin、完整回歸。
+
+**mutation**
+
+| 改動 | 預期殺手 |
+| --- | --- |
+| validator 拿掉「ledger 只在選一般門的邊減少」 | `#ledgerShrinkOutsideSelectEdgeFailsClosed` |
+| 選 HOME 的邊保留 Explore（不改 RecordVersion） | `#homeSelectEdgeMatchesM7EncodingBytes` |
+| codec 不檢查 HOME key | `#rejectsHomeKeyInLedger` |
+| RecordVersion 分派把 3 當成 2 | `#rejectsExploreInRecordVersionTwo`、`#m7DecoderRejectsRecordVersionThree` |
+| SourceFamilyRef 不核 UniverseId 等於 EntryEndpoint | `#rejectsVanillaSourceFamilyRefOrForeignUniverse` |
+
+**focused**　JUnit：`M7ExploreRecordTest`、`M7HomeJournalTest`、`M7CloseMatrixTest`、`SessionJournalStoreTest`、`SessionJournalSchemaFiveTest`、`CandidateJournalCodecTest`；M7 段 `Main`。
+
+**門檻**　production。accept-check 同 T1 的值，`-JUnit` 為 T1 結案值加本 task 新增的案數。
+
+**commit**　`test(m8): RecordVersion 3 RED`（本機）→ `feat(m8): RecordVersion 3 的型別、codec 與 validator`。
+
+### Task 3：複製點、謂詞與封存存取的遷移（M7 列行為不變）
+
+**規模** M｜**T4 檔** 否（`HomeClosure` 的部分留 T9）｜**審查** 兩席｜**依賴** T2
+
+**新增**　`J/persistence/M7ExploreCopyPointTest.java`、`J/persistence/M7ExploreSealAccessorTest.java`。
+
+**修改**
+- `P/persistence/HomeSessionRecord.java`：保留 Explore 的 `withState`、`withLeases`、`withProgress`、`withHome`、`withClose`（:191）；`selectedAtGameTime()`；`sealCause()`、`sealIsUnreadable()`、`sealIsTransferRecovery()`、`sealIsPermanent()`、`sealBlocksClose()`；:78、:79、:84、:93、:96、:99、:107、:108、:110、:148、:151、:181 依 spec 7.1 改用存取方法。
+- spec 7.1 第一張表的複製點：`P/corridor/CorridorPageManager.java`（:1153、:1215、:1381、:1545）、`P/persistence/SessionRecoveryManager.java`（:602、:615）、`P/persistence/SessionRecoveryState.java`（:445 `convergeQuarantined`）、`P/superposition/SuperpositionSessionManager.java`（:951、:1005；:1154 維持 8 參數建構）、`P/collapse/HomePassage.java`（:1405 `withHome`、:311、:527、:740）。
+- spec 7.1 謂詞表中非 T4 檔的位置：`P/collapse/HomePassage.java`（:216 改成兩段：`if (!row.selected()) return; if (!row.homeSelected()) return;`，第二段註明「一般門支在 T10」；:1217 `owns` 在 T10 之前改成 `homeSelected()`；:309 改 `selectedAtGameTime()`）、`P/corridor/CorridorPageManager.java`（:868、:1002、:1082、:1150、:1178、:1184、:1347、:1497、:1507、:1518、:1529、:1584）、`P/corridor/CorridorRepositionService.java`（:73）、`P/persistence/MeasuredWorldSaveCheckpoint.java`（:56）、`P/persistence/SessionRecoveryManager.java`（:557、:568、:598）、`P/persistence/SessionRecoveryState.java`（:833）、`P/superposition/SuperpositionSessionManager.java`（:332、:758、:828、:1003、:1018、:1102、:1185、:1315、:1337）。
+- spec 7.1 封存原因讀取點表中非 T4、非 `HomePassage` 的位置：`P/persistence/HomeJournalBudget.java`（:67 移到版本分派之後）、`P/superposition/SuperpositionSessionManager.java`（:421-426 `permanentSeal` 改用 `sealIsPermanent()`；:1250 log）。
+- `J/superposition/M7SealReleasePredicateTest.java`（加一般門列的永久與非永久案）、`S/m7-inventory.json`。
+
+**交接**　`HomePassage` 中型別為 `Seal` 的簽章（:856、:875、:929、:953、:1266、:1504）與 :809-814、:858-860、:880、:931-937、:992、:1258-1262、:1299 留給 T11；`HomeClosure` 的 :137、:164、:203、:504 留給 T9；`HomePassage` :216 第二段與 `owns` 留給 T10。
+
+**謂詞遷移的追溯表**（技術席 M-5）　T3 時沒有一般門列，逐處改錯極性不會被 T3 的測試發現；下表指定每個遷移點第一個能觀察它的 task 與具名測試，並在那個 task 補一列 mutation「該點改回 `Home.selection` 判斷」。沒有測試能觀察的點，T15 整分支審查時逐點讀碼確認。
+
+| 遷移點 | 第一個能觀察的 task | 具名測試 |
+| --- | --- | --- |
+| CPM :1002、:1082、:1150、:1178、:1184、:1347、:1497、:1507、:1518、:1529、:1584（另有複製點 :1545，由 `M7ExploreCopyPointTest#withLeasesPreservesExplore` 守方法本身）；`MeasuredWorldSaveCheckpoint:56`；`CorridorRepositionService:73`；SSM :332、:758、:828、:1018、:1102、:1185、:1315、:1337 | T8 | `general_selected_row_waits_until_branch`（選定後全員回 exact 當站、lease 清空、MEASURED） |
+| CPM :868（`homeAttachAction`）；SRM :557、:568、:598、:602、:615；SSM :1003 | T13 | `M7HomeAttachActionTest#generalSelectedRowAttachesTicketAndSpace`；原生 `explore-selected-returning` |
+| SRS :833（`finishHomeReturn`） | T12 | `M7ExploreSourceFinishTest#legacyEntriesRejectSourceRow` |
+| `HomePassage` :216、:309、:1217 | T8（守門）、T10 | `general_selected_row_waits_until_branch`、`general_selected_row_never_takes_home_path` |
+| `HomeClosure` :164（T9 才改） | T9 | `general_ready_expiry_closes_with_receipt` |
+
+**具名 RED（V01 的複製方法、V19 的「SEALED 一般門列與 M7 列共存」）**
+- `M7ExploreCopyPointTest`：`withStatePreservesExplore`、`withLeasesPreservesExplore`、`withProgressPreservesExplore`、`withHomePreservesExplore`、`withClosePreservesExplore`、`convergeQuarantinedKeepsRecordVersionThree`、`selectedCoversGeneralSelection`、`selectedAtGameTimeReadsExploreSelection`；
+- `M7ExploreSealAccessorTest`：`sealCauseReadsExploreReasonOnGeneralRows`、`sealBlocksCloseExceptUnreadable`、`requireReservedWithSealedGeneralRowDoesNotThrow`（每一種 `ExploreSeal`，同一 journal 的 M7 列返還、Crossed、CLOSE 寫入照常）；
+- `M7SealReleasePredicateTest#generalPermanentSealsQualify`、`#generalRetryableSealsDoNot`。
+
+**步驟**
+- [ ] S0：以 grep 重新核對 spec 7.1 各表的行號（`efef17c`），差異記在 SDD。
+- [ ] S1：寫複製點 RED（以 RecordVersion 3 列呼叫現行的 8 參數複製，Explore 消失），記 RED root。
+- [ ] S2：加保留 Explore 的 with 方法，逐處改複製點（每處一步），跑 `M7ExploreCopyPointTest`。
+- [ ] S3：寫謂詞與選定時間的 RED；加 `selected()` 等，逐檔改謂詞位置；`HomePassage` :216 兩段、`owns` 只收 HOME。
+- [ ] S4：寫封存存取的 RED；加存取方法，改 `HomeSessionRecord` 與 `HomeJournalBudget:67`、SSM :421-426、:1250。
+- [ ] S5：追溯表寫進 SDD 報告；mutation、focused、凍結 pin、完整回歸。
+
+**mutation**
+
+| 改動 | 預期殺手 |
+| --- | --- |
+| `withState` 改回 8 參數建構 | `M7ExploreCopyPointTest#withStatePreservesExplore` |
+| `convergeQuarantined`（:445）改回 8 參數複製 | `#convergeQuarantinedKeepsRecordVersionThree` |
+| `selected()` 只回 `homeSelected()` | `#selectedCoversGeneralSelection` |
+| `HomeJournalBudget:67` 改回先 `orElseThrow()` | `M7ExploreSealAccessorTest#requireReservedWithSealedGeneralRowDoesNotThrow` |
+| `sealIsPermanent()` 對一般門列一律回 false | `M7SealReleasePredicateTest#generalPermanentSealsQualify` |
+
+**focused**　上述 JUnit 與 `M7HomeJournalTest`、`M7HomeAttachActionTest`、`SessionRecoveryManagerTest`、`SessionRecoveryStateTest`；`gates.ps1 -Mode M7GameTest`（七段全跑：遷移面廣）。
+
+**門檻**　production。M7 GameTest 七段案數不變。
+
+**commit**　`test(m8): 複製點與封存存取 RED`（本機）→ `refactor(m8): 保留 Explore 的複製點、謂詞與封存存取`。
+
+### Task 4：預算代理列與寫出結果不明（V19、V22）
+
+**規模** S～M｜**T4 檔** 否｜**審查** 兩席｜**依賴** T3
+
+**新增**　`J/persistence/M7ExploreBudgetTest.java`（Main 段）、`J/persistence/M7ExploreBudgetScaleTest.java`（Scale 段）、`J/persistence/M7ExploreWriteOutcomeTest.java`（Main 段）。
+
+**修改**　`P/persistence/HomeJournalBudget.java`（`compact` :55 依版本建代理列；:44 單 SID 收據檢查改用代理列；:71 版本分派；:85、:94、:103 峰值迴圈與 :101-108、:114 形狀依版本列舉，M8 列用 5.5 子集與 `ExploreSeal`）、`S/m7-inventory.json`（`portable.junit`、`scale.portable.junit`）。若下面「逐案確認」發現既有案必須改，最小改動並列進本 task。
+
+**具名 RED**
+- V19：`M7ExploreBudgetTest#candidateAppendCapacityExceededKeepsCommittedKeys`、`#selectionsCloseCrossedAndSealsFitReserve`、`#receiptCheckUsesProxyRow`、`#bothRowKindsReceiptsDecodeWithBoundedTracker`；`M7ExploreBudgetScaleTest#growthComputationUnderHundredMillis`（4096 筆 NEW、25 人、64 租約；暖機 5 次不計、量 10 次取中位數，單一方法內迴圈；計時範圍照 spec V19）、`#growthInputHasAtMostOneLedgerEntry`。
+- V22（守門測試：語意是 M5／M7 既有機制，預期在現行程式就通過；不成立就保留原件回報）：`M7ExploreWriteOutcomeTest#pendingRejectsExploreAndHomeCommits`、`#oldAuthorityOnDiskClearsPending`、`#exactAttemptOnDiskRequiresRestart`、`#strictReloadReturnsAttemptedRow`。
+
+**步驟**
+- [ ] S0：讀 spec 7.4、7.6、D-13、D-24、§13「`legacy_candidate_append_cannot_spend_home_remap_reserve` 與預算 JUnit」一列。
+- [ ] S1：寫 V19 的 RED（以整列計算時，耗時案超過 100 ms 或輸入列含 4096 筆），記 RED root。
+- [ ] S2：代理列與版本分派；逐案 GREEN。
+- [ ] S3：寫 V22 四案（以 journal 層 fixture 注入 possiblyMoved），確認在現行程式上的結果。
+- [ ] S4：逐案確認（spec §13）：跑 `M7HomeCorridorGameTests.legacy_candidate_append_cannot_spend_home_remap_reserve`（:923，Corridor 段）與 `M7HomeJournalTest`、`M7HomeHistoryTest`、`M7BudgetSpikeTest`，結果逐案記在 SDD；只用 RecordVersion 2 fixture 的案例預期不變。
+- [ ] S5：記下 `growthComputationUnderHundredMillis` 的本機中位數；push 後讀 CI Scale 段該案的中位數（技術席 M-9）。CI 值超過 50 ms（餘裕不足一半）時，在 T4 報告列為風險。
+- [ ] S6：mutation、focused、凍結 pin、完整回歸。
+
+**mutation**
+
+| 改動 | 預期殺手 |
+| --- | --- |
+| 代理列保留整份 ledger | `M7ExploreBudgetScaleTest#growthInputHasAtMostOneLedgerEntry`（耗時案同時超時） |
+| 收據檢查改回用整列 `measure(n)` | `M7ExploreBudgetTest#receiptCheckUsesProxyRow` |
+| 峰值列舉漏掉 `ExploreSeal` 的形狀 | `#selectionsCloseCrossedAndSealsFitReserve` |
+| `commitHomeEdge` 的 pending 檢查（SessionRecoveryState:796-799）對 RecordVersion 3 略過 | `M7ExploreWriteOutcomeTest#pendingRejectsExploreAndHomeCommits` |
+
+**focused**　上述 JUnit、`M7HomeJournalTest`、`M7HomeHistoryTest`、`M7BudgetSpikeTest`；M7 段 `Main`、`Scale`、`Corridor`。
+
+**門檻**　production。`Scale` 段的 JUnit 數為 11＋本 task 新增數（以 `M7_SCALE_VERIFIED` 行為準）。
+
+**commit**　`test(m8): 預算代理列 RED`（本機）→ `feat(m8): 一般門列的預算代理列與收據檢查`。
+
+### Task 5：M8 走廊幾何模式（D-18、D-25）
+
+**規模** S～M｜**T4 檔** 否｜**審查** 兩席｜**依賴** T2
+
+**新增**　`J/corridor/M7ExploreDoorLayoutTest.java`、`J/corridor/M7ExploreSpaceModeTest.java`。
+
+**修改**　`P/corridor/CorridorGeometry.java`（:157-161：「HOME＋候選門」模式下，HOME 門格是 `HOME_MARKER`，其餘側門位是一般 bulkhead；M7 的「HOME＋全牆」與 legacy 不變）、`P/corridor/HomeDoorLayout.java`（模式列舉）、`P/corridor/CorridorPageManager.java`（Space 在 reservation 時記下模式、之後不變；`restoreHomeSpace` :882 依 RecordVersion 選模式，抽成可單測的純函式）、`S/m7-inventory.json`。
+
+**產出（給 T6）**　reservation API 接受模式參數；M7 列照舊用 M7 模式。本 task 沒有 production 呼叫者使用 M8 模式。
+
+**具名 RED（V04 的 JUnit 部分）**　`M7ExploreDoorLayoutTest#exploreModeHasBulkheadsBesideHomeCell`（四個朝向逐格，單一方法內迴圈）、`#homeCellIsHomeMarkerInExploreMode`、`#entranceOverlayStaysAir`、`#m7HomeAndLegacyDigestsUnchanged`；`M7ExploreSpaceModeTest#restoreModeFollowsRecordVersion`（RecordVersion 3 → M8 模式；2，含選 HOME 後的前 M8 列 → M7 模式）、`#modeFixedAtReservation`。
+
+**步驟**
+- [ ] S0：讀 spec 3.1、D-18、D-25；讀 `M7HomeDoorLayoutTest` 的 digest 寫法。
+- [ ] S1：寫幾何 RED，記 RED root；實作模式，GREEN。
+- [ ] S2：寫 Space 模式 RED，實作 reservation 欄位與 restore 選擇，GREEN。
+- [ ] S3：mutation、focused、凍結 pin、完整回歸。
+
+**mutation**
+
+| 改動 | 預期殺手 |
+| --- | --- |
+| M8 模式下非 HOME 門位維持基岩 | `#exploreModeHasBulkheadsBesideHomeCell` |
+| `restoreHomeSpace` 一律選 M7 模式 | `#restoreModeFollowsRecordVersion` |
+| M8 模式旗標影響 M7 模式輸出 | `#m7HomeAndLegacyDigestsUnchanged`、`M7HomeDoorLayoutTest` |
+
+**focused**　上述 JUnit、`M7HomeDoorLayoutTest`、`CorridorLayoutTest`、`M7HomeAttachActionTest`；M7 段 `Corridor`、`Select`。
+
+**門檻**　production。
+
+**commit**　`test(m8): 走廊 M8 模式 RED`（本機）→ `feat(m8): 走廊的 HOME＋候選門模式`。
+
+### Task 6：從投影同步出發與 Dead Chamber（含受取消 START_CHECK 影響的既有案例）
+
+**規模** L｜**T4 檔** 否（不碰；理由見下方「`StartResult` 契約」）｜**審查** 兩席｜**依賴** T3、T5；改寫依 E-1、E-2 的部分要等 Q5 同意
+
+**新增**　`G/M7ExploreDepartureGameTests.java`、`J/collapse/M7ExploreEndpointClassifyTest.java`。
+
+**修改（production）**　`P/superposition/SuperpositionSessionManager.java`（`startHome` :518-569 改成同步入場，次序比照 `startClaimed` :1359 起；不再取 START_CHECK 票（:536），START_CHECK 的續行 :571-610 不再被投影出發使用；凍結 CATALOG(當站) 的 context；建 RecordVersion 3 的 ARMING 列並以 M8 模式租走廊；不再設 `CandidateRetryRequiresLow`；START_CHECK 相關註解 :30-38、:160-162、:199-222、:510-514、:571-613、:688-703 同步改寫）、`P/chamber/ChamberPowerCoordinator.java`（B 分支沒有 STAGING，比較器 ARMING 7；Dead Chamber 與未核實送不同提示；:285 的註解）、`P/collapse/HomeEndpointAuthority.java`（D-26：不吃掉例外的分類查詢，registry 健康且紀錄不存在或 destroyed 才算 Dead）、`P/chamber/M7HomeFeedback.java`（`m8.dead_chamber`；:26 的註解）、`P/chamber/ChamberControllerBlockEntity.java`（:27 的註解）、`P/collapse/HomeDoorInteraction.java`（:16 的註解）、`R/lang/{zh_tw,en_us}.json`（`m8.dead_chamber`；`m7.entry_unverified` 改字句）。
+
+**`StartResult` 契約**（推論，S1 以測試確認）
+- 同步出發成功時，`startHome` 照 A 的 `startClaimed`（SSM:1394-1402）回 `StartResult.STAGING`；被拒回 `REJECTED`；不回 `ARMED_ONLY`、`STARTED`。所以 `M7EntryCoordinatorTest.startResultsMapToComparator`（:194-201）與共用 fixture `M7HomeCorridorGameTests.HomeEntry.requireStarted()`（:1244-1246）不變。
+- 暫占在回傳之前就釋放（照 `start` 的 `finally cancelProvisional`，SSM:1355-1357）。所以「受理之後讀暫占 SID」的地方改讀 journal 列的 SID。
+- ARMING 寫出結果不明時也回 `STAGING`；同一個 SID 的暫占與 reservation 保留到收斂（沿 M7 `admitHomeStart` 的放棄路徑，SSM:685-694），不放入 runtime。T6 S3 以 `unchecked_home_arming_keeps_chamber_busy_until_converged`（它先 `requireStarted()`，再以 `provisionalSid` 讀到非 null 的 SID）確認；不成立時停下問 controller。
+- `HomeRootTickets` 的 START_CHECK 分支（:109、:165、:205）呼叫 SSM 的 `ownsProvisional`、`cancelProvisional`；這兩個方法 A 出發也用，保留不改，所以不必改 T4 檔 `HomeRootTickets`。`Purpose.START_CHECK` 與 API 保留（spec 第 12 節）。
+
+**修改（測試；依 grep 盤點，分類見 SDD `plan-fix1-report.md` 第三節全表）**
+- 精確替換（只換讀法，斷言不變）：
+  - 受理之後讀 `provisionalSid` 的地方改讀 journal 列的 SID：`G/M7HomeEntryGameTests.java` 的 `entry_busy_elsewhere_shows_eleven_and_never_starts`（:223，E-2）與 `entry_closure_latches_b_until_player_recloses`（:328；解鎖後的新 SID 改讀 journal 列，比較器 7、B 斷電取消與 latch 的各項斷言保留；E-2）；原生 `G/M7HomeEntryPhases.java` :483-502 與 reopen 的新 SID（:768-789，E-2）；`G/M7HomeTransferPhases.java` :573-574；`G/M7HomeCorridorPhases.java` :419-420；`G/M7HomeEntryTripGameTests.java` 的 `root_stop_unlocks_only_after_checkpoint`（:213-214）、`afterRootStop`（:293-294）、`expiredEffect`（:319-325）、`formal_a_and_b_reload_independently`（:351-368）、`loadSync`（:504-507）、`homeReentry`（:568）；
+  - 比較器「STAGING 7」的斷言改等 ARMING 7：`M7HomeEntryGameTests` :127、:278、:295、:308；`M7HomeEntryTripGameTests` :125、:214、:294、:320、:352；
+  - journal 全等的精確替換（spec §13 第 1 列，逐字）：「除 `Explore.CandidateLedger` 外全等，且 ledger 只含合法、非 HOME key 的 entry」：`G/M7HomeCorridorGameTests.java` :56（:83、:85-88）；`:758` 的 bulkhead 集合改成「入口正門∪M8 候選門位」；`G/M7HomeSelectGameTests.java` :442 暫改為「HOME 門格永不定位成候選；其餘門位是 bulkhead、尚未發佈」（T7 再改成「其餘門位是候選」）。
+- 語意改寫（保留的斷言寫在括號內）：
+  - `M7HomeEntryGameTests.entry_start_messages_follow_root_status`（:622）：LOW、DISABLED、INVALID_STRUCTURE 出發成功，點 HOME 時收到原因（spec §13）；DESTROYED 改斷言 Dead Chamber 拒絕出發、比較器 0、送 `m8.dead_chamber`（E-1，承接 V03）；`unverifiedAttempts`（:697）保留，提示改斷言 `m7.entry_unverified`；TIMEOUT、RELOAD 與 START_CHECK 票讀取故障三個子情境移除（E-2）；
+  - `entry_unverified_projection_stays_inert`（:84；spec §13）；
+  - `entry_low_cancels_staging_and_unselected_corridor`（:265；B 斷電取消 ARMING 與未選定走廊；spec §13）；
+  - `door_close_paths_keep_origin_flag_and_survive_callback_failure`（:556；關門路徑與 callback 失敗不影響；B 的重試記號改斷言維持 false；E-2）；
+  - `door_close_tells_chamber_busy_only_when_other_end_busy`（:884；`m7.chamber_busy` 只在另一端忙時送出；E-2）；
+  - `M7HomeEntryTripGameTests` 的 `closeB`（:119）:127「受理之後重試記號為真」移除（E-2），其他照 spec §13；
+  - `M7HomeCorridorGameTests.home_start_cleanup_fault_after_checked_arming_keeps_runtime`（:506）、`unchecked_home_arming_cleanup_fault_keeps_lock_until_converged`（:541）：故障點改到同步出發的 `finishProvisional`、`homeAbandons`＋`finishHomeAbandoned`（「checked ARMING 後不留沒有 runtime 的列」「未確認收斂前保留鎖」；spec §13）；`failFirstRootTicketRemoval`（:1286-1302）改到新的故障點；
+  - `M7HomeCorridorGameTests.HomeEntry.cancelOwnStart`（:1250）：改以正式取消（全員返還當站）結束自己的出發（呼叫者的斷言不變；E-2）；
+  - `M7HomeSelectGameTests.home_arming_quarantined_keeps_lock_until_converged`（:993）、`home_arming_rejected_before_write_releases_at_once`（:1040）：注入點改到同步出發中的 `admitHome`（「收斂或被拒時解除暫占與 reservation、不再 busy」；START_CHECK 票的斷言改成 A 的票數恆為 0；E-2）。
+- 移除（spec §13）：`M7HomeEntryGameTests.entry_start_check_rejection_waits_for_reclose`（:404；它唯一呼叫的 private 方法 `reloadB` :449 一併移除，E-2）、`entry_start_check_timeout_and_reload_wait_for_retrigger`（:492）、`M7HomeCorridorGameTests.start_check_released_on_reload_and_timeout`（:424）。
+- 不變（盤點過，理由）：
+  - `M7HomeCorridorGameTests.unchecked_home_arming_keeps_chamber_busy_until_converged`（:386）：依上方 `StartResult` 契約，ARMING 寫出結果不明時回 `STAGING` 並保留同一個 SID 的暫占，`provisionalSid` 仍讀得到；S3 確認，不成立時停下問 controller；
+  - `start_home_refuses_latched_entry`（:148）、`start_home_checkpoint_unavailable_has_no_side_effects`（:465）：被拒時沒有暫占，`cancelOwnStart` 不會被呼叫到（推論）；
+  - `HomeEntry` 的 `requireStarted`、`timeout`、`finish`、`requestSettle`、`closeOutResidue` 與 `M7HomeSelectGameTests` 的 `watchQuarantinedArming`、`watchRejectedArming`、`occupyReceipt`：只把 `provisionalSid` 當診斷或斷言它為 null，同步出發後仍成立；
+  - `M7HomeEntryTripGameTests` 的 `enterB`（:109-110）、`rootStop`（:251-253）、`noNewSid`（:732-733）：斷言「沒有暫占」，同步出發後仍成立；
+  - `M7HomeEntryGameTests.comparatorStages`（:168-207）：直接呼叫 `claimProvisional`（API 保留），斷言的是暫占期間 A 受保護，同步出發後照舊（推論；S6 核對）；
+  - `M7HomeAuthorityGameTests`（:101、:107、:176、:443-447）：直接以 `Purpose.START_CHECK` 測 `HomeRootTickets`，API 保留；
+  - JUnit `ChamberPowerCoordinatorTest`（:16、:55、:124）、`M7RearmLatchTest`（:78）：A 出發的 `STAGING`；`M7EntryCoordinatorTest`（:201、:230）：見上方 `StartResult` 契約；
+  - testmod 工具 `M7HomePassageSupport.holdStartCheck`（:677）、`HomeTicketFaultFixture`（:24、:63）、`HomeEntry.delayRootTicket`（:1256）：不再被出發路徑使用，保留不刪（spec §13）；需要擋票的新案改擋 SELECT_CHECK 票（T8）。
+  - 只改註解：`M7HomeEntryGameTests` :81、`M7HomeEntryTripGameTests` :60、:196-197、`M7HomeSelectGameTests` :1030-1034。
+- 原生：`G/M7HomeEntryPhases.java`（:99、:473-502 改等 ARMING、:768-789）、`G/M7HomeTransferPhases.java`（:486、:572-574）、`G/M7HomeCorridorPhases.java`（:416-420）；若 runner 對這些列斷言 START_CHECK 相關事件，最小同步 `S/m7-home-probe.ps1` 的預期（推論：需要時才改）。列數不變。`corridor-arming`、`corridor-superposition` 兩列的 crash 當下加斷言「列是 RecordVersion 3」，reopen 確認「回 exact B、列移除、A 不變」（V10 的重啟子情境）。
+- `S/m7-inventory.json`（移除 3 案；新類別暫放 `Entry` 段）、`TM`（註冊新 GameTest 類別）、`S/README.md`（預期數字）。
+
+**Step 0**　以 grep（`provisionalSid|holdStartCheck|delayRootTicket|cancelOwnStart|START_CHECK|StartResult.STAGING|ownEntryStaging`）重新盤點 testmod、JUnit、production 與原生 phase 檔，與上面的分類比對；另盤點斷言「整列全等」或「journal 全等」的 M7 GameTest 與原生列。新發現的案例只允許上面三種處理；其他放寬，或需要 spec 勘誤之外的改寫，先問使用者。
+
+**具名 RED**
+- V02：`M7ExploreDepartureGameTests.projection_departure_skips_root_check`（A 斷電、停用、拆一格牆、chunk 未載入四子情境；整段 A 的 `quantumchamber_home_root` 票數恆為 0、不送 `m7.checking_root`）、`projection_departure_checked_arming_before_return`（start 回 `STAGING` 時 flushed 已有 checked ARMING 的 RecordVersion 3 列，SourceFamilyRef＝CATALOG(B)，暫占已釋放）；
+- V03：`dead_chamber_blocks_departure`（比較器 0、沒有暫占／journal／票、`m8.dead_chamber` 恰一則；還原後同一次刷新就出發）、`dead_chamber_unhealthy_registry_sends_unverified`；
+- V10：`unselected_returns_to_station_on_milk_expiry_and_power_loss`、`unselected_returns_to_station_after_relog`、`corridor_death_respawns_at_station`；重啟子情境由原生 `corridor-arming`、`corridor-superposition` 承接（見上）；
+- V17（部分）：`legacy_entry_retry_flag_clears_by_m7_rules`（M7 時期設下的 `CandidateRetryRequiresLow` 依 M7 規則清除；M8 不再設定）；
+- JUnit：`M7ExploreEndpointClassifyTest#healthyRegistryMissingRecordIsDead`、`#destroyedRecordIsDead`、`#unhealthyOrThrowingRegistryIsUnverified`。
+- 以上 GameTest 都以 `M7HomeProbe.enableEntry` 開啟 B 分支（比照 M7 Entry 段），batch `m7_home_explore_<案>_windows`。
+
+**步驟**
+- [ ] S0：Step 0 盤點；讀 spec 第 2、6 節、D-6、D-7、D-26、§13 與勘誤節；確認 Q5 的裁示。
+- [ ] S1：寫 V02、V03 的 RED（現行程式會取 START_CHECK 票、Dead 與未核實同提示），記 RED root。
+- [ ] S2：`HomeEndpointAuthority` 分類查詢與 JUnit，GREEN。
+- [ ] S3：`startHome` 同步入場與 RecordVersion 3 ARMING；以 `projection_departure_checked_arming_before_return` 確認成功時的 `StartResult` 契約，以 `unchecked_home_arming_keeps_chamber_busy_until_converged` 確認 ARMING 寫出結果不明時的契約（不成立時停下問 controller）；V02 GREEN。
+- [ ] S4：協調器 B 分支與提示、lang；V03 GREEN。
+- [ ] S5：寫 V10、V17 的案並 GREEN。
+- [ ] S6：依上面的分類改寫既有 GameTest（每個類別一步），各段 focused；核對「不變」各項的推論。
+- [ ] S7：改寫原生 entry、transfer、corridor 族的預期，三族 focused。
+- [ ] S8：mutation、凍結 pin、完整回歸。
+
+**mutation**
+
+| 改動 | 預期殺手 |
+| --- | --- |
+| `startHome` 重新取 START_CHECK 票（恢復 :536） | `projection_departure_skips_root_check` |
+| 分類查詢把讀取例外當成 Dead | `M7ExploreEndpointClassifyTest#unhealthyOrThrowingRegistryIsUnverified`、`dead_chamber_unhealthy_registry_sends_unverified` |
+| `resolveEntry` 不成立時仍出發 | `dead_chamber_blocks_departure` |
+| 出發時建 RecordVersion 2 的列（沒有 Explore） | `projection_departure_checked_arming_before_return` |
+| context 的 SourceFamilyRef 用 VANILLA | `projection_departure_checked_arming_before_return` |
+
+**focused**　新 JUnit、`M7EntryCoordinatorTest`、`M7HomeFeedbackTest`、`ChamberPowerCoordinatorTest`；`gates.ps1 -Mode M7GameTest`（七段）；`m7-home-probe.ps1 -Family entry`、`-Family transfer`、`-Family corridor`（各自 `-VerifySummary … -SelfTest`）。
+
+**門檻**　production。accept-check：`-M7Game` 的 `Entry` 為 15－2＋8（本 task 的新案暫放 `Entry`）、`Corridor` 為 36；原生 65 列不變。
+
+**commit**　`test(m8): 投影同步出發 RED`（本機）→ `feat(m8): 從投影同步出發、Dead Chamber 分流` → `test(m8): 改寫受出發檢查取消影響的既有案例`。
+
+### Task 7：候選發佈：以當站為準（D-9、D-20、D-27）；建 `ExploreSelect` 段
+
+**規模** M｜**T4 檔** 否｜**審查** production 兩席；建段的 CI commit 一席｜**依賴** T4、T6；建段要等 Q2 同意
+
+**新增**　`G/M7ExploreCorridorGameTests.java`、`J/candidate/M7ExploreCandidateTest.java`。
+
+**修改**　`P/candidate/CandidateLedgerService.java`（M8 列的提交 port：來源 snapshot 取當站 catalog；失敗的 key 不發佈、只對失敗的 key 做 per-SID 退避；新頁照常；容量上限不讓 session 失敗；不呼叫 `onUnknownSourcePreset`）、`P/candidate/CandidateDoorInteraction.java`（M8 space 的 HOME 門格不定位成候選）、`P/candidate/SourceFamilyRef.java`（只改註解）、`P/corridor/CorridorPageManager.java`（M8 space `publishable` :461；`candidateDoor` :329 排除 HOME 門格；批次發佈）、`G/M7HomeCorridorGameTests.java`（:758 加「新實例發佈候選」）、`G/M7HomeSelectGameTests.java`（:442 改成「其餘門位是候選」，:467-469 的 entropy 與 discovery 位元組照留）、`S/m7-inventory.json`、`TM`、`S/README.md`。
+建段的 CI commit（見 6.1）：`S/m7-inventory.json` 的 `gametestSegments` 加 `ExploreSelect`（`M7ExploreCorridorGameTests` 由 `Entry` 移入）、`.github/workflows/build.yml`（`ExploreSelect` 的執行、驗證、artifact 三個 step；:55、:177 的段名守門字串）、`S/ci-rule-check.ps1`（:36 的 ValidateSet、:93 的 `$m7Steps` 表）、`S/m7-ci-gametest.ps1`（只改註解）、`S/README.md`。
+
+**具名 RED**
+- V04：`M7ExploreCorridorGameTests.explore_corridor_publishes_candidates_beside_home_door`（四朝向；ledger 沒有 HOME key；`candidateDoor(HOME 門格)` 與 `homeDoorAt(候選門格)` 都 empty；入口 overlay 全是 AIR；換頁後仍恰一扇 HOME 門、新實例的一般門照樣發佈）、`a_corridor_station1_positive_stays_candidate`；
+- V06：`station_rules_follow_entry_universe`（same-seed／toggle／random 依 B；EXISTING pool 不含 B、不含 canonical、含別座艙發現的宇宙）、`reload_keeps_frozen_explore_candidates`；
+- V18：`unknown_preset_station_hides_new_doors_only`（NEW key 不發佈、session 不失敗、沒有返還、WARN 恰一則、SOURCE 與 EXISTING 照常、HOME 可回 A、退避期間新頁照常；回到 A 之後再從 B 出發不會被彈回）、`unknown_preset_worst_case_returns_by_expiry`；
+- JUnit：`M7ExploreCandidateTest#homeKeyExcludedOnlyForExploreRows`、`#failedKeysBackOffNewKeysStillPublish`、`#capacityStopsPublishingWithoutFailing`、`#sourceSnapshotUsesStationCatalog`。
+
+**步驟**
+- [ ] S0：讀 spec 第 4 節、D-9、D-19、D-20、D-27、7.4 情況一；Step 0 Minor。
+- [ ] S1：寫 V04 RED（M8 space 不發佈），記 RED root；`publishable` 與 `candidateDoor`，GREEN。
+- [ ] S2：寫 V06 RED；來源 snapshot 與 pool 以當站為準，GREEN。
+- [ ] S3：寫 V18 與 JUnit 的 RED；逐 key 退避與容量語意，GREEN。
+- [ ] S4：改寫 M7 既有兩案的候選部分。
+- [ ] S5：mutation、focused、凍結 pin、完整回歸（新類別暫放 `Entry`）。
+- [ ] S6：Q2 同意後，建段的 CI commit：`ci-rule-check.ps1` 對 `ExploreSelect` 跑正例與 `-Mutation drop` 負例、`Final` 正例與缺 `ExploreSelect` 的負例（指令見第 2 節）；`gates.ps1 -Mode M7GameTest -M7Segment ExploreSelect` 一次；一席審查。
+
+**mutation**
+
+| 改動 | 預期殺手 |
+| --- | --- |
+| M8 列不排除 HOME key | `explore_corridor_publishes_candidates_beside_home_door`、`#homeKeyExcludedOnlyForExploreRows` |
+| A 出發的列也排除 HOME key | `a_corridor_station1_positive_stays_candidate` |
+| 來源 snapshot 改取 canonical | `station_rules_follow_entry_universe` |
+| 失敗的 key 讓 session 失敗（恢復 M4 failSession） | `unknown_preset_station_hides_new_doors_only` |
+| 退避擋住同 session 的全部 key | `#failedKeysBackOffNewKeysStillPublish` |
+
+**focused**　新 JUnit、`CandidateLedgerServiceTest`、`CandidateResolverTest`；M7 段 `Corridor`、`Select`、`Entry`（新類別暫放處）；`gates.ps1 -Mode M4NormalGameTest`（A 出發不變）。
+
+**門檻**　production（S5）；CI commit 只改腳本與設定（S6）。
+
+**commit**　`test(m8): 當站候選 RED`（本機）→ `feat(m8): 投影走廊發佈以當站為準的候選` →（Q2 同意後）`ci(m8): 新增 ExploreSelect 段`。
+
+### Task 8：選門：一般門選定與 HOME 占住（D-3、D-8、D-10、D-21、D-28、D-29）
+
+**規模** M～L｜**T4 檔** 否（不改 `HomeRootTickets`，見下）｜**審查** 兩席｜**依賴** T7
+
+**修改**　`P/superposition/SuperpositionSessionManager.java`：
+- HOME 占住：受理 :1055-1080 起到請求結束；占住期間其他人點門送 `m8.home_selecting`、原點門者點一般門送 `m7.checking_root`；`continueHomeSelects` :1092；HOME 選定邊 :1154 產生沒有 Explore 的 RecordVersion 2 列；HOME 選定的寫出沒有成立時沿 M7 送 `m7.select_failed` 並放開占住。
+- **A 被拆除時的 HOME 點門（規格席 I-3）**：`requestHomeSelect` 在借 SELECT_CHECK 票（:1073）之前，以 T6 的分類查詢判斷 A；registry 健康而且紀錄不存在或 destroyed 時，送 `root_destroyed`（「原艙已拆除或身分不符，無法回程。」）給點門者、回 FAIL、不借票、不建立占住。理由：`HomeRootTickets.acquire` 在 A 未登記時直接回 empty（`HomeRootTickets.java:66-67`），現行程式在 :1074 靜默 FAIL。修正放在 SSM，`HomeRootTickets`（T4 檔）不改；其他讓 `acquire` 回 empty 的情形維持 M7 的行為。
+
+`P/candidate/CandidateLedgerService.java`（`trySelect` :92 的 M8 路徑：選定邊縮 ledger；寫出沒有成立時不整組返還）、`P/candidate/CandidateDoorInteraction.java`（:51-58：M8 列選定失敗送 `m8.select_failed`、不 `failSession`；占住期間拒絕；選定後「候選已鎖定。」只限 M8 space）、`P/chamber/M7HomeFeedback.java`、`R/lang/{zh_tw,en_us}.json`（`m8.home_selecting`、`m8.select_failed`）、`J/chamber/M7HomeFeedbackTest.java`（新 key 兩份 locale）、`G/M7ExploreCorridorGameTests.java`、`S/m7-inventory.json`。
+
+**具名 RED**
+- V05：`home_hold_rejects_others_with_message`（(1)）、`home_hold_owner_general_click_keeps_hold`（(2)）、`home_hold_released_on_root_low_then_general_select`（(3)）、`home_hold_timeout_releases`（(4)）、`home_hold_revalidation_failure_releases`（(5)）、`home_hold_milk_returns_all`（(6)）、`general_first_then_home_locked`（(7)）、`same_tick_general_clicks_single_selection`（(8)，另斷言 ledger 恰一筆）、`home_hold_reload_releases`（(9)）；
+- spec 3.3 第 5 種放開：`home_select_write_failure_releases_hold`（`m7.select_failed`、保持未選定、其他人可以立即再點）；
+- D-21（spec 3.2、7.4 情況一；歸 V05）：`general_select_write_failure_keeps_unselected`；
+- D-28：`locked_message_only_in_explore_space`（M8 space 送「候選已鎖定。」；純 M7 走廊維持靜默 FAIL）；
+- V13（HOME 鎖住的部分）：`root_off_locks_home_only`（A 斷電、停用、結構不完整三子情境：P1 點 HOME 收到 `root_unpowered`／`root_disabled`／`root_invalid`、占住解除，之後 P2 點一般門 checked SELECTED）、`root_unloaded_home_check_within_four_refs`；「一般門旅程完整走完」在 T10（`root_off_general_trip_completes`）；
+- V14(b)（選門的部分）：`dead_root_unselected_home_locked_general_selectable`（移除 A 的紀錄後點 HOME 收到 `root_destroyed`、沒有 A 的票；一般門可以選定）；「選了照常走完」在 T11；
+- 守門（[P-6]、技術席 I-1）：`general_selected_row_waits_until_branch`（一般門選定後全員回 exact 當站、lease 清空、列停在 MEASURED；整段 A 的 `quantumchamber_home_root` 票數恆為 0；沒有任何 HOME 提交或 HOME 膜；另以 `LogCapture` 斷言整段沒有 `HomePassage`（`LOG_MARKER`）對這個 SID 的任何 WARN，同時涵蓋 COMMIT 類 WARN（「回程塌縮流程：提交 MEASURED→COLLAPSING 沒有完成」）與推進例外 WARN（「回程塌縮流程的推進丟出例外，下一個 tick 重試」，HomePassage:1493-1496），讓「拿掉 :216 第二段」的 mutation 被殺：拿掉之後 HOME 的 `commit` 會因沒有寫 Destination 被 validator 拒絕（留下 COMMIT WARN），或在 :310 建列時丟出（留下推進例外 WARN），取決於 T2 把 Destination 規則放在邊的檢查還是單列建構；兩種都讓列停在 MEASURED（推論，技術席新 M-1 與 fix2 窄審 M-1））。T10 把它改寫成 `general_selected_row_never_takes_home_path`；
+- JUnit：`M7HomeFeedbackTest#exploreKeysPresentInBothLocales`。
+
+**步驟**
+- [ ] S0：讀 spec 3.2～3.4、§6、D-8、D-10、D-21、D-28、D-29；Step 0 Minor。
+- [ ] S1：寫 V05(1)(2) RED（現行沒有占住），記 RED root；加占住狀態與提示，GREEN。
+- [ ] S2：V05(3)～(6)、(9) 與 3.3 第 5 種的放開條件（每案一步）；需要擋票的案改擋 SELECT_CHECK 票（沿用 `HomeTicketFaultFixture`）。
+- [ ] S3：V05(7)(8)、D-21：一般門選定邊與失敗語意；守門案。
+- [ ] S4：寫 `dead_root_unselected_home_locked_general_selectable` RED（現行靜默 FAIL）；SSM 借票前的 Dead 判斷，GREEN。
+- [ ] S5：D-28、V13。
+- [ ] S6：mutation（含 T3 追溯表指定的一列）、focused、凍結 pin、完整回歸。
+
+**mutation**
+
+| 改動 | 預期殺手 |
+| --- | --- |
+| 占住期間仍受理一般門 | `home_hold_rejects_others_with_message` |
+| A 檢查不是 READY 時不放開占住 | `home_hold_released_on_root_low_then_general_select` |
+| M8 列選定寫出失敗時走 `failSession` | `general_select_write_failure_keeps_unselected` |
+| 「候選已鎖定。」也送給純 M7 走廊 | `locked_message_only_in_explore_space` |
+| 拿掉 `requestHomeSelect` 借票前的 Dead 判斷 | `dead_root_unselected_home_locked_general_selectable` |
+| 選 HOME 的邊保留 Explore | `M7ExploreRecordTest#homeSelectEdgeMatchesM7EncodingBytes`、`general_first_then_home_locked`（讀回列的 RecordVersion） |
+| `HomePassage` :216 拿掉第二段（一般門列進 HOME 支） | `general_selected_row_waits_until_branch` |
+| CPM :1529（已選定列清 lease 的前置判斷）改回 `Home.selection`（T3 追溯表） | `general_selected_row_waits_until_branch`（lease 沒有清空） |
+
+**focused**　`M7HomeFeedbackTest`、`CandidateLedgerServiceTest`；M7 段 `Select`、`Corridor`、`ExploreSelect`；`gates.ps1 -Mode M4NormalGameTest`。
+
+**門檻**　production。
+
+**commit**　`test(m8): HOME 占住與一般門選定 RED`（本機）→ `feat(m8): HOME 占住與一般門選定`。
+
+### Task 9：UNIVERSE 終局：`HomeClosure` 收一般門列（T4 檔）；建 `ExploreDoor` 段
+
+**規模** M｜**T4 檔** **是**（`HomeClosure.java`，依第 7 節 Q1）｜**審查** production 兩席；建段的 CI commit 一席｜**依賴** T8；**實作前** 須有 Q1 的同意；建段要等 Q2 同意
+
+**前提**　依 [P-4]，T10 之前 `HomePassage` 不推進一般門列（:216 第二段 return）。本 task 的 GameTest 以 fixture 把一般門列推到 COLLAPSING、PASSAGE_READY，驗的只有 `HomeClosure`；實作時先以 `general_selected_row_waits_until_branch` 的同一個觀察確認 fixture 列沒有被 `HomePassage` 推進。
+
+**新增**　`G/M7ExploreFixture.java`（以正式 journal 入口與邊，把一般門列推到 COLLAPSING、PASSAGE_READY；B 投影沿用 `M7HomePassageSupport`、`M7HomeCorridorGameTests.HomeEntry`，只讀使用）、`G/M7ExploreDoorGameTests.java`、`J/collapse/M7ExploreCloseDecisionTest.java`。
+
+**修改**　`P/collapse/HomeClosure.java`：`decide` :164 起改用 `selected()`；`participantClose` :182、`onEntryStopped`、開服收尾 `startup` :131-137 與 `restartVerifies` :500-505 接受一般門列；`permanent()` :202-204 改用 `sealBlocksClose()`；:137、:504 改用 `sealIsUnreadable()`；一般門列的 CloseReason 只用 5.5 子集、不產生 `ROOT_*`；結案提示對一般門列用 M5 的 key（`m5.passage_closed`）。另 `S/m7-inventory.json`、`TM`。
+建段的 CI commit（見 6.1）：`gametestSegments` 加 `ExploreDoor`（`M7ExploreDoorGameTests`）、`.github/workflows/build.yml`（`ExploreDoor` 的三個 step；:55、:177 的段名守門）、`S/ci-rule-check.ps1`（:36、:93）、`S/m7-ci-gametest.ps1`（只改註解）、`S/README.md`。
+
+**具名 RED（V21 的終局部分、V14(c)）**
+- `M7ExploreCloseDecisionTest#generalReadyExpiryDecidesExpired`、`#generalReadyAllCrossedDecidesAllCrossed`、`#generalRowNeverRootStop`、`#sourceRowNeverCloses`、`#generalUnreadableAfterReadyRestartCloses`；
+- `M7ExploreDoorGameTests.general_ready_expiry_closes_with_receipt`（CLOSE `EXPIRED`、收據 exact、列移除、B 門開）、`general_ready_all_crossed_closes`、`general_ready_restart_closed`（開服集合 fixture）、`general_close_latch_set_before_door_change`、`general_close_prompts_use_passage_closed_key`、`general_participant_close_and_entry_stopped_entries`（直接呼叫正式入口 `participantClose`、`onEntryStopped`）；
+- V14(c)（守門：M7 既有行為，沒有收尾類的 `ROOT_DESTROYED` 案）：`home_selected_row_dead_root_closes_root_destroyed`（M8 列選 HOME → 移除 A 的紀錄 → `ROOT_DESTROYED` CLOSE、收據 exact；A 修復也不復活）。
+
+**步驟**
+- [ ] S0：確認 Q1 已同意；讀 spec 5.5、D-5、M7 spec §5.3、§9.2；Step 0 Minor。
+- [ ] S1：寫 `M7ExploreFixture` 與 JUnit RED（現行 `decide` 對一般門列回 empty），記 RED root。
+- [ ] S2：`HomeClosure` 的謂詞與封存讀取，JUnit GREEN。
+- [ ] S3：寫 GameTest RED；提示 key 與結案路徑，GREEN；V14(c) 守門案。
+- [ ] S4：mutation、focused、凍結 pin、完整回歸（新類別暫放 `ExploreSelect`）。這筆 production commit 先不 push。
+- [ ] S5：Q2 同意後，建 `ExploreDoor` 段的 CI commit：正例、`-Mutation drop`、`Final` 正例與缺 `ExploreDoor` 的負例；一席審查。之後兩筆一起 push，結案採計 CI commit 的同 SHA CI（它包含 production pin 的程式；理由見 6.1）。
+
+**mutation**
+
+| 改動 | 預期殺手 |
+| --- | --- |
+| `decide` 改回 `h.selection() instanceof Selected` | `general_ready_expiry_closes_with_receipt`、`#generalReadyExpiryDecidesExpired` |
+| `permanent()` 改回讀 `Home.SealedReason` | `#generalUnreadableAfterReadyRestartCloses` |
+| 一般門列結案提示用 M7 的 key | `general_close_prompts_use_passage_closed_key` |
+| 一般門列接受 `ROOT_*` | `#generalRowNeverRootStop` |
+
+**focused**　新 JUnit、`M7CloseMatrixTest`；M7 段 `Main`（`M7HomeClosureGameTests`）、`Corridor`、`Passage`、`HomeDoor`、`ExploreSelect`（或 `ExploreDoor`）；`m7-home-probe.ps1 -DoorState ordinary`（13 列 close，驗 M7 列行為不變）。
+
+**門檻**　production（S4）；CI commit 只改腳本與設定（S5）。同 SHA CI 採計 S5 的 CI commit。
+
+**commit**　`test(m8): 一般門列終局 RED`（本機）→ `feat(m8): HomeClosure 收 UNIVERSE 一般門列` →（Q2 同意後）`ci(m8): 新增 ExploreDoor 段`。
+
+### Task 10：UNIVERSE 旅程：準備、通道、跨越與當站門；建 `ExploreTrip` 段
+
+**規模** L｜**T4 檔** 否｜**審查** production 兩席；建段的 CI commit 一席｜**依賴** T1、T9；建段要等 Q2 同意
+
+**新增**　`G/M7ExploreTripGameTests.java`、`J/collapse/M7ExplorePassageDecisionTest.java`。
+
+**修改**　`P/collapse/HomePassage.java`（:216 的第二段改成一般門支：commit 寫 Destination、RESOLVE 以 `CollapseTarget` 呼叫 `DestinationResolver`、WAITING／PREPARE 的閘門只看物理訊號（D-32）、PREPARE 每 tick「膜規則 → 當站權威 → 目的端」、權威 VALID 才提交 PASSAGE_READY、跨越以 `UniverseCrossing`、Crossed 與 playerdata、到達提示；SOURCE 列在 T12 之前仍停在 MEASURED；`owns` :1217 擴及 UNIVERSE 一般門列）、`P/collapse/{DestinationPreparer,UniverseCrossing,CollapseTarget}.java`（一般門列的 factory）、`P/collapse/OriginDoors.java`（D-15：擁有期間與攔截擴及一般門列）、`P/chamber/{ChamberPowerCoordinator,M7HomeFeedback}.java`（READY 比較器 15；Controller 互動送 `m8.controller_passage`，M7HomeFeedback :86 依列種類）、`R/lang/{zh_tw,en_us}.json`、`G/M7ExploreDoorGameTests.java`、`G/M7ExploreCorridorGameTests.java`（改寫 T8 的守門案）、`S/m7-inventory.json`、`TM`。
+建段的 CI commit（見 6.1）：`gametestSegments` 加 `ExploreTrip`（`M7ExploreTripGameTests`）、`.github/workflows/build.yml`（`ExploreTrip` 的三個 step；:55、:177）、`S/ci-rule-check.ps1`（:36、:93）、`S/m7-ci-gametest.ps1`（只改註解）、`S/README.md`。
+
+**交接**　本 task 的當站權威「持續失效」暫時只等待、不封存（[P-6]），T11 補。
+
+**具名 RED**
+- V07：`M7ExploreTripGameTests.b_to_new_c_full_trip`（Destination＝推導的 C、C 物化、discovery firstObserver、projection PENDING→COMPLETE、PREPARE 時 B 門 sealed 膜、READY 時 B 比較器 15 與 `m8.controller_passage`、C 同 XYZ／yaw／pitch、`m5.arrived_new`、Crossed checked 後才存 playerdata、A 方塊與容器不變、A 比較器 11、到期 CLOSE `EXPIRED`、收據 exact、B 門開）；
+- V08：`existing_revisit_repairs_and_keeps_chest`；
+- V13（走完的部分）：`root_off_general_trip_completes`（A 停用並拆一格牆、不供電，從 B 出發選一般門，旅程走完到 C、收尾）；
+- V21：`M7ExploreDoorGameTests.general_prepare_participant_close_via_door`、`general_ready_participant_close_via_door`、`general_ready_power_loss_entry_stopped`、`general_ready_structure_invalid_entry_stopped`、`general_owned_door_refuses_outsiders`、`general_membrane_yields_to_doorway_entity`、`general_prepare_power_loss_waits_then_resumes`、`general_transfer_rollback_sends_transfer_failed`；
+- 守門改寫：`M7ExploreCorridorGameTests.general_selected_row_waits_until_branch` 改名、改寫為 `general_selected_row_never_takes_home_path`（一般門選定後進一般門支：COLLAPSING 寫入 Destination；整段 A 的 `quantumchamber_home_root` 票數恆為 0；不套 HOME 膜、不呼叫 `moveToHome`）；
+- JUnit：`M7ExplorePassageDecisionTest#gateIgnoresAuthority`、`#technicalWaitBlocksDestinationAndReady`。
+
+**步驟**
+- [ ] S0：讀 spec 5.1、5.3、5.4、D-4、D-15、D-30、D-32；Step 0 Minor。
+- [ ] S1：寫 JUnit、V07 與改寫後的守門案 RED，記 RED root。
+- [ ] S2：一般門支的 commit、RESOLVE、WAITING（每段一步，跑 JUnit）。
+- [ ] S3：PREPARE 與目的端（呼叫 T1 元件）、膜。
+- [ ] S4：READY、跨越、Crossed、到達提示；V07、守門案 GREEN。
+- [ ] S5：V08、V13 走完；門的擁有與攔截（`OriginDoors`）；V21 各案（每案一步）。
+- [ ] S6：mutation、focused、凍結 pin、完整回歸（新類別暫放 `ExploreDoor`）。
+- [ ] S7：Q2 同意後，建 `ExploreTrip` 段的 CI commit：正例、`-Mutation drop`、`Final` 正例與缺 `ExploreTrip` 的負例；一席審查。
+
+**mutation**
+
+| 改動 | 預期殺手 |
+| --- | --- |
+| 一般門列的跨越改呼叫 `moveToHome` | `b_to_new_c_full_trip` |
+| :216 第二段改回讓一般門列進 HOME 支 | `general_selected_row_never_takes_home_path` |
+| 權威技術等待時仍提交 PASSAGE_READY | `#technicalWaitBlocksDestinationAndReady` |
+| 閘門加回「權威 VALID」 | `#gateIgnoresAuthority` |
+| `owns` 不含一般門列 | `general_owned_door_refuses_outsiders` |
+| 已有同艙 COMPLETE 時仍走 FIRST_WRITE | `existing_revisit_repairs_and_keeps_chest` |
+
+**focused**　新 JUnit、`M7HomePassageDecisionTest`；M7 段 `Passage`、`HomeDoor`、`ExploreSelect`、`ExploreDoor`；`gates.ps1 -Mode M5GameTest`（T1 元件的另一個呼叫者）。
+
+**門檻**　production（S6）；CI commit 只改腳本與設定（S7）。
+
+**commit**　`test(m8): 一般門旅程 RED`（本機）→ `feat(m8): 從當站經一般門前往下一個宇宙` →（Q2 同意後）`ci(m8): 新增 ExploreTrip 段`。
+
+### Task 11：當站權威分層與封存（UNIVERSE）、同艙一次一趟、旅程中的 Dead Chamber
+
+**規模** M～L｜**T4 檔** 否｜**審查** 兩席｜**依賴** T10
+
+**修改**　`P/collapse/HomePassage.java`（一般門列的封存：`sealReason` :856、`seal` :875、`retrySeal`、`sealCommitted` :929、`sealedLog` :953、`remindAtStartup` :1266、`PendingSeal` :1504 改成 `sealCause()` 的聯集型別或依版本分兩支；:809-814、:858-860、:880、:931-937、:992、:1258-1262、:1299 依 spec 7.1；PREPARE 與 READY 的持續失效封存；目的端回傳的封存原因寫成 `ExploreSeal`；可重試與重啟限定的重試；D-33：重啟限定封存的重試只因技術等待不提交，VALID 或持續失效都 checked SEALED→COLLAPSING，回 COLLAPSING 後登記當站來源票的 owner（比照 :1016、:1065-1066））、`P/chamber/ChamberPowerCoordinator.java`（封存時比較器 11）、`G/M7ExploreTripGameTests.java`、`J/collapse/M7ExplorePassageDecisionTest.java`、`S/m7-inventory.json`。
+
+**具名 RED**
+- V15（UNIVERSE）：`projection_conflict_seals_permanent`、`existing_disabled_catalog_seals_ineligible`、`prepare_entry_ledger_mismatch_seals_permanent`、`writer_fault_seals_retryable_then_recovers`、`permanent_general_seal_releases_root`（A 停用＋LOW → A 為 OFF、可拆，B 仍 COLLAPSE 11）、`waiting_authority_invalid_seals_on_entry`、`unreadable_seal_then_invalid_becomes_permanent_after_restart`（開服集合 fixture）；
+- V12：`one_trip_per_chamber_during_b_to_c`；
+- V14：`dead_root_selected_general_trip_completes`（(a)）、`dead_root_unselected_general_trip_completes`（(b) 的走完：走廊中移除 A 的紀錄，選一般門，旅程照常走完）、`after_dead_trip_no_departure`（(d)）；
+- JUnit：`M7ExplorePassageDecisionTest#technicalWaitDoesNotSeal`、`#persistentFailureSeals`、`#restartRetryCommitsOnPersistentFailure`。
+
+**步驟**
+- [ ] S0：讀 spec 5.6、D-14、D-32、D-33、M7 v1.6 D；Step 0 Minor。
+- [ ] S1：寫 JUnit 與 `waiting_authority_invalid_seals_on_entry` RED（T10 的暫時狀態只等待），記 RED root。
+- [ ] S2：`HomePassage` 封存簽章依版本分派（每個方法一步）。
+- [ ] S3：PREPARE／READY 的持續失效封存；目的端封存原因。
+- [ ] S4：重試（可重試、重啟限定、D-33）；V15 其餘案。
+- [ ] S5：V12、V14。
+- [ ] S6：mutation、focused、凍結 pin、完整回歸。
+
+**mutation**
+
+| 改動 | 預期殺手 |
+| --- | --- |
+| 重啟限定重試要求權威 VALID（M7 `unreadableRetry` :1039-1045 的行為） | `unreadable_seal_then_invalid_becomes_permanent_after_restart`、`#restartRetryCommitsOnPersistentFailure` |
+| 技術等待也封存 | `#technicalWaitDoesNotSeal` |
+| 永久封存的一般門列不放行 A 解除 | `permanent_general_seal_releases_root` |
+| `globalChamberBusy` 漏看 RecordVersion 3 列 | `one_trip_per_chamber_during_b_to_c` |
+
+**focused**　新 JUnit、`M7SealReleasePredicateTest`；M7 段 `HomeDoor`（M7 的封存案）、`ExploreTrip`；`m7-home-probe.ps1 -Family transfer`（M7 的封存列）。
+
+**門檻**　production。
+
+**commit**　`test(m8): 當站權威封存 RED`（本機）→ `feat(m8): 一般門列的權威分層與封存`。
+
+### Task 12：SOURCE（留在當站）
+
+**規模** M｜**T4 檔** 否｜**審查** 兩席｜**依賴** T11
+
+**新增**　`G/M7ExploreSourceGameTests.java`、`J/persistence/M7ExploreSourceFinishTest.java`。
+
+**修改**　`P/collapse/HomePassage.java`（SOURCE 支：準備階段、當站權威、per-SID 退避 200→12000 ticks、收尾「改門 → `ChunkSaveCheckpoint` → 同 tick 再確認 → SOURCE finish」、重做（只看已載入、結構合法）、SOURCE 的封存與 AUTHORITY_UNREADABLE 重試、重試回 COLLAPSING 後登記當站來源票的 owner（spec 5.2、5.6）；新巢狀 `HomeSourceProof`）、`P/persistence/SessionRecoveryState.java`（新 `finishHomeSource(MinecraftServer, HomeSessionRecord, HomePassage.HomeSourceProof)`，條件照 spec 5.2；RESTORED、QUARANTINED 沿 `terminateHome` 的處置）、`S/m7-inventory.json`、`TM`。
+
+**寫出阻擋的注入方式（規格席 M-2、fix1 窄審兩席的 Important）**　spec V09 允許 (a)、(b) 擇一。本計畫只用 (a)「每次 checked 寫出都在寫出前失敗，移除回 RESTORED」：
+- 以既有、非 T4 檔的 flush 探針注入：`M5GameTestSupport.installFlushProbe`（:141-145，同 package）安裝 `M5TestHooks.FLUSH_PROBE`，由 `SessionJournalWindowFaultMixin` 在 `SessionRecoveryState.flush` 開頭呼叫（`M5TestHooks.beforeJournalFlush` :166-172）。
+- 探針只對這個 SOURCE 列的移除丟出：檢查這次 flush 的 journal，只有在這個 SID 已不在 current、但仍在 flushed（也就是這次寫出是它的移除）時丟例外；同一個 server 的其他寫出照常。
+- 探針在寫出之前丟出，沒有任何寫出，pending 維持 null，移除回 RESTORED（推論；S1 以 RED 確認）。原生存檔不經 `flush`，不受影響。
+- 「解除寫出阻擋」就是移除探針。不用 (b)，所以不需要解除 `pendingRestartRequired` 的 hook，也不加 production 接縫；不使用 `M7NativeSaveFault`（它讓寫出結果不明、留下 pending，屬 7.4 情況二，不是 (a)）。
+
+**具名 RED**
+- V09：`M7ExploreSourceGameTests.source_closes_door_checkpoint_then_removes`（`m5.collapsed`、allocation／catalog／discovery／projection 位元組不變、沒有收據、B latch 為假；斷電時停在 WAITING，恢復供電後原參與者出入艙就收尾）、`source_removal_rejected_backs_off`（N ticks 內 `ChunkSaveCheckpoint.save` 次數受退避上限限制、同原因 WARN 恰一則）、`source_redo_without_power_and_participants`（門已改成一般開門之後參與者離艙、當站斷電，再移除 flush 探針，退避期滿後完成移除）；
+- V15（SOURCE）：`source_authority_invalid_seals_permanent`、`source_technical_wait_neither_seals_nor_closes`、`source_unreadable_retry_without_participants`（重試回 COLLAPSING 後，當站來源票的 owner 已登記）；
+- JUnit：`M7ExploreSourceFinishTest#staleOrWrongTickProofRejected`、`#legacyEntriesRejectSourceRow`（`finishHomeReturn`、`terminateHome`）、`#conditionsRequireCloseIntentNoneAndSettled`。
+
+**步驟**
+- [ ] S0：讀 spec 5.2、D-5、D-31、D-32、D-33、7.4；Step 0 Minor。
+- [ ] S1：寫 JUnit RED（沒有 SOURCE finish 入口），記 RED root；加入口與 proof，GREEN。另寫 `source_removal_rejected_backs_off` 的注入部分，以 RED 確認 flush 探針下的移除回 RESTORED、journal 的 pending 維持 null；不成立時停下問 controller。
+- [ ] S2：寫 `source_closes_door_checkpoint_then_removes` RED；準備階段與收尾，GREEN。
+- [ ] S3：退避、重做（以 flush 探針注入，移除探針即解除）。
+- [ ] S4：SOURCE 的封存與 AU 重試、owner 登記。
+- [ ] S5：mutation、focused、凍結 pin、完整回歸。
+
+**mutation**
+
+| 改動 | 預期殺手 |
+| --- | --- |
+| 移除被拒時不記退避 | `source_removal_rejected_backs_off` |
+| 重做要求即時供電 | `source_redo_without_power_and_participants` |
+| SOURCE finish 接受舊 proof | `#staleOrWrongTickProofRejected` |
+| 先移除再改門 | `source_closes_door_checkpoint_then_removes`（事件順序） |
+| SOURCE 的 AU 重試要求原參與者進艙 | `source_unreadable_retry_without_participants` |
+| SRS :833 改回 `Home.selection` 判斷（T3 追溯表） | `#legacyEntriesRejectSourceRow` |
+
+**focused**　新 JUnit、`M7HomeJournalTest`；M7 段 `HomeDoor`、`ExploreDoor`；`gates.ps1 -Mode M5GameTest`（M5 的 SOURCE fast path 不變）。
+
+**門檻**　production。
+
+**commit**　`test(m8): SOURCE 收尾 RED`（本機）→ `feat(m8): 留在當站的 SOURCE 收尾`。
+
+### Task 13：跨 JVM `explore` 族與舊資料（V16 狀態窗口、V17）
+
+**規模** L｜**T4 檔** **是**（`M7HomeClosurePhases.rows()` 加一行，依 Q1）｜**審查** 一席（只改 testmod 與腳本；若必須改 production，改走完整門檻與兩席）｜**依賴** T12
+
+**新增**　`G/M7ExplorePhases.java`（11 列的 phase 表、fixture、halt 與 final receipt、斷言），必要時 `M/M7ExploreWindowMixin.java`（`HomePassage` 一般門支的 cut 點，只通知、不改參數與結果，`require=1`、`allow=1`）。
+
+**修改**
+- `G/M7HomeClosurePhases.java`（`rows()` :133-141 加 `rows.addAll(M7ExplorePhases.NAMES)`）、`G/M7HomeProbe.java`（依列名分派）。
+- `S/m7-home-probe.ps1`：用法說明 :11-18；`-Family` 的 ValidateSet :24 加 `explore`；manifest（:157 前後）；分片的列數與族名清單 :161（`13,13,13,4,4,10,7,1` 與 `restart,receipt,corridor,transfer,entry`）；`$aggregateCombinations` :664-667 的族組合；:640 的 summary 族名核對；`Assert-M7ExploreCrash`／`Assert-M7ExploreReopen`；族負控 P_x（上限 20）。
+- `S/m7-inventory.json`：`windows.native` 76 列；`portable.junit` 加 `M7HomeAttachActionTest#generalSelectedRowAttachesTicketAndSpace`；`windows.gametest` 加 V17 的 GameTest。
+- `S/run-all.ps1`（:55-65、:304-313 的 65／130 → 76／152）、`.github/workflows/build.yml`（依 Q3：`corridor` 片的 values 改 `corridor,explore`；aggregate 改 `summaries=9 rows=76 phases=152`）、`J/corridor/M7HomeAttachActionTest.java`、`G/M7ExploreDepartureGameTests.java`（V17 一案）、`S/README.md`。
+- 只讀使用 `M7NativeSaveFault`、`M7HomeCorridorWindowMixin`、`SessionJournalWindowFaultMixin`。
+
+**列（族 `explore`，[P-2]）**　`explore-select-moved`（一般門選擇 possiblyMoved：crash 前 pending 期間他人點門 REJECTED；reopen strict 載入 SELECTED 並續行）、`explore-select-moved-saved`（同上，crash 前先原生存檔：`JOURNAL_PENDING_EXACT_ATTEMPT_RESTART_REQUIRED`、之後 checked 提交都失敗）、`explore-home-select-pending`、`explore-selected-returning`、`explore-selected-dormant`、`explore-source-after-door`（reopen 時原參與者不在艙內、當站斷電仍完成移除）、`explore-after-materialize`、`explore-before-complete`、`explore-ready-restart`（RESTART_CLOSED）、`explore-ready-unreadable`（曾 READY 的 AU 恢復後 RESTART_CLOSED）、`explore-dead-root-selected`。
+
+**具名驗證**　V16 每列的 crash、reopen 兩 phase 具名斷言（runner 與 Java 斷言名稱清單）；V17：`M7ExploreDepartureGameTests.m7_rows_finish_with_original_meaning_under_m8`（M7 未選定 → 回 B；已選 HOME → M7 續行；CLOSE 待收尾 → M7 收尾；舊候選列）；`M7HomeAttachActionTest#generalSelectedRowAttachesTicketAndSpace`。V17 的「M7 B 重試記號依 M7 規則清除」已由 T6 的 `legacy_entry_retry_flag_clears_by_m7_rules` 承接，這裡不另加。
+
+**步驟**
+- [ ] S0：確認 Q1、Q3 的裁示；讀 `S/README.md` 的 M7 home probe 各族節；Step 0 Minor。
+- [ ] S1：寫第一列 `explore-select-moved` 的 phase 與 runner，`m7-home-probe.ps1 -Only explore-select-moved` 至 PASS。
+- [ ] S2～S11：其餘 10 列，每列一步（寫 phase → `-Only <列>` → PASS）。
+- [ ] S12：族負控、`-Family explore` 與 `-VerifySummary … -SelfTest`。
+- [ ] S13：run-all 與 build.yml 的列數、aggregate；V17 一案與 attach JUnit。
+- [ ] S14：定向驗證（含全部 76 列一次）。
+- [ ] S15：run-all 常數的核對（技術席 M-8）：對 S14 產生的 76 列完整 summary 跑 `m7-home-probe.ps1 -VerifySummary <summary> -ExpectedHead <SHA> -RequireComplete`，把輸出行套用 `run-all.ps1` :62、:313 的 regex（以 pwsh 一行比對），兩者都恰一行相符；之後 push、讀回 CI。
+- [ ] S16：定向驗證另做一項 mutation（不提交）：CPM :868 改回 `Home.selection` 判斷 → `M7HomeAttachActionTest#generalSelectedRowAttachesTicketAndSpace` 失敗（T3 追溯表）。
+
+**定向驗證**　`m7-home-probe.ps1 -Family explore`（兩輪）與 SelfTest；全部 76 列 `m7-home-probe.ps1` 一次並 `-VerifySummary … -RequireComplete -SelfTest`（輸出 `rows=76 phases=152`）；M7 段 `Main`（JUnit 集合）、`Entry`（V17）；`M7HomeAttachActionTest`。
+
+**門檻**　只改測試與腳本：一席審查＋定向＋同 SHA CI（aggregate `summaries=9 rows=76 phases=152`）。
+
+**commit**　`test(m8): 跨 JVM explore 族與舊資料`。
+
+### Task 14：正式端到端與 `explore-trip` 族（V11、V16 的移動與結案窗口）
+
+**規模** L｜**T4 檔** **是**（`M7HomeClosurePhases.rows()` 再加一行，依 Q1）｜**審查** 一席（同 T13）｜**依賴** T13
+
+**新增**　`G/M7ExploreTripPhases.java`（8 列）、`docs/manual-acceptance/2026-12-06-m8-manual-smoke.md`（H01～H08 未執行的清單，第 8 節）。
+
+**修改**
+- `G/M7HomeEntryTripGameTests.java`（`formal_projection_trip_uses_real_controls` 延伸為正式 A→B→C→A）、`G/M7HomeClosurePhases.java`（`rows()` 加 `rows.addAll(M7ExploreTripPhases.NAMES)`）、`G/M7HomeProbe.java`。
+- `S/m7-home-probe.ps1`：:11-18、:24（`explore-trip`）、manifest、:161、:640、:664-667；族負控 P_t（上限 20）。
+- `S/m7-inventory.json`（84 列）、`S/run-all.ps1`（84／168）、`.github/workflows/build.yml`（依 Q3：`restart-receipt` 片的 values 改 `restart,receipt,entry,explore-trip`；aggregate `summaries=10 rows=84 phases=168`）。
+- `S/README.md`：另寫兩段管理員說明：M7 build 不能開有 M8 列的存檔（spec 7.2）；只有 UNIVERSE 一般門列與 HOME 列留單 SID 收據，SOURCE 與未選定返還不留（spec 第 14 節）。
+
+**列（族 `explore-trip`）**　`explore-move-before-crossed`、`explore-crossed-before-save`、`explore-move-and-save`（B→C 的三個移動存檔窗口）、`explore-close-before-close`、`explore-close-after-door`、`explore-close-after-publish`、`explore-close-after-remove`（一般門列的 CLOSE 縫隙；cut 點沿 `M7HomeCloseWindowMixin`、`M7HomeReceiptWindowMixin`，只讀使用）、`formal-continuous-trip`（V11 原生：正式 A 旅程到 B → B 親手關門出發 → 一般門越膜到 C → C 親手關門出發 → HOME 越膜回 A 同 XYZ）。
+
+**具名驗證**　V11 GT：`formal_projection_trip_uses_real_controls` 斷言 `m5.arrived_*`、C 的 Context＝CATALOG(C)、EXISTING pool 可含 B、C 出發後點 HOME 的列是 RecordVersion 2、A 同 XYZ 與 `home_arrived`；V11 原生 `formal-continuous-trip` 的 crash／reopen 斷言；V16 七列的具名斷言。
+
+**步驟**
+- [ ] S0：讀 spec V11、V16、§14；Step 0 Minor。
+- [ ] S1：延伸 V11 GT，M7 段 `EntryTrip` 至 PASS。
+- [ ] S2～S9：八列，每列一步（`-Only <列>` → PASS）。
+- [ ] S10：族負控、`-Family explore-trip`、run-all 與 build.yml。
+- [ ] S11：README 管理員說明、人工清單草稿。
+- [ ] S12：定向驗證（含全部 84 列一次）。
+- [ ] S13：run-all 常數的核對，做法同 T13 S15，對 S12 產生的 84 列完整 summary（`rows=84 phases=168`）；之後 push、讀回 CI。
+
+**定向驗證**　`m7-home-probe.ps1 -Family explore-trip`（兩輪）與 SelfTest；全部 84 列一次並 `-RequireComplete -SelfTest`（`rows=84 phases=168`）；M7 段 `EntryTrip`。
+
+**門檻**　只改測試、腳本與文件：一席審查＋定向＋同 SHA CI（aggregate `summaries=10 rows=84 phases=168`）。之後的 T15 以最終 code pin 跑完整回歸。
+
+**commit**　`test(m8): 正式端到端與 explore-trip 族`。
+
+### Task 15：收尾（比照 M7 收斂裁示第 5 條）
+
+**規模** M｜**T4 檔** 否｜**審查** 規格、品質兩席並行（整分支）；文件一席｜**依賴** T1～T14 結案
+
+**修改**　`docs/manual-acceptance/2026-12-06-m8-manual-smoke.md`、`docs/implementation-notes/2026-12-06-m8-continuous-travel.md`、`AGENTS.md`、本計畫（controller）。
+
+- [ ] 最終證據：最終 code pin 之後若只有 docs，沿用該 pin 的完整回歸與同 SHA CI；否則以最終 pin 重跑完整回歸。accept-check 正例 `-Rows 84 -Phases 168 -NegCount <實測> -M7Game '<實測>' -JUnit <實測>`、舊值負控各一次。
+- [ ] 交付負控：既有 SelfTest 與 ci-rule fixture 已涵蓋的不重做；只補沒涵蓋的（例如「漏 H 列」以收尾人工核對）。CI fixture：對最終 root 跑各段驗證 step 的正例、`Final` 正例與缺一段的負例（第 2 節的指令）。
+- [ ] 整分支審查：範圍 `acec10f..<最終 pin>`，規格、品質兩席並行一輪；另逐點讀碼確認 T3 追溯表中沒有測試能觀察的遷移點。C／I 回 owning task，production 修正重跑完整門檻；Minor 記入 M8 note 技術債表。
+- [ ] 人工 smoke（第 8 節）：開始前問使用者代操作；只用新建的專用測試世界，世界與證據放 repo 外。
+- [ ] 文件：note 結案節只記最終證據、各片審查結論、額度與止損；一個起草加一席審查；正常 push，同 SHA CI 的 Windows 各 job success。
+- [ ] main ff-only、tag `m8`、worktree 退役：各自另問使用者。
+
+---
+
+## 6. 驗證接線與時間估算
+
+### 6.1 GameTest 段與建段時間表
+
+- 類別與段（依 Q2 建議的方案 A）：
+
+  | 類別（案數） | 段 | 實作的 task |
+  | --- | --- | --- |
+  | `M7ExploreDepartureGameTests`（9） | 既有 `Entry` | T6、T13 |
+  | `M7ExploreCorridorGameTests`（22） | 新 `ExploreSelect` | T7、T8 |
+  | `M7ExploreDoorGameTests`（15）、`M7ExploreSourceGameTests`（6） | 新 `ExploreDoor` | T9、T10、T12 |
+  | `M7ExploreTripGameTests`（14） | 新 `ExploreTrip` | T10、T11 |
+
+- 建段時間表（技術席 I-2：驗證工具不接受沒有類別或列了未宣告類別的段，`m7-ci-gametest.ps1:57`、:62、:67，`M4LegacyGameTestFilterMixin.java:83-85`、:91-93；所以每段要在它第一個類別出現的 task 才建）：
+
+  | 時間點 | 動作 | 段名守門字串（`build.yml` :55、:177） |
+  | --- | --- | --- |
+  | T6 | `M7ExploreDepartureGameTests` 放進既有 `Entry`（不加段） | 不變 |
+  | T7 | test commit 先把 `M7ExploreCorridorGameTests` 暫放 `Entry`；CI commit 建 `ExploreSelect` 並移入 | `…,EntryTrip,ExploreSelect` |
+  | T9 | `M7ExploreDoorGameTests` 先暫放 `ExploreSelect`；CI commit 建 `ExploreDoor` 並移入 | `…,ExploreSelect,ExploreDoor` |
+  | T10 | `M7ExploreTripGameTests` 先暫放 `ExploreDoor`；CI commit 建 `ExploreTrip` 並移入 | `…,ExploreDoor,ExploreTrip` |
+  | T12 | `M7ExploreSourceGameTests` 直接放 `ExploreDoor`（不加段） | 不變 |
+
+- 每筆建段的 CI commit 要同時改（比照 M7 T6-1、T6-4、T7-1）：
+  - `S/m7-inventory.json` 的 `gametestSegments`（新段附在最後）；
+  - `.github/workflows/build.yml` 的 `m7-validation`：「執行 M7 <段> 段 GameTest」（`-Segment <段> -OutputRoot .superpowers/m7-<段小寫>`，20 分）、「確認 M7 <段> 段精確集合與隔離」（`-VerifyOnly -SelfTest`，10 分），兩者都是 `if: ${{ !cancelled() && matrix.platform == 'Windows' }}`；artifact `m7-<段小寫>-<平台>`（`if: ${{ always() && matrix.platform == 'Windows' }}`）；:55 與 :177 的段名守門字串；
+  - `S/ci-rule-check.ps1` 的 :36（`-M7Segment` ValidateSet）與 :93（`$m7Steps` 表，加上新段驗證 step 的名稱）；
+  - `S/m7-ci-gametest.ps1` 只改註解（段名從清單讀，邏輯不變）；`run-all.ps1` 依清單自動接段（:266-279、:600）；
+  - `S/README.md` 新增或更新一節，記分配、預期數字與 450 秒回報線。
+  - 一席審查；定向：新段的 `ci-rule-check` 正例與 `-Mutation drop` 負例、`Final` 正例與缺新段的負例、`gates.ps1 -Mode M7GameTest -M7Segment <新段>` 一次。
+- 不得用空段 PASS；Ubuntu 在新段各留一行 `M7_SEGMENT_PLATFORM_SKIP`。
+- push 與 CI 採計（技術席 fix1 新 M-2）：新類別暫放既有段時，那一段的 CI 秒數會暫時偏高。例如 T9 若單獨 push production commit，`ExploreSelect` 暫時有 22＋7 案，約 60＋29×9.2＝327 秒，×1.47 約 480 秒，會越過回報線。所以 T9 的 production commit 與建段的 CI commit 一起 push，結案採計 CI commit 的同 SHA CI（它包含 production pin 的程式）。之後同類情形（新類別暫放、建段 commit 緊接在後）照辦；T7、T10 也可照辦。
+
+### 6.2 CI 秒數的估算方法
+
+- 資料：M7 結案的同 SHA CI 46702435007（`c1bcd9b`）Windows `m7-validation` 各段的執行 step 秒數與案數：Main 300（36 GT＋96 JUnit）、Corridor 276（37）、Select 243（28）、Passage 188（18）、HomeDoor 271（23）、Entry 187（15）、EntryTrip 134（6），Scale 224；本機 `run-all-60e798f0…` 的同段秒數 Main 170.0、Corridor 115.0、Select 107.5、Passage 90.3、HomeDoor 125.4、Entry 87.0、EntryTrip 62.3（M7 note「最新：T7 結案」節）。同一 run 的 job 起訖（技術席以 `gh run view` 唯讀讀回）：`m7-validation (windows-latest, Windows)` 34 分 14 秒；`m7-home-native` 的 `corridor` 片 11 分 42 秒、`restart-receipt` 片 11 分 32 秒。
+- 模型：段的 CI 秒數 ≈ O＋Σ cᵢ。O 是固定開銷（Gradle、testmod 編譯、開服、停服），取 60 秒；它取得越低，反推的每案秒數越高，所以對新段的估計偏保守。每案秒數 c 由性質最接近的 M7 段反推：c＝(段秒數－60)／案數：
+  - 短案（入口、提示）：Entry，8.5 秒；
+  - 選門、門、封存與通道：HomeDoor，9.2 秒（M7 的封存案也在 HomeDoor；比 Select 的 6.5 秒保守）；
+  - 長案（多步驟旅程）：EntryTrip，12.3 秒；含 NEW 宇宙物化的完整旅程，以及要重試才結束的封存案（V07、V13 走完、V14(a)、V14(b) 走完、`writer_fault_seals_retryable_then_recovers`、`unreadable_seal_then_invalid_becomes_permanent_after_restart`）以 2 倍，24.6 秒計。
+- 慢 runner 係數：T7 期間各段的最高值／最終值，多數在 1.24～1.31（Main 378／300、HomeDoor 356／271、Passage 238／188），最高的是 Select 357／243＝1.47（單一 run）。表中以 1.31 為一般慢 runner，1.47 為極端。
+- 估算（方案 A）：
+
+  | 段 | 估算 | 一般值 | ×1.31 | ×1.47 |
+  | --- | --- | --- | --- | --- |
+  | `Entry`（−2 案、＋9 案） | 187－2×8.5＋9×8.5 | 247 | 323 | 362 |
+  | `ExploreSelect` | 60＋22×9.2 | 262 | 344 | 386 |
+  | `ExploreTrip` | 60＋6×24.6＋3×12.3＋5×9.2 | 291 | 381 | 427 |
+  | `ExploreDoor` | 60＋15×9.2＋6×12.3 | 272 | 356 | 400 |
+  | `EntryTrip`（V11 延長） | 134＋24.6 | 159 | 208 | 233 |
+  | `Corridor`（−1 案） | 276－5.8 | 270 | 354 | 397 |
+  | `Main`（＋約 80 個 JUnit，估 15 秒） | 300＋15 | 315 | 413（Main 自己的最高係數 1.26：397） | 463 |
+
+  Main 已是最高的段，加 JUnit 會更接近回報線；若某次 CI 實測超過約 450 秒，依 [R⑥] 先報使用者，不自行移案。
+- `m7-validation` Windows job：現行 34 分 14 秒；段的執行 step 增加約 925 秒（三個新段約 825 秒，加上 Entry、EntryTrip、Main 的增量），再加三組驗證 step，一般約 52 分；慢 runner ×1.47 約 76 分，低於 job 的 90 分鐘上限。第一次 CI 核實測。
+- M7 的入場改建 M8 列之後，既有段的案例會多出候選追加的時間（推論：每頁一次 checked 寫入，影響小）；T6、T7 結案時以 CI 實測核對。
+
+### 6.3 原生列與 SelfTest
+
+- 列數：M7 65 列＋T13 的 11 列＋T14 的 8 列＝84 列、168 phase。
+- SelfTest 負控（README「65 列時的負控數」的公式，P_x、P_t 是兩個新族的族負控，各上限 20）：
+  - 單份完整：2＋3＋8＋8×84＋18＋32＋35＋14＋P_x＋P_t＝784＋P_x＋P_t，最多 824；
+  - 門態彙總（CI，summary 數 8＋2＝10）：2＋3＋8＋10×10＋8×84＋18＋32＋35＋14＋P_x＋P_t＝884＋P_x＋P_t，最多 924；
+  - 都低於使用者訂的每次 1000 個；SelfTest 時間以 65 列實測（單份 4.7 秒、彙總 11.5 秒）外推約 15 秒以內，低於 120 秒。
+  - P_x 或 P_t 若必須超過 20，或彙總會超過 1000 個，先問使用者。
+- CI（依 Q3 建議的方案 1，不新增分片）：
+  - `explore` 族併入 `corridor` 片：676＋11×68（corridor 片每列 67.6 秒）≈1424 秒；
+  - `explore-trip` 族併入 `restart-receipt` 片：660＋8×105（transfer 片每列 105 秒）≈1500 秒；
+  - 慢 runner 係數改用 corridor 片自己的實測範圍：676 秒（T7 最終）到 1192～1223 秒（T6 期間，README :1216），比值約 1.81。以此估最壞約 2577 秒（43 分）與 2715 秒（45 分），低於執行 step 的 60 分鐘與 job 的 90 分鐘。
+- run-all：`S/run-all.ps1` 的 65／130 硬編改為 76／152（T13）、84／168（T14）；`SUMMARY` 的 `m7native=COMPLETE:<列數>` 跟著改。兩個 task 都以 T13 S14 的做法核對常數。
+
+### 6.4 本機完整回歸的時間
+
+- M7 65 列 2288.4 秒（每列約 35 秒）。新 19 列估每列 35～45 秒，共約 11～14 分鐘；`m7-home-native` step 約 50～53 分鐘。新 GameTest 段本機約 6～7 分鐘。完整回歸總時長估約 2 小時 25 分。
+
+### 6.5 accept-check
+
+- `S/m8-accept-check.ps1`（T1）在每個 production task 的完整回歸之後跑正例；列數、phase、負控數、`m7game` 字串與 JUnit 總數由當時的預期值給。T15 另跑一次舊值負控，必須以具名項目失敗、exit 1。
+
+---
+
+## 7. 待使用者知悉與待使用者裁示（plan 審查清零後、實作前一次問）
+
+> 2026-12-07 已裁示：Q1「同意兩檔（建議）」、Q2「加三段（建議）」、Q3「併入既有分片（建議）」、Q4「同意（建議）」、Q5「同意這節勘誤（建議）」。另一題 Step0 CI 重跑的「環境證據」讀法，使用者選「算，可以重跑（建議）」。題目與選項說明原文見 M8 note「plan 採用與使用者裁示（2026-12-07）」節；下列各題保留提問時的內容。
+
+### 7.0 待使用者知悉（不必裁示）
+
+- **測試名稱裡的「M7」**：M8 的新測試類別叫 `M7Explore*`，CI 的 step 也沿用 `m7-*` 的名稱。這是為了沿用 M7 已驗過的驗證工具，不必另改工具（[P-1]）；名稱裡的 M7 指驗證工具，不指 milestone。
+- **中間版本不能試玩**：M8 分 15 片做，T12 結案之前，feature 分支上的版本玩法不完整（例如能選一般門，但旅程還走不完，艙會一直忙碌）。這些版本不會合併 main；你若要在中途試玩，請先問，會先說明當時的狀態（[P-6]）。
+- **新增的測試數**：逐項列案後，M8 的 GameTest 約 66 案、原生 19 列，比 spec 起草時粗估的 30～40 案多。
+- 另有一題（Step0 CI 重跑的「環境證據」讀法，M8 note「Step0 的同 SHA CI」節）由 controller 一起問，本計畫不處理。
+
+### Q1　修改 M7 的「T4 檔」
+
+M8 要改下面兩個 T4 檔；其他 T4 檔不改。
+
+| 檔 | 在哪個 task | 改什麼 | 理由 |
+| --- | --- | --- | --- |
+| `src/main/java/dev/quantumchamber/collapse/HomeClosure.java`（遊戲程式） | T9 | 「是否已選門」的判斷改用新的謂詞，讓一般門列也能結案（`decide` :164、`participantClose` :182、`onEntryStopped`、開服收尾 :131-137、:500-505）；封存原因的讀取改用新的存取方法（:137、:203、:504）；一般門列結案時送 M5 的「量子通道已關閉。」 | 經一般門前往下一個宇宙的旅程，終局要和 M7 回家一樣：先改當站門、存檔、留單 SID 收據，再解除同艙占用（spec D-5）。這套流程只在 `HomeClosure`。 |
+| `src/testmod/java/dev/quantumchamber/gametest/M7HomeClosurePhases.java`（測試程式） | T13、T14 | `rows()` 各加一行，把 M8 的兩族原生列接上 | 原生 probe 的完整列表只有這一處；M7 的 corridor、transfer、entry 族也是這樣接上的。 |
+
+- 只讀使用、不改：`M7HomeCloseWindowMixin`、`M7HomeReceiptWindowMixin`（結案縫隙的切點）、`M7NativeSaveFault`（寫出故障注入，原生列）。
+- 不改：`HomeRootFence`、`HomeRootTickets`、`M7HomeClosureGameTests`、`M7HomeChainPhases`、`M7HomeFenceStartupProbe`。
+  - A 被拆除後在走廊點 HOME 門，現行程式在借原艙檢查票時就靜默失敗、沒有提示；M8 的修正放在 `SuperpositionSessionManager`（借票之前先判斷原艙已拆除，送「原艙已拆除或身分不符，無法回程。」），所以不必改 `HomeRootTickets`。
+  - 停用從投影出發時的原艙檢查之後，`HomeRootTickets` 原本的出發檢查分支保留不動（A 出發也用到同一組方法）。
+  - 實作中若發現必須改，改之前另問。
+
+選項：
+1. **同意兩檔照上表修改（建議）**：一般門旅程沿用 M7 已驗過的收尾流程，改動集中在既有的判斷點。
+2. 只同意 `HomeClosure`：原生列改掛在其他非 T4 檔的列表後面。不建議：列表的來源變成兩處，原生 probe 的完整性檢查要另外處理。
+3. 都不同意：一般門旅程沒有可沿用的收尾流程，要改 spec 另設計終局。
+
+### Q2　M8 的 GameTest 要不要加 CI 段
+
+M8 預估新增約 66 個 Windows GameTest（spec 起草時粗估 30～40 個，本計畫逐項列案後重算）。依 M7 結案 CI 的實測反推（估算方法見 6.2），全部放進既有段會讓多段超過約 450 秒的回報線。
+
+| 方案 | 分配 | 各段估計（一般值／慢 runner ×1.31，秒） |
+| --- | --- | --- |
+| **A. 加三段（建議）** | 出發類 9 案併入既有 `Entry`；新段 `ExploreSelect`（選門 22 案）、`ExploreTrip`（旅程與封存 14 案）、`ExploreDoor`（門、終局 15 案與 SOURCE 6 案） | Entry 247／323；ExploreSelect 262／344；ExploreTrip 291／381；ExploreDoor 272／356 |
+| B. 加四段 | 同 A，但 SOURCE 另成 `ExploreSource` 段 | ExploreDoor 198／259；ExploreSource 134／175；其餘同 A |
+| C. 加兩段 | `ExploreSelect`；旅程、門、SOURCE 合成一段 | 合成的那段約 502／658，會超過回報線 |
+
+- A 在極端的慢 runner（×1.47）下最高約 427 秒，仍低於回報線。CI 的 `m7-validation` 多 6 個 step，job 總時間由現行約 34 分增加到約 52 分（慢 runner 約 76 分），上限 90 分鐘。
+- B 各段更低，但多一段的固定開銷（約 1 分鐘）與 3 個 step。
+- 三段一次問，但分三次建：每一段在它的第一個測試類別出現的那一片才建（T7、T9、T10），各自一筆 CI 改動、一席審查，比照 M7 加段的做法（6.1）。
+
+### Q3　原生列、SelfTest 與 CI 分片
+
+- 新增 19 列（84 列、168 phase）：`explore` 族 11 列（spec V16 的狀態窗口），`explore-trip` 族 8 列（三個移動存檔窗口、四個結案縫隙與 V11 的正式旅程）。
+- SelfTest 負控：單份完整最多約 824 個、CI 門態彙總最多約 924 個，都低於你訂的每次 1000 個；時間估約 15 秒以內，低於 120 秒（6.3）。不需要放寬。
+- CI 怎麼跑這 19 列：
+
+選項：
+1. **不新增分片（建議）**：`explore` 族併入既有 `corridor` 片，`explore-trip` 族併入既有 `restart-receipt` 片。兩片的執行 step 估約 24～25 分鐘；以 corridor 片自己的實測波動（最慢約 1.81 倍）估最壞約 43～45 分鐘，低於 60 分鐘上限；不增加 CI job。整個 run 的完成時間約多 4 分鐘。
+2. 新增兩片 `explore`、`explore-trip`：各約 12～14 分鐘（最壞約 23～25 分鐘），整個 run 的完成時間不變，但多兩個 CI job。
+3. 新增一片放 19 列：約 26 分鐘（最壞約 48 分鐘），多一個 CI job。
+
+### Q4　既有測試的移除與改寫（spec §13 與勘誤節）
+
+M8 依你第 9 題「不檢查，點 HOME 才查」取消了從投影出發時的原艙檢查（START_CHECK），出發也改成一步完成（不再有「等原艙檢查」的暫時狀態）。所以下列 M7 測試要改。範圍是以 grep 盤點全部 testmod、JUnit 與原生列後的結果（逐處分類見 plan T6）；第 13 節原本漏列的部分寫在 spec 的勘誤節（Q5）。
+
+- **移除 3 案**（測的是已取消的出發檢查）：`M7HomeEntryGameTests.entry_start_check_rejection_waits_for_reclose`、`entry_start_check_timeout_and_reload_wait_for_retrigger`、`M7HomeCorridorGameTests.start_check_released_on_reload_and_timeout`。它們的其他斷言由新案接手：出發不取票由 V02，點 HOME 被拒後放開由 V05(3)、V13，逾時由 V05(4)，`/reload` 由 V05(9) 與既有的 `select_check_released_on_reload`，舊記號的清除由 V17。
+- **移除子情境**（測的也是已取消的出發檢查）：`entry_start_messages_follow_root_status` 的出發檢查逾時、`/reload` 與檢查票讀取故障三個子情境；`door_close_paths_keep_origin_flag_and_survive_callback_failure` 的出發提示與檢查票讀取故障；正式旅程案中「受理之後重試記號為真」一句（M8 不再設這個記號）。各案的其他斷言保留。
+- **改寫、斷言保留**：
+  - 原艙拆除時（`entry_start_messages_follow_root_status` 的 DESTROYED 子情境）改成斷言「不能出發，提示原艙已拆除」，依你第 7 題；原艙斷電、停用、結構不完整三個子情境照 spec 第 13 節：出發成功，點 HOME 時收到原因。
+  - 讀「出發等待中的暫時編號」的地方，改讀 journal 列的編號，例如 `entry_closure_latches_b_until_player_recloses` 解鎖後的新出發（它的 latch 斷言全部保留）；比較器「等原艙檢查（7）」改成「已出發（7）」。
+  - 兩個故障注入案改到同步出發的釋放點，原本的兩個斷言（checked ARMING 後不留沒有 runtime 的列、未確認收斂前保留鎖）保留；另兩個出發寫入被隔離、被拒的案，注入點改到同步出發中，「收斂或被拒時解除占用」的斷言保留。
+  - 走廊門位與 journal 全等的三案，改成 spec §13 的精確替換：「除 `Explore.CandidateLedger` 外全等，且 ledger 只含合法、非 HOME key 的 entry」。
+  - `M7HomeEntryTripGameTests` 四案改等 ARMING，重新關門、`/reload`、開服與停服的斷言保留；`formal_projection_trip_uses_real_controls` 延伸為 A→B→C→A（V11）。
+- **原生列數不變**：`formal-home-trip`、transfer 族、corridor 族與 `b-reentry-after-enable` 只改預期。實作中若發現必須減少原生列，先問你。
+
+選項：
+1. **同意依 spec §13 與勘誤節處理（建議）**：被移除的是你裁示取消的行為，其他斷言都有新案接手或保留；原生列數不變。
+2. 保留被移除的 3 案與子情境，改成「投影出發不再檢查原艙」的反向斷言：測試數不減，但和 V02 重複。
+
+### Q5　spec 的勘誤（文末「勘誤（待使用者裁示）」節）
+
+plan 審查發現 spec 第 13 節有一處和你第 7 題的裁示矛盾、還有幾處漏列。依規則，改 spec 要先問你；這一節在你同意之前不生效。
+
+- **E-1**：第 13 節寫「A 為 LOW／DISABLED／DESTROYED／INVALID 時都出發成功」。其中 DESTROYED（原艙被拆除）照你第 7 題「A 被拆除後，這座艙所有投影都不能再出發」，應該是「不能出發、提示原艙已拆除」。勘誤把這個子情境改成斷言拒絕出發（承接 V03）；其他三個子情境不變。
+- **E-2**：第 13 節漏列了 10 處依賴「出發時的原艙檢查」或「出發等待中暫時狀態」的既有案例（詳見勘誤節的表）。勘誤逐案寫明：哪些只換讀法、哪些移除已取消行為的步驟、保留哪些斷言。範圍與 Q4 一致。
+
+選項：
+1. **同意這節勘誤（建議）**：讓 spec 與你第 7 題、第 9 題的裁示一致，測試改寫的範圍也完整寫進 spec。
+2. 只同意 E-1：E-2 的 10 處改寫不寫進 spec。不建議：實作時仍要做這些改寫，spec 與實際範圍會不一致。
+3. 都不同意：原艙拆除時，舊測試照 spec 原文改成「出發成功」，會與 V03 互相矛盾，要另行決定。
+
+---
+
+## 8. 人工 smoke（T15，Claude 代操作，開始前另問使用者）
+
+只用新建的專用測試世界；HEAD、release JAR SHA-256、按鍵與畫面、兩端比較器、玩家位置與 log 記在清單，證據放 repo 外。
+
+| ID | 做法 | 預期 |
+| --- | --- | --- |
+| H01 | 單人：A 出發選一般門到 B；在 B 親手關門出發，點一般門越膜到 C；之後存檔退出重進，再完全重啟。 | B 走廊有候選門與一扇 HOME 門；有膜與到達提示；C 與 B 同座標；重登與重啟後仍在實際存下的世界。 |
+| H02 | 從 C 親手關門出發，點 HOME 門越膜。 | 回 A 同座標，看到「已回到原本世界。」；A 的箱子內容不變。 |
+| H03 | A 斷電，從 B 出發，點 HOME，再改點一般門。 | 出發時沒有「正在檢查原艙…」；點 HOME 收到 A 斷電的原因；一般門照常。 |
+| H04 | 兩人：P1 點 HOME 時，P2 點一般門；之後讓 A 檢查失敗。 | P2 看到「已有人在選回家門」；檢查失敗後兩人都可以再選。 |
+| H05 | 創造模式拆除 A，之後在 B 親手關門。 | B 不出發，比較器 0，提示「原艙已拆除，這座投影艙不能再出發。」。 |
+| H06 | 在 C 的艙內放有物品的箱子，之後由別站抽到 EXISTING 回到 C。 | 箱子內容保留；外殼與門已修補。 |
+| H07 | release JAR 的 dedicated 伺服器，mods 只有 Fabric API 與 release JAR；實跑 B→C 與 C→A。 | mod 清單沒有 testmod、沒有 mixin 錯誤；兩趟都成功。 |
+| H08 | 從 B 抽到 SOURCE 門（留在當站）。 | 大家回到 B，B 門打開，看到「量子態塌縮。」。 |
+
+## 9. 完成定義與驗收索引
+
+- 完成定義照 spec 11.3（M8 note ⑤ 的四件事）：(a) 正常操作的 B→C 與任一站回 A，看得到提示（自動證明 V11，人工 H01、H02）；(b) 最終 code pin 的本機完整回歸自然 `END ALL exit=0`，同 SHA CI 的 Windows 各 job 全 success；(c) 人工 smoke 有結果；(d) main ff-only 與 tag `m8`（各自另問）。不在這四件事裡的工作，除非是審查的 Critical／Important，一律不做。
+- V 對應：
+
+  | V | task | V | task |
+  | --- | --- | --- | --- |
+  | V01 | T2（複製方法 T3） | V12 | T11 |
+  | V02、V03 | T6 | V13 | T8（HOME 鎖住）、T10（走完） |
+  | V04 | T5（JUnit）、T7（GT） | V14 | (a)(d) 與 (b) 走完 T11；(b) 選門 T8；(c) T9 |
+  | V05 | T8 | V15 | T11（UNIVERSE）、T12（SOURCE） |
+  | V06 | T7 | V16 | T13（`explore`）、T14（`explore-trip`） |
+  | V07、V08 | T10 | V17 | T2（JUnit）、T6、T13 |
+  | V09 | T12 | V18 | T7 |
+  | V10 | T6（GT 三案；重啟由原生 `corridor-arming`、`corridor-superposition`） | V19 | T3、T4 |
+  | V11 | T14 | V20 | 每個 production task 的完整回歸；T15 |
+  | V21 | T9、T10 | V22 | T4 |
+
+- H01～H08：T15。
+- 本計畫列的是待執行工作；實際的 task、fix round、審查、hash、CI 與阻點記在 SDD `STATUS.md`，tracked 文件由 controller 依事實同步。

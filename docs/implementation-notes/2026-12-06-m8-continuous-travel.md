@@ -2,7 +2,25 @@
 
 本檔記錄 M8（連續穿越）的範圍裁示、Step0 與之後各 task 的實際狀態。本檔的「範圍裁示（2026-12-06）」節是 M8 範圍唯一的使用者決策來源，binding spec 據此定義技術契約；M7 沿用的規則見「沿用 M7 的常駐規則」節與 AGENTS。
 
-## 最新：binding spec v1.5 採用（2026-12-07）
+## 最新：plan 採用與使用者裁示（2026-12-07）
+
+狀態：implementation plan [`docs/superpowers/plans/2026-12-06-m8-continuous-travel.md`](../superpowers/plans/2026-12-06-m8-continuous-travel.md) 已採用（T1～T15）；plan 第 7 節 Q1～Q5 與 Step0 CI 的「環境證據」讀法，使用者都已裁示（六題都選建議項）。spec 文末的勘誤節依第 5 題生效。production 尚未改動；下一步是 T1。
+
+- plan 審查（審查報告都在 M8 SDD）：
+  - 規格席：初審 C0／I3／M7 → 窄審 C0／I1／M2；
+  - 技術席：初審 C0／I3／M9 → 窄審 C0／I1／M4 → 第二次窄審 C0／I0／M1。兩席第一次窄審的 Important 是同一項（T12 驗 V09 的故障注入選錯種類），由技術席一席做第二次窄審；最後一項 Minor 由 controller 同輪修正。
+  - plan 審查期間 controller 的主要決定（不是使用者裁示；完整清單見 plan 檔頭變更紀錄與 M8 SDD `plan-fix1-report.md`、`plan-fix2-report.md`）：A 已拆除時點 HOME 門的提示修正放在 `SuperpositionSessionManager`，不改 T4 檔 `HomeRootTickets`；T12 改用既有的 flush 探針（`FLUSH_PROBE`）驗 V09 (a)；T9 的 production commit 與建段 CI commit 一起 push，結案採計建段 commit 的同 SHA CI。
+- 使用者裁示（2026-12-07，AskUserQuestion 兩次呼叫共 6 題，題目與選項由 controller 撰寫；原文另存 M8 SDD `user-m8-plan-ruling-20261207.md`，SHA-256 `E77C9DDE0D34153E34E15CD853DBD330441AE1806B375F57BF776711082F2543`）。下面照錄題目、使用者選的選項標籤與選項說明，以及未選的選項：
+  1. T4 檔（plan Q1）。題目：「M8 要修改兩個 M7 的「T4 檔」（M7 回程收尾的核心檔，依常駐規則改之前要問你）：遊戲程式 `HomeClosure.java`（T9：讓經一般門前往下一個宇宙的旅程，也走 M7 已驗過的收尾流程：改當站門、存檔、留收據、解除佔用），以及測試程式 `M7HomeClosurePhases.java`（T13、T14：在原生列清單各加一行，接上 M8 的 19 個原生列）。其他 T4 檔（`HomeRootFence`、`HomeRootTickets` 等）不改；實作中若發現必須改，改前另問。同意嗎？」使用者選「同意兩檔（建議）」。選項說明：「一般門旅程沿用 M7 已驗過的收尾流程，改動集中在既有的判斷點；原生列清單維持單一來源。」未選：「只同意 HomeClosure」「都不同意」。
+  2. CI 段（plan Q2）。題目：「M8 新增約 66 個 Windows GameTest。全部放進 M7 既有的 GameTest 段，會讓多段超過約 450 秒的回報線；依常駐規則，加段要問你。要加幾段？（秒數是用 M7 結案 CI 的實測反推；每段在它的第一個測試類別出現時才建，分在 T7、T9、T10 三次建。）」使用者選「加三段（建議）」。選項說明：「出發類 9 案併入既有的 Entry 段；新段 ExploreSelect（選門 22 案）、ExploreDoor（門與終局 15 案＋ SOURCE 6 案）、ExploreTrip（旅程與封存 14 案）。估計各段 247～291 秒，慢 runner 約 323～381 秒，極慢時最高約 427 秒。CI 的 Windows 驗證 job 由約 34 分增到約 52 分（上限 90 分）。」未選：「加四段」「加兩段」。
+  3. 原生分片（plan Q3）。題目：「M8 新增 19 個跨 JVM 原生列（總數 65 → 84）。SelfTest 負控估最多約 924 個、約 15 秒，都在你訂的每次 1000 個／120 秒內，不需要放寬。這 19 列在 CI 要怎麼跑？」使用者選「併入既有分片（建議）」。選項說明：「不新增 CI job：11 列併入 corridor 片、8 列併入 restart-receipt 片。兩片各估約 24～25 分鐘，最壞約 43～45 分鐘，低於單步 60 分鐘的上限；整個 CI 約晚 4 分鐘完成。」未選：「新增兩片」「新增一片」。
+  4. 既有測試（plan Q4）。題目：「你第 9 題選「不檢查，點 HOME 才查」，取消了從投影出發時的原艙檢查，所以 M7 有些測試要移除或改寫（範圍以 grep 全面盤點）：移除 3 案，它們測的就是已取消的出發檢查，其他斷言由 M8 新案接手；另有幾案移除「出發檢查」的子情境，其餘斷言保留；其他只改讀法，或改成等出發寫入完成，斷言保留；「原艙被拆除」的子情境依你第 7 題改成「不能出發」。原生列數不變。同意嗎？」使用者選「同意（建議）」。選項說明：「被移除的都是你裁示取消的行為，其他斷言都有新案接手或保留；實作中若發現必須減少原生列，先問你。」未選：「保留成反向斷言」。
+  5. spec 勘誤（plan Q5）。題目：「plan 審查發現，已採用的 spec 第 13 節有兩處要勘誤。依規則，改 spec 要先問你，同意前不生效。E-1：第 13 節寫「原艙斷電／停用／拆除／結構不完整時都出發成功」，但其中「拆除」依你第 7 題（A 被拆除後，這座艙所有投影都不能再出發），應該是「不能出發、提示原艙已拆除」。E-2：第 13 節漏列了 10 處依賴「出發時原艙檢查」的既有案例，勘誤逐案寫明怎麼改、保留哪些斷言，範圍與上一次問你的「既有測試」那題相同。勘誤只加在 spec 文末，不動本文。同意嗎？」使用者選「同意這節勘誤（建議）」。選項說明：「spec 與你第 7、9 題一致，測試改寫的範圍也完整寫進 spec。」未選：「只同意 E-1」「都不同意」。
+  6. 重跑規則（本檔「Step0 的同 SHA CI」節的待使用者確認）。題目：「Step0 文件 commit 的 CI 有一個 Windows job 失敗：GameTest 卡在原版的區塊生成。隨機地形剛好生出 Allay，原版載入它時同步等待鄰近區塊。我依「CI 單一 job 有環境證據可重跑一次（每個 commit 一次）」重跑，重跑後全綠。但規則要求「有證據指向環境」：我的理由是只改文件、程式和已通過的 acec10f 相同、卡在原版程式，這證明的是「不是這次改動造成」，不是 CI 機器的問題；M7 的兩次前例，證據都指向機器。另外，卡住的堆疊裡有 testmod 控制 tick 節奏的 paceTick，我沒有驗證它無關。這類情況算不算環境證據？」使用者選「算，可以重跑（建議）」。選項說明：「這次重跑記為合規。以後同類情況（程式與已通過的 commit 相同，卡在原版程式或隨機內容）也可以用掉該 commit 的一次重跑；第二次，或追不到原因，仍然停下。」未選：「不算，要停下問我」。
+  - 第 1～3 題是一次性授權，只限 plan 列出的範圍（controller 的讀法）。第 6 題擴充了常駐規則「CI 單一 job 偶發失敗重跑一次」（AGENTS 該段已同步）。
+- spec 採用 commit `efef17c` 的同 SHA CI：run `47676899652` attempt 1 completed／success，12 個 job 全 success。
+
+## binding spec v1.5 採用（2026-12-07）
 
 狀態：binding spec [`docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md`](../superpowers/specs/2026-12-06-m8-continuous-travel-design.md) v1.5 已採用（SHA-256 `EBEE8EC7438C6A2E27F046D43167022456095D168F8FEEC257D859417E9B3E4F`，892 行）。plan 尚未起草，production 尚未改動。
 
@@ -83,7 +101,8 @@
   - 自動留下的兩份執行緒快照相隔 10 秒，Server thread 的 CPU 時間都是 23437.50 ms：停在原版區塊生成載入實體 → `AllayEntity.updateEventHandler` → `World.getChunk` 同步等待；堆疊中唯一屬於本專案的 frame 是 testmod 控制 tick 節奏的 `paceTick`（主迴圈的包裝）。
   - 原件（失敗 step 的 log 與 Entry 段 artifact）存在 M8 SDD `ci-47662929796-4561036-attempt1/`（`failed.log` SHA-256 `C0987A2818B7039CFD752A45958029FB496FDEB28C6DC8D3D584F295A842B6DC`、`entry.zip` SHA-256 `B2845DC89B814327D7140A9291511C9743A2A478BC45875DE97D94B388371084`）。
 - controller 的判斷（不是使用者裁示）：這筆只改文件，程式與 `acec10f` 相同，`acec10f` 的同一個 job（CI 47493653483）success；卡住點在原版 worldgen，M6 起每個宇宙的地形是隨機的，這次剛好生成到有 Allay 的結構。依「CI 單一 job 偶發失敗重跑一次」與 2026-12-05「每個 commit 各一次（建議）」，用掉 `4561036` 的一次：以 `gh run rerun 47662929796 --failed` 只重跑該 job。
-  - 待使用者確認：規則原文是「之後的 pin 若再遇到有證據指向環境的單一 job 失敗，同樣允許重跑該 job 一次；第二次或追不到環境證據就停下」（AGENTS「M7 CI 單一 job 偶發失敗重跑一次」段）。上面三點證明的是「不是這次改動造成」，不是 CI 機器本身的環境因素；M7 的兩次前例，證據都指向機器（推測非 NTFS、CI 機器慢）。把「非本次改動造成、由隨機地形觸發的原版卡住」算成環境證據，是 controller 的讀法，不是使用者裁示；2026-12-07 01:0x 已在主對話的回覆中告知使用者並請確認（M8 SDD `STATUS.md` 同時段條目），使用者尚未回覆，這題也會併入 plan 審查後的那批問題。另外，堆疊中的 testmod `paceTick` 在 `runTasksTillTickEnd` 結尾再呼叫一次 `runTasks`，卡住的任務就是從這裡執行；它和原版的主迴圈行為相近，但「這次卡住與 `paceTick` 無關」沒有驗證過。若使用者不採這個讀法，這次重跑記為違反規則的一次，原判與 attempt 2 的結果照實保留，不回退。
+  - 已裁示（2026-12-07）：使用者選「算，可以重跑（建議）」，這次重跑記為合規，原文見「plan 採用與使用者裁示（2026-12-07）」節第 6 題。以下是裁示前的紀錄。
+  - 待使用者確認（當時）：規則原文是「之後的 pin 若再遇到有證據指向環境的單一 job 失敗，同樣允許重跑該 job 一次；第二次或追不到環境證據就停下」（AGENTS「M7 CI 單一 job 偶發失敗重跑一次」段）。上面三點證明的是「不是這次改動造成」，不是 CI 機器本身的環境因素；M7 的兩次前例，證據都指向機器（推測非 NTFS、CI 機器慢）。把「非本次改動造成、由隨機地形觸發的原版卡住」算成環境證據，是 controller 的讀法，不是使用者裁示；2026-12-07 01:0x 已在主對話的回覆中告知使用者並請確認（M8 SDD `STATUS.md` 同時段條目），使用者尚未回覆，這題也會併入 plan 審查後的那批問題。另外，堆疊中的 testmod `paceTick` 在 `runTasksTillTickEnd` 結尾再呼叫一次 `runTasks`，卡住的任務就是從這裡執行；它和原版的主迴圈行為相近，但「這次卡住與 `paceTick` 無關」沒有驗證過。若使用者不採這個讀法，這次重跑記為違反規則的一次，原判與 attempt 2 的結果照實保留，不回退。
 - attempt 2 completed／success：12 個 job 全 success（Windows 10 個採計；Ubuntu 的 `build`、`m7-validation (ubuntu-latest, Ubuntu)` success，未採計）。
 
 ## 範圍裁示（2026-12-06）
@@ -243,5 +262,7 @@ controller 的讀法（不是使用者裁示）：
 
 1. （已完成）Step0 `4561036` 已 push，同 SHA CI 47662929796 attempt 2 全 success。
 2. （已完成）binding spec v1.5 採用。
-3. 本筆文件（spec、本檔、AGENTS）一席審查 C0／I1／M5（I-1：Step0 重跑的「環境證據」前提沒寫清楚）→ fix1 → 同席窄審 C0／I0／M1（Minor 同輪修）→ 逐檔 stage、commit、正常 push → 讀回同 SHA CI。
-4. 起草 plan，送獨立審查清零；plan 審查清零後、實作前，就 spec 第 17 節的四項（T4 檔 `HomeClosure.java`、CI 段、原生列與 SelfTest 上限／CI 分片、既有原生列減少）問使用者；之後 Subagent-Driven Development。
+3. （已完成）spec 採用的文件（spec、本檔、AGENTS）一席審查 C0／I1／M5（I-1：Step0 重跑的「環境證據」前提沒寫清楚）→ fix1 → 同席窄審 C0／I0／M1（Minor 同輪修）→ commit `efef17c`、push，同 SHA CI 47676899652 全 success。
+4. （已完成）plan 採用，Q1～Q5 與「環境證據」已裁示；spec 勘誤節生效（spec 檔 SHA-256 變為 `AE882BB7379B3957D5084C3434A99BFC7555CD73AE2391BA443FCFE39DFD009F`，plan `8AF394B61E99652501F33E5C6027637AB5E436D65774C30D614CCD0028A50B9E`，本筆一起 commit）。
+5. 本筆文件（plan、spec 勘誤生效、本檔、AGENTS）一席審查 C0／I0／M3（Minor 同輪修）→ commit、push → 讀回同 SHA CI。
+6. 開始 T1（目的端共用元件純搬移），依 plan 以 Subagent-Driven Development 推進：每片 1 個 implementer、規格與品質兩席並行審查。

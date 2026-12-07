@@ -1,7 +1,7 @@
 # M8 連續穿越：binding spec（v1.5，已採用）
 
 日期：2026-12-07。基準工作樹：`codex/m8-continuous-travel`，從 main `acec10f` 開出；Step0 文件 commit `4561036`。
-狀態：v1.5 已採用。規格席（初審 C0／I4／M13 → 窄審 C0／I0／M4）與技術席（初審 C0／I5／M11 → 窄審五輪，最後一輪 C0／I0／M2）兩席的 Critical／Important 都已清零，最後的 Minor 由 controller 同輪修正。目前沒有任何實作或測試結果；本文的「推論」都是讀碼推得，沒有實跑。
+狀態：v1.5 已採用。規格席（初審 C0／I4／M13 → 窄審 C0／I0／M4）與技術席（初審 C0／I5／M11 → 窄審五輪，最後一輪 C0／I0／M2）兩席的 Critical／Important 都已清零，最後的 Minor 由 controller 同輪修正。目前沒有任何實作或測試結果；本文的「推論」都是讀碼推得，沒有實跑。文末的「勘誤」節是 plan 審查時發現的 §13 錯誤與漏列；使用者 2026-12-07 選「同意這節勘誤（建議）」，已生效（M8 note「plan 採用與使用者裁示」節）。
 範圍唯一來源：[M8 note](../../implementation-notes/2026-12-06-m8-continuous-travel.md) 的「範圍裁示（2026-12-06）」第 1～6 題、「玩法補充裁示（2026-12-06，spec 前盤點之後）」第 7～10 題，以及「範圍摘要」「沿用 M7 的常駐規則」「不在 M8 範圍」各節。
 本文沒有寫到要改的 M2、M4、M5、M6、M7 契約，一律維持原樣；要改的都列在第 15 節。唯讀盤點報告是 M8 SDD `inventory-m8-20261206.md`。程式行號以 `acec10f` 為準，`src/main/java/dev/quantumchamber/` 前綴省略。
 
@@ -42,7 +42,7 @@
   - 5.2 新增 SOURCE 的「準備階段」：閘門成立之後進入，技術等待與退避期間不離開，只有物理訊號不再 OK 才回 WAITING，嘗試改門之後改用重做條件。
   - 逐項對照見 M8 SDD `spec-fix5-report.md`。
   - controller 在 fix5 之後直接補兩處（2026-12-07）：5.2 與第 16 節第 13 點的「起草讀法」改標為 controller 已採用；第 14 節補一行「曾 READY 的一般門列」的已知限制。
-  - 技術席第五次窄審 C0／I0／M2（M8 SDD `spec-review-tech-seat-fix5.md`）：兩項 Minor 由 controller 在同一輪修正，不送複審——7.3 的 restore 邊改寫成「非永久原因的 SEALED→COLLAPSING」並限定曾 READY 的列；5.6 與 5.2 寫明提交 checked 成立時才算用掉本 instance 的這次；第 14 節「曾 READY 的一般門列」補上開服當下的前提，並改正 ERROR 的條件。
+  - 技術席第五次窄審 C0／I0／M2（M8 SDD `spec-review-tech-seat-fix5.md`）：兩項 Minor 由 controller 在同一輪修正，不送複審——7.3 的 restore 邊改寫成「非永久原因的 SEALED→COLLAPSING」並限定曾 READY 的列；5.6 與 5.2 寫明提交 checked 成立時才算用掉本 instance 的這次；第 14 節「曾 READY 的一般門列」補上開服當下的前提，並改正 ERROR 的條件。（2026-12-07，plan fix1 期間：文末新增「勘誤（待使用者裁示）」節，E-1 是第 13 節對 `entry_start_messages_follow_root_status` 的 DESTROYED 子情境，E-2 是第 13 節漏列、依賴 START_CHECK、暫占或 STAGING 的案例；本文其他地方不改，這一節待使用者裁示，同意之前不生效。本句接在同一行，是為了不讓既有行號位移。）（2026-12-07：使用者選「同意這節勘誤（建議）」，勘誤節已生效。）
 
 ## 0. 來源標記
 
@@ -890,3 +890,32 @@ M7 的「T4 檔」以 [R⑥] 的清單為準。要改的逐檔寫理由；依 [R
 2. **M8 GameTest 的 CI 段**（D-17）：V02～V22 預估新增 30～40 個 Windows GameTest（controller 粗估，plan 以實際案數重算）。M7 最後一次結案 CI（46702435007）各段實測是 134～300 秒，T6 期間最高到 400 秒（AGENTS 紀錄）；放進既有段，可能超過約 450 秒的回報線。是否加段、加幾段，由 plan 估算後問使用者；問之前不加段。
 3. **原生列與 SelfTest**：V11、V16 新增的原生列（約 15 列），若使單份 SelfTest 負控超過 1000 個或 120 秒（使用者 2026-11-19 所選的上限），或需要新增 `m7-home-native` 的 CI job 或分片，依 [R⑥] 先問使用者。M7 結案時，單份負控是 632 個（65 列）。
 4. **既有原生列**：第 13 節的改寫若必須減少列數，屬縮小驗收，先問使用者。
+
+## 勘誤（2026-12-07，使用者已同意，已生效）
+
+plan 初稿的審查發現第 13 節有一處與 [Q7] 矛盾、多處漏列。依 [R⑥]，改 spec 要問使用者；使用者 2026-12-07 選「同意這節勘誤（建議）」（題目與選項說明原文見 M8 note「plan 採用與使用者裁示（2026-12-07）」節第 5 題）。為了不讓既有行號位移，第 13 節本文不改；第 13 節以本節為準。
+
+### E-1　`entry_start_messages_follow_root_status`（:622）的 DESTROYED 子情境
+
+- 第 13 節原文：「改寫為「A 為 LOW／DISABLED／DESTROYED／INVALID 時都出發成功；點 HOME 時收到同一組原因」。」
+- 這個 M7 案的 DESTROYED 子情境，是移除 A 的 chamber registry 紀錄（`M7HomeEntryGameTests.java` :642 的 `root::removeRecord`）。依 M8 note 第 7 題所選選項說明「A 被拆除後，這座艙所有投影都不能再出發」，以及第 6 節與 V03，這時出發必須被拒。照第 13 節原文改寫，會寫出與 V03 相反的斷言。
+- 勘誤：LOW、DISABLED、INVALID_STRUCTURE 三個子情境照第 13 節原文（出發成功；點 HOME 時收到原因）。DESTROYED 子情境改為斷言 Dead Chamber 拒絕出發：比較器 0、沒有暫占、journal 或票，送 `m8.dead_chamber`；承接 V03。
+
+### E-2　第 13 節漏列、依賴 START_CHECK、暫占或 STAGING 的既有案例
+
+以 grep（`provisionalSid|holdStartCheck|delayRootTicket|cancelOwnStart|START_CHECK|StartResult.STAGING|ownEntryStaging`）掃 testmod、JUnit、production 與原生 phase 檔，下列案例第 13 節沒有列。依 [Q9] 處理如下。
+
+共同前提（推論）：同步出發成功時，`startHome` 照 A 的 `startClaimed`（SSM:1394-1402）回 `StartResult.STAGING`；被拒回 `REJECTED`。暫占在回傳之前就釋放（`start` 的 `finally cancelProvisional`，SSM:1355-1357），只有 ARMING 寫出結果不明時依 2.2 保留。所以「受理之後讀暫占 SID」的地方改讀 journal 列的 SID；`StartResult` 與比較器的對應不變。
+
+| 案例 | 處理 |
+| --- | --- |
+| `M7HomeEntryGameTests.entry_start_messages_follow_root_status`（:622）的 TIMEOUT、RELOAD 與 START_CHECK 票讀取故障三個子情境（`startAttempt` :658、`leaseFaultAttempt` :728、`failStartCheckRead` :748） | 移除：測的是已取消的出發檢查。選門檢查的逾時與 `/reload` 由 V05(4)、V05(9) 承接。未核實投影的子情境（`unverifiedAttempts` :697）保留，提示改斷言 `m7.entry_unverified`。 |
+| `M7HomeEntryGameTests.entry_busy_elsewhere_shows_eleven_and_never_starts`（:223） | 精確替換：另一端的 SID 改讀 journal 列；比較器 11 與不出發的斷言保留。 |
+| `M7HomeEntryGameTests.entry_closure_latches_b_until_player_recloses`（:328） | 精確替換：解鎖之後的新 SID 改讀 journal 列（:379-383）；比較器 7、B 斷電取消與 latch 的各項斷言保留。 |
+| `M7HomeEntryGameTests.reloadB`（:449） | 只被第 13 節已移除的 `entry_start_check_rejection_waits_for_reclose`（:404）呼叫（:437），隨該案一併移除。 |
+| `M7HomeEntryGameTests.door_close_paths_keep_origin_flag_and_survive_callback_failure`（:556） | 語意改寫：移除每次出發的「正在檢查原艙…」與 START_CHECK 票讀取故障；關門路徑與 callback 失敗不影響的斷言保留。B 的重試記號 M8 不再設定（7.8），改斷言它維持 false。 |
+| `M7HomeEntryGameTests.door_close_tells_chamber_busy_only_when_other_end_busy`（:884） | 語意改寫：「B 自己的 STAGING（比較器 7）並擋住 START_CHECK 票」改成 B 自己的 ARMING 或走廊中；`m7.chamber_busy` 只在另一端忙時送出的斷言保留。 |
+| `M7HomeEntryTripGameTests` 的 `closeB`（:119）中 :127「受理之後 B 的重試記號為真」 | 移除這一句（M8 不再設定，7.8）；:125 照第 13 節改等 ARMING。 |
+| `M7HomeCorridorGameTests.HomeEntry.cancelOwnStart`（:1250） | 語意改寫：改以正式取消（全員返還當站）結束自己的出發；呼叫它的案例斷言不變。 |
+| `M7HomeSelectGameTests.home_arming_quarantined_keeps_lock_until_converged`（:993）、`home_arming_rejected_before_write_releases_at_once`（:1040） | 語意改寫：注入點改到同步出發中的 `admitHome`；「收斂或被拒時解除暫占與 reservation、不再 busy」的斷言保留；START_CHECK 票的斷言改成 A 的 `quantumchamber_home_root` 票數恆為 0。 |
+| 原生 `M7HomeEntryPhases` reopen 的新 SID（:768-789） | 精確替換：新 SID 改讀 journal 列；「沒有玩家親手重新關門不得開新 SID」的斷言保留。列數不變。 |

@@ -133,11 +133,15 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-12-07 最新：M8 binding spec v1.5 已採用（兩席 C／I 清零）；下一步是 plan。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：binding spec v1.5 採用（2026-12-07）」節，再讀 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)。
+**2026-12-07 最新：M8 plan 已採用（T1～T15），plan 第 7 節 Q1～Q5 與「環境證據」讀法都已裁示；下一步是 T1。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：plan 採用與使用者裁示（2026-12-07）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md) 與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
+- 使用者裁示（2026-12-07，六題都選建議項，原文見 M8 note 該節）：「同意兩檔（建議）」（T9 改 T4 檔 `HomeClosure.java`、T13／T14 在 `M7HomeClosurePhases.rows()` 各加一行；其他 T4 檔不改，實作中發現必須改就先問）；「加三段（建議）」（新 GameTest 段 `ExploreSelect`、`ExploreDoor`、`ExploreTrip`，分別在 T7、T9、T10 建；出發類併入 `Entry`）；「併入既有分片（建議）」（19 個原生列併入 `corridor`、`restart-receipt` 兩片，不新增 CI job）；「同意（建議）」（依 spec §13 與勘誤節移除或改寫 M7 測試，原生列數不變）；「同意這節勘誤（建議）」（spec 文末勘誤節生效）；「算，可以重跑（建議）」（見下方「M7 CI 單一 job 偶發失敗重跑一次」段的擴充）。
+- 中間版本不作試玩版：T12 結案前 feature 分支的玩法不完整（plan [P-6]）；使用者若要中途試玩，先說明當時的狀態。
+
+**（歷史）2026-12-07：M8 binding spec v1.5 已採用（兩席 C／I 清零）；下一步是 plan。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：binding spec v1.5 採用（2026-12-07）」節，再讀 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)。
 - spec：v1.5，SHA-256 `EBEE8EC7438C6A2E27F046D43167022456095D168F8FEEC257D859417E9B3E4F`。規格席初審 C0／I4／M13 → 窄審 C0／I0／M4；技術席初審 C0／I5／M11 → 窄審五輪，最後 C0／I0／M2。審查期間 controller 的決定列在 spec 第 16 節（待使用者知悉），要點見 M8 note 該節。
 - 玩法補充裁示（使用者 2026-12-06，四題都選建議項，原文見 M8 note 第 7～10 題）：「變 Dead Chamber（建議）」「先點的人贏（建議）」「不檢查，點 HOME 才查（建議）」「沿用現行（建議）」。
 - 依常駐規則⑥留到 plan 審查清零後、實作前問使用者（spec 第 17 節）：修改 M7 T4 檔 `HomeClosure.java`；M8 GameTest 是否加 CI 段；原生列與 SelfTest 上限、CI job 或分片；既有原生列若必須減少。
-- Step0 `4561036` 已 push，同 SHA CI 47662929796：attempt 1 唯一失敗是 Windows Entry 段卡在原版區塊生成（Allay 實體的同步 `getChunk`），依「每個 commit 各一次」只重跑該 job，attempt 2 全 success；細節見 M8 note「Step0 的同 SHA CI」節。把「非本次改動造成、由隨機地形觸發的原版卡住」算成規則要求的「環境證據」，是 controller 的讀法，待使用者確認（M7 的兩次前例證據都指向 CI 機器；堆疊中的 testmod `paceTick` 與卡住無關也沒有驗證）。
+- Step0 `4561036` 已 push，同 SHA CI 47662929796：attempt 1 唯一失敗是 Windows Entry 段卡在原版區塊生成（Allay 實體的同步 `getChunk`），依「每個 commit 各一次」只重跑該 job，attempt 2 全 success；細節見 M8 note「Step0 的同 SHA CI」節。把「非本次改動造成、由隨機地形觸發的原版卡住」算成規則要求的「環境證據」，當時是 controller 的讀法（M7 的兩次前例證據都指向 CI 機器；堆疊中的 testmod `paceTick` 與卡住無關也沒有驗證）；使用者 2026-12-07 選「算，可以重跑（建議）」，這次重跑合規。
 - 工作區、範圍裁示、沿用 M7 常駐規則的對應與「不在 M8 範圍」，仍以下方 2026-12-06 段與 M8 note 為準（該段標為歷史，只是因為「下一步」已過時）。
 
 **（歷史；除「下一步」外仍有效）2026-12-06：M8（連續穿越）範圍已確認，工作樹已開出，Step0（只改文件）進行中；下一步是 binding spec。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md) 全文（範圍裁示原文、範圍摘要、沿用 M7 的常駐規則與 M8 對應、不在 M8 範圍）。
@@ -435,6 +439,7 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 - T7 的使用（紀錄）：CI 46702435007（`c1bcd9b`）的 transfer 分片 1 次（attempt 1 失敗 `homeStarted：startHome=REJECTED`，attempt 2 success）。
 - T8 文件的使用（紀錄）：CI 47320260196（`f2b2c1c`，程式同 `c1bcd9b`）的 `m7-validation (windows-latest, Windows)` 1 次（attempt 1 Passage 段 `LIVE_FAILURE_BACKOFF_SKIPPED`，attempt 2 success）。上面原文的「pin」若指 code pin，這是 `c1bcd9b` 程式的第二次，應停下而沒有停；兩種讀法見 M7 note「最新：M7 整合與工作樹退役（2026-12-05）」節。（已裁示：使用者 2026-12-05 選「每個 commit 各一次（建議）」，這次合規；見上方「M7 結案事後裁示（2026-12-05）」。）
 - 「pin」的計法（使用者 2026-12-05 裁示）：每個 commit 各一次，只改文件的 commit 也有自己的一次。依 M8 範圍第 5 題「全部沿用（建議）」，本規則適用於 M8。
+- 「環境證據」的範圍（使用者 2026-12-07 裁示，題目與選項說明原文見 M8 note「plan 採用與使用者裁示（2026-12-07）」節第 6 題）：使用者選「算，可以重跑（建議）」。選項說明原文：「這次重跑記為合規。以後同類情況（程式與已通過的 commit 相同，卡在原版程式或隨機內容）也可以用掉該 commit 的一次重跑；第二次，或追不到原因，仍然停下。」M8 Step0 CI 47662929796 的重跑因此合規。
 
 **完整回歸跨本機午夜（使用者 2026-12-01 收斂裁示第 6 條；目前的執行規則是 controller 決定）：** 第 6 條原文：「latest.log 跨午夜：現在修，排在下一片的 Step 0，只改腳本、一席審查。m7-home-probe.ps1 讀 latest.log 的那一處，改成連同 phase 開始之後輪替出的 .log.gz 一起讀（gate-evidence.ps1 已有選取輪替檔的做法可沿用）；m6-universe-probe.ps1 同樣寫法的那一處一起改。其他 gate 不盤點。修好並有一個跨日的正例之後，「完整回歸不得跨午夜」的執行規則取消。」
 - controller 的執行說明與目前狀態（不是使用者裁示）：
