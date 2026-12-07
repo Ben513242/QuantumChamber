@@ -651,7 +651,7 @@ final class M7HomeCorridorPhases {
             var facts = new LinkedHashMap<String, Object>();
             try {
                 var wrapped = NbtIo.readCompressed(journalFile(), NbtSizeTracker.ofUnlimitedBytes());
-                var state = SessionRecoveryState.fromNbt(wrapped.getCompound("data"));
+                var state = dev.quantumchamber.persistence.M7CapacityFixture.decode(server, wrapped.getCompound("data"));
                 state.requireHealthy();
                 facts.putAll(rowFacts(state.allFlushedSessions().get(sid)));
                 facts.put("decoded", true);

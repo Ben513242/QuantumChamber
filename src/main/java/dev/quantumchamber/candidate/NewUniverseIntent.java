@@ -114,14 +114,14 @@ public final class NewUniverseIntent {
         return m6 == null || m6.policyVersion() == value.m6.policyVersion()
                 && m6.profileId().equals(value.m6.profileId()) && m6.capability() == value.m6.capability()
                 && m6.sourceRootWorldSeed() == value.m6.sourceRootWorldSeed()
-                && m6.source().toNbt().equals(value.m6.source().toNbt())
-                && m6.target().toNbt().equals(value.m6.target().toNbt());
+                && m6.source().equals(value.m6.source())
+                && m6.target().equals(value.m6.target());
     }
     @Override public int hashCode() {
         return Objects.hash(allocationToken, generationSeedMaterial, profileVersion,
                 m6 == null ? null : m6.policyVersion(), m6 == null ? null : m6.profileId(),
                 m6 == null ? null : m6.sourceRootWorldSeed(), m6 == null ? null : m6.capability(),
-                m6 == null ? null : m6.source().toNbt(), m6 == null ? null : m6.target().toNbt());
+                m6 == null ? null : m6.source(), m6 == null ? null : m6.target());
     }
     @Override public String toString() { return "NewUniverseIntent[" + (isM6() ? m6.profileId() : "legacy") + "]"; }
 }

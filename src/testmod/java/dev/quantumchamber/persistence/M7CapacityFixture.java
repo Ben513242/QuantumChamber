@@ -70,6 +70,10 @@ public final class M7CapacityFixture {
                 || !tolerated.equals(journal.allFlushedSessions().get(tolerated.sessionUuid())) || journal.rollForwardPending(tolerated.sessionUuid())))
             throw new IllegalStateException("LIVE_HOME_NOT_CHECKED：容忍的活 HOME 列必須已 checked（current 與 flushed 都等於它）："+tolerated.sessionUuid());
     }
+    /** 以正式的 M6 validator 解碼 journal 的 {@code data}（ledger 有 M6 的 NEW 時，public 的 {@code fromNbt} 一律拒絕）。只讀。 */
+    public static SessionRecoveryState decode(MinecraftServer server,NbtCompound data) {
+        return SessionRecoveryState.fromNbt(data,SessionRecoveryState.m6Validator(Minecraft121SettingsLifecycle::registry,() -> Minecraft121SettingsLifecycle.acquire(server)));
+    }
     private static SessionRecoveryRecord.Participant person(UUID id,NbtCompound snap,boolean returned) {
         return new SessionRecoveryRecord.Participant(id,Vec3d.ZERO,Vec3d.ZERO,0,0,snap,returned);
     }

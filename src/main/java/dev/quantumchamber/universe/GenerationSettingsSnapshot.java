@@ -82,4 +82,7 @@ public final class GenerationSettingsSnapshot {
     public NbtCompound parameters() { return value.getCompound("Parameters").copy(); }
     public byte[] outputFingerprint() { return value.getByteArray("OutputFingerprint").clone(); }
     public NbtCompound toNbt() { return value.copy(); }
+    /** 內容相同就相等。走廊每個 tick 都會比較整份 ledger，所以直接比內部的值，不經 {@link #toNbt} 複製。 */
+    @Override public boolean equals(Object other) { return this == other || other instanceof GenerationSettingsSnapshot snapshot && value.equals(snapshot.value); }
+    @Override public int hashCode() { return value.hashCode(); }
 }

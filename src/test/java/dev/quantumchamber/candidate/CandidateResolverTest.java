@@ -42,6 +42,8 @@ class CandidateResolverTest {
             for(String preset:List.of("normal","amplified"))for(boolean structures:new boolean[]{false,true}) {
                 var source=registry.createSnapshot("quantumchamber:vanilla_"+preset+"_v1",1,parameters(preset,structures),lease);
                 var original=source.toNbt();var seen=new java.util.HashSet<String>();
+                var decoded=dev.quantumchamber.universe.GenerationSettingsSnapshot.fromNbt(original);
+                var other=registry.createSnapshot(source.providerId(),1,parameters(preset,!structures),lease);
                 for(int i=0;i<128;i++) {
                     var candidate=resolver.resolve(key(i),policy,List.of(),()->new SourceGenerationSnapshot(Long.MIN_VALUE,source));
                     if(!(candidate instanceof QuantumCandidate.New fresh))continue;
@@ -63,6 +65,10 @@ class CandidateResolverTest {
                     var targetCopy=target.parameters();targetCopy.putString("OverworldPreset",preset);
                     assertEquals(opposite,target.parameters().getString("OverworldPreset"));
                     assertEquals(candidate,resolver.resolve(key(i),policy,List.of(),()->new SourceGenerationSnapshot(Long.MIN_VALUE,source)));
+                    // 候選以凍結設定的內容比較：讀回的複本相等，只有一個設定不同就不相等。
+                    var copy=resolver.resolve(key(i),policy,List.of(),()->new SourceGenerationSnapshot(Long.MIN_VALUE,decoded));
+                    assertEquals(candidate,copy);assertEquals(candidate.hashCode(),copy.hashCode());
+                    assertNotEquals(candidate,resolver.resolve(key(i),policy,List.of(),()->new SourceGenerationSnapshot(Long.MIN_VALUE,other)),"CANDIDATE_SETTINGS_IGNORED");
                 }
                 assertEquals(java.util.Set.of(NewUniverseIntent.RANDOM_PROFILE_ID,NewUniverseIntent.SAME_SEED_PROFILE_ID,NewUniverseIntent.TOGGLE_AMPLIFIED_PROFILE_ID),seen);
             }

@@ -1185,6 +1185,8 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
   T7-1 在 `portable.junit` 加 `M7EntryCoordinatorTest` 12 案，`Main` 的 JUnit 是 89，七個 GameTest 段合計 Windows 152、Ubuntu 54。T7-2 加 `M7HomeFeedbackTest` 7 案（`Main` 的 JUnit 96）與 `Entry` 5 案；T7-3 加 `Entry` 1 案（`formal_projection_checkpoint_unavailable_has_no_side_effects`）與 `EntryTrip` 4 案（`root_stop_unlocks_only_after_checkpoint`、`formal_a_and_b_reload_independently`、`entry_join_startup_and_stop_never_start_new_sid`、`entry_owned_door_and_unmanned_closure_and_seal_release`；`formal_projection_trip_uses_real_controls` 延伸到全程，併入原計畫的 `second_projection_reentry_creates_no_origin`）。七個 GameTest 段合計 Windows 162、Ubuntu 54。T7-4 Step 0 加 `Entry` 1 案（`select_write_failure_warns_and_keeps_unselected`：選門的 checked 寫出失敗時記 WARN、提示 select_failed、列保持未選定），七個 GameTest 段合計 Windows 163、Ubuntu 54。
 
   M8 T6 起從投影艙出發不再檢查原艙（M8 spec 第 2 節），移除只測 START_CHECK 的 3 案：`Corridor` 36（少 `start_check_released_on_reload_and_timeout`）、`Entry` 22（少 `entry_start_check_rejection_waits_for_reclose`、`entry_start_check_timeout_and_reload_wait_for_retrigger`，加 `M7ExploreDepartureGameTests` 9 案，batch 是 `m7_home_explore_<案>_windows`），七段合計 Windows 169、Ubuntu 54。`Main` 的 JUnit 加 `M7ExploreEndpointClassifyTest` 3 案。
+
+  M8 T7 起投影走廊發佈候選（M8 spec 第 4 節）：加 `M7ExploreCorridorGameTests` 6 案，先暫放 `Entry`（28），七段合計 Windows 175、Ubuntu 54；`Main` 的 JUnit 加 `M7ExploreCandidateTest` 6 案。`Select` 的 `home_corridor_walls_never_produce_candidates` 改名 `home_door_never_candidate_other_doors_are`，案數不變。
 - CI（`m7-validation`）：
   - 在 HomeDoor 段的兩個 step 之後，依序新增「執行 M7 Entry 段 GameTest」（`-Segment Entry -OutputRoot .superpowers/m7-entry`，20 分）、「確認 M7 Entry 段精確集合與隔離」（`-VerifyOnly -SelfTest`，10 分）、「執行 M7 EntryTrip 段 GameTest」（`-Segment EntryTrip -OutputRoot .superpowers/m7-entrytrip`，20 分）與「確認 M7 EntryTrip 段精確集合與隔離」（10 分），四者都只在 Windows 執行（`if: ${{ !cancelled() && matrix.platform == 'Windows' }}`）。
   - 證據 artifact `m7-entry-<平台>`、`m7-entrytrip-<平台>`（`if: ${{ always() && matrix.platform == 'Windows' }}`）。
@@ -1225,10 +1227,10 @@ CI（`.github/workflows/build.yml`）新增兩個 job，其他 job 不變：
 
 ```powershell
 pwsh -NoProfile -File scripts/verification/m8-accept-check.ps1 -RunRoot <RUN_ROOT> -Rows 65 -Phases 130 -NegCount 632 `
-    -M7Game 'Main:36,Corridor:36,Select:28,Passage:18,HomeDoor:23,Entry:22,EntryTrip:6' -RecoveryPhases 25 -CollapsePhases 69 -JUnit <JUnit 總數>
+    -M7Game 'Main:36,Corridor:36,Select:28,Passage:18,HomeDoor:23,Entry:28,EntryTrip:6' -RecoveryPhases 25 -CollapsePhases 69 -JUnit <JUnit 總數>
 ```
 
-- 只讀 `<RUN_ROOT>/console.log`，不重跑 gate、不改檔案。上面的值是 M8 T6 的預期；之後的 task 改列數、段或案例時，照該 task 的門檻給新值。`-JUnit` 可省略，省略時不核對 `junit=`。
+- 只讀 `<RUN_ROOT>/console.log`，不重跑 gate、不改檔案。上面的值是 M8 T7 的預期（建 `ExploreSelect` 段之前）；之後的 task 改列數、段或案例時，照該 task 的門檻給新值。`-JUnit` 可省略，省略時不核對 `junit=`。
 - `-ExpectedHead <完整 SHA>` 可省略（M8 T2）；給了就要求 START、`END ALL` 與原生驗證行的 HEAD 都等於它，誤給別的 pin 的 root 時以 `start.head`、`endAll.line`、`native.head` 失敗。
 - 核對的項目：
   - `console`：`console.log` 存在而且不是空的；

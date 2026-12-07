@@ -51,8 +51,8 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
 
     /**
      * 正式入場：checked ARMING → 逐人原生移動 → checkpoint → checked SUPERPOSITION → 發布 mapping。Entry 是 exact B、參與者快照取自 B；
-     * 走廊只有一扇帶 home_marker 的 HOME 門（25 格），入口 overlay（50 格）寫完後它仍完整（T5-1 審查 M-3，以真 Space 驗）；HOME 門不進候選，點 HOME 門格走不到候選互動、
-     * 不改 journal（M8 spec 第 13 節：只有候選 ledger 可以不同，而且沒有 HOME key）。最後以正式取消返回 B 收尾。
+     * 走廊只有一扇帶 home_marker 的 HOME 門（25 格），入口 overlay（50 格）寫完後它仍完整（T5-1 審查 M-3，以真 Space 驗）；其餘側門都已發佈成候選。HOME 門不進候選，點 HOME 門格
+     * 走不到候選互動、不改 journal（M8 spec 第 13 節：只有候選 ledger 可以不同，而且沒有 HOME key）。最後以正式取消返回 B 收尾。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_corridor_entry_windows", tickLimit = 2000)
     public void home_entry_commits_superposition_with_entry_b(TestContext c) {
@@ -81,7 +81,7 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
                     c.assertTrue(e.corridor().getBlockState(cell).isAir(), "入口 overlay 已寫成 AIR：" + cell);
                     c.assertTrue(!markers.contains(cell), "OVERLAY_HITS_HOME_DOOR：" + cell);
                 }
-                c.assertTrue(!e.pages.selectableDoors(sid).contains(HomeDoorLayout.key(sid)), "HOME_KEY_PUBLISHED：HOME 門不發佈成候選");
+                c.assertTrue(e.pages.selectableDoors(sid).equals(e.candidateKeys(sid)), "CANDIDATES_NOT_PUBLISHED：HOME 門以外的側門都已發佈成候選，HOME 門不是候選：" + e.pages.selectableDoors(sid).size());
                 var rowsBefore = e.journal.allSessions();
                 var use = new dev.quantumchamber.candidate.CandidateDoorInteraction().onBulkheadUse(e.corridor(), markers.iterator().next(), player);
                 c.assertTrue(use.map(result -> result != ActionResult.SUCCESS).orElse(true), "HOME 門不走候選選擇：" + use);
@@ -719,7 +719,7 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
     /**
      * 正式 reposition 為 HOME 走廊換頁（plan :319「remap／頁面伸展同一 HOME mode」、:325「換頁無第二扇」）：玩家走到 page 1，正式 tick 準備新實例、搬移、提交並退休舊實例。
      * 新實例以同一個幾何模式建造：帶 home_marker 的 bulkhead 恰為一扇 25 格 HOME 門，其餘 bulkhead 恰為入口 replica 的正門與 M8 候選門位（{@link HomeEntry#assertSingleHomeDoor}）；
-     * 舊實例清空，沒有第二扇。列仍是原 SID、未選定的 SUPERPOSITION，租約只剩新實例。最後以正式取消返回 B 收尾。RED：正式 reposition 只看 legacy 列，HOME 不換頁
+     * 舊實例清空，沒有第二扇；新實例的候選照樣發佈，舊的 ledger 不變。列仍是原 SID、未選定的 SUPERPOSITION，租約只剩新實例。最後以正式取消返回 B 收尾。RED：正式 reposition 只看 legacy 列，HOME 不換頁
      * （{@code HOME_REMAP_NOT_ATTEMPTED}）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_corridor_remap_door_windows", tickLimit = 3000)
@@ -752,19 +752,10 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
                         c.assertTrue(player.getServerWorld() == e.corridor() && Math.abs(e.logicalZ(sid, player) - 96.5) < 1e-6, "玩家以同一個邏輯座標搬到新實例");
                         e.assertSingleHomeDoor(sid, view, "SECOND_HOME_DOOR（換頁後）");
                         c.assertTrue(e.bulkheads(oldView.bounds()).isEmpty() && e.allAir(oldView.bounds()), "OLD_HOME_DOOR_LEFT：舊實例已清空，沒有第二扇 HOME 門");
-                        c.assertTrue(!e.pages.selectableDoors(sid).contains(HomeDoorLayout.key(sid)), "HOME_KEY_PUBLISHED：換頁之後 HOME 門仍不發佈成候選");
-                        c.assertTrue(!gate().returnToOrigin(e.b, e.bController), "正式取消（返回 B）開始");
-                        e.awaitReleased(sid, label + "/cancel", null, () -> {
-                            c.assertTrue(e.inB(player), "取消後回到 exact B");
-                            var outside = guardWrites.stream().filter(write -> !write.endsWith(" guard=true")).toList();
-                            c.assertTrue(outside.isEmpty() && guardWrites.stream().filter(write -> write.startsWith("leases:")).count() >= 2
-                                    && guardWrites.stream().anyMatch(write -> write.startsWith("state:RETURNING"))
-                                    && guardWrites.stream().anyMatch(write -> write.startsWith("returned"))
-                                    && guardWrites.stream().anyMatch(write -> write.startsWith("remove")),
-                                    "HOME_WRITE_OUTSIDE_GUARD：換頁聯集、退休清租約、RETURNING、返還進度與未選定移除的 journal 寫出都必須在 session operation guard 內："
-                                            + "outside=" + outside + " all=" + guardWrites);
-                            e.finish();
-                        });
+                        M7HomeClosureGameTests.until(c, label + "/published", 40, () -> e.pages.selectableDoors(sid).equals(e.candidateKeys(sid)),
+                                e.step(() -> remapPublished(c, e, label, row, oldView, guardWrites)), e.step(() -> {
+                                    throw new GameTestException("NEW_INSTANCE_NOT_PUBLISHED：換頁之後新實例的候選沒有發佈：" + e.pages.selectableDoors(sid).size() + "/" + e.candidateKeys(sid).size());
+                                }));
                     }), e.step(() -> {
                         throw new GameTestException("HOME_REMAP_NOT_COMPLETED：新舊租約聯集已 checked，但換頁沒有在 600 tick 內完成：epoch=" + e.pages.currentMappings(sid).epoch()
                                 + " " + e.spaceDiagnostics(sid) + " row=" + e.homeRow());
@@ -774,6 +765,25 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
                             + " row=" + e.homeRow());
                 }));
             });
+        });
+    }
+
+    /** {@code home_remap_builds_no_second_home_door} 的後半：新實例的候選已發佈、既有候選不變，再以正式取消返回 B；期間的 journal 寫出都在 guard 內。 */
+    private static void remapPublished(TestContext c, HomeEntry e, String label, HomeSessionRecord row, CorridorPageManager.MappingView oldView, List<String> guardWrites) {
+        var sid = row.sessionUuid();
+        c.assertTrue(!e.candidateKeys(sid).equals(HomeEntry.candidateKeys(sid, oldView)) && e.ledger(sid).containsAll(row.explore().orElseThrow().candidateLedger()),
+                "REMAP_REWROTE_LEDGER：換頁帶來新的門，既有候選不變：" + e.ledger(sid).size());
+        c.assertTrue(!gate().returnToOrigin(e.b, e.bController), "正式取消（返回 B）開始");
+        e.awaitReleased(sid, label + "/cancel", null, () -> {
+            c.assertTrue(e.inB(e.player(0)), "取消後回到 exact B");
+            var outside = guardWrites.stream().filter(write -> !write.endsWith(" guard=true")).toList();
+            c.assertTrue(outside.isEmpty() && guardWrites.stream().filter(write -> write.startsWith("leases:")).count() >= 2
+                    && guardWrites.stream().anyMatch(write -> write.startsWith("state:RETURNING"))
+                    && guardWrites.stream().anyMatch(write -> write.startsWith("returned"))
+                    && guardWrites.stream().anyMatch(write -> write.startsWith("remove")),
+                    "HOME_WRITE_OUTSIDE_GUARD：換頁聯集、退休清租約、候選追加、RETURNING、返還進度與未選定移除的 journal 寫出都必須在 session operation guard 內："
+                            + "outside=" + outside + " all=" + guardWrites);
+            e.finish();
         });
     }
 
@@ -1349,13 +1359,27 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
             M7HomeClosureGameTests.until(c, label + "/superposition", 400, this::superpositionReady, step(() -> then.accept(homeRow())), timeout);
         }
 
-        /** SUPERPOSITION 已 checked（current 與 flushed 相同）、mapping 已發布、入口 overlay 已寫完。 */
+        /**
+         * SUPERPOSITION 已 checked（current 與 flushed 相同）、mapping 已發布、入口 overlay 已寫完，走廊上的候選門也都處理過一次（{@link #candidatesSettled}）：
+         * 之後到換頁之前沒有候選的 journal 寫出，各案拿到的列與注入的寫出故障都不會碰到候選追加。
+         */
         boolean superpositionReady() {
             var row = homeRow();
             if (row == null || row.state() != SessionState.SUPERPOSITION || !row.equals(journal.allSessions().get(row.sessionUuid()))
                     || !pages.hasReservation(row.sessionUuid()) || pages.currentMappings(row.sessionUuid()).epoch() < 1) return false;
             for (var cell : overlayCells(row.sessionUuid())) if (!corridor().getBlockState(cell).isAir()) return false;
-            return true;
+            return candidatesSettled(row.sessionUuid());
+        }
+
+        /** current 實例的每扇候選門都已在 checked ledger，或已經失敗、等退避（M8 spec D-20；只讀反射）。M7 列沒有候選門。 */
+        boolean candidatesSettled(UUID sid) {
+            var row = homeRow();
+            if (row == null || row.explore().isEmpty()) return true;
+            var waiting = candidateKeys(sid);
+            ledger(sid).forEach(entry -> waiting.remove(entry.doorKey()));
+            var space = M4CandidateTestAccess.space(pages, sid);
+            if (space != null) waiting.removeAll((Set<?>) M4CandidateTestAccess.get(M4CandidateTestAccess.get(space, "candidateProgress"), "deferred"));
+            return waiting.isEmpty();
         }
 
         /**

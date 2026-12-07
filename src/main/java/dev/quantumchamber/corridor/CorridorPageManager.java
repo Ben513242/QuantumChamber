@@ -200,7 +200,7 @@ public final class CorridorPageManager {
         for (var space : List.copyOf(spaces.values())) {
             try {
                 if (space.operations!=0) continue;
-                // M7 T5-2：HOME Space 走自己的分支（不發布候選、不寫 M4 ledger；收尾要 HOME checkpoint）。
+                // M7 T5-2：從投影艙出發的 Space 走自己的分支（候選寫在 M8 列，不寫 M4 ledger；收尾要 HOME checkpoint）。
                 if (space.home) { tickHome(space); continue; }
                 if (measured(space)) {
                     if(space.measuredReleasing) tickMeasuredRelease(space);
@@ -330,15 +330,16 @@ public final class CorridorPageManager {
         requireThread();
         if(target!=world || target.getServer()!=server) return Optional.empty();
         for(var space : spaces.values()) {
-            // M7 T5-4（T5-1 審查 M-1）：HOME Space 的門與牆格不定位成候選門；HOME 門由 HomeDoorInteraction 經 homeDoorAt 處理。
-            if(space.home) continue;
+            // M7 走廊的側門格是牆，不定位。M8 走廊的 HOME 門也不定位（M8 spec D-9），由 HomeDoorInteraction 經 homeDoorAt 處理。
+            if(!space.mode.candidateDoors()) continue;
             var known=new ArrayList<>(space.current.instances());
             if(space.pending!=null) known.addAll(space.pending.target().instances());
             known.addAll(space.retiredViews.values());
             for(var mapping : known) {
                 if(!mapping.bounds().contains(pos) || entranceCell(space,mapping,pos)) continue;
                 var key=CorridorGeometry.sideDoorKey(space.id,mapping,space.semantics,pos);
-                if(key.isPresent()) return Optional.of(new CandidateDoorLocation(key.get(),mapping.ref()));
+                if(key.isPresent() && !(space.home && key.get().equals(HomeDoorLayout.key(space.id))))
+                    return Optional.of(new CandidateDoorLocation(key.get(),mapping.ref()));
             }
         }
         return Optional.empty();
@@ -400,7 +401,7 @@ public final class CorridorPageManager {
     /** 只在持有操作guard時取得最新可供CAS的完整實體與durable證據。 */
     public Optional<SessionRecoveryRecord> candidateSelectionRecord(CandidateDoorLocation door,ServerPlayerEntity player) {
         var space=space(door.key().sessionUuid());
-        // M7 T5-2（T5-1 審查 M-1）：HOME 門不進候選選擇、不寫 M4 ledger；HOME 選門的互動屬 T5-4。
+        // 從投影艙出發的列不是舊候選列，這個查詢不受理；HOME 門另經 homeDoorAt。
         if(space.home) return Optional.empty();
         if(space.operations!=1 || !idleMapping(space)) return Optional.empty();
         var mapping=space.current.instances().stream().filter(value -> value.ref().equals(door.owner())).findFirst().orElse(null);
@@ -459,9 +460,12 @@ public final class CorridorPageManager {
     }
 
     private boolean publishable(Space space) {
-        // M7 T5-2（T5-1 審查 M-1）：HOME Space 一律不發布候選（spec §4.2 :97）。
-        if(space.home) return false;
-        if(space.operations!=0 || !idleMapping(space)) return false;
+        // M7 走廊沒有候選門。
+        if(!space.mode.candidateDoors() || space.operations!=0 || !idleMapping(space)) return false;
+        if(space.home) {
+            var row=homeDurable(space);
+            return row.explore().isPresent() && homeRemappable(space,row) && space.current.instances().stream().allMatch(mapping -> leaseReady(mapping.bounds()));
+        }
         var record=durable(space);
         return record.state()==SessionState.SUPERPOSITION && record.candidateContext().isPresent()
                 && record.candidateSelection().orElse(null) instanceof CandidateSelection.Selectable
@@ -498,15 +502,7 @@ public final class CorridorPageManager {
     private void refreshCandidates(Space space) {
         space.selectable=Map.of();
         if(!publishable(space)) return;
-        var complete=new LinkedHashMap<DoorKey,MappingRef>();
-        for(var mapping : space.current.instances()) {
-            long first=Math.floorDiv(mapping.aliasStartBlock(),8), last=Math.floorDiv(mapping.aliasEndBlock()-1,8);
-            for(long station=first;station<=last;station++) for(var side : DoorKey.DoorWallSide.values()) {
-                var key=new DoorKey(space.id,station,side);
-                if(completeDoor(space,mapping,key) && complete.putIfAbsent(key,mapping.ref())!=null)
-                    throw new IllegalStateException("同一 DoorKey 不得有兩個 current physical owner");
-            }
-        }
+        var complete=completeDoors(space);
         var known=new HashSet<DoorKey>(); durable(space).candidateLedger().forEach(entry -> known.add(entry.doorKey()));
         var missing=complete.keySet().stream().filter(key -> !known.contains(key)).limit(256).toList();
         // manager.tick 本身按 server tick 去重；此欄再防止同 session 的其他路徑重複提交。
@@ -516,13 +512,49 @@ public final class CorridorPageManager {
             if(result.sessionFailed()) throw new IllegalStateException("候選 checked batch 失敗，禁止發布實體門");
         }
         if(!publishable(space)) return;
+        space.selectable=published(complete,journal.flushedRecords().get(space.id).candidateLedger());
+    }
+
+    /** current 實例上完整的側門與它所在的實例（從投影艙出發的走廊也含 HOME 門）。 */
+    private Map<DoorKey,MappingRef> completeDoors(Space space) {
+        var complete=new LinkedHashMap<DoorKey,MappingRef>();
+        for(var mapping : space.current.instances()) {
+            long first=Math.floorDiv(mapping.aliasStartBlock(),8), last=Math.floorDiv(mapping.aliasEndBlock()-1,8);
+            for(long station=first;station<=last;station++) for(var side : DoorKey.DoorWallSide.values()) {
+                var key=new DoorKey(space.id,station,side);
+                if(completeDoor(space,mapping,key) && complete.putIfAbsent(key,mapping.ref())!=null)
+                    throw new IllegalStateException("同一 DoorKey 不得有兩個 current physical owner");
+            }
+        }
+        return complete;
+    }
+    /** 已在 checked ledger、門也還完整的候選。 */
+    private static Map<DoorKey,MappingRef> published(Map<DoorKey,MappingRef> complete,List<dev.quantumchamber.candidate.CandidateLedgerEntry> ledger) {
         var projection=new LinkedHashMap<DoorKey,MappingRef>();
-        for(var entry : journal.flushedRecords().get(space.id).candidateLedger()) {
+        for(var entry : ledger) {
             var owner=complete.get(entry.doorKey());
             if(owner!=null) projection.put(entry.doorKey(),owner);
         }
-        space.selectable=Map.copyOf(projection);
+        return Map.copyOf(projection);
     }
+    /**
+     * 從投影艙出發的 M8 走廊發佈候選（M8 spec 3.1、第 4 節），比照 {@link #refreshCandidates}：checked 寫入之後才可選。產生不了或寫不進的門由
+     * {@link CandidateLedgerService.ExploreProgress} 延後，不讓走廊失敗。
+     */
+    private void refreshHomeCandidates(Space space) {
+        space.selectable=Map.of();
+        if (operationInProgress(space.id) || !publishable(space)) return;
+        var complete=completeDoors(space);
+        var missing=new HashSet<>(complete.keySet());
+        exploreLedger(space).forEach(entry -> missing.remove(entry.doorKey()));
+        var due=space.candidateProgress.due(missing,server.getTicks());
+        if (!due.isEmpty()) {
+            exclusiveOperation(space.id,() -> { candidates.commitExplore(server,space.id,due,space.candidateProgress); return null; });
+            if (!publishable(space)) return;
+        }
+        space.selectable=published(complete,exploreLedger(space));
+    }
+    private List<dev.quantumchamber.candidate.CandidateLedgerEntry> exploreLedger(Space space) { return homeDurable(space).explore().orElseThrow().candidateLedger(); }
 
     /** 只有整份 durable lease 的實體皆可見，才可發布返還 pin 快照。 */
     public Optional<List<UUID>> returnEntityPins(UUID sessionUuid) {
@@ -1043,7 +1075,7 @@ public final class CorridorPageManager {
     }
 
     /**
-     * HOME Space 的每 tick：收尾，或寫 HOME 幾何（初始與換頁的新實例都用 Space 的幾何模式）、入口 overlay 與換頁退休的舊租約；不發布候選、不寫 M4 ledger（T5-1 審查 M-1）。
+     * HOME Space 的每 tick：收尾，或寫 HOME 幾何（初始與換頁的新實例都用 Space 的幾何模式）、入口 overlay 與換頁退休的舊租約；都做完之後，M8 走廊發佈候選。不寫 M4 ledger（T5-1 審查 M-1）。
      */
     private void tickHome(Space space) {
         settleConfirmedHomeRetirement(space);
@@ -1051,7 +1083,8 @@ public final class CorridorPageManager {
         if (settleConfirmedHomeMeasuredRelease(space)) return;
         if (space.releasing) { tickHomeRelease(space); return; }
         if (space.homeMeasuredReleasing) { tickHomeMeasuredRelease(space); return; }
-        if (space.failed || space.builds.isEmpty() && space.overlay.isEmpty() && space.retiring.isEmpty()) return;
+        if (space.failed) return;
+        if (space.builds.isEmpty() && space.overlay.isEmpty() && space.retiring.isEmpty()) { refreshHomeCandidates(space); return; }
         var record=homeDurable(space);
         if (record.state()==SessionState.RETURNING || !(journal.allSessions().get(space.id) instanceof HomeSessionRecord staged)
                 || staged.state()==SessionState.RETURNING) return;
@@ -1079,6 +1112,7 @@ public final class CorridorPageManager {
         }
         // T5-3：換頁退休的舊租約（比照 legacy tick 的 tickRetirement）。
         for (int slot : List.copyOf(space.retiring)) tickHomeRetirement(space,slot);
+        refreshHomeCandidates(space);
     }
 
     /**
@@ -2094,6 +2128,8 @@ public final class CorridorPageManager {
         SessionRecoveryRecord finalizing,authority;
         Map<DoorKey,MappingRef> selectable=Map.of();
         int candidateTick=Integer.MIN_VALUE;
+        /** M8 走廊的候選進度；其他走廊不用。 */
+        final CandidateLedgerService.ExploreProgress candidateProgress=new CandidateLedgerService.ExploreProgress();
         int checkpointBackoff,checkpointRetryTick,checkpointFailures; SessionRecoveryRecord checkpointFailedFor;
         String measuredFailure; int measuredFailureRepeats;
         Space(UUID id,ChamberOriginAuthority origin,List<SessionRecoveryRecord.Participant> source,SessionSemantics semantics) {

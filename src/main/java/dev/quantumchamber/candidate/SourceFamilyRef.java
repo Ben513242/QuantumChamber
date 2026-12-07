@@ -6,7 +6,7 @@ import java.util.Objects;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.world.World;
 
-/** 凍結的來源參照；Catalog 型別本身不授權動態 Origin 啟動。 */
+/** 凍結的來源參照：從 A 出發是原版世界，從投影艙出發是當站的宇宙（Catalog，M8 spec 第 4 節）。型別本身不授權在那個宇宙新蓋的艙出發。 */
 public sealed interface SourceFamilyRef permits SourceFamilyRef.Vanilla, SourceFamilyRef.Catalog {
     DimensionRole role();
 

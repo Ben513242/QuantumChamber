@@ -319,13 +319,125 @@ public final class CandidateLedgerService {
         SessionRecoveryState.CommitResult append(HomeSessionRecord expected, HomeSessionRecord next);
     }
 
-    /** 一條投影走廊的候選進度。 */
+    /**
+     * 一條投影走廊的候選進度（M8 spec D-20、D-27）。產生不了或寫不進的門延後，共用一份退避（{@link CollapseBackoff}，200 到 12000 tick）；其他門照常。
+     * 由走廊 space 持有，只在記憶體：重啟之後未選定的列一律返還，不再發佈候選。
+     */
     public static final class ExploreProgress {
-        /** 這個 tick 要送去提交的門；{@code missing} 是走廊上完整、還沒有候選的門。 */
-        public List<DoorKey> due(Set<DoorKey> missing, long tick) { return List.of(); }
+        private final CollapseBackoff backoff = new CollapseBackoff();
+        /** 失敗過、還在走廊上的門。最多是目前 mapping 的門數：離開 mapping 的由 {@link #due} 移除。 */
+        private final Set<DoorKey> deferred = new HashSet<>();
+        /** 已經記過 WARN 的原因；同一個 session、同一個原因只記一則。 */
+        private final Set<String> warned = new HashSet<>();
+        /** 已知取不到 NEW 的來源，退避期滿之前不再取。 */
+        private boolean sourceFailed;
+        /** ledger 已到上限。選定之前 ledger 只增不減，所以不再試。 */
+        private boolean full;
+
+        /** 這個 tick 要送去提交的門；{@code missing} 是走廊上完整、還沒有候選的門。失敗過的門等退避期滿；HOME 門不是候選（D-9）。 */
+        public List<DoorKey> due(Set<DoorKey> missing, long tick) {
+            deferred.retainAll(missing);
+            if (full) return List.of();
+            boolean retry = backoff.ready(tick);
+            return missing.stream().filter(key -> (retry || !deferred.contains(key)) && !key.equals(HomeDoorLayout.key(key.sessionUuid())))
+                    .sorted(KEY_ORDER).limit(MAX_NEW_ENTRIES).toList();
+        }
+        private void settle(Set<DoorKey> failed, boolean retry, long tick) {
+            // 期滿時失敗過的門都可以再試，但一批只有 256 扇：其餘的改當成沒失敗過，下一個 tick 送出，不會被排在前面、持續失敗的門擠掉。
+            if (retry) deferred.clear();
+            deferred.addAll(failed);
+            // 退避期間送來的都不在 deferred，它們的結果不改變已排定的重試；再失敗就和其他門一起等。
+            if (!retry) return;
+            if (failed.isEmpty()) backoff.reset(); else backoff.failed(tick);
+        }
+        private void warn(UUID sessionUuid, String what, Throwable failure) {
+            if (!warned.add(what + "｜" + FailureText.dedupeKey(failure))) return;
+            LOGGER.warn("{}，session={}：這些門先不發佈，依退避重試；走廊、HOME 門與其他門照常：{}", what, sessionUuid, FailureText.describe(failure));
+        }
     }
 
-    void commitExplore(ExplorePort journal, Runnable threadGuard, InputsLoader inputs, UUID sessionUuid, List<DoorKey> due, ExploreProgress progress, long tick) {}
+    /** 當站的來源設定，一批只取一次；取不到時，退避期滿之前不再取。 */
+    private static final class StationSource implements Supplier<SourceGenerationSnapshot> {
+        private final Supplier<SourceGenerationSnapshot> load;
+        private final ExploreProgress progress;
+        private SourceGenerationSnapshot value;
+        /** 目前這扇門用到來源，也就是它是 NEW。 */
+        private boolean requested;
+        /** 這一批取來源的失敗；之前的批次已知取不到時是 null。 */
+        private RuntimeException failure;
+        StationSource(Supplier<SourceGenerationSnapshot> load, ExploreProgress progress) { this.load = load; this.progress = progress; }
+        @Override public SourceGenerationSnapshot get() {
+            requested = true;
+            if (value != null) return value;
+            if (progress.sourceFailed) throw new IllegalStateException("當站來源已知取不到，等退避期滿");
+            try { return value = load.get(); }
+            catch (RuntimeException unavailable) { progress.sourceFailed = true; failure = unavailable; throw unavailable; }
+        }
+        /** 目前這扇門失敗，是因為取不到來源。來源取到之後才失敗的（例如其中一種 profile 產生不了），只影響那一扇。 */
+        boolean unavailable() { return requested && value == null; }
+    }
+
+    /**
+     * 投影走廊的一批候選（{@link ExploreProgress#due}）。產生不了或寫不進時只延後那些門：不丟例外，所以走廊不失敗、沒有人被送回當站；
+     * 也不呼叫 {@code onUnknownSourcePreset}（M8 spec D-11、D-20）。
+     */
+    public void commitExplore(MinecraftServer server, UUID sessionUuid, List<DoorKey> due, ExploreProgress progress) {
+        commitExplore(new ExplorePort() {
+            @Override public HomeSessionRecord checkedRow(UUID sid) { return (HomeSessionRecord) SessionRecoveryState.get(server).allFlushedSessions().get(sid); }
+            @Override public boolean writable(UUID sid) {
+                var state = SessionRecoveryState.get(server);
+                return state.pendingSessions().isEmpty() && !state.quarantinedSessions().contains(sid);
+            }
+            @Override public SessionRecoveryState.CommitResult append(HomeSessionRecord expected, HomeSessionRecord next) {
+                return SessionRecoveryState.get(server).commitHomeRestore(server, expected, next);
+            }
+        }, () -> requireServerThread(server), () -> inputs(server), sessionUuid, due, progress, server.getTicks());
+    }
+
+    void commitExplore(ExplorePort journal, Runnable threadGuard, InputsLoader inputs, UUID sessionUuid, List<DoorKey> due, ExploreProgress progress, long tick) {
+        var batch = due; var failed = new HashSet<DoorKey>();
+        boolean retry = progress.backoff.ready(tick);
+        if (retry) progress.sourceFailed = false;
+        try {
+            threadGuard.run();
+            var row = journal.checkedRow(sessionUuid);
+            // 還不能寫時什麼都不算，下一個 tick 再看；這不是候選失敗。
+            if (row == null || row.state() != SessionState.SUPERPOSITION || row.selected() || row.explore().isEmpty() || !journal.writable(sessionUuid)) return;
+            var explore = row.explore().get();
+            var context = explore.candidateContext();
+            int room = context.maxCandidateEntries() - explore.candidateLedger().size();
+            if (room <= 0) {
+                progress.full = true;
+                LOGGER.warn("投影走廊的候選已有 {} 筆，到了上限，session={}：之後的門不再發佈；走廊、HOME 門與已發佈的門照常", context.maxCandidateEntries(), sessionUuid);
+                return;
+            }
+            batch = due.subList(0, Math.min(due.size(), room));
+            var loaded = inputs.load();
+            var pool = loaded.discovery().eligibleSnapshot(context.discoveryWatermark(), context.sourceFamilyRef());
+            var source = new StationSource(() -> loaded.source().apply(context.sourceFamilyRef()), progress);
+            var ledger = new ArrayList<>(explore.candidateLedger());
+            for (var key : batch) {
+                source.requested = false;
+                try { ledger.add(new CandidateLedgerEntry(key, loaded.resolver().resolve(key, context, pool, source))); }
+                catch (RuntimeException failure) {
+                    failed.add(key);
+                    if (!source.unavailable()) progress.warn(sessionUuid, "投影走廊的候選無法產生", failure);
+                    else if (source.failure != null) progress.warn(sessionUuid, "投影走廊的 NEW 候選取不到當站的來源設定", source.failure);
+                }
+            }
+            if (failed.size() < batch.size()) {
+                var result = journal.append(row, row.withExplore(row.state(), row.home(), explore.withLedger(ledger)));
+                if (!result.committed()) {
+                    failed.addAll(batch);
+                    progress.warn(sessionUuid, "投影走廊的候選寫入沒有成立（" + result.status() + "）", result.failure().orElseThrow());
+                }
+            }
+        } catch (IOException | RuntimeException failure) {
+            failed.addAll(batch);
+            progress.warn(sessionUuid, "投影走廊的候選無法提交", failure);
+        }
+        progress.settle(failed, retry, tick);
+    }
 
     private static void requireServerThread(MinecraftServer server) {
         if (!server.isOnThread()) throw new IllegalStateException("候選服務必須在伺服器執行緒操作");

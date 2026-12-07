@@ -291,7 +291,7 @@
       "quantumchamber:m1_empty|m7homeselectgametests.select_check_released_on_reload",
       "quantumchamber:m1_empty|m7homeselectgametests.spectator_selector_never_selects",
       "quantumchamber:m1_empty|m7homeselectgametests.two_players_same_tick_select_once",
-      "quantumchamber:m1_empty|m7homeselectgametests.home_corridor_walls_never_produce_candidates",
+      "quantumchamber:m1_empty|m7homeselectgametests.home_door_never_candidate_other_doors_are",
       "quantumchamber:m1_empty|m7homeselectgametests.retiring_old_home_door_never_selects_and_selection_cleans_all_leases",
       "quantumchamber:m1_empty|m7homeselectgametests.select_during_new_instance_build_is_refused",
       "quantumchamber:m1_empty|m7homeselectgametests.root_disabled_during_measured_return_still_returns_to_b",

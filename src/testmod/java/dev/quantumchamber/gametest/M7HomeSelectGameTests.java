@@ -435,11 +435,10 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
     }
 
     /**
-     * M8 spec 第 13 節：HOME 門格永不定位成候選門，候選互動不接手；其餘門位是一般 bulkhead（{@code assertSingleHomeDoor}），候選由 M8 T7 發佈，在那之前也不定位成候選門。
-     * 整趟（入場到返回 B）不消耗 entropy、不追加 discovery（兩個檔前後逐位元相同，T5-2 規格 M-7）。RED：{@code HOME_DOOR_LOCATED_AS_CANDIDATE}。
+     * M8 spec 第 13 節：HOME 門格永不定位成候選門，候選互動不接手；其餘門位都是候選門，逐格定位到自己的 DoorKey，而且都已發佈。整趟（入場到返回 B）不消耗 entropy、不追加 discovery（兩個檔前後逐位元相同，T5-2 規格 M-7）。RED：{@code HOME_DOOR_LOCATED_AS_CANDIDATE}。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_select_walls_windows", tickLimit = 2000)
-    public void home_corridor_walls_never_produce_candidates(TestContext c) {
+    public void home_door_never_candidate_other_doors_are(TestContext c) {
         var hooks = new M2CorridorGameTests.TestHooks();
         var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, true);
         e.guard(() -> {
@@ -447,20 +446,25 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
             var entropy = bytes(root.resolve("quantumchamber_candidate_entropy.dat"));
             var discovery = bytes(root.resolve(dev.quantumchamber.candidate.UniverseDiscoveryState.FILE_NAME));
             e.requireStarted();
-            var label = "home_corridor_walls_never_produce_candidates";
+            var label = "home_door_never_candidate_other_doors_are";
             e.awaitSuperposition(label, row -> {
                 var sid = row.sessionUuid();
                 var player = e.player(0);
                 var view = e.pages.currentMappings(sid).instances().getFirst();
-                var box = view.bounds();
-                var located = new ArrayList<BlockPos>();
-                for (var pos : BlockPos.iterate(box.getMinX(), box.getMinY(), box.getMinZ(), box.getMaxX(), box.getMaxY(), box.getMaxZ()))
-                    if (e.pages.candidateDoor(e.corridor(), pos).isPresent()) located.add(pos.toImmutable());
-                c.assertTrue(located.isEmpty(), "HOME_DOOR_LOCATED_AS_CANDIDATE：HOME 門格永不定位成候選門，一般門在發佈之前也不：count=" + located.size() + " " + located.stream().limit(3).toList());
                 e.assertSingleHomeDoor(sid, view, "其餘門位是一般 bulkhead");
+                var expected = e.candidateCells(sid, view);
+                var home = new ArrayList<BlockPos>();
+                var wrong = new ArrayList<BlockPos>();
+                e.bulkheads(view.bounds()).forEach((pos, marker) -> {
+                    var key = e.pages.candidateDoor(e.corridor(), pos).map(CorridorPageManager.CandidateDoorLocation::key).orElse(null);
+                    if (marker && key != null) home.add(pos);
+                    if (!Objects.equals(key, expected.get(pos))) wrong.add(pos);
+                });
+                c.assertTrue(home.isEmpty(), "HOME_DOOR_LOCATED_AS_CANDIDATE：HOME 門格永不定位成候選門：count=" + home.size());
+                c.assertTrue(wrong.isEmpty(), "CANDIDATE_DOOR_MISLOCATED：其餘門位逐格定位到自己的 DoorKey，入口正門不是候選：count=" + wrong.size() + " " + wrong.stream().limit(3).toList());
                 var use = new dev.quantumchamber.candidate.CandidateDoorInteraction().onBulkheadUse(e.corridor(), doorCell(e, sid), player);
                 c.assertTrue(use.isEmpty(), "HOME 門不交候選互動：" + use);
-                c.assertTrue(e.pages.selectableDoors(sid).isEmpty(), "一般門還沒有發佈候選（由 M8 T7 發佈）");
+                c.assertTrue(e.pages.selectableDoors(sid).equals(new HashSet<>(expected.values())), "CANDIDATES_NOT_PUBLISHED：其餘門位都已發佈：" + e.pages.selectableDoors(sid).size());
                 c.assertTrue(!gate().returnToOrigin(e.b, e.bController), "正式取消（返回 B）開始");
                 e.awaitReleased(sid, label + "/cancel", null, () -> {
                     c.assertTrue(Arrays.equals(entropy, bytes(root.resolve("quantumchamber_candidate_entropy.dat")))
