@@ -18,11 +18,15 @@ import dev.quantumchamber.collapse.SealedReason;
 import dev.quantumchamber.corridor.DoorKey;
 import dev.quantumchamber.persistence.CollapseFields;
 import dev.quantumchamber.persistence.HomeSessionRecord;
+import dev.quantumchamber.persistence.HomeSessionRecord.Destination;
 import dev.quantumchamber.persistence.HomeSessionRecord.EntryEndpoint;
+import dev.quantumchamber.persistence.HomeSessionRecord.Explore;
+import dev.quantumchamber.persistence.HomeSessionRecord.ExploreSeal;
 import dev.quantumchamber.persistence.HomeSessionRecord.Home;
 import dev.quantumchamber.persistence.HomeSessionRecord.None;
 import dev.quantumchamber.persistence.HomeSessionRecord.Seal;
 import dev.quantumchamber.persistence.HomeSessionRecord.Selected;
+import dev.quantumchamber.persistence.HomeSessionRecord.Unselected;
 import dev.quantumchamber.persistence.JournalSession;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.persistence.SessionRecoveryRecord.Participant;
@@ -49,7 +53,7 @@ import org.junit.jupiter.api.function.Executable;
 
 /**
  * M7 T4A（spec v1.6 D）：「只剩永久封存」的判定（{@link SuperpositionSessionManager#permanentlySealedOnly(UUID, Map, Map, Map, Set, Predicate, boolean, Predicate)}）
- * 逐一覆蓋。只有該艙每一列都是已 checked 的永久原因 SEALED（舊列四種、HOME 三種），而且 current＝flushed、沒有未確認寫入、roll-forward、隔離、runtime、暫占或走廊
+ * 逐一覆蓋。只有該艙每一列都是已 checked 的永久原因 SEALED（舊列四種、HOME 三種、M8 一般門列五種），而且 current＝flushed、沒有未確認寫入、roll-forward、隔離、runtime、暫占或走廊
  * reservation 時為真。
  */
 class M7SealReleasePredicateTest {
@@ -61,6 +65,11 @@ class M7SealReleasePredicateTest {
     private static final Set<SealedReason> LEGACY_PERMANENT = Set.of(SealedReason.EXISTING_INELIGIBLE, SealedReason.AUTHORITY_CORRUPT,
             SealedReason.PROJECTION_CONFLICT, SealedReason.TRANSFER_RECOVERY_REQUIRED);
     private static final Set<Seal> HOME_PERMANENT = Set.of(Seal.ENTRY_AUTHORITY_INVALID, Seal.AUTHORITY_CORRUPT, Seal.TRANSFER_RECOVERY_REQUIRED);
+    /** M8 spec 5.6 的表，合起來是全部的 {@link ExploreSeal}。 */
+    private static final Set<ExploreSeal> GENERAL_PERMANENT = Set.of(ExploreSeal.EXISTING_INELIGIBLE, ExploreSeal.AUTHORITY_CORRUPT, ExploreSeal.PROJECTION_CONFLICT,
+            ExploreSeal.ENTRY_AUTHORITY_INVALID, ExploreSeal.TRANSFER_RECOVERY_REQUIRED);
+    private static final Set<ExploreSeal> GENERAL_RETRYABLE = Set.of(ExploreSeal.ALLOCATION_IO_FAILED, ExploreSeal.PROJECTION_FAILED, ExploreSeal.MATERIALIZE_FAILED,
+            ExploreSeal.AUTHORITY_UNREADABLE);
 
     @Test void onlyCheckedPermanentRowsQualify() {
         var cases = new ArrayList<Executable>();
@@ -104,6 +113,33 @@ class M7SealReleasePredicateTest {
         // 沒有任何列：不是「只剩永久封存」。
         cases.add(() -> assertEquals(false, Journal.of().qualifies(), "沒有列"));
         cases.add(() -> assertEquals(false, Journal.of(waiting(sid(seed), OTHER_CHAMBER)).qualifies(), "只有其他艙的列"));
+        assertAll(cases);
+    }
+
+    /** M8 T3（M8 spec D-14）：一般門列的永久封存也可以經 M7 v1.6 D 解除。 */
+    @Test void generalPermanentSealsQualify() {
+        var cases = new ArrayList<Executable>();
+        int[] seed = {0};
+        for (var reason : GENERAL_PERMANENT) {
+            var row = general(sid(seed), CHAMBER, reason);
+            cases.add(() -> assertEquals(true, Journal.of(row).qualifies(), "一般門 SEALED(" + reason + ")：永久原因"));
+        }
+        var mixed = Journal.of(general(sid(seed), CHAMBER, ExploreSeal.PROJECTION_CONFLICT), sealed(sid(seed), CHAMBER, SealedReason.EXISTING_INELIGIBLE),
+                home(sid(seed), CHAMBER, Seal.AUTHORITY_CORRUPT));
+        cases.add(() -> assertEquals(true, mixed.qualifies(), "全是永久封存（一般門＋舊列＋HOME）"));
+        assertAll(cases);
+    }
+
+    @Test void generalRetryableSealsDoNot() {
+        assertEquals(ExploreSeal.values().length, GENERAL_PERMANENT.size() + GENERAL_RETRYABLE.size());
+        var cases = new ArrayList<Executable>();
+        int[] seed = {0};
+        for (var reason : GENERAL_RETRYABLE) {
+            var row = general(sid(seed), CHAMBER, reason);
+            var mixed = Journal.of(row, home(sid(seed), CHAMBER, Seal.AUTHORITY_CORRUPT));
+            cases.add(() -> assertEquals(false, Journal.of(row).qualifies(), "一般門 SEALED(" + reason + ")：可重試或 restart-only"));
+            cases.add(() -> assertEquals(false, mixed.qualifies(), "永久封存之外還有一般門 SEALED(" + reason + ")"));
+        }
         assertAll(cases);
     }
 
@@ -174,11 +210,13 @@ class M7SealReleasePredicateTest {
         return collapsing.withCollapse(SessionState.SEALED, collapsing.collapse().sealed(reason));
     }
 
-    private static HomeSessionRecord homeRow(UUID sid, UUID chamber, SessionState state, Home home) {
+    private static HomeSessionRecord homeRow(UUID sid, UUID chamber, SessionState state, Home home) { return homeRow(sid, chamber, state, home, Optional.empty()); }
+
+    private static HomeSessionRecord homeRow(UUID sid, UUID chamber, SessionState state, Home home, Optional<Explore> explore) {
         var entry = new EntryEndpoint(chamber, UNIVERSE, Identifier.of("quantumchamber", "universe/" + UNIVERSE.value() + "/overworld"), DimensionRole.OVERWORLD,
                 POS, Direction.NORTH, ChamberInstanceKind.PROJECTION);
         var people = List.of(new Participant(PLAYER, Vec3d.ZERO, Vec3d.ZERO, 0, 0, new NbtCompound(), true));
-        return new HomeSessionRecord(sid, chamber, origin(chamber), entry, people, List.of(), state, home);
+        return new HomeSessionRecord(sid, chamber, origin(chamber), entry, people, List.of(), state, home, explore);
     }
 
     /** HOME SEALED({@code seal})；TRANSFER_RECOVERY_REQUIRED 與 AUTHORITY_UNREADABLE 帶通道時間，前者另帶 RecoveryRequired。 */
@@ -188,6 +226,20 @@ class M7SealReleasePredicateTest {
         var home = new Home(selected, 20, opened ? 30 : -1, opened ? 1230 : -1, List.of(), seal == Seal.TRANSFER_RECOVERY_REQUIRED ? List.of(PLAYER) : List.of(),
                 Optional.empty(), -1, new None(), Optional.of(seal));
         return homeRow(sid, chamber, SessionState.SEALED, home);
+    }
+
+    /** 已選 EXISTING 一般門的 SEALED({@code reason})；TRANSFER_RECOVERY_REQUIRED 帶通道時間與 RecoveryRequired。 */
+    private static HomeSessionRecord general(UUID sid, UUID chamber, ExploreSeal reason) {
+        boolean opened = reason == ExploreSeal.TRANSFER_RECOVERY_REQUIRED;
+        var context = new CandidatePolicySnapshot(Identifier.of("quantumchamber:m6_profiles_v1"), 3, 2, 5, 20, 75, 0, 4096, bytes(41),
+                new SourceFamilyRef.Catalog(UNIVERSE, DimensionRole.OVERWORLD));
+        var key = new DoorKey(sid, -2, DoorKey.DoorWallSide.NEGATIVE_LATERAL);
+        var candidate = new QuantumCandidate.Existing(new CandidateId(bytes(5)), UniverseId.of(new UUID(0x7E, 2)));
+        var explore = new Explore(context, List.of(new CandidateLedgerEntry(key, candidate)), new CandidateSelection.Selected(key, candidate.candidateId(), PLAYER, 10, 1),
+                new Destination.Universe(candidate.universeId()), Optional.of(reason));
+        var home = new Home(new Unselected(), 20, opened ? 30 : -1, opened ? 1230 : -1, List.of(), opened ? List.of(PLAYER) : List.of(), Optional.empty(), -1, new None(),
+                Optional.empty());
+        return homeRow(sid, chamber, SessionState.SEALED, home, Optional.of(explore));
     }
 
     /** HOME 已選定、全員返回、無租約的 MEASURED。 */
