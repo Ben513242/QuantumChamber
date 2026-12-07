@@ -26,7 +26,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * 目的端的準備（M8 T1，spec D-4）：預載目的世界（M5 spec §9.1）與投影（§6.5、§9.2）。由 {@link CollapseService} 純搬移出來，行為、log 字句與順序不變，供 legacy 候選列與
- * M8 的一般門列共用。每個 PREPARE 的 tick，呼叫端先 {@link #preload}，投影保護索引已退化時自己進 SEALED（§9.3），全部 FULL 之後才 {@link #project}。
+ * M8 的一般門列共用。每個 PREPARE 的 tick，呼叫端先 {@link #preload}，投影保護索引已退化時自己進 SEALED（§9.3），全部 FULL 之後才 {@link #project}；
+ * 這一段回過 {@link Step.Prepared} 之後不得再呼叫 {@link #project}，由呼叫端記住（理由見 {@link #project}）。
  * <ul>
  * <li>只處理目的世界與 M5 的權威，不看、不寫 journal 的列：每個 tick 走一步（{@link #project}），結果以 {@link Step} 回傳；等待的 WARN、進 SEALED 與準備完成之後的事由呼叫端處置。</li>
  * <li>跨 tick 的簿記由呼叫端保管（{@link SessionProgress}、{@link SegmentProgress}），生命週期跟著呼叫端的 session 與 PREPARE 的段落；都不持久化。</li>
@@ -148,6 +149,8 @@ final class DestinationPreparer {
      *     方塊；只有 checkpoint 本身改動方塊時這次驗證才會修復（GameTest 以 checkpoint 探針模擬）。</li>
      * <li>第一次寫入：checked 寫入 COMPLETE（沒有確認就進 SEALED），確認之後登記到索引（不變量 cell 從這時起受保護）。之後（修復則直接）準備完成。</li>
      * </ol>
+     * 這一段回過 {@link Step.Prepared} 之後，同一個 {@code segment} 不得再呼叫：這一段寫過方塊時 {@link SegmentProgress#written} 仍為真，每次呼叫都會再走到
+     * {@link ChunkSaveCheckpoint#save}，也就是每個 tick 做一次全伺服器存檔。準備完成之後只重試提交 PASSAGE_READY。
      */
     Step project(CollapseTarget target, SessionProgress session, SegmentProgress segment, ServerWorld world, ProjectionProtectionIndex index) {
         var frame = target.frame();

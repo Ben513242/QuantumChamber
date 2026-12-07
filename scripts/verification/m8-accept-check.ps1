@@ -13,6 +13,7 @@
 #   -RecoveryPhases   SUMMARY 行的 recovery
 #   -CollapsePhases   SUMMARY 行的 m5collapse
 #   -JUnit            SUMMARY 行的 junit；沒有給就不核對
+#   -ExpectedHead     這次要驗的完整 SHA；給了就要求 START、END ALL 與原生驗證行的 HEAD 都等於它（防止誤給別的 pin 的 root），沒有給就只核對三者一致
 param(
     [Parameter(Mandatory)][string]$RunRoot,
     [Parameter(Mandatory)][ValidateRange(1,[int]::MaxValue)][int]$Rows,
@@ -21,7 +22,8 @@ param(
     [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$M7Game,
     [Parameter(Mandatory)][ValidateRange(1,[int]::MaxValue)][int]$RecoveryPhases,
     [Parameter(Mandatory)][ValidateRange(1,[int]::MaxValue)][int]$CollapsePhases,
-    [ValidateRange(1,[int]::MaxValue)][Nullable[int]]$JUnit=$null
+    [ValidateRange(1,[int]::MaxValue)][Nullable[int]]$JUnit=$null,
+    [string]$ExpectedHead
 )
 $ErrorActionPreference='Stop'
 $fails=[Collections.Generic.List[string]]::new()
@@ -45,6 +47,8 @@ Check 'console' 'present' $(if($lines.Count){'present'}else{'missing'})
 
 $starts=@($lines | Where-Object {$_ -cmatch '^START \S+ HEAD=[0-9a-f]{40}$'})
 $head=if($starts.Count -eq 1){Field $starts[0] 'HEAD'}else{"（START 行 $($starts.Count) 個）"}
+# 以「有沒有給」判斷，不看是不是空字串：變數沒設好而傳進空值時要失敗，不能變成不核對。
+if($PSBoundParameters.ContainsKey('ExpectedHead')){Check 'start.head' $ExpectedHead $head;$head=$ExpectedHead}
 $ends=@($lines | Where-Object {$_ -cmatch '^END ALL '})
 Check 'endAll.count' '1' "$($ends.Count)"
 Check 'endAll.line' "END ALL exit=0 HEAD=$head" $(if($lines.Count){$lines[-1]}else{''})

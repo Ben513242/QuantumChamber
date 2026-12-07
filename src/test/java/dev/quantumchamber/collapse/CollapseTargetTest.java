@@ -52,15 +52,24 @@ class CollapseTargetTest {
     @Test void legacyAdapterRejectsUnsettledRows() {
         var measured = measured(DimensionRole.OVERWORLD, NEW);
         var committed = collapsing(measured, CollapseService.destination(measured));
-        var source = measured(DimensionRole.OVERWORLD, SOURCE);
+        var source = settled(measured(DimensionRole.OVERWORLD, SOURCE));
+        var partial = returned(committed, A);
+        var leased = returned(committed, A, B);
+        var settled = cleared(leased);
         assertAll(
                 () -> assertThrows(NullPointerException.class, () -> CollapseTarget.of(null), "null"),
-                () -> assertThrows(IllegalArgumentException.class, () -> CollapseTarget.of(measured), "MEASURED 沒有 Destination"),
-                () -> assertThrows(IllegalArgumentException.class, () -> CollapseTarget.of(settled(source)), "SOURCE 沒有目的端"),
-                () -> assertThrows(IllegalArgumentException.class, () -> CollapseTarget.of(committed), "沒有人返還"),
-                () -> assertThrows(IllegalArgumentException.class, () -> CollapseTarget.of(returned(committed, A)), "只有部分返還"),
-                () -> assertThrows(IllegalArgumentException.class, () -> CollapseTarget.of(returned(committed, A, B)), "全員返還、lease 未清"),
-                () -> assertDoesNotThrow(() -> CollapseTarget.of(cleared(returned(committed, A, B))), "全員返還、lease 清空"));
+                () -> rejected("只有 Destination=UNIVERSE", measured, "MEASURED 沒有 Destination"),
+                () -> rejected("只有 Destination=UNIVERSE", source, "SOURCE 沒有目的端"),
+                () -> rejected("全員返還、lease 清空之後", committed, "沒有人返還"),
+                () -> rejected("全員返還、lease 清空之後", partial, "只有部分返還"),
+                () -> rejected("全員返還、lease 清空之後", leased, "全員返還、lease 未清"),
+                () -> assertDoesNotThrow(() -> CollapseTarget.of(settled), "全員返還、lease 清空"));
+    }
+
+    /** 列由呼叫端先建好，並核對是 {@link CollapseTarget#of} 的哪一條規則拒絕：列本身建不出來時不會誤算成拒絕。 */
+    private static void rejected(String rule, SessionRecoveryRecord row, String label) {
+        var failure = assertThrows(IllegalArgumentException.class, () -> CollapseTarget.of(row), label);
+        assertTrue(failure.getMessage().contains(rule), () -> label + "：" + failure.getMessage());
     }
 
     private static SessionRecoveryRecord settled(SessionRecoveryRecord measured) {

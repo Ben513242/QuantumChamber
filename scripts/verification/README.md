@@ -1227,6 +1227,7 @@ pwsh -NoProfile -File scripts/verification/m8-accept-check.ps1 -RunRoot <RUN_ROO
 ```
 
 - 只讀 `<RUN_ROOT>/console.log`，不重跑 gate、不改檔案。上面的值是 M8 T1 的預期；之後的 task 改列數、段或案例時，照該 task 的門檻給新值。`-JUnit` 可省略，省略時不核對 `junit=`。
+- `-ExpectedHead <完整 SHA>` 可省略（M8 T2）；給了就要求 START、`END ALL` 與原生驗證行的 HEAD 都等於它，誤給別的 pin 的 root 時以 `start.head`、`endAll.line`、`native.head` 失敗。
 - 核對的項目：
   - `console`：`console.log` 存在而且不是空的；
   - `endAll.count`、`endAll.line`：恰一行 `END ALL`，是最後一行，內容是 `END ALL exit=0 HEAD=<START 行的 SHA>`；
