@@ -205,6 +205,7 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
     public Optional<SealCause> sealCause() { return sealCause(home, explore); }
     public boolean sealIsUnreadable() { return sealCause().filter(SealCause::unreadable).isPresent(); }
     public boolean sealIsTransferRecovery() { return sealCause().filter(SealCause::transferRecovery).isPresent(); }
+    /** M7 列是 AUTHORITY_UNREADABLE 以外的原因；一般門列見 {@link ExploreSeal}（M8 spec 5.6）。 */
     public boolean sealIsPermanent() { return sealCause().filter(SealCause::permanent).isPresent(); }
     /** SEALED 而且不是 AUTHORITY_UNREADABLE：不能結案。一般門列的可重試封存也在內，由重試處理（M8 spec 7.1）。 */
     public boolean sealBlocksClose() { return state == SEALED && !sealIsUnreadable(); }
@@ -347,6 +348,7 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
     public HomeSessionRecord withState(SessionState next) { return with(participants, spaceLeases, next, home, explore); }
     public HomeSessionRecord withLeases(List<SessionRecoveryRecord.SpaceLease> leases) { return with(participants, leases, state, home, explore); }
     public HomeSessionRecord withProgress(List<SessionRecoveryRecord.Participant> people) { return with(people, spaceLeases, state, home, explore); }
+    /** Explore 不變，所以一般門列只有開通道與跨越用它；提交、封存與重試要同時改 Explore，用 {@link #withExplore}。 */
     public HomeSessionRecord withHome(SessionState next, Home fields) { return with(participants, spaceLeases, next, fields, explore); }
     public HomeSessionRecord withClose(CloseIntent intent) { return withHome(state, home.withClose(intent)); }
     /** 一筆寫入同時換狀態、Home 與 Explore：候選追加、選一般門、提交、封存與重試。 */

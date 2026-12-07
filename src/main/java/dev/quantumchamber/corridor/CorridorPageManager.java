@@ -752,7 +752,7 @@ public final class CorridorPageManager {
         var space=space(retired.sessionUuid());
         if(measured(space)) throw new IllegalStateException("已測量空間保留所有mapping");
         // M7 T5-3：已選定的 HOME 列同樣保留所有 mapping（選門之後的換頁不在 T5-3）；未選定的 HOME 退休與 legacy 相同，舊租約由 tickHomeRetirement 清除與 checked 移除。
-        if(space.home && homeSelected(space)) throw new IllegalStateException("已選定的 HOME 空間保留所有 mapping");
+        if(space.home && rowSelected(space)) throw new IllegalStateException("已選定的 HOME 空間保留所有 mapping");
         if (space.retireTokens.get(retired.token())!=retired) throw new IllegalArgumentException("偽造或過期退休 token");
         if (space.operations!=0) throw new IllegalStateException("入口操作租約尚未結束");
         if (space.provisionalCancelled) {
@@ -1037,7 +1037,7 @@ public final class CorridorPageManager {
      */
     private void tickHome(Space space) {
         settleConfirmedHomeRetirement(space);
-        // T5-4：選定 HOME 的清 lease 寫出未確認、之後被其他寫出確認時，先補做原生釋放（比照退休的 settle）。
+        // T5-4：已選定（HOME 門或一般門）的清 lease 寫出未確認、之後被其他寫出確認時，先補做原生釋放（比照退休的 settle）。
         if (settleConfirmedHomeMeasuredRelease(space)) return;
         if (space.releasing) { tickHomeRelease(space); return; }
         if (space.homeMeasuredReleasing) { tickHomeMeasuredRelease(space); return; }
@@ -1046,7 +1046,7 @@ public final class CorridorPageManager {
         if (record.state()==SessionState.RETURNING || !(journal.allSessions().get(space.id) instanceof HomeSessionRecord staged)
                 || staged.state()==SessionState.RETURNING) return;
         // T5-4：選定之後不再建造、寫 overlay 或退休（換頁已停止）；保留式清理一次清掉全部 lease。
-        if (homeSelected(space)) return;
+        if (rowSelected(space)) return;
         for (var job : List.copyOf(space.builds.values())) {
             if (!leaseReady(job.view.bounds())) continue;
             if (!pins(job.view.bounds()).isEmpty()) throw new IllegalStateException("HOME prepared 空間出現 live pin，停止幾何寫入");
@@ -1179,7 +1179,7 @@ public final class CorridorPageManager {
     }
 
     /** current 或 flushed 的列已選定（HOME 門或一般門）。 */
-    private boolean homeSelected(Space space) {
+    private boolean rowSelected(Space space) {
         return java.util.stream.Stream.of(journal.allFlushedSessions().get(space.id),journal.allSessions().get(space.id))
                 .anyMatch(row -> row instanceof HomeSessionRecord home && home.selected());
     }
@@ -1496,7 +1496,7 @@ public final class CorridorPageManager {
                 : record.state()==SessionState.RETURNING;
     }
 
-    /** 選定 HOME 全員已返回 B：開始保留式清理（比照 {@link #releaseMeasured}）；收尾在 {@link #tickHomeMeasuredRelease}。已開始時不做事。 */
+    /** 已選定（HOME 門或一般門）、全員已返回 B：開始保留式清理（比照 {@link #releaseMeasured}）；收尾在 {@link #tickHomeMeasuredRelease}。已開始時不做事。 */
     public void releaseHomeMeasured(UUID sessionUuid) {
         var space=space(sessionUuid);
         if (!space.home) throw new IllegalArgumentException("不是 HOME 走廊");
@@ -1509,7 +1509,7 @@ public final class CorridorPageManager {
         space.selectable=Map.of(); space.homeMeasuredReleasing=true; space.builds.clear(); space.overlay.clear();
     }
 
-    /** 選定 HOME 的保留式清理已完成：checked 列已沒有租約，走廊 space 已釋放（DORMANT 或 COLLAPSING 已清理）。 */
+    /** 已選定（HOME 門或一般門）的保留式清理已完成：checked 列已沒有租約，走廊 space 已釋放（DORMANT 或 COLLAPSING 已清理）。 */
     public boolean homeMeasuredReleaseComplete(UUID sessionUuid) {
         requireThread();
         return !spaces.containsKey(sessionUuid) && journal.allFlushedSessions().get(sessionUuid) instanceof HomeSessionRecord row
@@ -1517,7 +1517,7 @@ public final class CorridorPageManager {
     }
 
     /**
-     * 選定 HOME 的保留式清理（spec §8 :207、§9.1；比照 {@link #tickMeasuredRelease} 與 {@link #tickHomeRelease}）：全員已返回 B → 清空全部租約的幾何（含退休中的舊實例）→
+     * 已選定（HOME 門或一般門）的保留式清理（spec §8 :207、§9.1；比照 {@link #tickMeasuredRelease} 與 {@link #tickHomeRelease}）：全員已返回 B → 清空全部租約的幾何（含退休中的舊實例）→
      * guard 內 HOME 原生 checkpoint（B frame＋走廊 leases，A 不入列）與 checked roll-forward 把 SpaceLeases 清成空（列保留：MEASURED 成 DORMANT）→ 釋放票、slot 與保護範圍。
      * checkpoint 或寫入失敗時保留列、space 與占用，依 per-space 退避重做；寫出未確認時記本 tick（journal 退避），確認之後由 {@link #settleConfirmedHomeMeasuredRelease} 釋放。
      */
@@ -1564,7 +1564,7 @@ public final class CorridorPageManager {
     }
 
     /**
-     * 選定 HOME 的清 lease 寫出未確認、之後被其他寫出確認：checked 列已沒有租約，補做原生釋放。回傳是否已釋放（space 已移除）。
+     * 已選定（HOME 門或一般門）的清 lease 寫出未確認、之後被其他寫出確認：checked 列已沒有租約，補做原生釋放。回傳是否已釋放（space 已移除）。
      * <p>T5-4 fix1（品質 I-2）：確認寫出的重試（SSM 的 recovery）與回程終局 owner（{@code HomeRootFence}／{@code HomeClosure}）都排在走廊之後；cleaned＋stop 時同一個
      * tick 內就能結案並 checked 移除列。這時清 lease 已送出（{@code homeMeasuredClearSent}），而 current、flushed、pending 都已沒有這個 SID、也不在隔離：<b>已選定的</b> HOME 列只經
      * {@code terminateHome} 的 checked 移除才會從三份都消失，而它要求 current＝flushed、沒有未確認的 roll-forward，所以清 lease 一定已確認、走廊幾何已清空並 checkpoint
@@ -2072,7 +2072,7 @@ public final class CorridorPageManager {
         MappingSet current=new MappingSet(0,List.of()); PreparedMappings pending; RemapBatch batch;
         Set<Long> currentPages=Set.of(),pendingPages=Set.of();
         boolean queued,frontOpen,rearOpen,failed,releasing,provisionalCancelled,measuredRecoveryRequested,measuredReleasing;
-        /** M7 T5-4：選定 HOME（MEASURED／COLLAPSING）的保留式清理已開始（{@link #releaseHomeMeasured}）。 */
+        /** M7 T5-4：已選定（HOME 門或一般門；MEASURED／COLLAPSING）的保留式清理已開始（{@link #releaseHomeMeasured}）。 */
         boolean homeMeasuredReleasing;
         /** T5-4 fix1（品質 I-2）：保留式清理已送出、寫出未確認（ROLL_FORWARD_PENDING）的清 lease 列；沒有時為 null。 */
         HomeSessionRecord homeMeasuredClearSent;
