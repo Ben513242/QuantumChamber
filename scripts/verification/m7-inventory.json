@@ -373,7 +373,12 @@
       "quantumchamber:m1_empty|m7exploredeparturegametests.projection_departure_skips_root_check",
       "quantumchamber:m1_empty|m7exploredeparturegametests.projection_departure_checked_arming_before_return",
       "quantumchamber:m1_empty|m7exploredeparturegametests.dead_chamber_blocks_departure",
-      "quantumchamber:m1_empty|m7exploredeparturegametests.dead_chamber_unhealthy_registry_sends_unverified"
+      "quantumchamber:m1_empty|m7exploredeparturegametests.dead_chamber_unhealthy_registry_sends_unverified",
+      "quantumchamber:m1_empty|m7exploredeparturegametests.projection_departure_reaches_home_door_after_failed_reload",
+      "quantumchamber:m1_empty|m7exploredeparturegametests.unselected_returns_to_station_on_milk_expiry_and_power_loss",
+      "quantumchamber:m1_empty|m7exploredeparturegametests.unselected_returns_to_station_after_relog",
+      "quantumchamber:m1_empty|m7exploredeparturegametests.corridor_death_respawns_at_station",
+      "quantumchamber:m1_empty|m7exploredeparturegametests.legacy_entry_retry_flag_clears_by_m7_rules"
     ],
     "native": [
       "close-ordinary-before-close",

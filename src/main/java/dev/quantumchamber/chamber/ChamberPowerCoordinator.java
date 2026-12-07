@@ -281,9 +281,9 @@ public final class ChamberPowerCoordinator {
      * M7 T7-1（T7 設計稿第 2 節）：已確認投影 B 的 Controller 的協調（{@link #refreshNow} 在投影索引認得這個位置時呼叫）。組 {@link EntryActions} 交給純函式
      * {@link #reconcileEntry}；不呼叫 {@link #reconcile}、不讀寫 registry、不 registerOrigin、不寫 B 的 chamber UUID、不做 ORIGIN 尾段的量子膜正規化。
      * 協調丟出例外時回 ARMED（比較器 11），以這座 B 的位置加原因去重記一則 WARN；正常路徑不記 log（M5 的 recognition 與 W4／W6 斷言沒有提到投影 Controller 的 log）。
-     * <p>重試記號（使用者 2026-12-01 選「要玩家重新開關門才重試（建議）」；controller 決定持久化）沿用 B 的 Controller block entity 閒置的 {@code candidateRetryRequiresLow}
-     * （NBT {@code CandidateRetryRequiresLow}）：START_CHECK 受理時由 session manager 設，checked ARMING 時由 {@link #releaseEntryRetry} 清；B 斷電時這裡清（{@link #reconcileEntry}
-     * 開頭）、玩家親手關門時由門 adapter 清（只限 PROJECTION）。A 的候選旗標語意不變。
+     * <p>重試記號是 B 的 Controller block entity 的 {@code candidateRetryRequiresLow}（NBT {@code CandidateRetryRequiresLow}）：M7 在出發檢查時設，M8 的出發不檢查 A，所以不再設定
+     * （M8 spec 7.8）。M7 時期設下的記號仍照原規則清：checked ARMING 時由 {@link #releaseEntryRetry}、B 斷電時由這裡（{@link #reconcileEntry} 開頭）、玩家親手關門時由門 adapter
+     * （只限 PROJECTION）。A 的候選旗標語意不變。
      */
     private static ChamberState refreshEntry(ServerWorld world, ChamberControllerBlockEntity controller, boolean powered) {
         var key = new EntryFailureKey(world.getRegistryKey(), controller.getPos().toImmutable());
@@ -314,11 +314,11 @@ public final class ChamberPowerCoordinator {
      * M7 T7-1（T7 設計稿 2.3，spec §6 :190、§11 :323、plan :381）：B 的 local 比較器對照表（純函式）。開頭先依實際 LOW 清重試記號（比照 A 的 {@link #reconcile}）。
      * <ul>
      * <li>UNKNOWN：已核實 11、未核實 0（M-1），不啟動。</li>
-     * <li>ARMING（自己的列 ARMING 或自己的 STAGING）：有電 7；沒電時 {@link EntryActions#returnToEntry}（取消），回 true 時 0、否則 11。</li>
+     * <li>ARMING（自己的列 ARMING）：有電 7；沒電時 {@link EntryActions#returnToEntry}（取消），回 true 時 0、否則 11。</li>
      * <li>ACTIVE（SUPERPOSITION、MEASURED）：有電 11；沒電時同上（選定的列 {@code returnToEntry} 不寫、回 false）。</li>
      * <li>RETURNING、COLLAPSE：11，不取消（收尾與 B 端續行屬 session manager 與 HomePassage）。PASSAGE：有電 15、沒電 11，不取消。</li>
      * <li>BUSY（同艙其他端）：已核實 11、未核實 0，不啟動。</li>
-     * <li>NONE：未核實或沒電 0；之後依序：重試記號 3 → latch 3 → 資格預覽不通過回預覽的狀態 → {@code activationBlocked} 3 → start（STAGING、REJECTED 7；ARMED_ONLY、
+     * <li>NONE：未核實（含原艙已拆除的 Dead Chamber）或沒電 0；之後依序：重試記號 3 → latch 3 → 資格預覽不通過回預覽的狀態 → {@code activationBlocked} 3 → start（STAGING、REJECTED 7；ARMED_ONLY、
      *     STARTED 11）。</li>
      * </ul>
      */
@@ -335,7 +335,7 @@ public final class ChamberPowerCoordinator {
         };
     }
 
-    /** B 斷電取消未選定的 STAGING／列：{@code returnToEntry} 回 true（已沒有旅程）時 0，否則 11。 */
+    /** B 斷電取消未選定的列：{@code returnToEntry} 回 true（已沒有旅程）時 0，否則 11。 */
     private static ChamberState lowCancel(EntryActions actions) {
         return actions.returnToEntry() ? ChamberState.INVALID : ChamberState.ARMED;
     }

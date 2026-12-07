@@ -23,9 +23,20 @@ public final class HomeEndpointAuthority {
     private HomeEndpointAuthority() {}
 
     public static Optional<EntryEndpoint> resolveEntry(ServerWorld world, ChamberControllerBlockEntity controller) {
-        return existingEntry(world,controller).filter(endpoint -> registeredRoot(world.getServer(),
-                new ChamberOriginAuthority(endpoint.chamberUuid(),World.OVERWORLD.getValue(),DimensionRole.OVERWORLD,
-                        endpoint.controllerPos(),endpoint.facing(),ChamberInstanceKind.ORIGIN)));
+        return existingEntry(world,controller).filter(endpoint -> registeredRoot(world.getServer(),root(endpoint)));
+    }
+
+    /**
+     * Dead Chamber（M8 spec 第 6 節、D-26）：投影本身已核實，但原艙 A 已拆除。讀不到 registry、身分不符或投影未核實時都回 false，不把它們說成拆除。
+     * 只讀 registry，不載入 A。
+     */
+    public static boolean deadChamber(ServerWorld world, ChamberControllerBlockEntity controller) {
+        return existingEntry(world,controller).filter(endpoint -> rootRecord(() -> ChamberRegistryState.get(world.getServer()),root(endpoint))==RootRecord.DEAD).isPresent();
+    }
+
+    private static ChamberOriginAuthority root(EntryEndpoint endpoint) {
+        return new ChamberOriginAuthority(endpoint.chamberUuid(),World.OVERWORLD.getValue(),DimensionRole.OVERWORLD,
+                endpoint.controllerPos(),endpoint.facing(),ChamberInstanceKind.ORIGIN);
     }
 
     /** 既有旅程的 B 可在 A 消失後獨立驗證，供終局處理最後一扇門。 */
@@ -112,19 +123,18 @@ public final class HomeEndpointAuthority {
                 && root.instanceKind()==ChamberInstanceKind.ORIGIN && root.facing().getAxis().isHorizontal();
     }
 
+    /** 只有健康的 registry 沒有這個 UUID、或紀錄是 destroyed 才是 DEAD；不健康、讀取丟出與身分不符都是 UNVERIFIED。 */
     static RootRecord rootRecord(Supplier<ChamberRegistryState> registry,ChamberOriginAuthority root) {
         try {
             var state=registry.get(); state.requireHealthy();
             var row=state.registry().records().get(root.chamberUuid());
-            return row!=null && !row.destroyed() && matches(row,root) ? RootRecord.REGISTERED : RootRecord.UNVERIFIED;
+            if (row==null || row.destroyed()) return RootRecord.DEAD;
+            return matches(row,root) ? RootRecord.REGISTERED : RootRecord.UNVERIFIED;
         } catch (RuntimeException unreadable) { return RootRecord.UNVERIFIED; }
     }
 
     static boolean registeredRoot(MinecraftServer server,ChamberOriginAuthority root) {
-        try {
-            var row=registered(server,root);
-            return row!=null && !row.destroyed() && matches(row,root);
-        } catch (RuntimeException unreadable) { return false; }
+        return rootRecord(() -> ChamberRegistryState.get(server),root)==RootRecord.REGISTERED;
     }
     private static ChamberRecord registered(MinecraftServer server, ChamberOriginAuthority root) {
         var state = ChamberRegistryState.get(server);

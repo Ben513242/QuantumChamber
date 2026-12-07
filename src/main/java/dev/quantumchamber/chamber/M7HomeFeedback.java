@@ -23,7 +23,7 @@ public final class M7HomeFeedback {
 
     /** 回程的提示原因（設計稿 8.1 的訊息表；{@link #CONTROLLER_PASSAGE} 是報告 D5 的 B Controller 字句）。 */
     public enum Reason {
-        /** A 的 START_CHECK／SELECT_CHECK 票還沒 FULL（spec §4.1 :83「正在檢查原艙…」）。 */
+        /** 點 HOME 門之後，A 的 SELECT_CHECK 票還沒 FULL（「正在檢查原艙…」）。 */
         CHECKING_ROOT,
         /** A 沒有供電（RootStatus.LOW）。 */
         ROOT_UNPOWERED,
@@ -47,8 +47,10 @@ public final class M7HomeFeedback {
         HOME_ARRIVED,
         /** 新走廊還在生成，HOME 門暫不受理（切片方案交 T7 項 #8）。 */
         CORRIDOR_BUILDING,
-        /** 投影 B 未核實，這次關門構成啟動嘗試卻不能回程（報告 D4，審查 M-11；spec §6 :190「並提示拒絕」）。 */
+        /** 投影艙的身分無法確認（投影未核實、registry 讀不到或原艙身分不符），這次關門構成出發嘗試卻不能出發（M7 spec §6 :190；M8 spec D-26）。 */
         ENTRY_UNVERIFIED,
+        /** 原艙已拆除（Dead Chamber），這次關門構成出發嘗試卻不能出發（M8 spec 第 6 節、D-26）。 */
+        DEAD_CHAMBER,
         /** B Controller 在 PASSAGE（比較器 15）時的字句（報告 D5）；原艙沿用 M5 的 {@code controller_passage}。 */
         CONTROLLER_PASSAGE,
         /** 選門的 checked 寫出沒有確認（例如 journal 的 atomic move 被外部程序拒絕），列保持未選定（T7-4 Step 0；spec §4.2「保持未選定、提示原因」）。 */
@@ -71,6 +73,7 @@ public final class M7HomeFeedback {
             case HOME_ARRIVED -> "title.quantumchamber.m7.home_arrived";
             case CORRIDOR_BUILDING -> "message.quantumchamber.m7.corridor_building";
             case ENTRY_UNVERIFIED -> "message.quantumchamber.m7.entry_unverified";
+            case DEAD_CHAMBER -> "message.quantumchamber.m8.dead_chamber";
             case CONTROLLER_PASSAGE -> "message.quantumchamber.m7.controller_passage";
             case SELECT_FAILED -> "message.quantumchamber.m7.select_failed";
         };

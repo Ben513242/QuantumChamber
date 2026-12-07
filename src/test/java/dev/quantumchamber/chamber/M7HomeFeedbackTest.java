@@ -28,7 +28,7 @@ class M7HomeFeedbackTest {
     private static final Pattern UUID_LIKE = Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
     /** 「SID」當成一個詞（英文的 inside 之類不算）。 */
     private static final Pattern SID_WORD = Pattern.compile("(?i)\\bsid\\b");
-    private static final List<String> PREFIXES =List.of("message.quantumchamber.m7.", "title.quantumchamber.m7.", "message.quantumchamber.maintenance.");
+    private static final List<String> PREFIXES =List.of("message.quantumchamber.m7.", "title.quantumchamber.m7.", "message.quantumchamber.maintenance.", "message.quantumchamber.m8.");
 
     /** 每個原因都有 key（互不重複），而且 zh_tw、en_us 都有非空白的翻譯（mutation「en_us 缺一個 key」的殺手）。 */
     @Test void everyReasonHasKeyInBothLocales() throws Exception {
@@ -81,12 +81,13 @@ class M7HomeFeedbackTest {
                 () -> assertTrue(lang("en_us").has(key), "M7_FEEDBACK_TITLE_MISSING：en_us 缺少到達 title"));
     }
 
-    /** spec 原文的字句逐字相同（spec §4.1 :83、§7 :198、§8 :221、v1.6 B :465）；通道關閉沿用 M5 的 key。 */
+    /** spec 原文的字句逐字相同（spec §4.1 :83、§7 :198、§8 :221、v1.6 B :465；M8 spec 第 10 節）；通道關閉沿用 M5 的 key。 */
     @Test void specTextsAreVerbatim() throws Exception {
         var zh = lang("zh_tw");
         var checks = new ArrayList<Executable>();
         for (var pair : List.of(List.of(Reason.CHECKING_ROOT, "正在檢查原艙…"), List.of(Reason.CHECK_TIMEOUT, "原艙檢查逾時，請稍後重試"),
-                List.of(Reason.CHAMBER_BUSY, "這座艙已有旅程進行中"), List.of(Reason.HOME_ARRIVED, "已回到原本世界。"))) {
+                List.of(Reason.CHAMBER_BUSY, "這座艙已有旅程進行中"), List.of(Reason.HOME_ARRIVED, "已回到原本世界。"),
+                List.of(Reason.DEAD_CHAMBER, "原艙已拆除，這座投影艙不能再出發。"), List.of(Reason.ENTRY_UNVERIFIED, "無法確認這座投影艙的身分，不能出發。"))) {
             var key = M7HomeFeedback.key((Reason) pair.get(0));
             checks.add(() -> assertTrue(zh.has(key) && pair.get(1).equals(zh.get(key).getAsString()), "M7_FEEDBACK_SPEC_TEXT：zh_tw 的 " + key + " 必須逐字是「" + pair.get(1) + "」"));
         }

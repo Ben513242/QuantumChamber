@@ -936,12 +936,6 @@ public final class CorridorPageManager {
         }
     }
 
-    /** M7 列的 reservation：{@link HomeDoorLayout.Mode#HOME_ONLY}。 */
-    public PreparedMappings reserveHomeInitial(UUID sessionUuid, ChamberOriginAuthority root, HomeSessionRecord.EntryEndpoint entry, ServerWorld entryWorld,
-            Set<Long> occupiedPages) {
-        return reserveHomeInitial(sessionUuid,root,entry,entryWorld,occupiedPages,HomeDoorLayout.Mode.HOME_ONLY);
-    }
-
     /** checked ARMING 之後取得走廊票、排入 HOME 幾何（Space 的幾何模式）。比照 {@link #prepare(PreparedMappings)}。 */
     public void prepareHome(PreparedMappings initial) {
         var space=pending(initial);
