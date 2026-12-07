@@ -97,6 +97,20 @@ class M7HomeFeedbackTest {
         assertAll(checks);
     }
 
+    /** M8 spec 第 10 節的選門提示：key 與中文逐字相同，兩份 locale 都有非空白的翻譯。key 寫成字面，不從 {@link Reason} 取。 */
+    @Test void exploreKeysPresentInBothLocales() throws Exception {
+        var zh = lang("zh_tw");
+        var en = lang("en_us");
+        var checks = new ArrayList<Executable>();
+        for (var pair : List.of(List.of("message.quantumchamber.m8.home_selecting", "已有人在選回家門"), List.of("message.quantumchamber.m8.select_failed", "選門沒有完成，請稍後再點一次門。"))) {
+            var key = pair.get(0);
+            checks.add(() -> assertTrue(zh.has(key) && pair.get(1).equals(zh.get(key).getAsString()), "M8_FEEDBACK_SPEC_TEXT：zh_tw 的 " + key + " 必須逐字是「" + pair.get(1) + "」"));
+            checks.add(() -> assertTrue(en.has(key) && !en.get(key).getAsString().isBlank(), "M8_FEEDBACK_KEY_MISSING：en_us 缺少 " + key));
+            checks.add(() -> assertTrue(java.util.Arrays.stream(Reason.values()).map(M7HomeFeedback::key).anyMatch(key::equals), "M8_FEEDBACK_KEY_UNUSED：沒有原因使用 " + key));
+        }
+        assertAll(checks);
+    }
+
     /** T4 Phase A M8（設計稿 8.1）：維護與拆除的提示改成 translatable，每一則的 key 在 {@code message.quantumchamber.maintenance.*}、兩份 locale 都有翻譯。 */
     @Test void maintenanceMessagesInBothLocales() throws Exception {
         var zh = lang("zh_tw");

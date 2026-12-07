@@ -14,14 +14,26 @@ import dev.quantumchamber.candidate.NewUniverseIntent;
 import dev.quantumchamber.candidate.QuantumCandidate;
 import dev.quantumchamber.candidate.SourceFamilyRef;
 import dev.quantumchamber.candidate.UniverseDiscoveryState;
+import dev.quantumchamber.chamber.ChamberInstanceKind;
+import dev.quantumchamber.chamber.ChamberLifecycleService;
+import dev.quantumchamber.chamber.ChamberRegistryState;
+import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.chamber.M7HomeFeedback;
 import dev.quantumchamber.collapse.CollapseBackoff;
+import dev.quantumchamber.collapse.CollapseService;
+import dev.quantumchamber.collapse.HomeEndpointAuthority;
+import dev.quantumchamber.collapse.HomeEndpointAuthority.RootStatus;
+import dev.quantumchamber.collapse.HomeTicketFaultFixture;
 import dev.quantumchamber.corridor.CorridorPageManager;
 import dev.quantumchamber.corridor.DoorKey;
 import dev.quantumchamber.corridor.HomeDoorLayout;
 import dev.quantumchamber.gametest.M7HomeCorridorGameTests.HomeEntry;
+import dev.quantumchamber.persistence.HomeSessionRecord;
+import dev.quantumchamber.persistence.JournalSession;
+import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.registry.ModEffects;
 import dev.quantumchamber.superposition.SessionState;
+import dev.quantumchamber.superposition.SuperpositionSessionManager;
 import dev.quantumchamber.transfer.SessionTransferService;
 import dev.quantumchamber.universe.DimensionRole;
 import dev.quantumchamber.universe.Minecraft121SettingsLifecycle;
@@ -56,6 +68,7 @@ import net.minecraft.util.ActionResult;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.biome.BiomeKeys;
@@ -66,6 +79,7 @@ import org.apache.logging.log4j.Level;
 
 /**
  * M8 T7：從投影艙出發的走廊，HOME 門以外的側門都發佈成候選，內容以當站的宇宙為準；產生不了或寫不進的門只是不發佈（M8 spec 3.1、第 4 節，V04、V06、V18）。
+ * M8 T8：選一般門、點 HOME 門時的占住，以及選定失敗與選定之後的點門（3.2～3.4、第 6 節，V05、V13、V14(b)）。
  * 出發都由玩家親手關門、真實協調器開始（{@link #depart}）。入場需要原生玩家 checkpoint，所以全部是 Windows 案。
  */
 public final class M7ExploreCorridorGameTests implements FabricGameTest {
@@ -329,7 +343,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
 
     /**
      * 候選在出發時凍結：走廊中多了一個新發現的宇宙、再 {@code /reload}，context 與磁碟上的 ledger 逐位元不變；之後換兩頁，新的門仍用出發時的 pool（不含新發現的宇宙），
-     * 既有候選逐位元不變。選中的候選等於凍結的 entry 由 T8 的選門案驗。
+     * 既有候選逐位元不變。最後點一扇 {@code /reload} 之前就有候選的門，磁碟上選中的那一筆與凍結的 entry 逐位元相同。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_reload_keeps_candidates_windows", tickLimit = 4000)
     public void reload_keeps_frozen_explore_candidates(TestContext c) {
@@ -340,6 +354,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
             var known = UniverseId.of(UUID.randomUUID());
             var late = UniverseId.of(UUID.randomUUID());
             discovery(e, List.of(known));
+            e.beforeClose(() -> abandonGeneral(e));
             depart(e, label, sid -> awaitPublished(e, sid, e.candidateKeys(sid), label, () -> {
                 var row = e.homeRow();
                 var frozen = diskLedger(e, sid);
@@ -358,7 +373,11 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
                                 && frozen.entrySet().stream().allMatch(entry -> entry.getValue().equals(disk.get(entry.getKey()))), "FROZEN_CANDIDATES_CHANGED：換頁之後 context 與既有候選逐位元不變");
                         c.assertTrue(disk.size() > frozen.size() && now.candidateLedger().stream().noneMatch(entry -> entry.candidate() instanceof QuantumCandidate.Existing existing
                                 && !existing.universeId().equals(known)), "POOL_NOT_FROZEN：新的門用出發時的 pool，不含之後發現的宇宙");
-                        e.lowCancel(sid, label, e::finish);
+                        withoutPassage(e);
+                        select(e, sid, 0, new DoorKey(sid, 24, DoorKey.DoorWallSide.NEGATIVE_LATERAL), label);
+                        var chosen = diskLedger(e, sid);
+                        c.assertTrue(chosen.size() == 1 && frozen.entrySet().containsAll(chosen.entrySet()), "SELECTED_NOT_FROZEN：選中的候選與 /reload 之前的 entry 逐位元相同：" + chosen.keySet());
+                        settleGeneral(e, sid, label, e::finish);
                     }));
                 });
             }));
@@ -545,6 +564,644 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
                         });
                     }), e.step(() -> { throw new GameTestException("STRANDED（" + label + "）：藥效消失之後沒有開始返還：row=" + e.homeRow()); }));
                 }), e.timeout(label + "/locked"));
+            });
+        });
+    }
+
+    // ---------------------------------------------------------------- 選門：HOME 占住與一般門（M8 spec 3.2～3.4、第 6 節；V05、V13、V14(b)，D-21、D-28）
+
+    private static final String CHECKING_ROOT = M7HomeFeedback.key(M7HomeFeedback.Reason.CHECKING_ROOT), CHECK_TIMEOUT = M7HomeFeedback.key(M7HomeFeedback.Reason.CHECK_TIMEOUT),
+            ROOT_UNPOWERED = M7HomeFeedback.key(M7HomeFeedback.Reason.ROOT_UNPOWERED), ROOT_DISABLED = M7HomeFeedback.key(M7HomeFeedback.Reason.ROOT_DISABLED),
+            ROOT_INVALID = M7HomeFeedback.key(M7HomeFeedback.Reason.ROOT_INVALID), ROOT_DESTROYED = M7HomeFeedback.key(M7HomeFeedback.Reason.ROOT_DESTROYED),
+            HOME_SELECT_FAILED = M7HomeFeedback.key(M7HomeFeedback.Reason.SELECT_FAILED);
+    /** M8 T8 的新提示。寫成字面，RED 階段 production 還沒有這些原因也能編譯。 */
+    private static final String HOME_SELECTING = "message.quantumchamber.m8.home_selecting", DOOR_SELECT_FAILED = "message.quantumchamber.m8.select_failed";
+    private static final String SELECTED_TEXT = "量子候選已鎖定，等待塌縮", LOCKED_TEXT = "候選已鎖定。", SELECT_FAULT = "M8_T8_SELECT_WRITE_FAULT";
+    /** 甲（第 0 位）站在 HOME 門前，乙（第 1 位）站在一扇一般門前：走廊的邏輯 z。 */
+    private static final double AT_HOME = 11.5, AT_DOOR = 19.5;
+
+    /** 乙面前的一般門。 */
+    private static DoorKey door(UUID sid) { return new DoorKey(sid, 2, DoorKey.DoorWallSide.NEGATIVE_LATERAL); }
+    /** 隔壁的另一扇一般門。 */
+    private static DoorKey nextDoor(UUID sid) { return new DoorKey(sid, 3, DoorKey.DoorWallSide.NEGATIVE_LATERAL); }
+
+    /** 出發到走廊、候選都已發佈，參與者各就定位，HUD 清空，再把 SID 交給 {@code then}。失敗時先收掉已選一般門的列（{@link #abandonGeneral}）。 */
+    private static void corridor(HomeEntry e, String label, Consumer<UUID> then) {
+        e.beforeClose(() -> abandonGeneral(e));
+        depart(e, label, sid -> awaitPublished(e, sid, e.candidateKeys(sid), label, () -> {
+            for (int i = 0; i < e.f.players.size(); i++) {
+                e.walkHome(sid, e.player(i), i == 0 ? AT_HOME : AT_DOOR);
+                shown(e, i, label + "（就定位）");
+            }
+            then.accept(sid);
+        }));
+    }
+
+    /** 讀掉第 {@code index} 位參與者目前收到的 actionbar。 */
+    private static List<String> shown(HomeEntry e, int index, String where) { return M7HomeEntryGameTests.hud(e.c, e.f.players.get(index), where).overlays(); }
+
+    private static ActionResult clickHome(HomeEntry e, UUID sid, int index) { return M7HomeSelectGameTests.click(e, e.player(index), M7HomeSelectGameTests.doorCell(e, sid)); }
+
+    private static ActionResult clickDoor(HomeEntry e, int index, DoorKey key) {
+        return M7HomeSelectGameTests.click(e, e.player(index), e.doorCell(view(e, key.sessionUuid()), key, 2, 3));
+    }
+
+    /** 甲點 HOME 門受理，SELECT_CHECK 票擋住不 FULL：從這裡起是 HOME 占住。 */
+    private static M7HomeSelectGameTests.Gate hold(HomeEntry e, UUID sid) {
+        M7HomeSelectGameTests.requireAccepted(e, sid, clickHome(e, sid, 0));
+        return M7HomeSelectGameTests.gateSelectTicket(e, sid);
+    }
+
+    /** 失敗訊息用：列目前的狀態；沒有列時是 null。 */
+    private static SessionState state(HomeEntry e) { return e.homeRow() == null ? null : e.homeRow().state(); }
+
+    private static boolean held(HomeEntry e, UUID sid) {
+        return e.player(0).getUuid().equals(M7HomeSelectGameTests.selectRequestPlayer(e)) && M7HomeSelectGameTests.hasSelectLease(e, sid);
+    }
+
+    /** 沒有占住，也沒有 A 的票。 */
+    private static boolean released(HomeEntry e, UUID sid) {
+        return M7HomeSelectGameTests.selectRequestPlayer(e) == null && !M7HomeSelectGameTests.hasSelectLease(e, sid) && HomeTicketFaultFixture.count(e.a, sid) == 0;
+    }
+
+    /** 等占住解除（請求作廢、票釋放）；列仍是未選定的 SUPERPOSITION，人仍在走廊。 */
+    private static void awaitHoldReleased(HomeEntry e, UUID sid, int bound, String label, Runnable then) {
+        M7HomeClosureGameTests.until(e.c, label + "/hold_released", bound, () -> released(e, sid), e.step(() -> {
+            var row = e.homeRow();
+            e.c.assertTrue(row == null || !row.selected(), "HOLD_ENDED_SELECTED（" + label + "）：占住解除卻已選定：" + state(e));
+            e.c.assertTrue(row != null && row.sessionUuid().equals(sid) && row.state() == SessionState.SUPERPOSITION && e.player(0).getServerWorld() == e.corridor(),
+                    "HOLD_ENDED_RETURNING（" + label + "）：占住解除之後，列仍是 SUPERPOSITION、人仍在走廊：" + state(e) + " " + e.player(0).getServerWorld().getRegistryKey().getValue());
+            then.run();
+        }), e.step(() -> {
+            throw new GameTestException("HOLD_NOT_RELEASED（" + label + "）：" + bound + " tick 內占住沒有解除：holder=" + M7HomeSelectGameTests.selectRequestPlayer(e) + " row=" + state(e));
+        }));
+    }
+
+    /**
+     * 第 {@code index} 位參與者點一般門並選定：同一筆 checked 寫入推進到 MEASURED，選門者與時間正確，ledger 恰剩被選中的那一筆、內容與點門之前相同，其他欄位不變；點門者收到鎖定的
+     * 提示恰一則。
+     * 回傳選定的列。
+     */
+    private static HomeSessionRecord select(HomeEntry e, UUID sid, int index, DoorKey key, String label) {
+        var before = e.homeRow();
+        var explore = before.explore().orElseThrow();
+        var entry = explore.candidateLedger().stream().filter(candidate -> candidate.doorKey().equals(key)).findFirst().orElseThrow();
+        shown(e, index, label + "（點一般門之前）");
+        var result = clickDoor(e, index, key);
+        var overlays = shown(e, index, label + "（點一般門之後）");
+        var row = e.homeRow();
+        e.c.assertTrue(result == ActionResult.SUCCESS && row != null && row.state() == SessionState.MEASURED && overlays.equals(List.of(SELECTED_TEXT)),
+                "GENERAL_NOT_SELECTED（" + label + "）：點一般門要 checked 選定並提示恰一則：" + result + " " + state(e) + " hud=" + overlays);
+        var selection = row.explore().map(HomeSessionRecord.Explore::candidateSelection).orElse(null);
+        e.c.assertTrue(selection instanceof CandidateSelection.Selected chosen && chosen.doorKey().equals(key) && chosen.candidateId().equals(entry.candidate().candidateId())
+                        && chosen.selectedBy().equals(e.player(index).getUuid()) && chosen.selectedAtGameTime() == e.server.getOverworld().getTime()
+                        && row.equals(before.withExplore(SessionState.MEASURED, before.home(), explore.withLedger(List.of(entry)).withSelection(chosen))) && row.equals(e.journal.allSessions().get(sid)),
+                "GENERAL_SELECTION_WRONG（" + label + "）：只改狀態與選擇，選擇是這位點門者、此刻，ledger 恰剩被選中的那一筆：" + selection
+                        + " now=" + e.server.getOverworld().getTime() + " ledger=" + e.ledger(sid).size());
+        int version = M7HomeCorridorGameTests.diskRow(e.server, sid).getInt("RecordVersion");
+        e.c.assertTrue(version == 3 && diskLedger(e, sid).size() == 1, "GENERAL_SELECTION_WRONG（" + label + "）：磁碟上是 RecordVersion 3、ledger 恰一筆：" + version + " " + diskLedger(e, sid).size());
+        return row;
+    }
+
+    /** 選定之後的旅程不推進（testmod 既有的 opt-in）：選門案只驗到選定與返還，不依賴之後的流程。下一次出發時由 {@link #depart} 重新開放。 */
+    private static void withoutPassage(HomeEntry e) { M7HomeProbe.disableEntry(e.b.getRegistryKey(), e.frame.controllerPos()); }
+
+    /** 選定一般門（{@link #select}），等返還與清理完成，再收掉這一列。 */
+    private static void selectAndSettle(HomeEntry e, UUID sid, int index, DoorKey key, String label, Runnable then) {
+        withoutPassage(e);
+        select(e, sid, index, key, label);
+        settleGeneral(e, sid, label, then);
+    }
+
+    /** 已選一般門、還沒塌縮的列。 */
+    private static boolean general(HomeSessionRecord row) { return row != null && row.state() == SessionState.MEASURED && !row.homeSelected(); }
+
+    /** 已選一般門的保留式返還完成（{@link #awaitSettled}），再收掉這一列。 */
+    private static void settleGeneral(HomeEntry e, UUID sid, String label, Runnable then) {
+        awaitSettled(e, sid, label, () -> { }, () -> {
+            removeGeneral(e, sid);
+            then.run();
+        });
+    }
+
+    /** 已選一般門的保留式返還完成：全員回 exact 當站，租約清空，走廊、runtime 與當站來源票都釋放。{@code each} 每 tick 執行一次。 */
+    private static void awaitSettled(HomeEntry e, UUID sid, String label, Runnable each, Runnable then) {
+        M7HomeClosureGameTests.until(e.c, label + "/settled", 600, () -> {
+            each.run();
+            var row = e.homeRow();
+            return general(row) && row.spaceLeases().isEmpty() && row.participants().stream().allMatch(SessionRecoveryRecord.Participant::returned)
+                    && row.equals(e.journal.allSessions().get(sid)) && !e.pages.hasReservation(sid) && M7HomeCorridorGameTests.ownerType(e.chamber) == null;
+        }, e.step(() -> {
+            e.assertNoSourceTicket(sid);
+            for (int i = 0; i < e.f.players.size(); i++) e.c.assertTrue(e.inB(e.player(i)),
+                    "GENERAL_NOT_AT_STATION（" + label + "）：選定之後全員回 exact 當站：" + i + " " + e.player(i).getServerWorld().getRegistryKey().getValue());
+            then.run();
+        }), e.step(() -> {
+            throw new GameTestException("GENERAL_NOT_SETTLED（" + label + "）：選定之後的返還與清理沒有完成：row=" + e.homeRow() + " owner=" + M7HomeCorridorGameTests.ownerType(e.chamber)
+                    + " " + e.spaceDiagnostics(sid));
+        }));
+    }
+
+    /** 測試收尾：已清理的一般門列直接從 journal 移除（只在 testmod）。先讓當站斷電，艙解除占用之後才不會立刻再出發。 */
+    private static void removeGeneral(HomeEntry e, UUID sid) {
+        power(e.b, e.frame, false);
+        M4CandidateTestAccess.removeMeasuredForTeardown(e.server, sid);
+        e.c.assertTrue(e.homeRow() == null && !((SuperpositionSessionManager) ChamberSessions.gateway()).globalChamberBusy(e.server, e.chamber), "M8_T8_FIXTURE：收尾之後沒有殘留：" + e.homeRow());
+    }
+
+    /**
+     * 失敗收尾（{@code HomeEntry.close} 最先執行）：測試裡已選一般門的列沒有正式的結束路徑。還有走廊時改回未選定，讓後面的正式返還收掉；已清理時直接移除。
+     * 成功路徑沒有這種列，不做事。
+     */
+    @SuppressWarnings("unchecked")
+    private static void abandonGeneral(HomeEntry e) {
+        var row = e.homeRow();
+        if (!general(row)) return;
+        var sid = row.sessionUuid();
+        if (row.spaceLeases().isEmpty()) {
+            M4CandidateTestAccess.removeMeasuredForTeardown(e.server, sid);
+            return;
+        }
+        var reset = row.withExplore(SessionState.SUPERPOSITION, row.home(), row.explore().orElseThrow().withSelection(new CandidateSelection.Selectable()));
+        for (var field : List.of("records", "authorityHistory")) ((Map<UUID, JournalSession>) M4CandidateTestAccess.get(e.journal, field)).put(sid, reset);
+        e.journal.markDirty();
+        e.journal.flush(e.server);
+    }
+
+    /** 這個 SID 推進到 MEASURED 的 checked 寫出，前 {@code times} 次在寫出開頭失敗：正式檔沒有被替換，journal 不留 pending（M8 spec 7.4 情況一）。回傳嘗試次數。 */
+    private static int[] failSelectWrites(HomeEntry e, UUID sid, int times) {
+        int[] attempts = {0};
+        M5GameTestSupport.installFlushProbe(e.c, state -> {
+            if (state.allSessions().get(sid) instanceof HomeSessionRecord next && next.state() == SessionState.MEASURED && !next.equals(state.allFlushedSessions().get(sid))
+                    && ++attempts[0] <= times) throw new IllegalStateException(SELECT_FAULT);
+        }, e.hooks);
+        return attempts;
+    }
+
+    /** V05(1)：甲占住時，乙點一般門與 HOME 門都不受理、零副作用，每次點門提示恰一則；甲沒有收到那則提示，占住不變。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_hold_rejects_others_windows", tickLimit = 2400)
+    public void home_hold_rejects_others_with_message(TestContext c) {
+        var label = "home_hold_rejects_others_with_message";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> corridor(e, label, sid -> {
+            hold(e, sid);
+            var before = e.ownership();
+            for (int i = 1; i <= 2; i++) for (boolean home : new boolean[]{false, true}) {
+                var where = label + (home ? "/HOME 門第 " : "/一般門第 ") + i + " 次";
+                var result = home ? clickHome(e, sid, 1) : clickDoor(e, 1, door(sid));
+                c.assertTrue(result == ActionResult.FAIL && before.equals(e.ownership()) && held(e, sid),
+                        "HOLD_NOT_RESPECTED（" + where + "）：占住期間其他人點門不受理、不改變任何狀態：" + result + " " + state(e));
+                var overlays = shown(e, 1, where);
+                c.assertTrue(overlays.equals(List.of(HOME_SELECTING)), "HOLD_MESSAGE_MISSING（" + where + "）：每次點門提示已有人在選，恰一則：" + overlays);
+            }
+            c.assertTrue(shown(e, 0, label + "（甲）").isEmpty(), "HOLD_MESSAGE_TO_HOLDER：別人點門時，占住的人不收到提示");
+            e.lowCancel(sid, label, e::finish);
+        }));
+    }
+
+    /** V05(2)、D-29：占住的人自己點一般門：不受理、不改選、占住不解除，每次提示正在檢查原艙恰一則；再點 HOME 門沿 M7，不受理、沒有提示。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_hold_owner_click_windows", tickLimit = 2400)
+    public void home_hold_owner_general_click_keeps_hold(TestContext c) {
+        var label = "home_hold_owner_general_click_keeps_hold";
+        var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> corridor(e, label, sid -> {
+            hold(e, sid);
+            // 過兩個 tick，受理之後自動送的那一則「正在檢查原艙…」已經送出，後面算的都是點門的。
+            e.hold(2, () -> { }, () -> {
+                var waiting = shown(e, 0, label + "（等待）");
+                c.assertTrue(waiting.equals(List.of(CHECKING_ROOT)), "M8_T8_PRECONDITION：等待 A 的期間自動提示恰一則：" + waiting);
+                var before = e.ownership();
+                for (int i = 1; i <= 2; i++) {
+                    var result = clickDoor(e, 0, door(sid));
+                    var overlays = shown(e, 0, label + "/一般門第 " + i + " 次");
+                    c.assertTrue(result == ActionResult.FAIL && before.equals(e.ownership()) && held(e, sid), "HOLD_OWNER_RESELECTED：占住的人點一般門不改選、占住不解除：" + result + " " + state(e));
+                    c.assertTrue(overlays.equals(List.of(CHECKING_ROOT)), "HOLD_OWNER_MESSAGE_WRONG：占住的人點一般門，每次提示正在檢查原艙恰一則：" + overlays);
+                }
+                var again = clickHome(e, sid, 0);
+                var overlays = shown(e, 0, label + "/再點 HOME 門");
+                c.assertTrue(again == ActionResult.FAIL && before.equals(e.ownership()) && overlays.isEmpty(), "HOLD_OWNER_HOME_CLICK：再點 HOME 門沿 M7，不受理、沒有提示：" + again + " " + overlays);
+                e.lowCancel(sid, label, e::finish);
+            });
+        }));
+    }
+
+    /** V05(3)：放票之後 A 沒有電：甲看到原因恰一則，占住解除；乙接著點一般門就選定。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_hold_root_low_windows", tickLimit = 2400)
+    public void home_hold_released_on_root_low_then_general_select(TestContext c) {
+        var label = "home_hold_released_on_root_low_then_general_select";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> corridor(e, label, sid -> {
+            var gate = hold(e, sid);
+            M7HomeSelectGameTests.awaitGateReady(e, gate, label, () -> {
+                shown(e, 0, label + "（放票之前）");
+                gate.open();
+                awaitHoldReleased(e, sid, 40, label, () -> {
+                    var overlays = shown(e, 0, label + "（放票之後）");
+                    c.assertTrue(gate.fullTrue >= 1 && overlays.equals(List.of(ROOT_UNPOWERED)), "ROOT_REASON_MISSING：A 沒有電時甲看到原因恰一則：full=" + gate.fullTrue + " " + overlays);
+                    selectAndSettle(e, sid, 1, door(sid), label, e::finish);
+                });
+            });
+        }));
+    }
+
+    /** V05(4)：票一直不 FULL，滿 200 tick 逾時：甲看到檢查逾時，占住解除；乙接著點一般門就選定。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_hold_timeout_windows", tickLimit = 2800)
+    public void home_hold_timeout_releases(TestContext c) {
+        var label = "home_hold_timeout_releases";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> corridor(e, label, sid -> {
+            hold(e, sid);
+            int start = e.server.getTicks();
+            awaitHoldReleased(e, sid, 240, label, () -> {
+                int elapsed = e.server.getTicks() - start;
+                var overlays = shown(e, 0, label + "（逾時之後）");
+                c.assertTrue(elapsed >= 200 && overlays.equals(List.of(CHECKING_ROOT, CHECK_TIMEOUT)), "HOLD_TIMEOUT_WRONG：滿 200 tick 才逾時，甲依序看到檢查中與逾時：" + elapsed + " " + overlays);
+                selectAndSettle(e, sid, 1, door(sid), label, e::finish);
+            });
+        }));
+    }
+
+    /** V05(5)：受理之後甲離開 HOME 門，票 FULL 時重驗不過：沒有選定，占住解除；乙接著點一般門就選定。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_hold_revalidation_windows", tickLimit = 2400)
+    public void home_hold_revalidation_failure_releases(TestContext c) {
+        var label = "home_hold_revalidation_failure_releases";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> corridor(e, label, sid -> {
+            var row = e.homeRow();
+            var gate = hold(e, sid);
+            M7HomeSelectGameTests.awaitGateReady(e, gate, label, () -> {
+                e.walkHome(sid, e.player(0), AT_HOME + 32);
+                gate.open();
+                awaitHoldReleased(e, sid, 40, label, () -> {
+                    c.assertTrue(gate.fullTrue >= 1 && row.equals(e.homeRow()), "HOLD_REVALIDATION_CHANGED：票 FULL 過，重驗不過時列不變：full=" + gate.fullTrue + " " + state(e));
+                    selectAndSettle(e, sid, 1, door(sid), label, e::finish);
+                });
+            });
+        }));
+    }
+
+    /** V05(6)：占住期間乙喝牛奶：整組回 exact 當站，SELECT_CHECK 票釋放，列移除。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_hold_milk_windows", tickLimit = 2400)
+    public void home_hold_milk_returns_all(TestContext c) {
+        var label = "home_hold_milk_returns_all";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> corridor(e, label, sid -> {
+            hold(e, sid);
+            c.assertTrue(e.player(1).clearStatusEffects(), "乙喝牛奶");
+            M7HomeClosureGameTests.until(c, label + "/returning", 20, () -> e.homeRow() != null && e.homeRow().state() == SessionState.RETURNING, e.step(() -> {
+                c.assertTrue(released(e, sid), "HOLD_LEAKED：返還開始時占住解除、票釋放：holder=" + M7HomeSelectGameTests.selectRequestPlayer(e));
+                // 返還不看電；斷電只是不讓協調器在收尾之後再評估出發。
+                power(e.b, e.frame, false);
+                e.awaitReleased(sid, label + "/returned", null, () -> {
+                    c.assertTrue(e.inB(e.player(0)) && e.inB(e.player(1)), "HOLD_RETURN_WRONG_PLACE：全員回 exact 當站");
+                    e.finish();
+                });
+            }), e.step(() -> { throw new GameTestException("HOLD_BLOCKED_RETURN：占住期間喝牛奶，20 tick 內沒有開始返還：" + state(e)); }));
+        }));
+    }
+
+    /** V05(7)：乙先選定一般門；同一個 tick 甲點 HOME 門不受理、提示已鎖定，不借 A 的票，列不變。提示只驗到伺服器互動層，見 {@link #requireLocked}。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_general_then_home_windows", tickLimit = 2400)
+    public void general_first_then_home_locked(TestContext c) {
+        var label = "general_first_then_home_locked";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> corridor(e, label, sid -> {
+            withoutPassage(e);
+            var row = select(e, sid, 1, door(sid), label);
+            var result = clickHome(e, sid, 0);
+            var overlays = shown(e, 0, label + "（甲點 HOME 門）");
+            c.assertTrue(result == ActionResult.FAIL && released(e, sid) && M7HomeProbe.rootAcquires(e.chamber) == 0 && row.equals(e.homeRow()),
+                    "HOME_AFTER_GENERAL_ACCEPTED：已選一般門之後 HOME 門不受理、不借票：" + result + " acquires=" + M7HomeProbe.rootAcquires(e.chamber));
+            c.assertTrue(overlays.equals(List.of(LOCKED_TEXT)), "HOME_LOCKED_MESSAGE_MISSING：甲看到候選已鎖定恰一則：" + overlays);
+            settleGeneral(e, sid, label, e::finish);
+        }));
+    }
+
+    /**
+     * V05(8)：同一個 tick 兩人點不同的一般門，恰一筆選定，ledger 恰剩那一筆，後點的不改變它。之前先驗不合格的點門都不寫入：點門者不在走廊的實例內、cohort 有人沒有藥效、
+     * 當站的 Controller 已不是投影；每一項都在同一個 callback 內還原。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_same_tick_general_windows", tickLimit = 2400)
+    public void same_tick_general_clicks_single_selection(TestContext c) {
+        var label = "same_tick_general_clicks_single_selection";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> corridor(e, label, sid -> {
+            var other = e.player(0);
+            var clicker = e.player(1);
+            var effect = new StatusEffectInstance(other.getStatusEffect(ModEffects.QUANTUM_STATE));
+            var spot = clicker.getPos();
+            requireIneligible(e, sid, "不在實例內", () -> clicker.setPosition(spot.add(0, 64, 0)), () -> clicker.setPosition(spot));
+            requireIneligible(e, sid, "cohort 有人沒有藥效", () -> other.removeStatusEffect(ModEffects.QUANTUM_STATE), () -> other.addStatusEffect(effect));
+            requireIneligible(e, sid, "當站不是投影", () -> e.bController.setInstanceKind(ChamberInstanceKind.ORIGIN), () -> e.bController.setInstanceKind(ChamberInstanceKind.PROJECTION));
+            withoutPassage(e);
+            var row = select(e, sid, 1, door(sid), label);
+            var second = clickDoor(e, 0, nextDoor(sid));
+            c.assertTrue(second == ActionResult.FAIL && row.equals(e.homeRow()) && row.equals(e.journal.allSessions().get(sid)), "SELECTED_TWICE：後點的人不改變選擇：" + second + " ledger=" + e.ledger(sid));
+            settleGeneral(e, sid, label, e::finish);
+        }));
+    }
+
+    /** {@code breaks} 之後乙點一般門：不受理、不寫入；點完立刻 {@code restore}，再判定。 */
+    private static void requireIneligible(HomeEntry e, UUID sid, String what, Runnable breaks, Runnable restore) {
+        var before = e.ownership();
+        ActionResult result;
+        breaks.run();
+        try { result = clickDoor(e, 1, door(sid)); }
+        finally { restore.run(); }
+        e.c.assertTrue(result == ActionResult.FAIL && before.equals(e.ownership()), "INELIGIBLE_SELECTED（" + what + "）：不合格的點門不受理、不寫入：" + result + " " + state(e));
+    }
+
+    /** V05(9)：占住期間 {@code /reload}：當場解除並釋票，甲看到檢查逾時恰一則；乙接著點一般門就選定。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_hold_reload_windows", tickLimit = 2400)
+    public void home_hold_reload_releases(TestContext c) {
+        var label = "home_hold_reload_releases";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> corridor(e, label, sid -> {
+            hold(e, sid);
+            e.hold(2, () -> { }, () -> {
+                shown(e, 0, label + "（reload 之前）");
+                M7HomePassageSupport.reload(e.server);
+                var overlays = shown(e, 0, label + "（reload 之後）");
+                c.assertTrue(released(e, sid), "HOLD_NOT_RELEASED（" + label + "）：/reload 當場解除占住、釋票：holder=" + M7HomeSelectGameTests.selectRequestPlayer(e));
+                c.assertTrue(overlays.equals(List.of(CHECK_TIMEOUT)), "HOLD_RELOAD_MESSAGE：甲看到檢查逾時恰一則：" + overlays);
+                selectAndSettle(e, sid, 1, door(sid), label, e::finish);
+            });
+        }));
+    }
+
+    /** M8 spec 3.3 的第 5 種放開：選 HOME 的寫出沒有成立（寫出前失敗）：甲看到回程選擇沒有完成恰一則，WARN 恰一則，列保持未選定、占住解除；乙立即點一般門就選定。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_home_write_failure_windows", tickLimit = 2400)
+    public void home_select_write_failure_releases_hold(TestContext c) {
+        var label = "home_select_write_failure_releases_hold";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> {
+            var capture = new LogCapture("quantumchamber");
+            e.hooks.add(capture::close);
+            corridor(e, label, sid -> {
+                var row = e.homeRow();
+                var attempts = failSelectWrites(e, sid, 1);
+                var gate = hold(e, sid);
+                M7HomeSelectGameTests.awaitGateReady(e, gate, label, () -> {
+                    shown(e, 0, label + "（放票之前）");
+                    gate.open();
+                    awaitHoldReleased(e, sid, 40, label, () -> {
+                        var overlays = shown(e, 0, label + "（寫出失敗之後）");
+                        var warns = capture.matching(Level.WARN, "HOME 選門的寫出未確認（RESTORED）", sid.toString());
+                        c.assertTrue(attempts[0] == 1 && row.equals(e.homeRow()) && row.equals(e.journal.allSessions().get(sid)) && e.journal.pendingSessions().isEmpty(),
+                                "HOME_WRITE_FAILURE_STATE：寫出失敗之後列保持未選定、journal 沒有 pending：attempts=" + attempts[0] + " " + state(e));
+                        c.assertTrue(overlays.equals(List.of(HOME_SELECT_FAILED)) && warns.size() == 1 && warns.getFirst().thrown() != null,
+                                "HOME_WRITE_FAILURE_MESSAGE：甲的提示與 WARN 各恰一則：" + overlays + " warns=" + warns.size());
+                        selectAndSettle(e, sid, 1, door(sid), label, e::finish);
+                    });
+                });
+            });
+        });
+    }
+
+    /**
+     * D-21、M8 spec 7.4：選一般門的寫入沒有成立時，點門者看到選門沒有完成，列保持未選定，沒有人被送回當站。
+     * <ul>
+     * <li>寫出結果不明（journal 留著 pending）：在它收斂之前，其他人點門也寫不進，同樣提示。</li>
+     * <li>寫出前失敗：同一個原因連續兩次只記一則 WARN；其他人立即再點就選定。</li>
+     * </ul>
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_general_write_failure_windows", tickLimit = 2400)
+    public void general_select_write_failure_keeps_unselected(TestContext c) {
+        var label = "general_select_write_failure_keeps_unselected";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> {
+            var capture = new LogCapture("quantumchamber");
+            e.hooks.add(capture::close);
+            corridor(e, label, sid -> {
+                var row = e.homeRow();
+                var fault = e.armJournalFault(sid);
+                requireSelectFailed(e, sid, row, 0, nextDoor(sid), label + "/結果不明");
+                c.assertTrue(fault.hits() == 1 && e.journal.pendingSessions().containsKey(sid), "M8_T8_PRECONDITION：寫出已嘗試、結果不明：hits=" + fault.hits() + " pending=" + e.journal.pendingSessions().keySet());
+                requireSelectFailed(e, sid, row, 1, door(sid), label + "/其他人");
+                fault.disarm();
+                e.journal.flush(e.server);
+                c.assertTrue(e.journal.pendingSessions().isEmpty() && row.equals(e.homeRow()), "M8_T8_PRECONDITION：解除故障之後 pending 收斂、仍未選定：" + state(e));
+                var attempts = failSelectWrites(e, sid, 2);
+                for (int i = 1; i <= 2; i++) requireSelectFailed(e, sid, row, 0, nextDoor(sid), label + "/寫出前失敗第 " + i + " 次");
+                var warns = capture.matching(Level.WARN, "一般門選門的寫出未確認（RESTORED）", sid.toString(), SELECT_FAULT);
+                c.assertTrue(attempts[0] == 2 && e.journal.pendingSessions().isEmpty() && warns.size() == 1 && warns.getFirst().thrown() != null,
+                        "GENERAL_FAILURE_WARN：同一個原因恰一則 WARN、附 cause，journal 沒有 pending：attempts=" + attempts[0] + " warns=" + warns.size());
+                selectAndSettle(e, sid, 1, door(sid), label, e::finish);
+            });
+        });
+    }
+
+    /** 點一般門而寫入沒有成立：不受理、提示恰一則；列仍是點門之前的那一列，走廊沒有標記失敗。 */
+    private static void requireSelectFailed(HomeEntry e, UUID sid, HomeSessionRecord row, int index, DoorKey key, String label) {
+        shown(e, index, label + "（之前）");
+        var result = clickDoor(e, index, key);
+        var overlays = shown(e, index, label + "（之後）");
+        e.c.assertTrue(row.equals(e.homeRow()) && row.equals(e.journal.allSessions().get(sid)) && !e.pages.homeFailed(sid),
+                "GENERAL_FAILURE_RETURNED（" + label + "）：列保持未選定，不標記走廊失敗：" + state(e));
+        e.c.assertTrue(result == ActionResult.FAIL && overlays.equals(List.of(DOOR_SELECT_FAILED)), "GENERAL_FAILURE_MESSAGE（" + label + "）：點門者看到選門沒有完成恰一則：" + result + " " + overlays);
+    }
+
+    /**
+     * M8 T8 的守門（plan [P-6]）：已選一般門的列，在一般門的旅程完成之前停在 MEASURED。全員回 exact 當站，租約清空，runtime 與當站來源票釋放；HomePassage 照常走到這一列，
+     * 卻不提交、不套膜：整段沒有取過 A 的票，當站門一直是普通的關門，也沒有它對這個 SID 的任何 WARN。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_general_waits_windows", tickLimit = 2400)
+    public void general_selected_row_waits_until_branch(TestContext c) {
+        var label = "general_selected_row_waits_until_branch";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> {
+            var capture = new LogCapture("quantumchamber");
+            e.hooks.add(capture::close);
+            corridor(e, label, sid -> {
+                var row = select(e, sid, 1, door(sid), label);
+                int advanced = M7HomeProbe.homePassageAdvanced(sid);
+                Runnable waiting = () -> {
+                    var now = e.homeRow();
+                    if (now == null || now.state() != SessionState.MEASURED || !now.home().equals(row.home()) || !now.explore().equals(row.explore()) || !plainDoor(e.b, e.frame, false)
+                            || e.homeRootTickets() != 0 || M7HomeProbe.rootAcquires(e.chamber) != 0)
+                        throw new GameTestException("HOME_PATH_TAKEN：已選一般門的列不得走 HOME 的流程：row=" + now + " door=" + M7HomePassageSupport.door(e.b, e.frame) + " tickets=" + e.homeRootTickets()
+                                + " acquires=" + M7HomeProbe.rootAcquires(e.chamber));
+                };
+                awaitSettled(e, sid, label, waiting, () -> e.hold(40, waiting, () -> {
+                    c.assertTrue(M7HomeProbe.homePassageAdvanced(sid) >= advanced + 40, "M8_T8_PRECONDITION：HomePassage 每 tick 都走到這一列：" + advanced + "→" + M7HomeProbe.homePassageAdvanced(sid));
+                    var passage = capture.marked(Level.WARN, CollapseService.LOG_MARKER.getName(), sid.toString());
+                    c.assertTrue(passage.isEmpty(), "HOME_PATH_TAKEN：HomePassage 對這個 SID 沒有 WARN（提交沒有完成、推進丟出例外都算）：" + passage.stream().map(LogCapture.Entry::message).limit(2).toList());
+                    var runtime = capture.matching(Level.WARN, "HOME 入場交易保留 RETURNING", sid.toString());
+                    c.assertTrue(runtime.isEmpty(), "GENERAL_RUNTIME_FAILED：選定之後 runtime 跟隨列的狀態，不當成走廊失敗：" + runtime.size());
+                    removeGeneral(e, sid);
+                    e.finish();
+                }));
+            });
+        });
+    }
+
+    /**
+     * V14(b)、D-8：走廊中 A 被拆除（標成 destroyed，或沒有紀錄）：甲點 HOME 門看到原艙已拆除恰一則，不受理、不借票、不占住。A 只是身分不符時照 M7，借不到票、沒有提示。
+     * 之後乙照樣可以選一般門，全員回 exact 當站。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_dead_root_select_windows", tickLimit = 2400)
+    public void dead_root_unselected_home_locked_general_selectable(TestContext c) {
+        var label = "dead_root_unselected_home_locked_general_selectable";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> {
+            var root = new M7HomeEntryGameTests.RootFaults(e);
+            e.hooks.add(root::restoreAll);
+            corridor(e, label, sid -> {
+                root.mismatchRecord();
+                requireHomeRefused(e, sid, List.of(), label + "/身分不符");
+                c.assertTrue(M7HomeProbe.rootAcquires(e.chamber) == 1, "M8_T8_PRECONDITION：身分不符時走到借票、借不到：" + M7HomeProbe.rootAcquires(e.chamber));
+                root.restoreRecord();
+                root.destroyRecord();
+                requireHomeRefused(e, sid, List.of(ROOT_DESTROYED), label + "/destroyed");
+                root.restoreRecord();
+                root.removeRecord();
+                for (int i = 1; i <= 2; i++) requireHomeRefused(e, sid, List.of(ROOT_DESTROYED), label + "/沒有紀錄第 " + i + " 次");
+                c.assertTrue(M7HomeProbe.rootAcquires(e.chamber) == 1, "DEAD_ROOT_TICKET：原艙已拆除時不借票：" + M7HomeProbe.rootAcquires(e.chamber));
+                selectAndSettle(e, sid, 1, door(sid), label, e::finish);
+            });
+        });
+    }
+
+    /** 甲點 HOME 門：不受理、沒有占住與票、列不變，提示恰為 {@code expected}。 */
+    private static void requireHomeRefused(HomeEntry e, UUID sid, List<String> expected, String label) {
+        var before = e.ownership();
+        var result = clickHome(e, sid, 0);
+        var overlays = shown(e, 0, label);
+        e.c.assertTrue(result == ActionResult.FAIL && released(e, sid) && before.equals(e.ownership()), "DEAD_ROOT_ACCEPTED（" + label + "）：不受理、不占住：" + result);
+        e.c.assertTrue(overlays.equals(expected), "DEAD_ROOT_MESSAGE（" + label + "）：提示恰為 " + expected + "：" + overlays);
+    }
+
+    /**
+     * D-28：選定之後點 current 實例上的任何門，都看到候選已鎖定恰一則，列不變。先驗選了一般門（ledger 只剩一筆），再出發一次驗選了 HOME 門（已沒有 Explore，列是 RecordVersion 2）。
+     * M7 模式的走廊維持 M7：再點 HOME 門不受理、沒有提示。M8 起出發不再建 M7 模式的走廊，所以把同一條走廊的模式換成 M7 來驗，點完立刻還原。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_locked_message_windows", tickLimit = 4000)
+    public void locked_message_only_in_explore_space(TestContext c) {
+        var label = "locked_message_only_in_explore_space";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> corridor(e, label + "/general", sid -> {
+            withoutPassage(e);
+            select(e, sid, 1, door(sid), label);
+            requireLocked(e, sid, label + "/選了一般門");
+            settleGeneral(e, sid, label + "/general", () -> lockedAfterHome(e, label + "/home"));
+        }));
+    }
+
+    /** {@link #locked_message_only_in_explore_space} 的後半：選了 HOME 門。 */
+    private static void lockedAfterHome(HomeEntry e, String label) {
+        corridor(e, label, sid -> {
+            withoutPassage(e);
+            M7HomeSelectGameTests.requireAccepted(e, sid, clickHome(e, sid, 0));
+            awaitHomeSelected(e, sid, () -> { }, label, () -> {
+                var disk = M7HomeCorridorGameTests.diskRow(e.server, sid);
+                e.c.assertTrue(disk.getInt("RecordVersion") == 2 && disk.getInt("TravelCapabilityVersion") == 1 && !disk.contains("Explore"), "HOME_SELECTION_KEPT_EXPLORE：選了 HOME 的列是 M7 列：" + disk.getKeys());
+                requireLocked(e, sid, label + "/選了 HOME");
+                var space = M4CandidateTestAccess.space(e.pages, sid);
+                ActionResult m7;
+                M4CandidateTestAccess.set(space, "mode", HomeDoorLayout.Mode.HOME_ONLY);
+                try { m7 = clickHome(e, sid, 0); }
+                finally { M4CandidateTestAccess.set(space, "mode", HomeDoorLayout.Mode.HOME_WITH_CANDIDATES); }
+                var overlays = shown(e, 0, label + "/M7 模式");
+                e.c.assertTrue(m7 == ActionResult.FAIL && overlays.isEmpty(), "LOCKED_IN_M7_SPACE：M7 模式的走廊選定之後再點 HOME 門，不受理、沒有提示：" + m7 + " " + overlays);
+                M7HomeSelectGameTests.awaitDormant(e, sid, label, () -> M7HomeSelectGameTests.closeOut(e, sid, label, e::finish));
+            });
+        });
+    }
+
+    /**
+     * 選定之後，兩人依序點選中的門（或那個位置）、另一扇門與 HOME 門：都不受理、各提示已鎖定恰一則，列不變。
+     * <p>直接呼叫 {@code onUse}，驗的是伺服器互動層。真 client 還沒返還的參與者選定之後被 {@code ServerPlayNetworkHandlerRecoveryMixin} 凍結，點門封包到不了這裡，看不到這則提示
+     * （M4 spec §10、M5 spec §10.8）。
+     */
+    private static void requireLocked(HomeEntry e, UUID sid, String label) {
+        var row = e.homeRow();
+        for (int i = 0; i < 2; i++) for (int which = 0; which < 3; which++) {
+            var where = label + "/第 " + (i + 1) + " 人點第 " + (which + 1) + " 扇";
+            shown(e, i, where + "（之前）");
+            var result = which == 2 ? clickHome(e, sid, i) : clickDoor(e, i, which == 0 ? door(sid) : nextDoor(sid));
+            var overlays = shown(e, i, where);
+            e.c.assertTrue(result == ActionResult.FAIL && row.equals(e.homeRow()) && released(e, sid) && overlays.equals(List.of(LOCKED_TEXT)),
+                    "LOCKED_MESSAGE_MISSING（" + where + "）：不受理、提示已鎖定恰一則：" + result + " " + overlays);
+        }
+    }
+
+    /** 等 checked 選定 HOME；{@code each} 每 tick 執行一次。 */
+    private static void awaitHomeSelected(HomeEntry e, UUID sid, Runnable each, String label, Runnable then) {
+        M7HomeClosureGameTests.until(e.c, label + "/home_selected", 240, () -> {
+            each.run();
+            return M7HomeSelectGameTests.selected(e, sid);
+        }, e.step(then), e.step(() -> { throw new GameTestException("HOME_NOT_SELECTED（" + label + "）：HOME 門沒有選定：" + state(e) + " hud=" + shown(e, 0, label)); }));
+    }
+
+    /** V13：A 斷電、停用、側牆缺一格，都只鎖住 HOME 門：甲看到對應的原因恰一則、占住解除；乙接著點一般門就選定。三種各出發一次。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_root_off_windows", tickLimit = 6000)
+    public void root_off_locks_home_only(TestContext c) {
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> {
+            var root = new M7HomeEntryGameTests.RootFaults(e);
+            e.hooks.add(root::restoreAll);
+            var lifecycle = new ChamberLifecycleService(ChamberRegistryState.get(e.server).registry());
+            e.hooks.add(() -> lifecycle.setEnabled(e.chamber, true));
+            rootOff(e, RootStatus.LOW, ROOT_UNPOWERED, () -> {
+                c.assertTrue(lifecycle.setEnabled(e.chamber, false), "M8_T8_PRECONDITION：A 停用");
+                rootOff(e, RootStatus.DISABLED, ROOT_DISABLED, () -> {
+                    c.assertTrue(lifecycle.setEnabled(e.chamber, true), "M8_T8_PRECONDITION：A 重新啟用");
+                    root.breakWall();
+                    rootOff(e, RootStatus.INVALID_STRUCTURE, ROOT_INVALID, () -> {
+                        root.restoreWall();
+                        e.finish();
+                    });
+                });
+            });
+        });
+    }
+
+    /** A 已處於 {@code status}：出發、甲點 HOME 門被鎖住並看到 {@code reason}、乙選定一般門、返還收尾。 */
+    private static void rootOff(HomeEntry e, RootStatus status, String reason, Runnable then) {
+        var label = "root_off_locks_home_only/" + status;
+        e.c.assertTrue(HomeEndpointAuthority.checkRoot(e.server, e.root, true) == status, "M8_T8_PRECONDITION：A 是 " + status + "：" + HomeEndpointAuthority.checkRoot(e.server, e.root, true));
+        corridor(e, label, sid -> {
+            M7HomeSelectGameTests.requireAccepted(e, sid, clickHome(e, sid, 0));
+            awaitHoldReleased(e, sid, 220, label, () -> {
+                var overlays = shown(e, 0, label).stream().filter(key -> !key.equals(CHECKING_ROOT)).toList();
+                e.c.assertTrue(overlays.equals(List.of(reason)), "ROOT_REASON_MISSING（" + label + "）：甲看到 " + reason + " 恰一則：" + overlays);
+                selectAndSettle(e, sid, 1, door(sid), label, then);
+            });
+        });
+    }
+
+    /**
+     * V13：點 HOME 門時 A 沒有載入：以不超過 4 個 chunk 的 SELECT_CHECK 票載入 A，檢查通過就選定，選定之後釋票。這座艙離測試區 4096 格；A 的地形先生成、存檔、卸載，票期內只從
+     * 磁碟讀，不現場生成（正式遊玩時 A 一定去過）。A 以紅石塊供電，不受附近流體影響。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_root_unloaded_windows", tickLimit = 3000)
+    public void root_unloaded_home_check_within_four_refs(TestContext c) {
+        var label = "root_unloaded_home_check_within_four_refs";
+        var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), false, Direction.NORTH, new BlockPos(4096, 0, 0), (server, id) -> M6ProfileProbePhases.fixtureSource(server, id, "normal"));
+        e.guard(() -> {
+            power(e.a, e.frame, true);
+            // 這裡離測試區很遠，沒有人載入 A：在同一個 callback 內同步載入並核對，之後自行卸載。
+            var chunks = M7HomeEntryTicketGameTests.homeChunks(e.frame);
+            for (var chunk : chunks) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) e.a.getChunk(chunk.x + x, chunk.z + z);
+            var status = HomeEndpointAuthority.checkRoot(e.server, e.root, true);
+            c.assertTrue(status == RootStatus.READY && chunks.size() <= 4, "M8_T8_PRECONDITION：A 可以回、艙體不超過 4 個 chunk：" + status + " " + chunks);
+            M7HomeClosureGameTests.until(c, label + "/a_unloaded", 300, () -> !M7HomeEntryTicketGameTests.anyLoaded(e.a, chunks), e.step(() -> selectUnloadedRoot(e, chunks, label)),
+                    e.step(() -> { throw new GameTestException("ENV_A_NOT_UNLOADED：300 tick 內 A 沒有卸載：loaded=" + M7HomeEntryTicketGameTests.loaded(e.a, chunks)); }));
+        });
+    }
+
+    private static void selectUnloadedRoot(HomeEntry e, Set<ChunkPos> chunks, String label) {
+        corridor(e, label, sid -> {
+            e.c.assertTrue(!M7HomeEntryTicketGameTests.anyLoaded(e.a, chunks) && M7HomeProbe.rootAcquires(e.chamber) == 0, "M8_T8_PRECONDITION：點門之前 A 沒有載入、沒有借過票");
+            withoutPassage(e);
+            int[] refs = {0};
+            Runnable sample = () -> refs[0] = Math.max(refs[0], HomeTicketFaultFixture.count(e.a, sid));
+            M7HomeSelectGameTests.requireAccepted(e, sid, clickHome(e, sid, 0));
+            sample.run();
+            awaitHomeSelected(e, sid, sample, label, () -> {
+                e.c.assertTrue(refs[0] == chunks.size() && M7HomeProbe.rootAcquires(e.chamber) == 1 && released(e, sid), "ROOT_CHECK_REFS：只借一次票，refs 恰為艙體的 chunk 數（不超過 4），選定之後釋放：refs="
+                        + refs[0] + " chunks=" + chunks.size() + " acquires=" + M7HomeProbe.rootAcquires(e.chamber));
+                M7HomeSelectGameTests.awaitDormant(e, sid, label, () -> M7HomeSelectGameTests.closeOut(e, sid, label, e::finish));
             });
         });
     }
