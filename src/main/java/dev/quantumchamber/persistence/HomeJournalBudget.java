@@ -70,10 +70,11 @@ public final class HomeJournalBudget {
     private static NbtCompound participants(NbtCompound row) { var n=new NbtCompound(); n.put("Participants",row.get("Participants")); return n; }
     /**
      * 去掉來源快照，租約只留筆數（見 {@link #leases}）；未選定的 M8 列另把 ledger 換成編碼最大的一筆，空的時候換成合法最壞形狀的 NEW。其他欄位都不變。
-     * <p>要守住的不變量：除了候選追加，每一條單步邊的「用量＋成長」與最壞收據都不變大，所以寫得進的列，之後每一步也都寫得進（{@code M7ExploreBudgetTest} 逐邊核對）。
+     * <p>要守住的不變量：除了候選追加，每一條單步邊的「用量＋成長」與最壞收據都不變大，所以寫得進的列，之後每一步也都寫得進。M8 旅程到選 HOME 為止由
+     * {@code M7ExploreBudgetTest} 逐邊核對；選 HOME 之後的 M7 列由同一個類別的固定數值與 {@code M7HomeJournalTest} 的峰值守住。
      * <ul>
      * <li>ledger 只會在選擇邊縮成一筆或整個移除，所以選定之後的成長只和被選中的那一筆有關。</li>
-     * <li>取編碼最大的一筆就夠：大小的次序是 SOURCE、EXISTING、NEW，而 SOURCE 不開通道、不結案，之後的形狀也比另外兩種少。增加候選種類或欄位時要重新確認。</li>
+     * <li>取編碼最大的一筆就夠：由小到大是 SOURCE、EXISTING、NEW，而 SOURCE 不開通道、不結案，之後的形狀也比另外兩種少。增加候選種類或欄位時要重新確認。</li>
      * <li>空 ledger 的列只能換頁、取消或選 HOME。一般門的最大形狀去掉那一筆 NEW 之後，仍大於最大的 HOME 形狀，所以也夠。</li>
      * <li>租約只留筆數，前提是每一筆租約的用量固定。租約若加上長度會變的欄位，這裡要跟著改。</li>
      * </ul>

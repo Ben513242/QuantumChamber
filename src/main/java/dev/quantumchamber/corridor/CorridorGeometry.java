@@ -132,7 +132,10 @@ public final class CorridorGeometry {
         Builder(CorridorPageManager.MappingView view, boolean frontOpen, boolean rearOpen,SessionSemantics semantics) {
             this(view,frontOpen,rearOpen,semantics,HomeDoorLayout.Mode.LEGACY);
         }
-        /** {@code home=true} 是 M7 HOME 走廊（{@link HomeDoorLayout.Mode#HOME_ONLY}），false 是 legacy。 */
+        /**
+         * 只留給 {@code M7HomeDoorLayoutTest}：{@code home=true} 是 {@link HomeDoorLayout.Mode#HOME_ONLY}，false 是 legacy。production 一律傳 {@link HomeDoorLayout.Mode}；
+         * 走廊 Space 的 {@code home} 分不出 M7 與 M8 走廊，不能用它選幾何。
+         */
         Builder(CorridorPageManager.MappingView view, boolean frontOpen, boolean rearOpen,SessionSemantics semantics,boolean home) {
             this(view,frontOpen,rearOpen,semantics,home ? HomeDoorLayout.Mode.HOME_ONLY : HomeDoorLayout.Mode.LEGACY);
         }

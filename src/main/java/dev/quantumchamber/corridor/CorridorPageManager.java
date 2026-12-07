@@ -1049,7 +1049,7 @@ public final class CorridorPageManager {
     }
 
     /**
-     * HOME Space 的每 tick：收尾，或寫 HOME 幾何（初始與換頁的新實例，同一個 HOME mode）、入口 overlay 與換頁退休的舊租約；不發布候選、不寫 M4 ledger（T5-1 審查 M-1）。
+     * HOME Space 的每 tick：收尾，或寫 HOME 幾何（初始與換頁的新實例都用 Space 的幾何模式）、入口 overlay 與換頁退休的舊租約；不發布候選、不寫 M4 ledger（T5-1 審查 M-1）。
      */
     private void tickHome(Space space) {
         settleConfirmedHomeRetirement(space);

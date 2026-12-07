@@ -41,8 +41,8 @@ public final class QuantumBulkheadBlock extends Block implements FluidFillable {
     /** 量子膜；舊存檔沒有這個屬性，讀入時是預設的 {@code none}。 */
     public static final EnumProperty<MembraneState> MEMBRANE = EnumProperty.of("membrane", MembraneState.class);
     /**
-     * HOME 門標記（M7 spec §4.2、plan Task 5 :319）；舊存檔沒有這個屬性，讀入時是預設的 {@code false}。只有走廊幾何 Builder 的
-     * HOME 模式對預設狀態寫 {@code true}（{@code MembraneStateTest} 守門）。它只把關門換成 HOME 模型：碰撞、外框、光、流體與
+     * HOME 門標記（M7 spec §4.2、plan Task 5 :319）；舊存檔沒有這個屬性，讀入時是預設的 {@code false}。只有走廊幾何 Builder 在
+     * 有 HOME 門的模式（{@code HomeDoorLayout.Mode#homeDoor}）對預設狀態寫 {@code true}（{@code MembraneStateTest} 守門）。它只把關門換成 HOME 模型：碰撞、外框、光、流體與
      * {@link #membrane} 都不看它，{@link #withOpen}／{@link #withDoor} 也不改它。
      */
     public static final BooleanProperty HOME_MARKER = BooleanProperty.of("home_marker");
