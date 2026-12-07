@@ -51,7 +51,10 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         SessionState state=SessionState.ARMING;
         /** 本 session 已嘗試原生移動的參與者；ARMING rollback 只拉回這些人或目前真的在走廊世界的人。 */
         final Set<UUID> moveAttempted=new HashSet<>();
-        /** M7 T5-4：等待 A 的 SELECT_CHECK 票 FULL 的選門請求（同 SID 最多一份；只在本 server instance、記憶體中）。 */
+        /**
+         * M7 T5-4：等待 A 的 SELECT_CHECK 票 FULL 的選門請求（同 SID 最多一份；只在本 server instance、記憶體中）。不是 null 的期間就是 HOME 占住（M8 spec 3.3、D-10）：
+         * 受理時設定，這次請求不論怎麼結束都清掉；期間其他門都不受理。
+         */
         HomeSelectRequest select;
         /** M7 T7-2（設計稿 8.1）：目前的選門請求已對點門者送過「正在檢查原艙…」（每個請求一次；受理新請求時重設）。 */
         boolean selectCheckingNotified;
@@ -431,6 +434,16 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
                 && SessionRecoveryRecord.sameAuthority(runtime.initial,record)
                 && record.equals(journal.flushedRecords().get(record.sessionUuid()))
                 && record.equals(journal.records().get(record.sessionUuid())) && sourceAuthority(runtime);
+    }
+    /** 投影走廊選一般門，比照 {@link #candidateSourceAuthorized}：仍綁定入場時的 runtime 與當站；開服接手的列沒有選擇權。 */
+    public boolean exploreSourceAuthorized(MinecraftServer owner,HomeSessionRecord row) {
+        requireServer(owner);
+        return sessions.get(row.chamberUuid()) instanceof HomeRuntime runtime && runtime.initial.sessionUuid().equals(row.sessionUuid())
+                && runtime.state==SessionState.SUPERPOSITION && entryAuthority(runtime);
+    }
+    /** 選一般門的寫入沒有成立（M8 spec D-21）：比照 HOME 選門記 WARN，同一個原因只記一則。不重試、不主動寫出。 */
+    public void exploreSelectFailed(UUID sid,SessionRecoveryState.CommitResult result) {
+        warnHome(sid,"一般門選門的寫出未確認（"+result.status()+"），保持未選定",result.failure().orElseGet(() -> new IllegalStateException(result.status().name())));
     }
     /** 只承認checked SELECTED讀回；呼叫者仍持有空間操作guard。 */
     public void candidateMeasured(MinecraftServer owner,UUID sid) {
@@ -964,6 +977,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
      * 點 HOME 門（{@code HomeDoorInteraction} 經 {@code ChamberCollapsePort.HomeDoors} 呼叫）：在該 SID 的 session operation guard 內做受理前預檢（不寫 journal），通過才借 A 的
      * SELECT_CHECK 票、記下請求；之後由 {@link #continueHomeSelects} 在票 FULL 的 tick 重驗並提交。受理回 {@link net.minecraft.util.ActionResult#CONSUME}（尚未選定，不宣稱成功），
      * 不受理回 FAIL。互動一律消耗，不落到候選門或一般艙門。
+     * <p>受理之後到請求結束是 HOME 占住（M8 spec 3.3）：其他人再點，提示已有人在選；原點門者再點沒有提示（沿 M7）。已選定之後再點，提示已鎖定（D-28，M7 模式的走廊除外）；
+     * 還沒返還的參與者這時已被 {@code ServerPlayNetworkHandlerRecoveryMixin} 凍結，真 client 的點門封包到不了這裡，所以看不到這一則（沿 M4 spec §10、M5 spec §10.8）。
      */
     public net.minecraft.util.ActionResult requestHomeSelect(ServerWorld world,BlockPos pos,ServerPlayerEntity player,CorridorPageManager.HomeDoorHit hit) {
         var owner=world.getServer();
@@ -971,6 +986,11 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         var sid=hit.sessionUuid();
         var runtime=homeRuntimes().stream().filter(value -> value.initial.sessionUuid().equals(sid)).findFirst().orElse(null);
         var pages=CorridorPageManager.forServer(owner);
+        if(pages.exploreDoorLocked(hit.key(),hit.owner())) {
+            dev.quantumchamber.candidate.CandidateDoorInteraction.tellLocked(player);
+            return net.minecraft.util.ActionResult.FAIL;
+        }
+        if(runtime!=null && runtime.select!=null && !runtime.select.player().equals(player.getUuid())) M7HomeFeedback.actionbar(player,M7HomeFeedback.Reason.HOME_SELECTING);
         if(runtime==null || runtime.select!=null || pages.operationInProgress(sid)) return net.minecraft.util.ActionResult.FAIL;
         try {
             return pages.exclusiveOperation(sid,() -> {
@@ -980,6 +1000,11 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
                     return net.minecraft.util.ActionResult.FAIL;
                 }
                 if(!homeSelectValid(owner,runtime,player.getUuid(),player,world,pos,hit)) return net.minecraft.util.ActionResult.FAIL;
+                // M8 spec D-8：原艙已拆除時，下面一定借不到票（要求 A 已登記），所以先說明原因；不借票、不占住。其他借不到票的情形照 M7，不提示。
+                if(dev.quantumchamber.collapse.HomeEndpointAuthority.deadChamber(runtime.entryWorld,runtime.controller)) {
+                    M7HomeFeedback.actionbar(player,M7HomeFeedback.Reason.ROOT_DESTROYED);
+                    return net.minecraft.util.ActionResult.FAIL;
+                }
                 var lease=dev.quantumchamber.collapse.HomeRootTickets.acquire(owner,sid,runtime.initial.rootAnchor(),dev.quantumchamber.collapse.HomeRootTickets.Purpose.SELECT_CHECK);
                 if(lease.isEmpty()) return net.minecraft.util.ActionResult.FAIL;
                 runtime.select=new HomeSelectRequest(player.getUuid(),player,world,pos.toImmutable(),hit,owner.getTicks(),lease.get());
@@ -990,6 +1015,12 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             org.slf4j.LoggerFactory.getLogger("quantumchamber").debug("HOME 點門不受理：session={}：{}",sid,FailureText.describe(refused));
             return net.minecraft.util.ActionResult.FAIL;
         }
+    }
+
+    /** HOME 占住（M8 spec 3.3、D-10）：這個 SID 有人點了 HOME 門、請求還沒結束時，是那位點門者；否則為空。 */
+    public Optional<UUID> homeSelectHolder(MinecraftServer owner,UUID sid) {
+        requireServer(owner);
+        return homeRuntimes().stream().filter(runtime -> runtime.initial.sessionUuid().equals(sid) && runtime.select!=null).map(runtime -> runtime.select.player()).findFirst();
     }
 
     /**

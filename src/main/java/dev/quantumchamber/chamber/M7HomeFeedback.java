@@ -53,8 +53,12 @@ public final class M7HomeFeedback {
         DEAD_CHAMBER,
         /** B Controller 在 PASSAGE（比較器 15）時的字句（報告 D5）；原艙沿用 M5 的 {@code controller_passage}。 */
         CONTROLLER_PASSAGE,
-        /** 選門的 checked 寫出沒有確認（例如 journal 的 atomic move 被外部程序拒絕），列保持未選定（T7-4 Step 0；spec §4.2「保持未選定、提示原因」）。 */
-        SELECT_FAILED
+        /** 選 HOME 門的 checked 寫出沒有確認（例如 journal 的 atomic move 被外部程序拒絕），列保持未選定（T7-4 Step 0；spec §4.2「保持未選定、提示原因」）。 */
+        SELECT_FAILED,
+        /** HOME 占住期間，點門者以外的人點門（M8 spec 3.3、D-10）。 */
+        HOME_SELECTING,
+        /** 選一般門的 checked 寫入沒有成立，列保持未選定（M8 spec D-21）。 */
+        DOOR_SELECT_FAILED
     }
 
     /** {@code reason} 的 translatable key（純函式）。 */
@@ -76,6 +80,8 @@ public final class M7HomeFeedback {
             case DEAD_CHAMBER -> "message.quantumchamber.m8.dead_chamber";
             case CONTROLLER_PASSAGE -> "message.quantumchamber.m7.controller_passage";
             case SELECT_FAILED -> "message.quantumchamber.m7.select_failed";
+            case HOME_SELECTING -> "message.quantumchamber.m8.home_selecting";
+            case DOOR_SELECT_FAILED -> "message.quantumchamber.m8.select_failed";
         };
     }
 

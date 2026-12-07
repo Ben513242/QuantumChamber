@@ -29,6 +29,8 @@
   "message.quantumchamber.m7.select_failed": "回程選擇沒有完成，請稍後再點一次門。",
   "message.quantumchamber.m7.transfer_failed": "傳送失敗，你仍在投影艙。",
   "message.quantumchamber.m8.dead_chamber": "原艙已拆除，這座投影艙不能再出發。",
+  "message.quantumchamber.m8.home_selecting": "已有人在選回家門",
+  "message.quantumchamber.m8.select_failed": "選門沒有完成，請稍後再點一次門。",
   "message.quantumchamber.maintenance.disable_pending": "原始艙體已登記停用；回程停止仍在收尾中。",
   "message.quantumchamber.maintenance.disabled": "原始艙體已停用；仍供電或返還中會保留保護，斷電返還完成後可拆改。",
   "message.quantumchamber.maintenance.dismantle_failed": "拆除失敗；艙體保護仍保留。",

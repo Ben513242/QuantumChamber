@@ -403,10 +403,7 @@ public final class CorridorPageManager {
         var space=space(door.key().sessionUuid());
         // 從投影艙出發的列不是舊候選列，這個查詢不受理；HOME 門另經 homeDoorAt。
         if(space.home) return Optional.empty();
-        if(space.operations!=1 || !idleMapping(space)) return Optional.empty();
-        var mapping=space.current.instances().stream().filter(value -> value.ref().equals(door.owner())).findFirst().orElse(null);
-        if(mapping==null || !completeDoor(space,mapping,door.key())
-                || space.current.instances().stream().anyMatch(value -> !leaseReady(value.bounds()))) return Optional.empty();
+        if(!doorReady(space,door)) return Optional.empty();
         var record=durable(space);
         if((record.state()!=SessionState.SUPERPOSITION && record.state()!=SessionState.MEASURED)
                 || !record.equals(journal.records().get(space.id)) || record.candidateContext().isEmpty()
@@ -414,12 +411,50 @@ public final class CorridorPageManager {
                 || record.participants().stream().anyMatch(SessionRecoveryRecord.Participant::returned)
                 || record.candidateLedger().stream().noneMatch(entry -> entry.doorKey().equals(door.key()))
                 || record.state()==SessionState.SUPERPOSITION && !door.owner().equals(space.selectable.get(door.key()))
-                || server.getPlayerManager().getPlayer(player.getUuid())!=player || player.getServerWorld()!=world
-                || world.getEntity(player.getUuid())!=player || player.isSpectator() || !player.isAlive() || player.isRemoved()
-                || space.current.instances().stream().filter(value -> contains(box(value.bounds()),player.getBoundingBox())).count()!=1
-                || !cohortHasBuff(record)) return Optional.empty();
+                || !exactSelector(space,player) || !cohortHasBuff(record)) return Optional.empty();
         return Optional.of(record);
     }
+
+    /** 呼叫端持有 guard、走廊閒置，門是 current 實例上完整的門，current 的租約都已實體就緒。 */
+    private boolean doorReady(Space space,CandidateDoorLocation door) {
+        if(space.operations!=1 || !idleMapping(space)) return false;
+        var mapping=space.current.instances().stream().filter(value -> value.ref().equals(door.owner())).findFirst().orElse(null);
+        return mapping!=null && completeDoor(space,mapping,door.key()) && space.current.instances().stream().allMatch(value -> leaseReady(value.bounds()));
+    }
+    /** 選門者是在線、存活、非旁觀的同一個實體，bbox 完整在唯一一個 current 實例內。 */
+    private boolean exactSelector(Space space,ServerPlayerEntity player) {
+        return server.getPlayerManager().getPlayer(player.getUuid())==player && player.getServerWorld()==world
+                && world.getEntity(player.getUuid())==player && !player.isSpectator() && player.isAlive() && !player.isRemoved()
+                && space.current.instances().stream().filter(value -> contains(box(value.bounds()),player.getBoundingBox())).count()==1;
+    }
+
+    /**
+     * 投影走廊選一般門的條件（M8 spec 3.2），比照 {@link #candidateSelectionRecord}：checked 列未選定、沒有未確認的寫入，門已發佈，選門者是凍結 cohort 的一員，全員仍有效、
+     * 沒有人已返還。只在持有操作 guard 時查詢；回傳可供 CAS 的列，不可選時為空。當站是不是入場時的那座艙，由 gateway 另核。
+     */
+    public Optional<HomeSessionRecord> exploreSelectionRow(CandidateDoorLocation door,ServerPlayerEntity player) {
+        var space=space(door.key().sessionUuid());
+        if(!exploreCorridor(space.id) || !doorReady(space,door)) return Optional.empty();
+        var row=homeDurable(space);
+        return homeRemappable(space,row) && door.owner().equals(space.selectable.get(door.key()))
+                && row.explore().stream().flatMap(explore -> explore.candidateLedger().stream()).anyMatch(entry -> entry.doorKey().equals(door.key()))
+                && row.participants().stream().anyMatch(person -> person.playerUuid().equals(player.getUuid()))
+                && row.participants().stream().noneMatch(SessionRecoveryRecord.Participant::returned)
+                && exactSelector(space,player) && cohortHasBuff(row.participants()) ? Optional.of(row) : Optional.empty();
+    }
+
+    /**
+     * 投影走廊已選定（HOME 門或一般門）之後，{@code key} 是不是 {@code owner} 這個 current 實例上完整的門，HOME 門也算（M8 spec D-28）。選定之後 ledger 只剩一筆，或已沒有
+     * Explore，所以只看幾何。M7 模式的走廊，以及開服重建、沒有 current 實例的 space（D-25），一律為假。
+     */
+    public boolean exploreDoorLocked(DoorKey key,MappingRef owner) {
+        var space=space(key.sessionUuid());
+        return space.mode==HomeDoorLayout.Mode.HOME_WITH_CANDIDATES && journal.allFlushedSessions().get(space.id) instanceof HomeSessionRecord row && row.selected()
+                && space.current.instances().stream().anyMatch(view -> view.ref().equals(owner) && completeDoor(space,view,key));
+    }
+
+    /** 從投影艙出發、側門是候選的走廊（M8 模式）：選一般門寫在 M8 列，失敗語意也和 A 的走廊不同。 */
+    public boolean exploreCorridor(UUID sessionUuid) { return space(sessionUuid).mode==HomeDoorLayout.Mode.HOME_WITH_CANDIDATES; }
 
     /** 保留收據（MEASURED 與 M5 塌縮狀態）的 space 凍結：不再 publish、remap、retire，只走保留式返還與清理（spec §13.2）。 */
     private boolean measured(Space space) {

@@ -1,6 +1,7 @@
 package dev.quantumchamber.candidate;
 
 import dev.quantumchamber.chamber.ChamberSessions;
+import dev.quantumchamber.chamber.M7HomeFeedback;
 import dev.quantumchamber.corridor.CorridorPageManager;
 import dev.quantumchamber.superposition.SessionState;
 import dev.quantumchamber.superposition.SuperpositionSessionManager;
@@ -30,6 +31,7 @@ public final class CandidateDoorInteraction {
             if (location.isEmpty()) return Optional.empty();
             if (!(ChamberSessions.gateway() instanceof SuperpositionSessionManager sessions)) return Optional.of(ActionResult.FAIL);
             var sessionUuid = location.get().key().sessionUuid();
+            if (pages.exploreCorridor(sessionUuid)) return Optional.of(useExplore(pages, sessions, world, pos, player, location.get()));
             boolean[] unsupportedDimension = {false};
             var outcome = pages.exclusiveOperation(sessionUuid, () -> {
                 // guard 內重新定位，不能信任互動初始讀到的 physical owner。
@@ -49,12 +51,11 @@ public final class CandidateDoorInteraction {
                 return result;
             });
             if (outcome == CandidateLedgerService.SelectionOutcome.SELECTED) {
-                player.sendMessage(Text.literal("量子候選已鎖定，等待塌縮"), true);
+                tellSelected(player);
                 return Optional.of(ActionResult.SUCCESS);
             }
             if (unsupportedDimension[0]) player.sendMessage(Text.translatable(MESSAGE_DIMENSION_DOOR_UNAVAILABLE), true);
-            if (outcome == CandidateLedgerService.SelectionOutcome.ALREADY_SELECTED)
-                player.sendMessage(Text.literal("候選已鎖定。"), true);
+            if (outcome == CandidateLedgerService.SelectionOutcome.ALREADY_SELECTED) tellLocked(player);
             if (outcome == CandidateLedgerService.SelectionOutcome.COMMIT_FAILED) failSession(pages, sessionUuid);
             return Optional.of(ActionResult.FAIL);
         } catch (RuntimeException rejected) {
@@ -62,6 +63,46 @@ public final class CandidateDoorInteraction {
             return Optional.of(ActionResult.FAIL);
         }
     }
+
+    /**
+     * 從投影艙出發的走廊（M8 列）的一般門，M8 spec 3.2～3.4。
+     * <ol>
+     * <li>已選定（一般門或 HOME 門）之後，點 current 實例上任何完整的側門都提示已鎖定（D-28）。還沒返還的參與者這時已被 {@code ServerPlayNetworkHandlerRecoveryMixin}
+     *     凍結，真 client 的點門封包到不了這裡，所以看不到這一則（沿 M4 spec §10、M5 spec §10.8）。</li>
+     * <li>HOME 占住期間不受理：其他人看到已有人在選，原點門者看到檢查中（D-29），都不改變占住。</li>
+     * <li>其餘在 guard 內重新定位並核對選門條件，以一筆 checked 寫入選定；先寫成的人贏。條件不符時不提示，與 A 的走廊相同。</li>
+     * <li>寫入沒有成立時只提示點門者、記 WARN，列保持未選定，大家可以再點（D-21）；不像 A 的走廊那樣整組返還。</li>
+     * </ol>
+     */
+    private ActionResult useExplore(CorridorPageManager pages, SuperpositionSessionManager sessions, ServerWorld world, BlockPos pos, ServerPlayerEntity player,
+            CorridorPageManager.CandidateDoorLocation door) {
+        var server = world.getServer();
+        var sessionUuid = door.key().sessionUuid();
+        if (pages.exploreDoorLocked(door.key(), door.owner())) {
+            tellLocked(player);
+            return ActionResult.FAIL;
+        }
+        var holder = sessions.homeSelectHolder(server, sessionUuid);
+        if (holder.isPresent()) {
+            M7HomeFeedback.actionbar(player, holder.get().equals(player.getUuid()) ? M7HomeFeedback.Reason.CHECKING_ROOT : M7HomeFeedback.Reason.HOME_SELECTING);
+            return ActionResult.FAIL;
+        }
+        var result = pages.exclusiveOperation(sessionUuid, () -> pages.candidateDoor(world, pos).filter(door::equals).flatMap(latest -> pages.exploreSelectionRow(latest, player))
+                .filter(row -> sessions.exploreSourceAuthorized(server, row)).map(row -> ledger.selectExplore(server, row, door.key(), player.getUuid(), world.getTime())));
+        if (result.isEmpty()) return ActionResult.FAIL;
+        if (!result.get().committed()) {
+            sessions.exploreSelectFailed(sessionUuid, result.get());
+            M7HomeFeedback.actionbar(player, M7HomeFeedback.Reason.DOOR_SELECT_FAILED);
+            return ActionResult.FAIL;
+        }
+        LOGGER.info("一般門選門已 checked（MEASURED）：session={} player={} station={} side={}", sessionUuid, player.getUuid(), door.key().logicalStationIndex(), door.key().wallSide());
+        tellSelected(player);
+        return ActionResult.SUCCESS;
+    }
+
+    private static void tellSelected(ServerPlayerEntity player) { player.sendMessage(Text.literal("量子候選已鎖定，等待塌縮"), true); }
+    /** 已選定之後再點門。從投影艙出發的走廊，HOME 門也用它（M8 spec D-28）。 */
+    public static void tellLocked(ServerPlayerEntity player) { player.sendMessage(Text.literal("候選已鎖定。"), true); }
 
     /** guard 已釋放後同步標記 failure；不發任何成功訊息，也不依賴 refresh、斷線或重啟收斂。 */
     private static void failSession(CorridorPageManager pages, java.util.UUID sessionUuid) {

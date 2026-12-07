@@ -29,6 +29,8 @@
   "message.quantumchamber.m7.select_failed": "Your choice to go home did not complete; please click the door again later.",
   "message.quantumchamber.m7.transfer_failed": "The transfer failed; you are still in the projection chamber.",
   "message.quantumchamber.m8.dead_chamber": "The origin chamber has been dismantled, so you can no longer depart from this projection chamber.",
+  "message.quantumchamber.m8.home_selecting": "Someone is already choosing the door home",
+  "message.quantumchamber.m8.select_failed": "Your door choice did not complete; please click the door again later.",
   "message.quantumchamber.maintenance.disable_pending": "The origin chamber is registered as disabled; the stopped return trip is still being wrapped up.",
   "message.quantumchamber.maintenance.disabled": "The origin chamber is disabled; it stays protected while powered or returning, and can be modified once power is cut and the return is complete.",
   "message.quantumchamber.maintenance.dismantle_failed": "Dismantling failed; the chamber stays protected.",

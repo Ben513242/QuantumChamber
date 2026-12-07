@@ -445,6 +445,19 @@ public final class CandidateLedgerService {
         progress.settle(failed, retry, tick);
     }
 
+    /**
+     * 投影走廊選一般門（M8 spec 3.2、7.3）：同一筆 checked 寫入推進到 MEASURED、記下選擇，並把 ledger 縮成被選中的那一筆（D-3）。{@code row} 是呼叫端在 guard 內核對過的
+     * checked 列，{@code doorKey} 在它的 ledger 裡。寫入沒有成立時列保持未選定，由呼叫端提示；這裡不標記走廊失敗（D-21）。
+     */
+    public SessionRecoveryState.CommitResult selectExplore(MinecraftServer server, HomeSessionRecord row, DoorKey doorKey, UUID playerUuid, long gameTime) {
+        requireServerThread(server);
+        var explore = row.explore().orElseThrow();
+        var entry = explore.candidateLedger().stream().filter(candidate -> candidate.doorKey().equals(doorKey)).findFirst().orElseThrow();
+        var selection = new CandidateSelection.Selected(doorKey, entry.candidate().candidateId(), playerUuid, gameTime, 1);
+        return SessionRecoveryState.get(server).commitHomeRestore(server, row,
+                row.withExplore(SessionState.MEASURED, row.home(), explore.withLedger(List.of(entry)).withSelection(selection)));
+    }
+
     private static void requireServerThread(MinecraftServer server) {
         if (!server.isOnThread()) throw new IllegalStateException("候選服務必須在伺服器執行緒操作");
     }
