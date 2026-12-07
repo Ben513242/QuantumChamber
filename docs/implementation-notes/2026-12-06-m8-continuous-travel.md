@@ -2,7 +2,22 @@
 
 本檔記錄 M8（連續穿越）的範圍裁示、Step0 與之後各 task 的實際狀態。本檔的「範圍裁示（2026-12-06）」節是 M8 範圍唯一的使用者決策來源，binding spec 據此定義技術契約；M7 沿用的規則見「沿用 M7 的常駐規則」節與 AGENTS。
 
-## 最新：T2～T4 結案（2026-12-07）
+## 最新：T5 結案（2026-12-07）
+
+狀態：T5（投影走廊的「HOME 門＋候選門」幾何模式）結案，code pin `7eeec28924441d839028c42a27b6e86e53ecc6ce`。還沒有 production 流程使用新模式，玩法沒有改變；T6 開始使用。
+
+- 內容：`edfeab3..7eeec28` 三筆。`2078127` 是 Step 0（T4 審查 Minor，行為與數值不變；四段長測試由 Main 移到 Scale）；`f314e4d` 是 RED；`7eeec28` 讓走廊在 reservation 時決定幾何模式、之後不變，開服重建依列的版本選模式。M7 模式與從 A 出發的走廊逐格 hash 不變。
+- 測試：新增 JUnit 7 案（Main 6、Scale 1）。mutation 10 項（plan 3＋追加 7，其中 1 項是 GameTest）都被指定的案殺掉並逐位元還原；Step 0 搬動測試之後，T4 的 m5、m10、m11 重跑並被殺掉。focused：8 個 JUnit 類別與 M7 `Corridor`、`Select`、`Scale`、`Main` 段全過。Main 段的 JUnit 本機由 23.3 秒降到 11.6 秒。
+- 審查：草稿審查三個角度 C0／I0／M3，併入；正式審查規格席 C0／I0／M0、品質席 Approved C0／I0／M3（都是註解，併入 T6 的 Step 0）。
+- 本機完整回歸：`run-all-aa345ecc1020450185a70df9c318ad8d`（17:34:36～19:50:21，2 時 16 分，沒有跨午夜）自然 `END ALL exit=0 HEAD=7eeec28…`；`summary.json` SHA-256 `35526204ECE66D10F3BFB1BC61E598880C291CEEBA4600F4337E0546A40F2E90`；`m7native=COMPLETE:65`、`m7game` 七段案數不變、`m7scale=PASS:15`、`m6=35/35`、`junit=1307`。`m8-accept-check` 正例 `ACCEPT_FAILS=0`；舊值負控 `ACCEPT_FAILS=4`、exit 1。
+- 同 SHA CI：run 47789605887 attempt 1，Windows 10 個 job 全 success（Ubuntu 2 個也 success，未採計）；default GameTest 1412 秒；M7 Main 367、Corridor 330、Select 315、Passage 242、HomeDoor 326、Entry 222、EntryTrip 155、Scale 186 秒。
+- 額度：`7eeec28` 的 AccessDenied（2 次）與變慢逾時（1 次）都沒有動用。
+- plan Task 5 的 4 個核取框全勾。
+- controller 在 T5 結案與 T6、T7 備稿時的決定（不是使用者裁示）寫在 plan 變更紀錄「T5 結案與 T6、T7 備稿時的調整」。
+- 上一筆文件 `edfeab3` 的同 SHA CI：run 47784359349 attempt 1，12 個 job 全 success（M7 Main 255 秒；程式與 `6ca400d` 相同，那次是 408 秒，差距來自 CI 機器快慢，推論）。
+- 本節文件一席審查：C0／I1／M8（M8 SDD `docs-t5/review.md`），都在提交前改完；Important 是三項限制的「已告知使用者」沒有時間紀錄，已在 SDD `STATUS.md` 補記。同席窄審 C0／I1／M1（告知時間寫成還沒發生的時刻、重啟說明），也在提交前改完。
+
+## T2～T4 結案（2026-12-07）
 
 狀態：T2、T3、T4 一起結案，最後一個 code pin 是 `6ca400d`。三片依使用者裁示合併成一次完整回歸，在 T4 的候選上跑，已通過。還沒有任何 production 流程會建立 RecordVersion 3 的列，玩法沒有改變。
 
@@ -303,6 +318,9 @@ controller 的讀法（不是使用者裁示）：
 | 項目 | 類別 | 出處 |
 | --- | --- | --- |
 | M7 Entry 段既有案 `select_check_messages_follow_root_status_and_building_hint` 在 CI 卡在原版區塊生成載入 Allay 實體的同步 `getChunk`（隨機地形觸發，推論；未查是否原版已知問題，也未查同一卡住在一般遊玩是否會發生；堆疊中有 testmod `paceTick`，未驗證與卡住無關） | 腳本與測試整理 | 本檔「Step0 的同 SHA CI」節；controller 決定 |
+| 經 Controller 方塊右鍵關門時，拒絕原因的提示（`m7.chamber_busy`、`m7.entry_unverified`，以及 T6 起的 `m8.dead_chamber`）立刻被「艙門已切換…」蓋掉；點門板關門看得到。M7 既有的行為（讀碼） | 玩家可見的限制 | T6 草稿審查；controller 決定不在 T6 修（不是使用者裁示；2026-12-07 約 16:30 在對話中告知使用者，尚未回覆） |
+| 候選資料檔（discovery 或 entropy）遺失或損壞時，投影艙不能出發，也就走不到 HOME 門；M7 在同樣情況下可以回家（T6 起，讀碼）；重啟不會恢復，要還原存檔備份。spec 第 4 節要求出發時凍結 watermark 與 entropy 指紋，放行要改資料契約 | 玩家可見的限制 | T6 備稿；controller 決定（不是使用者裁示；2026-12-07 約 16:40 在對話中告知使用者，尚未回覆；「重啟不會恢復」於約 18:06 補告知） |
+| 走廊的 checked 寫入結果不明（例如 AccessDenied）之後、下一次存檔之前，走到換頁點的整組人會被送回當站，不遺失物品，之後可以再出發（讀碼與推論，未實測）。若那次寫入其實已經落盤，要重啟伺服器才能繼續（spec 第 14 節）。M7 的回程走廊就有這條路徑；T7 起每一頁都寫 journal，遇到的機會變多（推論） | 玩家可見的限制 | T7 備稿；spec 7.4 情況二、第 14 節；controller 決定（不是使用者裁示；2026-12-07 約 17:30 在對話中告知使用者，尚未回覆；「已經落盤要重啟」於約 18:06 補告知） |
 
 ## 下一步
 
@@ -312,5 +330,6 @@ controller 的讀法（不是使用者裁示）：
 4. （已完成）plan 採用，Q1～Q5 與「環境證據」已裁示；spec 勘誤節生效（spec 檔 SHA-256 變為 `AE882BB7379B3957D5084C3434A99BFC7555CD73AE2391BA443FCFE39DFD009F`，plan `8AF394B61E99652501F33E5C6027637AB5E436D65774C30D614CCD0028A50B9E`，本筆一起 commit）。
 5. （已完成）plan 採用的文件一席審查 C0／I0／M3（Minor 同輪修）→ commit `db497d9`、push，同 SHA CI 47724909115 全 success。
 6. （已完成）T1 結案，見「T1 結案（2026-12-07）」節。
-7. （已完成）T2～T4 結案，見「最新：T2～T4 結案（2026-12-07）」節。
-8. T5（走廊幾何模式）進行中；使用者 2026-12-07 15:40 原話：「回歸過了直接做 T5，T5 好了接 T6」。
+7. （已完成）T2～T4 結案，見「T2～T4 結案（2026-12-07）」節。
+8. （已完成）T5 結案，見「最新：T5 結案（2026-12-07）」節。
+9. T6（從投影同步出發與 Dead Chamber）進行中，T7 已備稿；使用者 2026-12-07 15:40 原話：「回歸過了直接做 T5，T5 好了接 T6」。
