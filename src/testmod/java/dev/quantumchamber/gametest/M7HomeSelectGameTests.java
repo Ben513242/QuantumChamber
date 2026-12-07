@@ -1184,7 +1184,7 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
     }
 
     /** 照真客戶端：有原生 {@code PlayerPositionLookS2CPacket} 時以既有 {@code confirmTeleport()} ACK；沒有時回 none。 */
-    private static String ack(ConnectedGameTestPlayer connection) {
+    static String ack(ConnectedGameTestPlayer connection) {
         try { connection.confirmTeleport(); return "acked"; }
         catch (IllegalStateException none) { return "none"; }
     }

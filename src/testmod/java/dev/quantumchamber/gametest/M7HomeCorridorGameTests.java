@@ -1144,6 +1144,55 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         return (UUID) M4CandidateTestAccess.get(owner, "sid");
     }
 
+    /** 這座艙的 checked HOME 列（flushed）；沒有時為 null。M8 起出發是同步的：受理之後 checked ARMING 已在 journal、暫占已釋放，所以出發的 SID 讀這裡，不讀暫占。 */
+    static HomeSessionRecord homeRow(MinecraftServer server, UUID chamber) {
+        for (var row : SessionRecoveryState.get(server).allFlushedSessions().values())
+            if (row instanceof HomeSessionRecord home && home.chamberUuid().equals(chamber)) return home;
+        return null;
+    }
+
+    /** 同步出發的結果（M8 spec 2.1）：checked ARMING 已在 journal（current 與 flushed 相同）、暫占已釋放；否則以 {@code marker} 失敗。回傳那一列。 */
+    static HomeSessionRecord requireArming(TestContext c, MinecraftServer server, UUID chamber, String marker) {
+        var row = homeRow(server, chamber);
+        c.assertTrue(row != null && row.state() == SessionState.ARMING && row.equals(SessionRecoveryState.get(server).allSessions().get(row.sessionUuid()))
+                && provisionalSid(chamber) == null, marker + "：同步出發要有 checked ARMING、暫占已釋放：row=" + row + " provisional=" + provisionalSid(chamber));
+        return row;
+    }
+
+    /** 磁碟上 journal 內這個 SID 的原始 NBT（不經 codec）；沒有時為 null。 */
+    static net.minecraft.nbt.NbtCompound diskRow(MinecraftServer server, UUID sid) {
+        var file = server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve(SessionRecoveryState.STATE_ID + ".dat");
+        try {
+            var data = net.minecraft.nbt.NbtIo.readCompressed(file, net.minecraft.nbt.NbtSizeTracker.ofUnlimitedBytes()).getCompound("data");
+            for (var raw : data.getList("Records", net.minecraft.nbt.NbtElement.COMPOUND_TYPE))
+                if (raw instanceof net.minecraft.nbt.NbtCompound row && row.containsUuid("SessionUuid") && row.getUuid("SessionUuid").equals(sid)) return row;
+            return null;
+        } catch (java.io.IOException failure) { throw new GameTestException("讀磁碟上的 journal 失敗：" + failure); }
+    }
+
+    /** 當站斷電：協調器在同一次刷新把這個 SID 未選定的列轉成 checked RETURNING。呼叫前要以 {@code M7HomePassageSupport.enableEntry} 開放這座 B。 */
+    static void requireLowReturning(TestContext c, ServerWorld b, ChamberFrame frame, UUID chamber, UUID sid, String label) {
+        M7HomePassageSupport.power(b, frame, false);
+        var row = homeRow(b.getServer(), chamber);
+        c.assertTrue(row != null && row.sessionUuid().equals(sid) && row.state() == SessionState.RETURNING && row.home().selection() instanceof Unselected,
+                "LOW_NOT_RETURNING（" + label + "）：當站斷電的同一次刷新要把未選定的列轉成 checked RETURNING：" + row);
+    }
+
+    /**
+     * 以當站斷電收掉這次出發（沒有 {@link HomeEntry} 的 fixture 用）：{@link #requireLowReturning} 之後等全員返還、列移除、艙不再 busy，再刷新一次、比較器 0，才執行 {@code then}。
+     * {@code step} 是該 fixture 的失敗收尾。
+     */
+    static void lowCancel(TestContext c, ServerWorld b, ChamberFrame frame, UUID chamber, UUID sid, String label, java.util.function.UnaryOperator<Runnable> step, Runnable then) {
+        requireLowReturning(c, b, frame, chamber, sid, label);
+        var journal = SessionRecoveryState.get(b.getServer());
+        M7HomeClosureGameTests.until(c, label + "/low_released", 600, () -> !gate().globalChamberBusy(b.getServer(), chamber), step.apply(() -> {
+            c.assertTrue(!journal.allSessions().containsKey(sid) && !journal.allFlushedSessions().containsKey(sid) && !journal.pendingSessions().containsKey(sid), "斷電取消之後 HOME 列已 checked 移除");
+            ChamberControllerBlock.refreshState(b, frame.controllerPos());
+            c.assertTrue(M7HomePassageSupport.comparator(b, frame) == 0, "LOW_CANCEL_NOT_IDLE（" + label + "）：斷電取消、返還之後比較器 0：" + M7HomePassageSupport.comparator(b, frame));
+            then.run();
+        }), step.apply(() -> { throw new GameTestException("LOW_CANCEL_NOT_RELEASED（" + label + "）：斷電取消之後 600 tick 內沒有收尾：row=" + homeRow(b.getServer(), chamber)); }));
+    }
+
     /**
      * A 原艙（正式登記；{@code powerA} 時供電，艙內沒有人、不會出發）、同艙已確認 COMPLETE 的 B 投影（關門封艙、以紅石塊供電、測試票保持區塊），
      * {@code count} 位帶 QuantumState 的參與者站在 B 艙內。比照 {@code M7HomeClosureGameTests.Projection}，另支援多人與 B 的入場前提。
@@ -1169,6 +1218,12 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         private final ArrayDeque<Runnable> beforeClose = new ArrayDeque<>();
 
         void beforeClose(Runnable cleanup) { beforeClose.push(Objects.requireNonNull(cleanup, "cleanup")); }
+
+        /** 失敗收尾時一併正式返還的其他艙（{@link #settleOnFailure}）。 */
+        private final List<Departure> others = new ArrayList<>();
+
+        /** 參與者改從另一座艙出發、已有 checked 列之後登記：失敗時也請求那座艙返還，等它收尾才斷開。 */
+        void settleOnFailure(UUID chamber, ServerWorld b, ChamberControllerBlockEntity controller) { others.add(new Departure(server, chamber, b, controller)); }
 
         /**
          * 成功路徑（{@link #finish}）的收尾；不走失敗路徑的延後斷開。失敗路徑（每一案都一樣）見 {@link #requestSettle}：T5-3 fix2（品質 M-8 第 2 點）起不立即斷開假玩家，
@@ -1234,10 +1289,19 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         }
 
         /** 這座艙的 checked HOME 列（flushed）；沒有時為 null。 */
-        HomeSessionRecord homeRow() {
-            for (var row : journal.allFlushedSessions().values())
-                if (row instanceof HomeSessionRecord home && home.chamberUuid().equals(chamber)) return home;
-            return null;
+        HomeSessionRecord homeRow() { return M7HomeCorridorGameTests.homeRow(server, chamber); }
+
+        /** {@link M7HomeCorridorGameTests#requireArming}。 */
+        HomeSessionRecord requireArming(String marker) { return M7HomeCorridorGameTests.requireArming(c, server, chamber, marker); }
+
+        /** {@link M7HomeCorridorGameTests#requireLowReturning} 之後等正式返還收尾（{@link #awaitReleased}），再刷新一次、比較器 0，才執行 {@code then}。 */
+        void lowCancel(UUID sid, String label, Runnable then) {
+            requireLowReturning(c, b, frame, chamber, sid, label);
+            awaitReleased(sid, label + "/low", null, () -> {
+                ChamberControllerBlock.refreshState(b, frame.controllerPos());
+                c.assertTrue(M7HomePassageSupport.comparator(b, frame) == 0, "LOW_CANCEL_NOT_IDLE（" + label + "）：斷電取消、返還之後比較器 0：" + M7HomePassageSupport.comparator(b, frame));
+                then.run();
+            });
         }
 
         /** 正式 startHome 受理（STAGING）。RED：腳手架一律拒絕，以 {@code HOME_START_REJECTED} 失敗。 */
@@ -1608,7 +1672,7 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
                     journal.allSessions(), journal.allFlushedSessions(), journal.pendingSessions(), homeRootTickets());
         }
 
-        private int homeRootTickets() {
+        int homeRootTickets() {
             var index = ((dev.quantumchamber.gametest.mixin.ChunkTicketManagerTestAccessor)
                     a.getChunkManager().chunkLoadingManager.getTicketManager()).quantumchamberTest$getTicketsByPosition();
             int count = 0;
@@ -1724,12 +1788,14 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
                     var latched = pages.exclusiveOperation(row.sessionUuid(), () -> journal.commitHomeRollForward(server, row, stopped));
                     if (!latched.committed()) LOG.warn("M7_GT_FAILURE_SETTLE 選定列的停止 latch 未確認（{}）：chamber={}", latched.status(), chamber);
                 }
-                if (homeRow() == null && !gate().globalChamberBusy(server, chamber)) return false;
+                others.forEach(Departure::requestReturn);
+                var departures = new ArrayList<>(others);
+                departures.add(new Departure(server, chamber, b, bController));
+                if (departures.stream().allMatch(Departure::settled)) return false;
                 // T5-4 Step 0（T5-3 fix2 複審 N-2）：operator 不參與返還，立即斷開；只延後斷開凍結 cohort（與 B 的測試票）。
                 try { f.operator.close(); }
                 catch (RuntimeException failure) { LOG.warn("M7_GT_FAILURE_SETTLE 斷開 operator 丟出例外：chamber={}", chamber, failure); }
-                FailureSettle.defer(this, server.getTicks() + FailureSettle.TICKS);
-                LOG.warn("M7_GT_FAILURE_SETTLE chamber={} row={}：失敗路徑等正式返還收尾（最多 {} tick）之後才斷開假玩家", chamber, homeRow(), FailureSettle.TICKS);
+                FailureSettle.defer(departures, this::disconnectAfterSettle);
                 return true;
             } catch (RuntimeException failure) {
                 LOG.warn("M7_GT_FAILURE_SETTLE 請求丟出例外，改為立即斷開：chamber={}", chamber, failure);
@@ -1752,53 +1818,90 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         }
     }
 
+    /** 一次出發的失敗收尾對象：艙，以及它的當站與 Controller。 */
+    record Departure(MinecraftServer server, UUID chamber, ServerWorld b, ChamberControllerBlockEntity controller) {
+        /** 未選定、還沒返還的列請求正式返還當站。 */
+        void requestReturn() {
+            var row = homeRow(server, chamber);
+            if (row != null && (row.state() == SessionState.ARMING || row.state() == SessionState.SUPERPOSITION)) gate().returnToOrigin(b, controller);
+        }
+
+        /** 列已移除、艙不再 busy。 */
+        boolean settled() { return homeRow(server, chamber) == null && !gate().globalChamberBusy(server, chamber); }
+    }
+
     /**
-     * T5-3 fix2（品質 M-8 第 2 點）：失敗路徑延後斷開的 {@link HomeEntry}（只在 server thread）。test 失敗之後 TestContext 不再排程，所以改由 testmod 的 END_SERVER_TICK 每 tick
-     * 核對：正式返還已收尾（列移除、艙不再 busy）或逾時，才釋放 B 的測試票並斷開假玩家；逾時仍在時記 {@code M7_GT_LEFTOVER_HOME}。只讀 journal 與 gateway，不改 production 狀態。
+     * 失敗路徑的延後斷開（T5-3 fix2，品質 M-8 第 2 點；M8 T6 改成各 fixture 共用；只在 server thread）。列已 checked 時立即斷開假玩家，列就永遠等不到離線者，會連坐同段後面的案。
+     * test 失敗之後 TestContext 不再排程，所以改由 testmod 的 END_SERVER_TICK 每 tick 核對：各座艙都已正式返還收尾，或逾時，才執行斷開動作；逾時仍在時記
+     * {@code M7_GT_LEFTOVER_HOME}。只讀 journal 與 gateway，不改 production 狀態。
      */
-    private static final class FailureSettle {
+    static final class FailureSettle {
         static final int TICKS = 1200;
-        private static final Map<HomeEntry, Integer> WAITING = new LinkedHashMap<>();
+        private record Waiting(MinecraftServer server, List<Departure> departures, Runnable disconnect, int deadline) { }
+        private static final List<Waiting> WAITING = new ArrayList<>();
         private static boolean registered;
 
-        static void defer(HomeEntry entry, int deadline) {
+        /** 沒有 {@link HomeEntry} 的 fixture 用：請求正式返還；已收尾就立即斷開，否則延後。請求丟出時記 WARN、立即斷開。 */
+        static void settleThen(Departure departure, Runnable disconnect) {
+            boolean settled = true;
+            try {
+                departure.requestReturn();
+                settled = departure.settled();
+            } catch (RuntimeException failure) { LOG.warn("M7_GT_FAILURE_SETTLE 請求丟出例外，改為立即斷開：chamber={}", departure.chamber(), failure); }
+            if (settled) disconnect.run();
+            else defer(List.of(departure), disconnect);
+        }
+
+        static void defer(List<Departure> departures, Runnable disconnect) {
             if (!registered) {
                 registered = true;
                 net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(FailureSettle::tick);
                 net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(FailureSettle::stopping);
             }
-            WAITING.put(entry, deadline);
+            var server = departures.getFirst().server();
+            WAITING.add(new Waiting(server, List.copyOf(departures), disconnect, server.getTicks() + TICKS));
+            LOG.warn("M7_GT_FAILURE_SETTLE {}：失敗路徑等正式返還收尾（最多 {} tick）之後才斷開假玩家", rows(departures), TICKS);
         }
 
         /** T5-4 Step 0（T5-3 fix2 複審 N-2）：停服時清空這個 server 的等待（static，否則跨 server instance 留下），仍未收尾的記 {@code M7_GT_LEFTOVER_HOME} 並斷開。 */
         private static void stopping(MinecraftServer owner) {
-            for (var waiting : List.copyOf(WAITING.entrySet())) {
-                var entry = waiting.getKey();
-                if (entry.server != owner) continue;
-                WAITING.remove(entry);
-                LOG.warn("M7_GT_LEFTOVER_HOME chamber={} row={}：停服時失敗路徑的正式返還仍未收尾，斷開假玩家", entry.chamber, safeRow(entry));
-                entry.disconnectAfterSettle();
+            for (var waiting : List.copyOf(WAITING)) {
+                if (waiting.server() != owner) continue;
+                LOG.warn("M7_GT_LEFTOVER_HOME {}：停服時失敗路徑的正式返還仍未收尾，斷開假玩家", rows(waiting.departures()));
+                finish(waiting);
             }
         }
 
         private static void tick(MinecraftServer owner) {
-            for (var waiting : List.copyOf(WAITING.entrySet())) {
-                var entry = waiting.getKey();
-                if (entry.server != owner) continue;
+            for (var waiting : List.copyOf(WAITING)) {
+                if (waiting.server() != owner) continue;
                 boolean settled;
-                try { settled = entry.homeRow() == null && !gate().globalChamberBusy(owner, entry.chamber); }
+                try { settled = waiting.departures().stream().allMatch(Departure::settled); }
                 catch (RuntimeException unreadable) { settled = false; }
-                if (!settled && owner.getTicks() < waiting.getValue()) continue;
-                WAITING.remove(entry);
-                if (settled) LOG.info("M7_GT_FAILURE_SETTLED chamber={}：失敗路徑的正式返還已收尾，斷開假玩家", entry.chamber);
-                else LOG.warn("M7_GT_LEFTOVER_HOME chamber={} row={}：失敗路徑等 {} tick 仍未收尾，斷開假玩家", entry.chamber, safeRow(entry), TICKS);
-                entry.disconnectAfterSettle();
+                if (!settled && owner.getTicks() < waiting.deadline()) continue;
+                if (settled) LOG.info("M7_GT_FAILURE_SETTLED {}：失敗路徑的正式返還已收尾，斷開假玩家", rows(waiting.departures()));
+                else LOG.warn("M7_GT_LEFTOVER_HOME {}：失敗路徑等 {} tick 仍未收尾，斷開假玩家", rows(waiting.departures()), TICKS);
+                finish(waiting);
             }
         }
 
-        private static Object safeRow(HomeEntry entry) {
-            try { return entry.homeRow(); }
-            catch (RuntimeException unreadable) { return unreadable.toString(); }
+        /** 在 END_SERVER_TICK 或停服事件內，斷開動作的例外只記 WARN。 */
+        private static void finish(Waiting waiting) {
+            WAITING.remove(waiting);
+            try { waiting.disconnect().run(); }
+            catch (RuntimeException failure) { LOG.warn("M7_GT_FAILURE_SETTLE 斷開丟出例外：{}", rows(waiting.departures()), failure); }
+        }
+
+        /** 各座艙與它目前的列（只放進 log）。 */
+        private static String rows(List<Departure> departures) {
+            var text = new StringBuilder();
+            for (var departure : departures) {
+                Object row;
+                try { row = homeRow(departure.server(), departure.chamber()); }
+                catch (RuntimeException unreadable) { row = unreadable; }
+                text.append("chamber=").append(departure.chamber()).append(" row=").append(row).append(' ');
+            }
+            return text.toString().trim();
         }
     }
 }

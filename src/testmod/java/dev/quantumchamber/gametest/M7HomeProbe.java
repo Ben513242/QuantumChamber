@@ -205,6 +205,16 @@ public final class M7HomeProbe implements ModInitializer {
         return DOOR_CALLBACK_FAULT.remove(new EntryKey(world, controllerPos));
     }
 
+    // ---- M8 T6：取 A 票的次數（mixin.M7HomeRootAcquireCountMixin 呼叫，GameTest 依艙讀） ----
+
+    private static final Map<UUID, Integer> ROOT_ACQUIRES = new ConcurrentHashMap<>();
+
+    /** 這座艙的原艙票被取的次數（含被拒與取了又放；艙的 UUID 是每案新的，所以從 0 起算）。 */
+    static int rootAcquires(UUID chamber) { return ROOT_ACQUIRES.getOrDefault(chamber, 0); }
+
+    /** mixin 專用：{@code HomeRootTickets.acquire} 的開頭。 */
+    public static void rootAcquiring(UUID chamber) { ROOT_ACQUIRES.merge(chamber, 1, Integer::sum); }
+
     /** mixin 專用：這張（原本會回 FULL 的）票是否要被擋住。已擋住的票一直擋；還有額度時把新票記下並擋住。 */
     public static boolean rootFullBlocked(UUID sid, Object lease) {
         var block = ROOT_FULL_BLOCK.get(sid);

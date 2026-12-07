@@ -1144,8 +1144,23 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
         return false;
     }
 
-    /** A 的暫時失效（測試內反射移除 registry 紀錄，比照 {@link Unverified#removeRoot}；以授權寫入拆掉側牆一格），hooks 釋放時一律還原。 */
-    private static final class RootFaults {
+    /** 原艙已拆除（Dead Chamber）的提示。寫成字面，RED 階段 production 還沒有這個原因也能編譯。 */
+    static final String DEAD_CHAMBER = "message.quantumchamber.m8.dead_chamber";
+
+    /** 玩家親手開、關一次 {@code world} 的門：開門不提示；關門時收到的 actionbar 恰為 {@code expected} 一則、沒有 title。 */
+    static void requireCloseHint(TestContext c, ServerWorld world, ChamberFrame frame, ConnectedGameTestPlayer connection, String expected, String where) {
+        var player = connection.player();
+        hud(c, connection, where + "（之前）");
+        c.assertTrue(useDoor(world, frame, player) && plainDoor(world, frame, true), "玩家親手開門（" + where + "）");
+        var opened = hud(c, connection, where + "（開門）");
+        c.assertTrue(opened.overlays().isEmpty(), "ENTRY_HINT_ON_OPEN（" + where + "）：開門不是出發嘗試，不得提示：" + opened);
+        c.assertTrue(useDoor(world, frame, player) && plainDoor(world, frame, false), "玩家親手關門（" + where + "）");
+        var closed = hud(c, connection, where + "（關門）");
+        c.assertTrue(closed.overlays().equals(List.of(expected)) && closed.titles().isEmpty(), "ENTRY_HINT_WRONG（" + where + "）：構成出發嘗試的關門要恰好提示 " + expected + " 一則：" + closed);
+    }
+
+    /** A 的暫時失效（測試內反射改 registry 紀錄，比照 {@link Unverified#removeRoot}；以授權寫入拆掉側牆一格），hooks 釋放時一律還原。 */
+    static final class RootFaults {
         private final M7HomeCorridorGameTests.HomeEntry e;
         private final BlockPos wall;
         private ChamberRecord removed;
@@ -1162,6 +1177,27 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
             removed = rows.remove(e.chamber);
             e.c.assertTrue(removed != null && HomeEndpointAuthority.checkRoot(e.server, e.root, true) == HomeEndpointAuthority.RootStatus.DESTROYED,
                     "M7_T72_PRECONDITION：A 的 registry 紀錄移除之後 A 的檢查是 DESTROYED");
+        }
+
+        /** 紀錄還在，但身分不符（朝向轉 90 度）：registry 是健康的，原艙沒有拆除，是無法確認（M8 spec D-26）。 */
+        void mismatchRecord() {
+            replaceRecord(r -> new ChamberRecord(r.chamberUuid(), r.originWorldKey(), r.originDimensionRole(), r.anchorPos(), r.facing().rotateYClockwise(), r.instanceKind(),
+                    r.enabled(), r.destroyed(), r.powerState()), HomeEndpointAuthority.RootStatus.IDENTITY_MISMATCH);
+        }
+
+        /** 紀錄還在，但標成 destroyed：與沒有紀錄一樣是原艙已拆除。 */
+        void destroyRecord() {
+            replaceRecord(r -> new ChamberRecord(r.chamberUuid(), r.originWorldKey(), r.originDimensionRole(), r.anchorPos(), r.facing(), r.instanceKind(),
+                    r.enabled(), true, r.powerState()), HomeEndpointAuthority.RootStatus.DESTROYED);
+        }
+
+        @SuppressWarnings("unchecked")
+        private void replaceRecord(java.util.function.UnaryOperator<ChamberRecord> change, HomeEndpointAuthority.RootStatus expected) {
+            var rows = (Map<UUID, ChamberRecord>) M4CandidateTestAccess.get(ChamberRegistryState.get(e.server).registry(), "records");
+            removed = rows.get(e.chamber);
+            e.c.assertTrue(removed != null, "M8_T6_PRECONDITION：A 的 registry 紀錄存在");
+            rows.put(e.chamber, change.apply(removed));
+            e.c.assertTrue(HomeEndpointAuthority.checkRoot(e.server, e.root, true) == expected, "M8_T6_PRECONDITION：改紀錄之後 A 的檢查是 " + expected);
         }
 
         @SuppressWarnings("unchecked")
@@ -1191,7 +1227,7 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
     /**
      * 讀掉 {@code connection} 目前收到的全部封包（{@link ConnectedGameTestPlayer#drainOutbound} 會讀掉並釋放所有型別），回傳 actionbar 的翻譯 key（不是翻譯訊息時為文字）與
      * title 系列封包（{@code fade <淡入>/<停留>/<淡出>}、{@code title <key>}），都依送出順序。每一則都核（設計稿 8.3「訊息帶 UUID」，locale 的 JUnit 抓不到參數）：
-     * 解析字串不含 UUID 樣式；回程的 key（m7、maintenance 與沿用的 M5 通道關閉）必須是不帶參數、沒有附加文字的 translatable。不符以 {@code MESSAGE_LEAKS_UUID} 失敗。
+     * 解析字串不含 UUID 樣式；旅程的 key（m7、m8、maintenance 與沿用的 M5 通道關閉）必須是不帶參數、沒有附加文字的 translatable。不符以 {@code MESSAGE_LEAKS_UUID} 失敗。
      */
     static Hud hud(TestContext c, ConnectedGameTestPlayer connection, String where) {
         var overlays = new java.util.ArrayList<String>();
@@ -1217,7 +1253,7 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
     private static String checked(TestContext c, Text text, String where) {
         var resolved = text.getString();
         String key = text.getContent() instanceof TranslatableTextContent translatable ? translatable.getKey() : null;
-        boolean home = key != null && (key.startsWith("message.quantumchamber.m7.") || key.startsWith("title.quantumchamber.m7.")
+        boolean home = key != null && (key.startsWith("message.quantumchamber.m7.") || key.startsWith("title.quantumchamber.m7.") || key.startsWith("message.quantumchamber.m8.")
                 || key.startsWith("message.quantumchamber.maintenance.") || key.equals(M7HomeFeedback.key(M7HomeFeedback.Reason.PASSAGE_CLOSED)));
         boolean bare = !home || ((TranslatableTextContent) text.getContent()).getArgs().length == 0 && text.getSiblings().isEmpty();
         c.assertTrue(!UUID_LIKE.matcher(resolved).find() && bare, "MESSAGE_LEAKS_UUID（" + where + "）：送出的訊息不得帶 UUID 或參數：key=" + key + " text=" + resolved

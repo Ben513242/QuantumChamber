@@ -5,6 +5,7 @@ import dev.quantumchamber.persistence.HomeSessionRecord.EntryEndpoint;
 import dev.quantumchamber.registry.ModBlocks;
 import dev.quantumchamber.universe.*;
 import java.util.Optional;
+import java.util.function.Supplier;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.MinecraftServer;
@@ -16,6 +17,8 @@ import net.minecraft.world.World;
 public final class HomeEndpointAuthority {
     public enum EntryStatus { VALID, UNKNOWN, ENTRY_AUTHORITY_INVALID, AUTHORITY_CORRUPT, AUTHORITY_UNREADABLE }
     public enum RootStatus { READY, UNKNOWN, LOW, DISABLED, INVALID_STRUCTURE, DESTROYED, IDENTITY_MISMATCH }
+    /** 原艙 A 的 registry 紀錄對新出發的意義（M8 spec 第 6 節、D-26）：只有 DEAD 是 Dead Chamber。 */
+    enum RootRecord { REGISTERED, DEAD, UNVERIFIED }
 
     private HomeEndpointAuthority() {}
 
@@ -107,6 +110,14 @@ public final class HomeEndpointAuthority {
     static boolean canonical(ChamberOriginAuthority root) {
         return root.worldKey().equals(World.OVERWORLD.getValue()) && root.role()==DimensionRole.OVERWORLD
                 && root.instanceKind()==ChamberInstanceKind.ORIGIN && root.facing().getAxis().isHorizontal();
+    }
+
+    static RootRecord rootRecord(Supplier<ChamberRegistryState> registry,ChamberOriginAuthority root) {
+        try {
+            var state=registry.get(); state.requireHealthy();
+            var row=state.registry().records().get(root.chamberUuid());
+            return row!=null && !row.destroyed() && matches(row,root) ? RootRecord.REGISTERED : RootRecord.UNVERIFIED;
+        } catch (RuntimeException unreadable) { return RootRecord.UNVERIFIED; }
     }
 
     static boolean registeredRoot(MinecraftServer server,ChamberOriginAuthority root) {

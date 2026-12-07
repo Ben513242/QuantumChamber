@@ -33,7 +33,8 @@
     },
     "Entry": {
       "classes": [
-        "M7HomeEntryGameTests"
+        "M7HomeEntryGameTests",
+        "M7ExploreDepartureGameTests"
       ]
     },
     "EntryTrip": {
@@ -195,7 +196,10 @@
       "dev.quantumchamber.corridor.M7ExploreDoorLayoutTest.entranceOverlayStaysAir",
       "dev.quantumchamber.corridor.M7ExploreDoorLayoutTest.m7HomeAndLegacyDigestsUnchanged",
       "dev.quantumchamber.corridor.M7ExploreSpaceModeTest.restoreModeFollowsRecordVersion",
-      "dev.quantumchamber.corridor.M7ExploreSpaceModeTest.modeFixedAtReservation"
+      "dev.quantumchamber.corridor.M7ExploreSpaceModeTest.modeFixedAtReservation",
+      "dev.quantumchamber.collapse.M7ExploreEndpointClassifyTest.healthyRegistryMissingRecordIsDead",
+      "dev.quantumchamber.collapse.M7ExploreEndpointClassifyTest.destroyedRecordIsDead",
+      "dev.quantumchamber.collapse.M7ExploreEndpointClassifyTest.unhealthyOrThrowingRegistryIsUnverified"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
@@ -365,7 +369,11 @@
       "quantumchamber:m1_empty|m7homeentrygametests.home_arrival_title_and_closed_notice_skip_arrived",
       "quantumchamber:m1_empty|m7homeentrygametests.root_stop_sends_return_stopped_to_not_crossed",
       "quantumchamber:m1_empty|m7homeentrygametests.formal_projection_checkpoint_unavailable_has_no_side_effects",
-      "quantumchamber:m1_empty|m7homeentrygametests.select_write_failure_warns_and_keeps_unselected"
+      "quantumchamber:m1_empty|m7homeentrygametests.select_write_failure_warns_and_keeps_unselected",
+      "quantumchamber:m1_empty|m7exploredeparturegametests.projection_departure_skips_root_check",
+      "quantumchamber:m1_empty|m7exploredeparturegametests.projection_departure_checked_arming_before_return",
+      "quantumchamber:m1_empty|m7exploredeparturegametests.dead_chamber_blocks_departure",
+      "quantumchamber:m1_empty|m7exploredeparturegametests.dead_chamber_unhealthy_registry_sends_unverified"
     ],
     "native": [
       "close-ordinary-before-close",
