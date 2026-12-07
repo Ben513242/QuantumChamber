@@ -65,7 +65,7 @@ final class HomeJournalCodec {
         return fields(n,Optional.empty());
     }
     private static HomeSessionRecord decodeExplore(NbtCompound n) {
-        keys(n,"RecordVersion","SessionUuid","ChamberUuid","RootAnchor","EntryEndpoint","Participants","SpaceLeases",
+        keys("RecordVersion3",n,"RecordVersion","SessionUuid","ChamberUuid","RootAnchor","EntryEndpoint","Participants","SpaceLeases",
                 "State","RestoreEntryEffectOnReturn","SessionSemantics","TravelCapabilityVersion","Home","Explore");
         fixed(n,"RecordVersion",3); fixed(n,"TravelCapabilityVersion",2);
         return fields(n,Optional.of(explore(compound(n,"Explore"))));
@@ -78,9 +78,9 @@ final class HomeJournalCodec {
         var ledger = raw.stream().map(entry -> CandidateJournalCodec.entry((NbtCompound)entry)).toList();
         var d = compound(n,"Destination");
         Destination destination = switch(string(d,"Kind")) {
-            case "NONE" -> { keys(d,"Kind"); yield new Destination.None(); }
-            case "SOURCE" -> { keys(d,"Kind"); yield new Destination.Source(); }
-            case "UNIVERSE" -> { keys(d,"Kind","UniverseId"); yield new Destination.Universe(UniverseId.of(uuid(d,"UniverseId"))); }
+            case "NONE" -> { keys("Explore.Destination",d,"Kind"); yield new Destination.None(); }
+            case "SOURCE" -> { keys("Explore.Destination",d,"Kind"); yield new Destination.Source(); }
+            case "UNIVERSE" -> { keys("Explore.Destination",d,"Kind","UniverseId"); yield new Destination.Universe(UniverseId.of(uuid(d,"UniverseId"))); }
             default -> throw new IllegalArgumentException("未知 Destination variant");
         };
         var explore = new Explore(context,ledger,CandidateJournalCodec.selection(compound(n,"CandidateSelection")),destination,

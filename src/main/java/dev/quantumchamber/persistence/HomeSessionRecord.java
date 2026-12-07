@@ -122,6 +122,8 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
                         && fresh.intent().policyVersion() == candidateContext.policyVersion()
                         && fresh.intent().familyCapabilityVersion() == candidateContext.familyCapabilityVersion(), "NEW intent 與 context 不符");
             }
+            if (candidateSelection instanceof CandidateSelection.Selected s) check(candidateLedger.size() == 1 && candidateLedger.getFirst().doorKey().equals(s.doorKey())
+                    && candidateLedger.getFirst().candidate().candidateId().equals(s.candidateId()), "選定後只保留被選中的候選");
         }
     }
 
@@ -196,11 +198,7 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
             check(candidate.doorKey().sessionUuid().equals(sid), "候選門不屬於這個 session");
             check(!candidate.doorKey().equals(homeDoor), "HOME 門不得是候選");
         }
-        if (e.candidateSelection() instanceof CandidateSelection.Selected s) {
-            check(people.contains(s.selectedBy()), "一般門的選門者");
-            check(e.candidateLedger().size() == 1 && e.candidateLedger().getFirst().doorKey().equals(s.doorKey())
-                    && e.candidateLedger().getFirst().candidate().candidateId().equals(s.candidateId()), "選定後只保留被選中的候選");
-        }
+        if (e.candidateSelection() instanceof CandidateSelection.Selected s) check(people.contains(s.selectedBy()), "一般門的選門者");
         // 塌縮狀態一定已選定（上面的「選擇與狀態」），所以 ledger 恰有被選中的那一筆。
         check(e.destination().equals(state.collapseState() ? Destination.of(e.candidateLedger().getFirst().candidate()) : new Destination.None()), "目的地");
         // 一般門旅程不受原艙 A 影響：沒有 StopReason，也就沒有 ROOT_* 的結案（M8 spec 5.5）。
@@ -301,7 +299,7 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
     }
     /**
      * M8 列的兩條選擇邊（M8 spec 7.3）。選 HOME 移除 Explore，兩個版本欄改回 M7 的值，之後就是 M7 列（D-2）。選一般門把 ledger 縮成上一份裡被選中的那一筆
-     * （D-3；恰好一筆由 {@link #validateExplore} 驗）；上一份本來就只有那一筆時，ledger 沒有變更。
+     * （D-3；恰好一筆由 {@link Explore} 驗）；上一份本來就只有那一筆時，ledger 沒有變更。
      */
     private static boolean selectEdge(Explore from, HomeSessionRecord b, Set<String> changes) {
         if(b.explore.isEmpty()) return changes.equals(Set.of("RecordVersion","TravelCapabilityVersion","State","Selection","Explore"));

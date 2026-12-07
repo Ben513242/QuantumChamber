@@ -41,13 +41,13 @@ import org.junit.jupiter.api.io.TempDir;
 class M7ExploreRecordTest {
     private static final UUID SID = M7BudgetSpikeTest.SID, HERE = M7BudgetSpikeTest.UNIVERSE, ELSEWHERE = new UUID(7, 4), THIRD = new UUID(7, 5);
     /** {@link #active} 的 ledger 中三種候選的位置。 */
-    private static final int SOURCE = 0, NEW = 1, EXISTING = 2;
-    private static final int[] CHOICES = {SOURCE, NEW, EXISTING};
+    static final int SOURCE = 0, NEW = 1, EXISTING = 2;
+    static final int[] CHOICES = {SOURCE, NEW, EXISTING};
     /** spec 5.6 的表；不從 production 的 enum 取。 */
-    private static final List<String> RETRYABLE = List.of("ALLOCATION_IO_FAILED", "PROJECTION_FAILED", "MATERIALIZE_FAILED", "AUTHORITY_UNREADABLE");
-    private static final String RECOVERY = "TRANSFER_RECOVERY_REQUIRED";
-    private static final List<String> PERMANENT = List.of("EXISTING_INELIGIBLE", "AUTHORITY_CORRUPT", "PROJECTION_CONFLICT", "ENTRY_AUTHORITY_INVALID", RECOVERY);
-    private static final List<String> SEALS = Stream.concat(RETRYABLE.stream(), PERMANENT.stream()).toList();
+    static final List<String> RETRYABLE = List.of("ALLOCATION_IO_FAILED", "PROJECTION_FAILED", "MATERIALIZE_FAILED", "AUTHORITY_UNREADABLE");
+    static final String RECOVERY = "TRANSFER_RECOVERY_REQUIRED";
+    static final List<String> PERMANENT = List.of("EXISTING_INELIGIBLE", "AUTHORITY_CORRUPT", "PROJECTION_CONFLICT", "ENTRY_AUTHORITY_INVALID", RECOVERY);
+    static final List<String> SEALS = Stream.concat(RETRYABLE.stream(), PERMANENT.stream()).toList();
     /** 當站權威的三種原因（spec 5.2）。 */
     private static final List<String> ENTRY_SEALS = List.of("ENTRY_AUTHORITY_INVALID", "AUTHORITY_CORRUPT", "AUTHORITY_UNREADABLE");
     /** M8 之前的 HomeJournalCodec（b33dc3b）編碼 {@code M7HomeJournalTest.measured(1)} 的未壓縮 bytes。 */
@@ -88,6 +88,13 @@ class M7ExploreRecordTest {
             }
             var extra = shape.row().copy(); at(extra, shape.path()).putInt("Extra", 1);
             rejected("欄位缺失或含未知欄位", extra);
+        }
+        // 訊息指出是哪一層。
+        var top = active(); top.putInt("Extra", 1);
+        rejected("：RecordVersion3 missing=[] unknown=1", top);
+        for (var row : List.of(active(), collapsing(SOURCE), collapsing(NEW))) {
+            at(row, "Explore/Destination").putInt("Extra", 1);
+            rejected("：Explore.Destination missing=[] unknown=1", row);
         }
         // 舊候選列的頂層欄位不得出現在 M8 列。
         var mixed = active(); mixed.put("CandidateContext", at(active(), "Explore/CandidateContext"));
@@ -257,7 +264,7 @@ class M7ExploreRecordTest {
         assertFalse(edge(ledger(all, List.of()), watermark(all), true), "追加夾帶 context");
     }
 
-    /** 入場是唯一不經 {@code edge} 的寫入：候選只能在 SUPERPOSITION 追加，所以 ARMING 列帶著候選時不得入場（spec 7.3）。 */
+    /** 入場不經 {@code edge}：候選只能在 SUPERPOSITION 追加，所以 ARMING 列帶著候選時不得入場（spec 7.3）。隔離收斂也不經 {@code edge}，靠複製方法保留 Explore。 */
     @Test void admissionRejectsPrefilledLedger() throws Exception {
         var file = directory.resolve("data/session.dat"); var store = new HomeReceiptStore(directory);
         var journal = SessionRecoveryState.load(file); journal.markCollapseAuthoritiesInitialized();
@@ -278,6 +285,11 @@ class M7ExploreRecordTest {
         rejected("只保留被選中的候選", otherId);
         var otherDoor = choose(all, NEW); at(otherDoor, "Explore/CandidateSelection/DoorKey").putLong("LogicalStationIndex", 9);
         rejected("只保留被選中的候選", otherDoor);
+        // 只看 Explore 就能判斷，所以單獨建構時就拒絕。
+        var before = HomeJournalCodec.decode(all).explore().orElseThrow(); var selection = HomeJournalCodec.decode(choose(all, NEW)).explore().orElseThrow().candidateSelection();
+        var failure = assertThrows(IllegalArgumentException.class, () -> new HomeSessionRecord.Explore(before.candidateContext(), before.candidateLedger(), selection,
+                before.destination(), before.sealedReason()));
+        assertTrue(failure.getMessage().contains("只保留被選中的候選"), failure::getMessage);
         // 下面每一列自己都合法，但不是由上一份縮成的。
         assertFalse(edge(ledger(all, without(entries, EXISTING)), choose(all, EXISTING), true), "上一份沒有這一筆");
         var rewritten = choose(all, EXISTING); ledger(rewritten).getCompound(0).getCompound("Candidate").putUuid("UniverseId", THIRD);
@@ -515,10 +527,10 @@ class M7ExploreRecordTest {
         }
     }
 
-    // ---- 手寫的列 ----
+    // ---- 手寫的列（同 package 的 M8 列測試共用） ----
 
     /** 未選定的 M8 列（SUPERPOSITION）：M7 的手寫 fixture 加上 Explore，ledger 依序是 SOURCE、NEW、EXISTING 各一筆。 */
-    private static NbtCompound active() {
+    static NbtCompound active() {
         var row = M7BudgetSpikeTest.home(1); row.putInt("RecordVersion", 3); row.putInt("TravelCapabilityVersion", 2);
         var context = CandidateJournalCodecTest.m6Context(); context.putInt("PolicyVersion", 3); context.putLong("DiscoveryWatermark", 0);
         context.put("SourceFamilyRef", catalog(HERE, "OVERWORLD"));
@@ -528,7 +540,7 @@ class M7ExploreRecordTest {
         return ledger(row, List.of(entry(-2, "NEGATIVE_LATERAL", "SOURCE", 1), entry(-2, "POSITIVE_LATERAL", "NEW", 3), entry(5, "NEGATIVE_LATERAL", "EXISTING", 2)));
     }
     /** NEW 用 policy3 的 toggle（material 首 byte 為 2，同 CandidateResolverTest），AllocationToken 是 {@code bytes(id + 20)}；EXISTING 指向 {@link #ELSEWHERE}。 */
-    private static NbtCompound entry(long station, String side, String kind, int id) {
+    static NbtCompound entry(long station, String side, String kind, int id) {
         var entry = CandidateJournalCodecTest.m6Entry(SID); door(entry, station, side);
         var candidate = entry.getCompound("Candidate"); candidate.putString("Kind", kind); candidate.putByteArray("CandidateId", SessionRecoverySchema3Test.bytes(id));
         if (kind.equals("NEW")) {
@@ -539,10 +551,10 @@ class M7ExploreRecordTest {
         if (kind.equals("EXISTING")) candidate.putUuid("UniverseId", ELSEWHERE);
         return entry;
     }
-    private static void door(NbtCompound entry, long station, String side) {
+    static void door(NbtCompound entry, long station, String side) {
         entry.getCompound("DoorKey").putLong("LogicalStationIndex", station); entry.getCompound("DoorKey").putString("WallSide", side);
     }
-    private static NbtCompound filled(int count) {
+    static NbtCompound filled(int count) {
         var entries = new ArrayList<NbtCompound>();
         for (int i = 0; i < count; i++) {
             var entry = entry(i, "NEGATIVE_LATERAL", "SOURCE", 1);
@@ -551,7 +563,7 @@ class M7ExploreRecordTest {
         return ledger(active(), entries);
     }
     /** 選第 {@code choice} 筆一般門（時間 20）：MEASURED，ledger 只剩那一筆；參與者與租約不動。 */
-    private static NbtCompound choose(NbtCompound row, int choice) {
+    static NbtCompound choose(NbtCompound row, int choice) {
         var chosen = ledger(row).getCompound(choice); var next = ledger(state(row, "MEASURED"), List.of(chosen));
         var selection = kind("SELECTED"); selection.put("DoorKey", chosen.getCompound("DoorKey").copy());
         selection.putByteArray("CandidateId", chosen.getCompound("Candidate").getByteArray("CandidateId"));
@@ -559,7 +571,7 @@ class M7ExploreRecordTest {
         at(next, "Explore").put("CandidateSelection", selection); return next;
     }
     /** MEASURED→COLLAPSING：提交時間 21 與目的地。 */
-    private static NbtCompound commit(NbtCompound measured) {
+    static NbtCompound commit(NbtCompound measured) {
         var next = state(measured, "COLLAPSING"); next.getCompound("Home").putLong("CommittedAtGameTime", 21);
         var candidate = ledger(next).getCompound(0).getCompound("Candidate");
         at(next, "Explore").put("Destination", switch (candidate.getString("Kind")) {
@@ -570,65 +582,65 @@ class M7ExploreRecordTest {
         return next;
     }
     /** 已提交、全員返還、租約清空的一般門列。 */
-    private static NbtCompound collapsing(int choice) { return settle(commit(choose(active(), choice))); }
-    private static NbtCompound settle(NbtCompound row) {
+    static NbtCompound collapsing(int choice) { return settle(commit(choose(active(), choice))); }
+    static NbtCompound settle(NbtCompound row) {
         var next = row.copy(); next.put("SpaceLeases", new NbtList());
         for (var person : next.getList("Participants", 10)) ((NbtCompound) person).putBoolean("Returned", true);
         return next;
     }
     /** COLLAPSING→PASSAGE_READY：30 開、1230 到期。 */
-    private static NbtCompound open(NbtCompound collapsing) {
+    static NbtCompound open(NbtCompound collapsing) {
         var next = state(collapsing, "PASSAGE_READY"); next.getCompound("Home").putLong("PassageOpenedAtGameTime", 30);
         next.getCompound("Home").putLong("PassageExpiresAtGameTime", 1230); return next;
     }
     /** 前 {@code count} 位已跨越。 */
-    private static NbtCompound cross(NbtCompound ready, int count) {
+    static NbtCompound cross(NbtCompound ready, int count) {
         var next = ready.copy(); next.getCompound("Home").put("Crossed", players(next, count)); return next;
     }
     /** 進入 SEALED；TRANSFER_RECOVERY_REQUIRED 另帶一位待恢復的參與者。 */
-    private static NbtCompound seal(NbtCompound row, String reason) {
+    static NbtCompound seal(NbtCompound row, String reason) {
         var next = state(row, "SEALED"); at(next, "Explore").putString("SealedReason", reason);
         if (reason.equals(RECOVERY)) next.getCompound("Home").put("RecoveryRequired", players(next, 1));
         return next;
     }
     /** 時間 1300 的 CLOSE；門目標照 M7 的規則。 */
-    private static NbtCompound close(NbtCompound row, String reason, NbtCompound evidence) {
+    static NbtCompound close(NbtCompound row, String reason, NbtCompound evidence) {
         var next = row.copy(); var intent = kind("CLOSE"); intent.putInt("CloseRevision", 1); intent.putString("CloseReason", reason);
         intent.putLong("ClosedAtGameTime", 1300); intent.putString("DoorGoal", reason.equals("PARTICIPANT_CLOSED") ? "CLOSE_IF_CLEAR_ELSE_OPEN" : "OPEN");
         intent.put("Evidence", evidence.copy()); next.getCompound("Home").put("CloseIntent", intent); return next;
     }
-    private static NbtCompound observed(String kind, long time) { var evidence = kind(kind); evidence.putLong("ObservedAtGameTime", time); return evidence; }
-    private static NbtCompound participant(String phase) {
+    static NbtCompound observed(String kind, long time) { var evidence = kind(kind); evidence.putLong("ObservedAtGameTime", time); return evidence; }
+    static NbtCompound participant(String phase) {
         var evidence = observed("PARTICIPANT_CLOSED", 1230); evidence.putUuid("Actor", player(0)); evidence.putString("Phase", phase); return evidence;
     }
-    private static NbtCompound kind(String kind) { return M7BudgetSpikeTest.kind(kind); }
-    private static NbtCompound catalog(UUID universe, String role) {
+    static NbtCompound kind(String kind) { return M7BudgetSpikeTest.kind(kind); }
+    static NbtCompound catalog(UUID universe, String role) {
         var source = kind("CATALOG"); source.putString("Role", role); source.putUuid("UniverseId", universe); return source;
     }
-    private static NbtCompound universe(UUID id) { var destination = kind("UNIVERSE"); destination.putUuid("UniverseId", id); return destination; }
+    static NbtCompound universe(UUID id) { var destination = kind("UNIVERSE"); destination.putUuid("UniverseId", id); return destination; }
     /** 只把凍結的 DiscoveryWatermark 由 0 改成 1；列本身仍合法。 */
-    private static NbtCompound watermark(NbtCompound row) {
+    static NbtCompound watermark(NbtCompound row) {
         var next = row.copy(); at(next, "Explore/CandidateContext").putLong("DiscoveryWatermark", 1); return next;
     }
-    private static NbtCompound state(NbtCompound row, String state) { var next = row.copy(); next.putString("State", state); return next; }
+    static NbtCompound state(NbtCompound row, String state) { var next = row.copy(); next.putString("State", state); return next; }
     /** {@code M7BudgetSpikeTest.home} 的第 {@code index} 位參與者。 */
-    private static UUID player(int index) { return new UUID(7, 100 + index); }
-    private static NbtList players(NbtCompound row, int count) {
+    static UUID player(int index) { return new UUID(7, 100 + index); }
+    static NbtList players(NbtCompound row, int count) {
         var list = new NbtList(); for (int i = 0; i < count; i++) list.add(row.getList("Participants", 10).getCompound(i).get("PlayerUuid").copy());
         return list;
     }
     /** {@code path} 以斜線分隔；空字串是 {@code row} 本身。回傳的是列內的同一個物件。 */
-    private static NbtCompound at(NbtCompound row, String path) {
+    static NbtCompound at(NbtCompound row, String path) {
         var result = row; if (!path.isEmpty()) for (var key : path.split("/")) result = result.getCompound(key);
         return result;
     }
-    private static NbtList ledger(NbtCompound row) { return row.getCompound("Explore").getList("CandidateLedger", 10); }
-    private static NbtCompound ledger(NbtCompound row, List<NbtCompound> entries) {
+    static NbtList ledger(NbtCompound row) { return row.getCompound("Explore").getList("CandidateLedger", 10); }
+    static NbtCompound ledger(NbtCompound row, List<NbtCompound> entries) {
         var next = row.copy(); var list = new NbtList(); for (var entry : entries) list.add(entry.copy());
         next.getCompound("Explore").put("CandidateLedger", list); return next;
     }
-    private static List<NbtCompound> entries(NbtCompound row) { return ledger(row).stream().map(entry -> (NbtCompound) entry).toList(); }
-    private static List<NbtCompound> without(List<NbtCompound> entries, int index) { var kept = new ArrayList<>(entries); kept.remove(index); return kept; }
+    static List<NbtCompound> entries(NbtCompound row) { return ledger(row).stream().map(entry -> (NbtCompound) entry).toList(); }
+    static List<NbtCompound> without(List<NbtCompound> entries, int index) { var kept = new ArrayList<>(entries); kept.remove(index); return kept; }
 
     // ---- 斷言與 raw bytes ----
 
