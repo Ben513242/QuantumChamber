@@ -10,12 +10,13 @@ import java.util.*;
 import net.minecraft.nbt.*;
 import net.minecraft.util.math.*;
 
+/** 帶 {@code RecordVersion} 的列：2 是 M7 列，3 是 M8 列（M8 spec 7.2、7.3）。沒有 Explore 的列一律編成 M7 的形狀。 */
 final class HomeJournalCodec {
     private HomeJournalCodec() {}
 
     static NbtCompound encode(HomeSessionRecord r) {
-        var n = new NbtCompound();
-        n.putInt("RecordVersion",2); n.putUuid("SessionUuid",r.sessionUuid()); n.putUuid("ChamberUuid",r.chamberUuid());
+        var n = new NbtCompound(); var explore = r.explore();
+        n.putInt("RecordVersion",explore.isPresent() ? 3 : 2); n.putUuid("SessionUuid",r.sessionUuid()); n.putUuid("ChamberUuid",r.chamberUuid());
         var a = r.rootAnchor(); var b = r.entryEndpoint();
         n.put("RootAnchor", SessionRecoveryRecord.encodeOrigin(a));
         var entry = SessionRecoveryRecord.encodeOrigin(new ChamberOriginAuthority(b.chamberUuid(), b.worldKey(),
@@ -24,7 +25,7 @@ final class HomeJournalCodec {
         n.put("Participants",SessionRecoveryRecord.encodePeople(r.participants()));
         n.put("SpaceLeases",SessionRecoveryRecord.encodeLeases(r.spaceLeases()));
         n.putString("State",r.state().name()); n.putByte("RestoreEntryEffectOnReturn",(byte)0);
-        n.putString("SessionSemantics","LATERAL_BUFF_MAINTAINED"); n.putInt("TravelCapabilityVersion",1);
+        n.putString("SessionSemantics","LATERAL_BUFF_MAINTAINED"); n.putInt("TravelCapabilityVersion",explore.isPresent() ? 2 : 1);
         var h = r.home(); var fields = new NbtCompound();
         fields.putInt("HomeRevision",1); fields.put("Selection",selection(h.selection()));
         fields.putLong("CommittedAtGameTime",h.committedAtGameTime()); fields.putLong("PassageOpenedAtGameTime",h.passageOpenedAtGameTime());
@@ -32,13 +33,64 @@ final class HomeJournalCodec {
         fields.put("RecoveryRequired",ids(h.recoveryRequired())); fields.putString("StopReason",h.stopReason().map(Enum::name).orElse(""));
         fields.putLong("StoppedAtGameTime",h.stoppedAtGameTime()); fields.put("CloseIntent",close(h.closeIntent()));
         fields.putString("SealedReason",h.sealedReason().map(Enum::name).orElse("")); n.put("Home",fields);
+        explore.ifPresent(value -> n.put("Explore",explore(value)));
         return n;
     }
+    private static NbtCompound explore(Explore e) {
+        var n = new NbtCompound(); n.putInt("ExploreRevision",1); n.put("CandidateContext",CandidateJournalCodec.context(e.candidateContext()));
+        var ledger = new NbtList(); e.candidateLedger().forEach(entry -> ledger.add(CandidateJournalCodec.entry(entry))); n.put("CandidateLedger",ledger);
+        n.put("CandidateSelection",CandidateJournalCodec.selection(e.candidateSelection()));
+        n.put("Destination",switch(e.destination()) {
+            case Destination.None ignored -> kind("NONE");
+            case Destination.Source ignored -> kind("SOURCE");
+            case Destination.Universe universe -> { var d=kind("UNIVERSE"); d.putUuid("UniverseId",universe.id().value()); yield d; }
+        });
+        n.putString("SealedReason",e.sealedReason().map(Enum::name).orElse("")); return n;
+    }
 
+    /** 依 {@code RecordVersion} 分派；未知版本或錯型別丟出，整份 journal 因此 fail closed（M8 spec 7.2）。 */
     static HomeSessionRecord decode(NbtCompound n) {
+        requireType(n,"RecordVersion",3);
+        return switch(n.getInt("RecordVersion")) {
+            case 2 -> decodeHome(n);
+            case 3 -> decodeExplore(n);
+            default -> throw new IllegalArgumentException("未知 RecordVersion");
+        };
+    }
+    /** M7 的 decoder：只認 {@code RecordVersion=2}，不放寬。 */
+    static HomeSessionRecord decodeHome(NbtCompound n) {
         keys(n,"RecordVersion","SessionUuid","ChamberUuid","RootAnchor","EntryEndpoint","Participants","SpaceLeases",
                 "State","RestoreEntryEffectOnReturn","SessionSemantics","TravelCapabilityVersion","Home");
-        fixed(n,"RecordVersion",2); fixed(n,"TravelCapabilityVersion",1); requireType(n,"RestoreEntryEffectOnReturn",1);
+        fixed(n,"RecordVersion",2); fixed(n,"TravelCapabilityVersion",1);
+        return fields(n,Optional.empty());
+    }
+    private static HomeSessionRecord decodeExplore(NbtCompound n) {
+        keys(n,"RecordVersion","SessionUuid","ChamberUuid","RootAnchor","EntryEndpoint","Participants","SpaceLeases",
+                "State","RestoreEntryEffectOnReturn","SessionSemantics","TravelCapabilityVersion","Home","Explore");
+        fixed(n,"RecordVersion",3); fixed(n,"TravelCapabilityVersion",2);
+        return fields(n,Optional.of(explore(compound(n,"Explore"))));
+    }
+    private static Explore explore(NbtCompound n) {
+        keys("Explore",n,"ExploreRevision","CandidateContext","CandidateLedger","CandidateSelection","Destination","SealedReason"); fixed(n,"ExploreRevision",1);
+        var context = CandidateJournalCodec.context(compound(n,"CandidateContext")); var raw = compounds(n,"CandidateLedger",6);
+        // 與舊候選列相同：先比對上限，再逐筆解碼。
+        check(raw.size() <= context.maxCandidateEntries(),"候選容量");
+        var ledger = raw.stream().map(entry -> CandidateJournalCodec.entry((NbtCompound)entry)).toList();
+        var d = compound(n,"Destination");
+        Destination destination = switch(string(d,"Kind")) {
+            case "NONE" -> { keys(d,"Kind"); yield new Destination.None(); }
+            case "SOURCE" -> { keys(d,"Kind"); yield new Destination.Source(); }
+            case "UNIVERSE" -> { keys(d,"Kind","UniverseId"); yield new Destination.Universe(UniverseId.of(uuid(d,"UniverseId"))); }
+            default -> throw new IllegalArgumentException("未知 Destination variant");
+        };
+        var explore = new Explore(context,ledger,CandidateJournalCodec.selection(compound(n,"CandidateSelection")),destination,
+                optional(n,"SealedReason",ExploreSeal.class));
+        // Explore 會排成 canonical 順序；磁碟上的順序必須本來就是。
+        check(explore.candidateLedger().equals(ledger),"候選順序"); return explore;
+    }
+    /** 兩個版本共用、意義相同的欄位。 */
+    private static HomeSessionRecord fields(NbtCompound n,Optional<Explore> explore) {
+        requireType(n,"RestoreEntryEffectOnReturn",1);
         check(n.getByte("RestoreEntryEffectOnReturn")==0 && string(n,"SessionSemantics").equals("LATERAL_BUFF_MAINTAINED"),"藥效策略");
         var root = compound(n,"RootAnchor"); var entry = compound(n,"EntryEndpoint");
         keys(root,"ChamberUuid","WorldKey","Role","ControllerPos","Facing","InstanceKind");
@@ -53,7 +105,7 @@ final class HomeJournalCodec {
                 SessionRecoveryRecord.decodeLeases(n,6),SessionState.valueOf(string(n,"State")),new Home(selection(compound(h,"Selection")),
                 longValue(h,"CommittedAtGameTime"),longValue(h,"PassageOpenedAtGameTime"),longValue(h,"PassageExpiresAtGameTime"),ids(h,"Crossed"),
                 ids(h,"RecoveryRequired"),optional(h,"StopReason",RootReason.class),longValue(h,"StoppedAtGameTime"),close(compound(h,"CloseIntent")),
-                optional(h,"SealedReason",Seal.class)));
+                optional(h,"SealedReason",Seal.class)),explore);
     }
     private static <E extends Enum<E>> Optional<E> optional(NbtCompound n,String key,Class<E> type) {
         String s = string(n,key); return s.isEmpty() ? Optional.empty() : Optional.of(Enum.valueOf(type,s));

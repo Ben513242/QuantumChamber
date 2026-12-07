@@ -137,6 +137,12 @@ class M7ExploreRecordTest {
         // 先比對上限再逐筆解碼：超過上限時，原因不會被後面的壞 entry 蓋掉。
         var broken = filled(4097); ledger(broken).getCompound(4096).remove("Candidate");
         rejected("候選容量", broken);
+        // 不經 codec、在記憶體內追加的列也有同一個上限。
+        var full = HomeJournalCodec.decode(filled(4096)).explore().orElseThrow(); var over = new ArrayList<>(full.candidateLedger());
+        over.addAll(HomeJournalCodec.decode(ledger(active(), List.of(entry(5000, "NEGATIVE_LATERAL", "SOURCE", 9)))).explore().orElseThrow().candidateLedger());
+        var failure = assertThrows(IllegalArgumentException.class, () -> new HomeSessionRecord.Explore(full.candidateContext(), over, full.candidateSelection(),
+                full.destination(), full.sealedReason()));
+        assertTrue(failure.getMessage().contains("候選容量"), failure::getMessage);
     }
 
     @Test void rejectsExploreInRecordVersionTwo() {

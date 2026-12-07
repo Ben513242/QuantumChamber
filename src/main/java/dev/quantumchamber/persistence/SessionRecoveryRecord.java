@@ -40,7 +40,7 @@ public record SessionRecoveryRecord(UUID sessionUuid, UUID chamberUuid, ChamberO
         List<Participant> participants, List<SpaceLease> spaceLeases, SessionState state, boolean restoreEntryEffectOnReturn,
         SessionSemantics semantics, Optional<CandidatePolicySnapshot> candidateContext,
         List<CandidateLedgerEntry> candidateLedger, Optional<CandidateSelection> candidateSelection, CollapseFields collapse) implements JournalSession {
-    private static final Comparator<CandidateLedgerEntry> LEDGER_ORDER = Comparator
+    static final Comparator<CandidateLedgerEntry> LEDGER_ORDER = Comparator
             .comparingLong((CandidateLedgerEntry entry) -> entry.doorKey().logicalStationIndex())
             .thenComparing(entry -> entry.doorKey().wallSide());
     /** M4 的 11 欄位建構子：Collapse 為空（M4 狀態）。 */

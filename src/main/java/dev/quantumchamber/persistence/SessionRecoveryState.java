@@ -1,4 +1,5 @@
 package dev.quantumchamber.persistence;
+import dev.quantumchamber.candidate.CandidateLedgerEntry;
 import dev.quantumchamber.candidate.QuantumCandidate;
 import dev.quantumchamber.candidate.NewUniverseIntent;
 import dev.quantumchamber.universe.GenerationSettingsSnapshot;
@@ -298,7 +299,7 @@ public final class SessionRecoveryState extends PersistentState {
                 if (state.records.putIfAbsent(record.sessionUuid(), record) != null) throw new IllegalArgumentException("session UUID 重複");
             }
             validateOwnership(state.records);
-            var newIntents = state.records().values().stream().flatMap(record -> record.candidateLedger().stream())
+            var newIntents = state.records.values().stream().flatMap(record -> candidateLedger(record).stream())
                     .map(entry -> entry.candidate()).filter(candidate -> candidate instanceof QuantumCandidate.New fresh && fresh.intent().isM6())
                     .map(candidate -> ((QuantumCandidate.New) candidate).intent()).toList();
             if (!newIntents.isEmpty()) state.intentValidator.validate(newIntents);
@@ -309,6 +310,13 @@ public final class SessionRecoveryState extends PersistentState {
         } catch (RuntimeException exception) {
             return failed("journal schema 無法解析：" + exception);
         }
+    }
+    /** 舊候選列與 M8 列（{@link HomeSessionRecord.Explore}）的候選 ledger；M7 列沒有候選。 */
+    private static List<CandidateLedgerEntry> candidateLedger(JournalSession row) {
+        return switch (row) {
+            case SessionRecoveryRecord legacy -> legacy.candidateLedger();
+            case HomeSessionRecord home -> home.explore().map(HomeSessionRecord.Explore::candidateLedger).orElse(List.of());
+        };
     }
 
     public void requireHealthy() {
@@ -766,7 +774,9 @@ public final class SessionRecoveryState extends PersistentState {
     CommitResult admitHome(HomeReceiptStore receipts, Runnable flush, HomeSessionRecord next) {
         requireMutationThread(); requireHealthy();
         var sid=next.sessionUuid();
+        // 入場不經 HomeSessionRecord.edge；候選只能在 SUPERPOSITION 追加，所以 M8 列必須帶空的 ledger 入場（M8 spec 7.3）。
         if(next.state()!=SessionState.ARMING || next.participants().stream().anyMatch(SessionRecoveryRecord.Participant::returned)
+                || !candidateLedger(next).isEmpty()
                 || !m5ReadyThisInstance || legacyWriteUnconfirmed || pending!=null || !rollForwardPending.isEmpty()
                 || !quarantined.isEmpty() || !records.equals(flushed) || authorityHistory.containsKey(sid) || terminated.contains(sid))
             return CommitResult.of(CommitResult.Status.REJECTED,new IllegalStateException("HOME 入場前置不符"));
