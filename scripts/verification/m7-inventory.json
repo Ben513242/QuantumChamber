@@ -44,7 +44,8 @@
     },
     "ExploreSelect": {
       "classes": [
-        "M7ExploreCorridorGameTests"
+        "M7ExploreCorridorGameTests",
+        "M7ExploreDoorGameTests"
       ]
     }
   },
@@ -211,7 +212,12 @@
       "dev.quantumchamber.candidate.M7ExploreCandidateTest.oneFailingProfileKeepsOtherNewDoors",
       "dev.quantumchamber.candidate.M7ExploreCandidateTest.expiredRetryReachesDoorsBehindAFullBatch",
       "dev.quantumchamber.candidate.M7ExploreCandidateTest.capacityStopsPublishingWithoutFailing",
-      "dev.quantumchamber.candidate.M7ExploreCandidateTest.sourceSnapshotUsesStationCatalog"
+      "dev.quantumchamber.candidate.M7ExploreCandidateTest.sourceSnapshotUsesStationCatalog",
+      "dev.quantumchamber.collapse.M7ExploreCloseDecisionTest.generalReadyExpiryDecidesExpired",
+      "dev.quantumchamber.collapse.M7ExploreCloseDecisionTest.generalReadyAllCrossedDecidesAllCrossed",
+      "dev.quantumchamber.collapse.M7ExploreCloseDecisionTest.generalRowNeverRootStop",
+      "dev.quantumchamber.collapse.M7ExploreCloseDecisionTest.sourceRowNeverCloses",
+      "dev.quantumchamber.collapse.M7ExploreCloseDecisionTest.generalUnreadableAfterReadyRestartCloses"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
@@ -409,7 +415,14 @@
       "quantumchamber:m1_empty|m7explorecorridorgametests.dead_root_unselected_home_locked_general_selectable",
       "quantumchamber:m1_empty|m7explorecorridorgametests.locked_message_only_in_explore_space",
       "quantumchamber:m1_empty|m7explorecorridorgametests.root_off_locks_home_only",
-      "quantumchamber:m1_empty|m7explorecorridorgametests.root_unloaded_home_check_within_four_refs"
+      "quantumchamber:m1_empty|m7explorecorridorgametests.root_unloaded_home_check_within_four_refs",
+      "quantumchamber:m1_empty|m7exploredoorgametests.general_ready_expiry_closes_with_receipt",
+      "quantumchamber:m1_empty|m7exploredoorgametests.general_ready_all_crossed_closes",
+      "quantumchamber:m1_empty|m7exploredoorgametests.general_ready_restart_closed",
+      "quantumchamber:m1_empty|m7exploredoorgametests.general_close_latch_set_before_door_change",
+      "quantumchamber:m1_empty|m7exploredoorgametests.general_close_prompts_use_passage_closed_key",
+      "quantumchamber:m1_empty|m7exploredoorgametests.general_participant_close_and_entry_stopped_entries",
+      "quantumchamber:m1_empty|m7exploredoorgametests.home_selected_row_dead_root_closes_root_destroyed"
     ],
     "native": [
       "close-ordinary-before-close",

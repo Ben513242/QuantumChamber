@@ -18,6 +18,7 @@ public final class DoorWriteFault {
     private static WriteObservation observation;
     private static ClearFailure clearFailure;
     private static OpenFailure openFailure;
+    private static DoorWatch doorWatch;
     private DoorWriteFault() { }
 
     public static <T> T during(ServerWorld world, ChamberFrame frame, boolean throwing, Supplier<T> action) {
@@ -29,6 +30,14 @@ public final class DoorWriteFault {
     }
 
     public static boolean write(ServerWorld world, BlockPos pos, BlockState state, BooleanSupplier original) {
+        var door=doorWatch;
+        if (door==null || door.observed!=null || door.world!=world || !door.positions.contains(pos)) return observedWrite(world,pos,state,original);
+        BlockState before=world.getBlockState(pos); String sample=door.sampler.get();
+        try { return observedWrite(world,pos,state,original); }
+        finally { if (!before.equals(world.getBlockState(pos))) door.observed=sample; }
+    }
+
+    private static boolean observedWrite(ServerWorld world, BlockPos pos, BlockState state, BooleanSupplier original) {
         var active=observation!=null && observation.world==world ? observation : null;
         BlockState before=active==null ? null : world.getBlockState(pos);
         try { return writeFault(world,pos,state,original); }
@@ -95,6 +104,25 @@ public final class DoorWriteFault {
         /** 被擋下的開門寫入次數（每格每次一筆）。 */
         public int failures() { return failures; }
         @Override public void close() { if (openFailure==this) openFailure=null; }
+    }
+    /**
+     * M8 T9：這座門（{@code world} 的 25 格門板）的第一格實際改變之前，以 {@code sampler} 取樣一次；被擋下、沒有改變的寫入不算。只觀察，不改寫入與結果。
+     * {@code sampler} 只讀，自行隔離例外、不丟回呼叫端。只在 server thread 使用；不可重疊。
+     */
+    static DoorWatch watchDoor(ServerWorld world,ChamberFrame frame,Supplier<String> sampler) {
+        if (doorWatch!=null) throw new IllegalStateException("門的取樣scope不可重疊");
+        Set<BlockPos> positions = new HashSet<>();
+        for (int y = 1; y <= 5; y++) for (int x = 1; x <= 5; x++) positions.add(ChamberGeometry.localToWorld(frame, x, y, 0));
+        doorWatch=new DoorWatch(world,positions,sampler); return doorWatch;
+    }
+    public static final class DoorWatch implements AutoCloseable {
+        private final ServerWorld world; private final Set<BlockPos> positions; private final Supplier<String> sampler; private String observed;
+        private DoorWatch(ServerWorld world,Set<BlockPos> positions,Supplier<String> sampler) { this.world=world; this.positions=positions; this.sampler=sampler; }
+        /** 丟掉取樣，重新等第一格。 */
+        void reset() { observed=null; }
+        /** 第一格改變之前的取樣；還沒有任何一格改變時是 null。 */
+        String observed() { return observed; }
+        @Override public void close() { if (doorWatch==this) doorWatch=null; }
     }
     public static ClearFailure failFirstClear(ServerWorld world,BlockPos position) {
         if (clearFailure!=null) throw new IllegalStateException("清理故障scope不可重疊");
