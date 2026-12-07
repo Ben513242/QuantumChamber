@@ -1039,6 +1039,7 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
      * <p>與設計稿第 9 節的差異：放的是非 NBT 的位元組，{@code lookup} 讀檔時就丟出 IOException（gzip 標頭錯），不是「旅程識別碼已有歷史」那一行；兩者都在
      * {@code requireAdmissible} 內、走同一個 IOException 分支回 REJECTED（WARN 的 cause 是 {@code UncheckedIOException}，與前置條件不符的 {@code IllegalStateException} 區分）。
      * 合法的結案收據要用 package-private 的編碼器才寫得出來，testmod 不偽造。hooks 收尾刪除這個檔。
+     * <p>M8：暫占之後更早的出口也當場解除，以 entropy 讀不到、候選 context 凍結不了為例；還原之後同一座 B 就能出發，再正式取消。每一種被拒都不設重試記號（M8 spec 7.8）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_select_arming_rejected_windows", tickLimit = 2000)
     public void home_arming_rejected_before_write_releases_at_once(TestContext c) {
@@ -1063,6 +1064,7 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
             c.assertTrue(heldAtAdmit[0], "前提：admitHome 寫出之前有暫占與走廊 reservation");
             c.assertTrue(result == ChamberSessionGateway.StartResult.REJECTED && !gate().globalChamberBusy(e.server, e.chamber) && !e.pages.hasReservation(sid),
                     "REJECTED_LOCK_HELD：寫出之前被拒時 startHome 當場解除暫占與 reservation、回 REJECTED：" + result + " " + ticketState(e, sid));
+            requireNoRetryFlag(e, "寫出之前被拒");
             M7HomeClosureGameTests.until(c, label + "/released", 300, () -> w.releasedTick >= 0 || w.error != null, e.step(() -> {
                 var warned = capture.matching(Level.WARN, "ARMING", "（REJECTED）", sid.toString());
                 c.assertTrue(w.error == null && w.warnTick >= 0 && warned.size() == 1 && warned.getFirst().thrown() instanceof java.io.UncheckedIOException,
@@ -1075,13 +1077,14 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
                 c.assertTrue(w.releasedTick - w.warnTick <= 1 && !gate().globalChamberBusy(e.server, e.chamber) && !e.pages.hasReservation(sid)
                                 && M7HomeCorridorGameTests.provisionalSid(e.chamber) == null && HomeTicketFaultFixture.count(e.a, sid) == 0,
                         "REJECTED_LOCK_HELD：寫出之前被拒之後沒有暫占、走廊 reservation，不再 busy：" + w + " " + ticketState(e, sid));
-                // 條件仍成立時，協調器每次刷新都會再試：同一座艙、同一個原因的 WARN 只記一次。
                 requireNoRootAcquire(e);
                 var again = e.onAdmit(id -> occupyReceipt(e, id));
+                // 條件仍成立時，協調器每次刷新都會再試：同一座艙、同一個原因的 WARN 只記一次。
                 var second = gate().startHome(e.b, e.bController, e.ids());
                 c.assertTrue(second == ChamberSessionGateway.StartResult.REJECTED && !again.get().equals(sid) && capture.matching(Level.WARN, "ARMING", "（REJECTED）").size() == 1,
                         "REJECTED_WARN_NOT_DEDUPED：再次以同一個原因被拒不再記 WARN：" + second + " warned=" + capture.matching(Level.WARN, "ARMING", "（REJECTED）").size());
-                e.finish();
+                requireNoRetryFlag(e, "再次被拒");
+                contextUnreadable(e, capture, label);
             }), e.step(() -> {
                 throw new GameTestException((w.warnTick < 0 ? "REJECTED_BEFORE_WRITE_NOT_TAKEN" : "REJECTED_LOCK_HELD") + "：300 tick 內沒有走完寫出前 REJECTED 與解除：" + w
                         + " busy=" + gate().globalChamberBusy(e.server, e.chamber) + " reservation=" + e.pages.hasReservation(sid)
@@ -1514,6 +1517,42 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
     private static boolean noEntryTickets(M7HomeCorridorGameTests.HomeEntry e, UUID sid) {
         return M5GameTestSupport.tickets(e.b, "quantumchamber_source", sid).isEmpty() && M5GameTestSupport.tickets(e.b, "quantumchamber_home_entry", sid).isEmpty()
                 && M5GameTestSupport.tickets(e.a, "quantumchamber_source", sid).isEmpty();
+    }
+
+    /** 被拒案的第二種出口：entropy 讀不到，在租走廊之前就被拒；還原之後同一座 B 出發，再正式取消並結束測試。 */
+    private static void contextUnreadable(M7HomeCorridorGameTests.HomeEntry e, LogCapture capture, String label) {
+        var before = e.ownership();
+        var refused = startWithUnreadableEntropy(e);
+        e.c.assertTrue(refused == ChamberSessionGateway.StartResult.REJECTED && before.equals(e.ownership()) && !gate().globalChamberBusy(e.server, e.chamber),
+                "REJECTED_LOCK_HELD（候選 context 讀不到）：當場解除暫占、零副作用：" + refused + " provisional=" + M7HomeCorridorGameTests.provisionalSid(e.chamber));
+        var warned = capture.matching(Level.WARN, "HOME 入場的候選 context、快照或走廊 reservation 被拒").size();
+        e.c.assertTrue(warned == 1, "REJECTED_FIXTURE：這次是在凍結候選 context 時被拒（WARN 恰一則）：" + warned);
+        requireNoRetryFlag(e, "候選 context 讀不到");
+        e.requireStarted();
+        var sid = e.requireArming("REJECTED_NOT_RECOVERED（還原 entropy 之後）").sessionUuid();
+        requireNoRootAcquire(e);
+        e.c.assertTrue(!gate().returnToOrigin(e.b, e.bController), "正式取消（返回 B）開始");
+        e.awaitReleased(sid, label + "/recovered", null, e::finish);
+    }
+
+    /** 以內容不是 NBT 的 entropy 檔呼叫一次 startHome，同一個 callback 內寫回原本的位元組；hooks 收尾再寫回一次，寫回失敗時還有一次機會。 */
+    private static ChamberSessionGateway.StartResult startWithUnreadableEntropy(M7HomeCorridorGameTests.HomeEntry e) {
+        var file = e.server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve("quantumchamber_candidate_entropy.dat");
+        try {
+            var original = java.nio.file.Files.readAllBytes(file);
+            e.hooks.add(() -> {
+                try { java.nio.file.Files.write(file, original); }
+                catch (java.io.IOException failure) { throw new IllegalStateException("還原 entropy 失敗：" + file, failure); }
+            });
+            try {
+                java.nio.file.Files.write(file, "M8_T7_UNREADABLE_ENTROPY".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                return gate().startHome(e.b, e.bController, e.ids());
+            } finally { java.nio.file.Files.write(file, original); }
+        } catch (java.io.IOException failure) { throw new GameTestException("REJECTED_FIXTURE：改寫或還原 entropy 失敗：" + failure); }
+    }
+
+    private static void requireNoRetryFlag(M7HomeCorridorGameTests.HomeEntry e, String when) {
+        e.c.assertTrue(!e.bController.candidateRetryRequiresLow(), "RETRY_FLAG_SET（" + when + "）：從投影艙出發被拒不設重試記號，條件恢復就能再試（M8 spec 7.8）");
     }
 
     /** 從投影艙出發不取 A 的票（M8 spec 2.2、勘誤 E-2）：整段連取了又放的都沒有，A 世界現在也沒有 {@code quantumchamber_home_root} 票。 */

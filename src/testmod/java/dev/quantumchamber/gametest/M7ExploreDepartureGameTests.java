@@ -88,7 +88,7 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
     // ---------------------------------------------------------------- V02：同步出發、不檢查 A
 
     /**
-     * A 依序是斷電、停用、側牆拆一格，最後一座的 A 在沒有載入的 chunk：B 上電的同一次刷新都出發（checked ARMING、7），並走到 SUPERPOSITION。整段期間 A 世界的
+     * A 依序是斷電、停用、側牆拆一格，最後一座的 A 在沒有載入的 chunk：B 上電的同一次刷新都出發（checked ARMING、7），並走到 SUPERPOSITION。出發到返還整段期間 A 世界的
      * {@code quantumchamber_home_root} 票數恆為 0：取票入口一次都沒有被呼叫（{@link M7HomeProbe#rootAcquires}，取了又放也算），每個 tick 的票數也是 0；沒有「正在檢查原艙…」，
      * 也沒有其他提示。每次以 B 斷電返還。
      */
@@ -129,19 +129,26 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
         c.assertTrue(comparator(e.b, e.frame) == 7, "DEPARTURE_BLOCKED_BY_ROOT（" + step + "）：出發之後 B 7：" + comparator(e.b, e.frame));
         M7HomeClosureGameTests.until(c, "departure/" + step, 400, () -> { sample.run(); return e.superpositionReady(); }, e.step(() -> {
             requireNoRootCheck(c, e.chamber, step, tickets, hud(c, connection, step + "（出發到走廊）"));
-            e.lowCancel(sid, "departure/" + step, then);
+            e.lowCancel(sid, "departure/" + step, sample, () -> {
+                requireNoRootTicket(c, e.chamber, step + "（返還）", tickets);
+                then.run();
+            });
         }), e.timeout("departure/" + step));
     }
 
-    private static void requireNoRootCheck(TestContext c, UUID chamber, String step, int[] tickets, M7HomeEntryGameTests.Hud shown) {
+    private static void requireNoRootTicket(TestContext c, UUID chamber, String step, int[] tickets) {
         c.assertTrue(M7HomeProbe.rootAcquires(chamber) == 0 && tickets[0] == 0, "ROOT_TICKET_TAKEN（" + step + "）：從投影艙出發不得取 A 的票：acquires=" + M7HomeProbe.rootAcquires(chamber)
                 + " 最多 " + tickets[0] + " 張");
+    }
+
+    private static void requireNoRootCheck(TestContext c, UUID chamber, String step, int[] tickets, M7HomeEntryGameTests.Hud shown) {
+        requireNoRootTicket(c, chamber, step, tickets);
         c.assertTrue(shown.overlays().isEmpty() && shown.titles().isEmpty(), "ROOT_CHECK_MESSAGE（" + step + "）：出發不檢查 A，沒有提示：" + shown);
     }
 
     /**
      * 第 4 種 A：只登記在 registry（遠處，沒有任何 chunk 載入），同座標的 B 投影已確認 COMPLETE。沿用 {@code e} 的參與者，移到這座 B 之後以同樣方式出發；出發、入場與返還
-     * 期間，A 艙體（外擴 4 格）涵蓋的 chunk 都不載入，也沒有任何種類的票。
+     * 期間每個 tick 核對：A 艙體（外擴 4 格）涵蓋的 chunk 都不載入，也沒有任何種類的票。
      */
     private static void unloadedRoot(TestContext c, HomeEntry e, String label, Runnable sample, int[] tickets) {
         var step = "UNLOADED";
@@ -172,14 +179,18 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
         power(b, frame, true);
         var sid = M7HomeCorridorGameTests.requireArming(c, e.server, chamber, "DEPARTURE_BLOCKED_BY_ROOT（" + step + "）").sessionUuid();
         e.settleOnFailure(chamber, b, controller);
-        M7HomeClosureGameTests.until(c, label, 400, () -> {
+        Runnable watch = () -> {
             sample.run();
-            if (!unloaded.getAsBoolean()) throw new GameTestException("ROOT_CHUNK_LOADED：從投影艙出發不得載入 A 的 chunk 或在那裡放票");
+            if (!unloaded.getAsBoolean()) throw new GameTestException("ROOT_CHUNK_LOADED：從投影艙出發到返還，都不得載入 A 的 chunk 或在那裡放票");
+        };
+        M7HomeClosureGameTests.until(c, label, 400, () -> {
+            watch.run();
             var row = M7HomeCorridorGameTests.homeRow(e.server, chamber);
             return row != null && row.state() == SessionState.SUPERPOSITION && player.getServerWorld() == e.corridor() && e.pages.currentMappings(sid).epoch() == 1;
         }, e.step(() -> {
             requireNoRootCheck(c, chamber, step, tickets, hud(c, connection, step + "（出發到走廊）"));
-            M7HomeCorridorGameTests.lowCancel(c, b, frame, chamber, sid, label, e::step, () -> {
+            M7HomeCorridorGameTests.lowCancel(c, b, frame, chamber, sid, label, watch, e::step, () -> {
+                requireNoRootTicket(c, chamber, step + "（返還）", tickets);
                 c.assertTrue(player.getServerWorld() == b && ChamberOccupantService.contains(ChamberGeometry.interiorBox(frame), player.getBoundingBox()) && unloaded.getAsBoolean() && M7HomeProbe.rootAcquires(chamber) == 0,
                         "ROOT_CHUNK_LOADED：返還之後參與者在 exact B，A 仍沒有載入：" + player.getServerWorld().getRegistryKey().getValue() + " " + player.getPos());
                 e.finish();

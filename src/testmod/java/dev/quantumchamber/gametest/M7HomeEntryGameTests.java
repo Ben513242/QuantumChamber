@@ -76,7 +76,8 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
     /**
      * V02（plan :381、:395 M1、M8）：一座 B 依序是 PENDING、錯 frame（Controller 轉向，與 ledger 的朝向不符）、原艙不在（A 的 registry 紀錄暫時移除；投影是 COMPLETE），
      * 每一段 B 都有電、封艙、艙內有全員藥效的玩家、鉤子已開放：比較器 0、沒有暫占、沒有 journal 列、不呼叫 start、不 registerOrigin、B 沒有 chamber UUID、registry 不變，
-     * 協調器持續評估。PENDING 時玩家親手關門收到 entry_unverified、原艙不在時收到 dead_chamber，各恰一則（M8 spec D-26）；錯 frame 的門不成一面，不能互動。
+     * 協調器持續評估。PENDING 時玩家親手關門收到 entry_unverified（原艙同時不在也一樣：投影本身未核實優先）、COMPLETE 而原艙不在時收到 dead_chamber，各恰一則（M8 spec D-26）；
+     * 錯 frame 的門不成一面，不能互動。
      * 最後還原 A 的紀錄（已核實）作正向對照：同一次刷新就出發（checked ARMING、7），B 斷電取消。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entry_unverified_projection_stays_inert_windows", tickLimit = 900)
@@ -112,6 +113,10 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
             M7HomePassageSupport.entryWindow(c, u.b, u.frame, 21, 1, 100, "PENDING", u::nextTick, inert, () -> {
                 requireCloseHint(c, u.b, u.frame, connection, ENTRY_UNVERIFIED, "PENDING");
                 inert.run();
+                u.removeRoot();
+                requireCloseHint(c, u.b, u.frame, connection, ENTRY_UNVERIFIED, "PENDING、原艙不在");
+                inert.run();
+                u.restoreRoot();
                 // 錯 frame：投影轉 COMPLETE，但 B 的 Controller 朝向與 ledger 不符。
                 u.complete();
                 u.rotate(u.frame.outwardFacing().rotateYClockwise());

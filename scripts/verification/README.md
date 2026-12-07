@@ -838,8 +838,8 @@ plan Task 5 :327 的切點以 Windows 原生跨 JVM 鏈驗證：crash 停在入�
 
 | # | 列 | 人數 | crash 切點 | cut 機制 | reopen 終局 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `corridor-arming` | 1 | ARMING 已 checked、還沒寫幾何，參與者在 B | probe 的 END tick 看到 checked ARMING（current＝flushed、沒有 pending）就 halt | 轉 checked RETURNING（`convertedToReturning`）；參與者在 B 原地 Returned、不移動；清理、列移除、ack、B 來源票釋放、不 busy |
-| 2 | `corridor-superposition` | 1 | SUPERPOSITION 已 checked、mapping 已發布、基線 2 完成，參與者在走廊 | 同一個 END tick 做完基線 2 就 halt | 開服即登入，參與者在走廊被凍結 → RETURNING → 正式 B 來源票載入 B → 原生移回 exact B、Returned → 清理 → 列移除。另見證重建 space 的 HOME 門：清理開始前 `homeDoorAt` 回 present、`current=false`，`onUse` 回 FAIL、門不變（`restoredHomeDoorConsumed`）；入口門格回 empty（`entranceDoorNotHome`） |
+| 1 | `corridor-arming` | 1 | ARMING 已 checked、還沒寫幾何，參與者在 B | `startHome` 回傳的同一個 callback 核過 checked ARMING（current＝flushed、沒有 pending；列是 RecordVersion 3、候選 ledger 是空的，`recordVersionThree`）就 halt | 轉 checked RETURNING（`convertedToReturning`）；參與者在 B 原地 Returned、不移動；清理、列移除、ack、B 來源票釋放、不 busy；A 的門與啟用狀態不變（`aDoorUnchanged`）。承接 M8 V10 的重啟子情境 |
+| 2 | `corridor-superposition` | 1 | SUPERPOSITION 已 checked、mapping 已發布、基線 2 完成，參與者在走廊 | 同一個 END tick 做完基線 2、核過列是 RecordVersion 3（`recordVersionThree`）就 halt | 開服即登入，參與者在走廊被凍結 → RETURNING → 正式 B 來源票載入 B → 原生移回 exact B、Returned → 清理 → 列移除。另見證重建 space 的 HOME 門：清理開始前 `homeDoorAt` 回 present、`current=false`，`onUse` 回 FAIL、門不變（`restoredHomeDoorConsumed`）；入口門格回 empty（`entranceDoorNotHome`）。A 的門與啟用狀態不變（`aDoorUnchanged`）。承接 M8 V10 的重啟子情境 |
 | 3 | `corridor-select-pending` | 1 | 點門已受理（SELECT_CHECK 票），MEASURED 還沒寫 | 同一個 END tick 內點門、核過就 halt | 同第 2 列；全程沒有選定（`noSelectionEver`） |
 | 4 | `corridor-select-unconfirmed` | 1 | 選門的 MEASURED 已原子替換、strict 讀回之前：記憶體的 flushed 仍是 SUPERPOSITION，磁碟上已是 MEASURED | journal 讀回之前的通知；只在已點門、pending 是本 SID 選定的 MEASURED 時 halt | strict load 讀到 MEASURED（`selectionFromDisk`）→ 保留式返還 → DORMANT：選擇保留、租約空、B 來源票釋放、艙 busy |
 | 5 | `corridor-measured` | 1 | MEASURED 已 checked、沒有人 Returned | 看到 checked 選門的第一個 END tick 就 halt | 同第 4 列的 DORMANT（`selectionKept`） |

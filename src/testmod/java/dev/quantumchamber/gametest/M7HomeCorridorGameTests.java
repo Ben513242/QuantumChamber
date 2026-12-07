@@ -1158,9 +1158,17 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
      * {@code step} 是該 fixture 的失敗收尾。
      */
     static void lowCancel(TestContext c, ServerWorld b, ChamberFrame frame, UUID chamber, UUID sid, String label, java.util.function.UnaryOperator<Runnable> step, Runnable then) {
+        lowCancel(c, b, frame, chamber, sid, label, () -> { }, step, then);
+    }
+
+    /** 同上；{@code each} 在等待收尾的每次判斷時先執行（監看用）。 */
+    static void lowCancel(TestContext c, ServerWorld b, ChamberFrame frame, UUID chamber, UUID sid, String label, Runnable each, java.util.function.UnaryOperator<Runnable> step, Runnable then) {
         requireLowReturning(c, b, frame, chamber, sid, label);
         var journal = SessionRecoveryState.get(b.getServer());
-        M7HomeClosureGameTests.until(c, label + "/low_released", 600, () -> !gate().globalChamberBusy(b.getServer(), chamber), step.apply(() -> {
+        M7HomeClosureGameTests.until(c, label + "/low_released", 600, () -> {
+            each.run();
+            return !gate().globalChamberBusy(b.getServer(), chamber);
+        }, step.apply(() -> {
             c.assertTrue(!journal.allSessions().containsKey(sid) && !journal.allFlushedSessions().containsKey(sid) && !journal.pendingSessions().containsKey(sid), "斷電取消之後 HOME 列已 checked 移除");
             ChamberControllerBlock.refreshState(b, frame.controllerPos());
             c.assertTrue(M7HomePassageSupport.comparator(b, frame) == 0, "LOW_CANCEL_NOT_IDLE（" + label + "）：斷電取消、返還之後比較器 0：" + M7HomePassageSupport.comparator(b, frame));
@@ -1270,9 +1278,12 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         HomeSessionRecord requireArming(String marker) { return M7HomeCorridorGameTests.requireArming(c, server, chamber, marker); }
 
         /** {@link M7HomeCorridorGameTests#requireLowReturning} 之後等正式返還收尾（{@link #awaitReleased}），再刷新一次、比較器 0，才執行 {@code then}。 */
-        void lowCancel(UUID sid, String label, Runnable then) {
+        void lowCancel(UUID sid, String label, Runnable then) { lowCancel(sid, label, null, then); }
+
+        /** 同上；{@code each} 在等待收尾的每次判斷時先執行（監看用，可以是 null）。 */
+        void lowCancel(UUID sid, String label, Runnable each, Runnable then) {
             requireLowReturning(c, b, frame, chamber, sid, label);
-            awaitReleased(sid, label + "/low", null, () -> {
+            awaitReleased(sid, label + "/low", each, () -> {
                 ChamberControllerBlock.refreshState(b, frame.controllerPos());
                 c.assertTrue(M7HomePassageSupport.comparator(b, frame) == 0, "LOW_CANCEL_NOT_IDLE（" + label + "）：斷電取消、返還之後比較器 0：" + M7HomePassageSupport.comparator(b, frame));
                 then.run();

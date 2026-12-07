@@ -245,9 +245,11 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
             if (!(current instanceof HomeSessionRecord h && h.home().closeIntent() instanceof HomeSessionRecord.Close) || !e.journal.rollForwardPending(sid))
                 throw new GameTestException("M7_T73_PRECONDITION：CLOSE 的凍結寫出待確認：current=" + current + " pending=" + e.journal.rollForwardPending(sid));
             boolean busy = gate().globalChamberBusy(e.server, e.chamber), protectedRoot = !ChamberProtectionService.get().mayMutate(e.a, pos);
-            if (!busy || !protectedRoot || receipt(e.server, sid) != null || M7HomeCorridorGameTests.provisionalSid(e.chamber) != null)
+            var sessions = M7RearmGameTests.sessionsOf(e.server, e.chamber);
+            if (!busy || !protectedRoot || receipt(e.server, sid) != null || M7HomeCorridorGameTests.provisionalSid(e.chamber) != null || !sessions.equals(List.of(sid)))
                 throw new GameTestException("UNLOCKED_BEFORE_CHECKPOINT：CLOSE checked、B 門 checkpoint、收據與移除完成之前必須維持占用與 A 保護、沒有收據也沒有新 SID：busy=" + busy
-                        + " protected=" + protectedRoot + " receipt=" + receipt(e.server, sid) + " provisional=" + M7HomeCorridorGameTests.provisionalSid(e.chamber));
+                        + " protected=" + protectedRoot + " receipt=" + receipt(e.server, sid) + " provisional=" + M7HomeCorridorGameTests.provisionalSid(e.chamber)
+                        + " sessions=" + sessions + " sid=" + sid);
         }, () -> {
             fault.disarm();
             e.journal.flush(e.server);
