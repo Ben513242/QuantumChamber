@@ -33,21 +33,18 @@ public final class HomeJournalBudget {
         for(var raw:JournalNbt.compounds(JournalNbt.compound(wrapped,"data"),"Records",6)) {
             var n=(NbtCompound)raw;
             if(!n.contains("RecordVersion")) continue;
-            var actual=HomeJournalCodec.decode(n);
-            var compact=compact(actual);
-            long base=measure(HomeJournalCodec.encode(compact));
-            var peaks=peaks(compact);
-            long growth=peaks.hot-base;
-            total=Math.addExact(total,growth);
+            var reserve=reserve(HomeJournalCodec.decode(n),n);
+            total=Math.addExact(total,reserve.growth());
             if(total>SessionJournalStore.SCHEMA_FIVE_BUDGET) throw new CapacityExceeded("HOME 熱 journal 完成預留不足");
-            // 固定來源快照的差額只計一次；wrapper 與 NBT list 祖先各自實測。
-            if(peaks.receipt>0 && measure(n)-base+peaks.receipt>SessionJournalStore.SCHEMA_FIVE_BUDGET)
-                throw new CapacityExceeded("HOME 單 SID 最壞收據超限");
+            if(reserve.receipt()>SessionJournalStore.SCHEMA_FIVE_BUDGET) throw new CapacityExceeded("HOME 單 SID 最壞收據超限");
         }
     }
-    static long remaining(HomeSessionRecord row) {
-        var compact=compact(row);
-        return peaks(compact).hot-measure(HomeJournalCodec.encode(compact));
+    static long remaining(HomeSessionRecord row) { return reserve(row,HomeJournalCodec.encode(row)).growth(); }
+    record Reserve(HomeSessionRecord input,long growth,long receipt) {}
+    static Reserve reserve(HomeSessionRecord row,NbtCompound encoded) {
+        var input=compact(row); long base=measure(HomeJournalCodec.encode(input)); var peaks=peaks(input);
+        // 固定來源快照的差額只計一次；wrapper 與 NBT list 祖先各自實測。
+        return new Reserve(input,peaks.hot-base,peaks.receipt==0 ? 0 : measure(encoded)-base+peaks.receipt);
     }
     private static HomeSessionRecord compact(HomeSessionRecord r) {
         var people=r.participants().stream().map(p -> new SessionRecoveryRecord.Participant(p.playerUuid(),

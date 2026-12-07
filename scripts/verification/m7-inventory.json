@@ -179,7 +179,16 @@
       "dev.quantumchamber.persistence.M7ExploreSealAccessorTest.sealCauseReadsExploreReasonOnGeneralRows",
       "dev.quantumchamber.persistence.M7ExploreSealAccessorTest.sealBlocksCloseExceptUnreadable",
       "dev.quantumchamber.persistence.M7ExploreSealAccessorTest.restartOnlySealsMatchSpecTable",
-      "dev.quantumchamber.persistence.M7ExploreSealAccessorTest.requireReservedWithSealedGeneralRowDoesNotThrow"
+      "dev.quantumchamber.persistence.M7ExploreSealAccessorTest.requireReservedWithSealedGeneralRowDoesNotThrow",
+      "dev.quantumchamber.persistence.M7ExploreBudgetTest.m7RowsKeepExactReserve",
+      "dev.quantumchamber.persistence.M7ExploreBudgetTest.selectionsCloseCrossedAndSealsFitReserve",
+      "dev.quantumchamber.persistence.M7ExploreBudgetTest.candidateAppendCapacityExceededKeepsCommittedKeys",
+      "dev.quantumchamber.persistence.M7ExploreBudgetTest.receiptCheckUsesProxyRow",
+      "dev.quantumchamber.persistence.M7ExploreBudgetTest.bothRowKindsReceiptsDecodeWithBoundedTracker",
+      "dev.quantumchamber.persistence.M7ExploreWriteOutcomeTest.pendingRejectsExploreAndHomeCommits",
+      "dev.quantumchamber.persistence.M7ExploreWriteOutcomeTest.oldAuthorityOnDiskClearsPending",
+      "dev.quantumchamber.persistence.M7ExploreWriteOutcomeTest.exactAttemptOnDiskRequiresRestart",
+      "dev.quantumchamber.persistence.M7ExploreWriteOutcomeTest.strictReloadReturnsAttemptedRow"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
@@ -438,7 +447,10 @@
         "dev.quantumchamber.persistence.M7HomeHistoryScaleTest.tripsBlock08Of10",
         "dev.quantumchamber.persistence.M7HomeHistoryScaleTest.tripsBlock09Of10",
         "dev.quantumchamber.persistence.M7HomeHistoryScaleTest.tripsBlock10Of10",
-        "dev.quantumchamber.persistence.M7HomeHistoryScaleTest.moreThan4096DistinctHomeTripsKeepSingleFileHistoryWithoutDirectoryScan"
+        "dev.quantumchamber.persistence.M7HomeHistoryScaleTest.moreThan4096DistinctHomeTripsKeepSingleFileHistoryWithoutDirectoryScan",
+        "dev.quantumchamber.persistence.M7ExploreBudgetScaleTest.growthComputationUnderHundredMillis",
+        "dev.quantumchamber.persistence.M7ExploreBudgetScaleTest.growthInputHasAtMostOneLedgerEntry",
+        "dev.quantumchamber.persistence.M7ExploreBudgetScaleTest.fullestWritableLedgerReadsBack"
       ]
     },
     "windows": {
