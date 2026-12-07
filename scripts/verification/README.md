@@ -110,6 +110,7 @@ F6-3e 的 CI 固定明列 default run 在 M5 期間新增的 33 個案例，以�
 | `runtime.init.gradle` | 所有 gate 的 Gradle 呼叫都以 `-I` 載入：run* 接 stdin、寫 `classload-<pid>.log` |
 | `probe.init.gradle` | M3 gate 另外載入：把 `-Ptask9.*` 轉成 probe 的 system property |
 | `run-all.ps1` | 依序跑 Full、Legacy、M5 GameTest、Main＋oracle、M3、M4 recovery、M5 collapse probe、CI 綠燈規則（Windows／Ubuntu 兩個 step），最後以唯讀 summary 核對 |
+| `m8-accept-check.ps1` | 完整回歸之後的交付檢查：只讀 run root 的 `console.log`，核對 `END ALL`、`SUMMARY` 與 M7 原生驗證行；任何一項不符就 exit 1（見「完整回歸的交付檢查」） |
 | `m2-cohort-failure-fixture.ps1` | CI-W1 的 M2 south cohort 故障驗證入口：暫時套用 testmod adapter，呼叫既有 `gates.ps1 -Mode GameTest`；只有 source 仍是本輪 mutation 時才在 `finally` 還原，外部編輯保留並判 FAIL。另可只準備變體、只分析已保存 gate root，或對 disposable 檔執行 source guard 自測 |
 | `m2-cohort-failure-adapter.ps1` | 產生七種互斥故障／等待情境的暫時 Java bytes；不自行修改 source 或執行 Gradle |
 | `m2-cohort-failure-oracle.py` | 讀原 XML、execution、manifest 選定的 log、world/source restore，分別記錄原 GameTest verdict 與具名等待／收尾的獨立判讀 |
@@ -1215,3 +1216,21 @@ CI（`.github/workflows/build.yml`）新增兩個 job，其他 job 不變：
 - runner 環境比對（T4 B2b-4，B2b3-M3）：每片在執行 step 之前，以「記錄 Windows M7 原生分片 runner 環境」step 寫 `build/m7-home-native/<shard>.runner.json`（`shard`、`workspace`＝`GITHUB_WORKSPACE` 的絕對路徑、`imageOS`、`imageVersion`），隨分片 artifact 上傳。彙總 step 先記下自己的值，逐片比對：缺記錄或 shard 不符 `M7_HOME_CI_AGGREGATE_RUNNER`、workspace 不同 `M7_HOME_CI_AGGREGATE_WORKSPACE`、`ImageOS` 不同 `M7_HOME_CI_AGGREGATE_IMAGE`，訊息附兩邊的 workspace 與 image；同一個 image 只有 `ImageVersion` 不同時只記一行 `M7_HOME_CI_AGGREGATE_IMAGE_VERSION_DIFFERS`、不失敗（不影響路徑）。這些比對排在清單檔名檢查之後（runner 記錄要靠清單的檔名才找得到）、summary 數與原件存在檢查之前（`.github/workflows/build.yml` 彙總 step），所以路徑不同時以具名錯因失敗，不會看起來像原件沒上傳。彙總 step 的主體包在 `try/catch` 裡：任何錯誤都先把訊息、error record、例外與 script stack 附加到上傳的 `build/m7-home-native-aggregate.log`（`M7_HOME_CI_AGGREGATE_FAIL …`），再原樣丟出；原本的判定沒有改。
 - timeout：分片 job 90 分鐘、執行 step 60 分鐘、驗證 10 分鐘；彙總 job 30 分鐘。依據：本機門態分片 450～572 秒、restart 約 103 秒、receipt 約 130 秒；同 runner 上 M6 原生鏈本機約 8 分鐘、CI job 24～31 分鐘（約 3～3.9 倍），M7 JUnit 約 3～3.5 倍，估門態分片在 CI 約 30～40 分鐘（含第一個 phase 的冷編譯）。T5-5 的 `corridor` 片沿用同一組上限（job 90 分、執行 step 60 分、驗證 10 分），沒有另設；依本機實測每列約 36 秒，比照既有原生分片本機與 CI 的比例（本機 close 列約 38 秒／列，CI 45767504067 約 57～98 秒／列，約 1.5～2.6 倍），估 corridor 片在 CI 約 54～94 秒／列、合計約 9～16 分鐘。CI 46173905988（`eedf2fc`）實測：corridor 片的執行 step 818 秒（約 13.6 分鐘，step 的起訖時間差）；同一 run 的門態三片 826（ordinary）、1255（sealed）、873（passable）秒，restart-receipt 795 秒，都在執行 step 60 分之內。T6-7a 的 `transfer` 片同樣沿用這組上限、沒有另設；本機整族約 250 秒，以 CI 46360219486／46375510512 的 corridor 片（1223／1207 秒）對本機 corridor（359.6 秒）的比值外推約 832～851 秒（T6 設計稿 9.5 原估 CI 約 730～960 秒）。實測：CI 46400986320（`65b999d`）的 transfer 片執行 step 538 秒；CI 46409488251（`ef9f885`）709 秒，同一 run 的門態三片 1220（ordinary）、1252（sealed）、753（passable）秒，restart-receipt 767 秒，corridor 1192 秒，都在執行 step 60 分之內。
 - 這些 step 目前沒有 `ci-rule-check.ps1` 的 fixture；T4 B2b-3 以 SDD 內一次性的 harness 逐字抽出 step 原文實跑驗證（見 SDD `t4b2b3-report.md`）。
+
+## 完整回歸的交付檢查（M8 T1，`m8-accept-check.ps1`）
+
+`run-all.ps1` 自己核對各 gate 的數字，但不知道這一片該有幾列原生鏈、幾個負控、哪些 GameTest 段。每個 production task 的完整回歸之後，以該 task 的預期值跑一次：
+
+```powershell
+pwsh -NoProfile -File scripts/verification/m8-accept-check.ps1 -RunRoot <RUN_ROOT> -Rows 65 -Phases 130 -NegCount 632 `
+    -M7Game 'Main:36,Corridor:37,Select:28,Passage:18,HomeDoor:23,Entry:15,EntryTrip:6' -RecoveryPhases 25 -CollapsePhases 69 -JUnit <JUnit 總數>
+```
+
+- 只讀 `<RUN_ROOT>/console.log`，不重跑 gate、不改檔案。上面的值是 M8 T1 的預期；之後的 task 改列數、段或案例時，照該 task 的門檻給新值。`-JUnit` 可省略，省略時不核對 `junit=`。
+- 核對的項目：
+  - `console`：`console.log` 存在而且不是空的；
+  - `endAll.count`、`endAll.line`：恰一行 `END ALL`，是最後一行，內容是 `END ALL exit=0 HEAD=<START 行的 SHA>`；
+  - `summary.count`、`summary.recovery`、`summary.m5collapse`、`summary.m7native`（`COMPLETE:<Rows>`）、`summary.m7game`、`summary.junit`：恰一行 `SUMMARY`，欄位逐字相符；
+  - `native.count`、`native.rows`、`native.phases`、`native.negativeChecks`、`native.head`：恰一行 `M7_HOME_VERIFIED_COMPLETE PASS`（`m7-home-native` step 以 `-SelfTest` 驗證時印出），數字與 HEAD 相符。`m7native=` 只有列數，所以 phase 數與負控數看這一行。
+- 輸出：每個項目一行 `ACCEPT_ITEM <OK|FAIL> <項目> expected=… actual=…`。全部相符時最後一行是 `ACCEPT_FAILS=0`、exit 0；否則是 `ACCEPT_FAILS=<n> <項目,…>`、exit 1。run-all 中途失敗（沒有 `SUMMARY` 或 `END ALL`）或 root 不對時，也以具名項目失敗，不會因為讀不到而通過。
+- 舊值負控：同一個 root 換成上一片的值，必須恰以對應的項目失敗。例如 `-Rows 64 -Phases 128 -NegCount 607`（M7 T6 的值）是 `ACCEPT_FAILS=4 summary.m7native,native.rows,native.phases,native.negativeChecks`。
