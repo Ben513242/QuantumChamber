@@ -329,7 +329,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             var runtime=sessions.get(home.chamberUuid()) instanceof HomeRuntime value ? value : null;
             return server==owner && runtime!=null && runtime.initial.sessionUuid().equals(home.sessionUuid())
                     && runtime.state==SessionState.SUPERPOSITION && home.state()==SessionState.SUPERPOSITION
-                    && home.home().selection() instanceof HomeSessionRecord.Unselected;
+                    && !home.selected();
         });
         for(var record : journal.flushedRecords().values()) attachRecord(record);
         // M7 T5-5（設計稿第 2、3 節）：需要 B 的 checked HOME 列登記 HomeResume。attach 只建記憶體：不寫 journal、不取 B 票（attach 當下 lifecycle 的 context
@@ -401,7 +401,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
      * <li>這座艙在 current 或 flushed 至少有一列，每一列在 current 與 flushed 都存在而且相同，沒有 roll-forward 尚未確認、沒有隔離、沒有走廊 reservation 或進行中的操作；
      *     連艙身分都無法確認的隔離列（不在 current 與 flushed）也不放行；</li>
      * <li>每一列都是永久原因的 SEALED：舊列 EXISTING_INELIGIBLE、AUTHORITY_CORRUPT、PROJECTION_CONFLICT、TRANSFER_RECOVERY_REQUIRED（{@link dev.quantumchamber.collapse.SealedReason#retryable()}
-     *     為假）；HOME 列 ENTRY_AUTHORITY_INVALID、AUTHORITY_CORRUPT、TRANSFER_RECOVERY_REQUIRED。可重試與 restart-only 的原因、DORMANT、WAITING 一律不適用。</li>
+     *     為假）；HOME 列與一般門列見 {@link HomeSessionRecord#sealIsPermanent()}（M8 spec D-14）。可重試與 restart-only 的原因、DORMANT、WAITING 一律不適用。</li>
      * </ul>
      */
     static boolean permanentlySealedOnly(UUID chamber,Map<UUID,JournalSession> current,Map<UUID,JournalSession> flushed,Map<UUID,JournalSession> pending,
@@ -418,12 +418,10 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         }
         return true;
     }
-    private static final Set<HomeSessionRecord.Seal> PERMANENT_HOME_SEALS=Set.of(HomeSessionRecord.Seal.ENTRY_AUTHORITY_INVALID,
-            HomeSessionRecord.Seal.AUTHORITY_CORRUPT,HomeSessionRecord.Seal.TRANSFER_RECOVERY_REQUIRED);
     private static boolean permanentSeal(JournalSession row) {
         if(row.state()!=SessionState.SEALED) return false;
         if(row instanceof SessionRecoveryRecord old) return old.collapse().sealedReason().filter(reason -> !reason.retryable()).isPresent();
-        return row instanceof HomeSessionRecord home && home.home().sealedReason().filter(PERMANENT_HOME_SEALS::contains).isPresent();
+        return row instanceof HomeSessionRecord home && home.sealIsPermanent();
     }
     /**
      * M7 T7-1（設計稿 2.2）：玩家親手關門的通知（{@link ChamberSessionGateway#onPlayerClosedDoor}）：門 adapter 在玩家親手把門由開切成關之後（門交易已提交、延後刷新之前）呼叫，
@@ -755,7 +753,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             var sid=runtime.initial.sessionUuid();
             if(pages.operationInProgress(sid)) continue;
             var durable=journal.allFlushedSessions().get(sid) instanceof HomeSessionRecord home ? home : null;
-            if(durable!=null && durable.home().selection() instanceof HomeSessionRecord.Selected) { runtime.state=durable.state(); continue; }
+            if(durable!=null && durable.selected()) { runtime.state=durable.state(); continue; }
             if(durable!=null && durable.state()==SessionState.RETURNING) runtime.state=SessionState.RETURNING;
             if(runtime.state==SessionState.RETURNING) { retryHomeReturning(owner,runtime,durable); continue; }
             if(pages.homeFailed(sid)) { failHome(runtime,new IllegalStateException("HOME 走廊 space 已失敗")); continue; }
@@ -825,7 +823,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         var pages=CorridorPageManager.forServer(owner);
         for(var resume : homeResumes()) {
             var sid=resume.sid;
-            if(resume.convert && journal.allFlushedSessions().get(sid) instanceof HomeSessionRecord row && row.home().selection() instanceof HomeSessionRecord.Unselected
+            if(resume.convert && journal.allFlushedSessions().get(sid) instanceof HomeSessionRecord row && !row.selected()
                     && (row.state()==SessionState.ARMING || row.state()==SessionState.SUPERPOSITION) && !pages.operationInProgress(sid)) {
                 var backoff=homeReturnRetries.computeIfAbsent(sid,ignored -> new dev.quantumchamber.collapse.CollapseBackoff());
                 if(backoff.ready(owner.getTicks())) {
@@ -948,8 +946,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         if(!entryAuthority(runtime)) throw new IllegalStateException("HOME 發布前 B 身分失效");
         runtime.effects.verifyCurrent(server);
         var initial=runtime.initial;
-        var active=new HomeSessionRecord(sid,initial.chamberUuid(),initial.rootAnchor(),initial.entryEndpoint(),initial.participants(),initial.spaceLeases(),
-                SessionState.SUPERPOSITION,initial.home());
+        var active=initial.withState(SessionState.SUPERPOSITION);
         pages.exclusiveOperation(sid,() -> {
             var result=journal.commitHomeRestore(server,initial,active);
             if(!result.committed()) throw new IllegalStateException("HOME checked SUPERPOSITION 尚未確認："+result.status(),result.failure().orElse(null));
@@ -1000,10 +997,9 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
     /** 未選定的 ARMING／SUPERPOSITION 以 checked restore CAS 轉 RETURNING（operation guard 內）；已是 RETURNING、已選定或已移除時不寫。 */
     private void homeReturning(UUID sid) {
         var durable=journal.allFlushedSessions().get(sid) instanceof HomeSessionRecord home ? home : null;
-        if(durable==null || durable.state()==SessionState.RETURNING || durable.home().selection() instanceof HomeSessionRecord.Selected) return;
+        if(durable==null || durable.state()==SessionState.RETURNING || durable.selected()) return;
         if(!journal.recoveryWritesSafe()) throw new IllegalStateException("未 checked authority 尚未確認，不可經返還落盤");
-        var next=new HomeSessionRecord(sid,durable.chamberUuid(),durable.rootAnchor(),durable.entryEndpoint(),durable.participants(),durable.spaceLeases(),
-                SessionState.RETURNING,durable.home());
+        var next=durable.withState(SessionState.RETURNING);
         CorridorPageManager.forServer(server).exclusiveOperation(sid,() -> {
             var result=journal.commitHomeRestore(server,durable,next);
             if(!result.committed()) throw new IllegalStateException("HOME RETURNING 尚未 checked："+result.status(),result.failure().orElse(null));
@@ -1015,7 +1011,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
      * 所以由這裡重試；有未確認的寫入（pending）時先做一次 checked 寫出讓它收斂。
      */
     private void retryHomeReturning(MinecraftServer owner,HomeRuntime runtime,HomeSessionRecord durable) {
-        if(durable==null || durable.state()==SessionState.RETURNING || durable.home().selection() instanceof HomeSessionRecord.Selected) return;
+        if(durable==null || durable.state()==SessionState.RETURNING || durable.selected()) return;
         var sid=runtime.initial.sessionUuid();
         var backoff=homeReturnRetries.computeIfAbsent(sid,ignored -> new dev.quantumchamber.collapse.CollapseBackoff());
         if(!backoff.ready(owner.getTicks())) return;
@@ -1099,7 +1095,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             boolean stale;
             try {
                 stale=runtime.state!=SessionState.SUPERPOSITION || !(journal.allFlushedSessions().get(sid) instanceof HomeSessionRecord row)
-                        || row.state()!=SessionState.SUPERPOSITION || !(row.home().selection() instanceof HomeSessionRecord.Unselected);
+                        || row.state()!=SessionState.SUPERPOSITION || row.selected();
             } catch(RuntimeException unreadable) { stale=true; }
             if(stale) { releaseHomeSelect(runtime); continue; }
             if(pages.operationInProgress(sid)) continue;
@@ -1151,6 +1147,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         }
         var row=(HomeSessionRecord)journal.allFlushedSessions().get(runtime.initial.sessionUuid());
         var h=row.home();
+        // 選了 HOME 的列沒有 Explore（M8 spec 7.3、D-2），所以這裡刻意用 8 參數建構子，不用 with 方法。
         var selected=new HomeSessionRecord(row.sessionUuid(),row.chamberUuid(),row.rootAnchor(),row.entryEndpoint(),row.participants(),row.spaceLeases(),SessionState.MEASURED,
                 new HomeSessionRecord.Home(new HomeSessionRecord.Selected(HomeDoorLayout.key(row.sessionUuid()),request.player(),owner.getOverworld().getTime()),
                         h.committedAtGameTime(),h.passageOpenedAtGameTime(),h.passageExpiresAtGameTime(),h.crossed(),h.recoveryRequired(),h.stopReason(),h.stoppedAtGameTime(),
@@ -1182,7 +1179,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         if(!sameEntity || !pages.homePlayerOwner(sid,player).equals(Optional.of(door.get().owner()))
                 || pages.homeDoorCells(sid,door.get().owner()).stream().noneMatch(cell -> player.canInteractWithBlockAt(cell,1.0))) return false;
         if(!(journal.allFlushedSessions().get(sid) instanceof HomeSessionRecord row) || !row.equals(journal.allSessions().get(sid))
-                || row.state()!=SessionState.SUPERPOSITION || !(row.home().selection() instanceof HomeSessionRecord.Unselected)
+                || row.state()!=SessionState.SUPERPOSITION || row.selected()
                 || journal.rollForwardPending(sid) || journal.quarantinedSessions().contains(sid) || runtime.state!=SessionState.SUPERPOSITION
                 || row.participants().stream().noneMatch(person -> person.playerUuid().equals(playerUuid))
                 || row.participants().stream().anyMatch(SessionRecoveryRecord.Participant::returned) || !pages.homeCohortHasBuff(sid)) return false;
@@ -1247,7 +1244,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             releaseHomeRuntime(runtime);
             homeReturnRetries.remove(sid); homeWarnings.remove(sid);
             if(sealed) org.slf4j.LoggerFactory.getLogger("quantumchamber").info("HOME 列已進入 SEALED（{}），釋放 live runtime 與 B 來源票（封存列留在 journal、艙仍由 journal 持鎖）：chamber={} session={}",
-                    row.home().sealedReason().map(Enum::name).orElse("?"),runtime.initial.chamberUuid(),sid);
+                    row.sealCause().map(HomeSessionRecord.SealCause::name).orElse("?"),runtime.initial.chamberUuid(),sid);
             else org.slf4j.LoggerFactory.getLogger("quantumchamber").info("HOME 選定之後全員已返回 B、走廊已清理，MEASURED DORMANT 持鎖、釋放 runtime 與 B 來源票：chamber={} session={}",
                     runtime.initial.chamberUuid(),sid);
         }
@@ -1312,7 +1309,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
 
     /** 返還還在進行（{@link #boundInvalidHomeEntries} 的對象）：未選定的 RETURNING，或選定的 MEASURED／COLLAPSING 而租約非空。 */
     private static boolean homeReturnInProgress(HomeSessionRecord row) {
-        if(!(row.home().selection() instanceof HomeSessionRecord.Selected)) return row.state()==SessionState.RETURNING;
+        if(!row.selected()) return row.state()==SessionState.RETURNING;
         return (row.state()==SessionState.MEASURED || row.state()==SessionState.COLLAPSING) && !row.spaceLeases().isEmpty();
     }
 
@@ -1334,7 +1331,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             if(staging!=null) endHomeStart(server,chamber,staging,true);
             return !globalChamberBusy(server,chamber);
         }
-        if(row==null || row.home().selection() instanceof HomeSessionRecord.Selected
+        if(row==null || row.selected()
                 || CorridorPageManager.forServer(server).operationInProgress(row.sessionUuid())) return false;
         if(row.state()==SessionState.ARMING || row.state()==SessionState.SUPERPOSITION) {
             try { homeReturning(row.sessionUuid()); }

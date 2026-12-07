@@ -554,7 +554,7 @@ public final class SessionRecoveryManager {
         }
         if(record.participants().stream().allMatch(SessionRecoveryRecord.Participant::returned)) {
             // 未選定：移除列（T5-2）；選定：保留式清理，列保留（T5-4，C12）。
-            if(record.home().selection() instanceof HomeSessionRecord.Selected) pages.releaseHomeMeasured(sid);
+            if(record.selected()) pages.releaseHomeMeasured(sid);
             else pages.releaseHome(sid);
         }
     }
@@ -565,7 +565,7 @@ public final class SessionRecoveryManager {
      * DORMANT（全員已返還、空租約）不凍結、不占玩家（spec §6 :189）；走廊那一側只在 space 還在時使用，租約由呼叫端自己核。
      */
     static boolean homeReturning(HomeSessionRecord home) {
-        if(home.home().selection() instanceof HomeSessionRecord.Unselected) return home.state()==SessionState.RETURNING;
+        if(!home.selected()) return home.state()==SessionState.RETURNING;
         return (home.state()==SessionState.MEASURED || home.state()==SessionState.COLLAPSING) && !home.spaceLeases().isEmpty();
     }
 
@@ -595,12 +595,11 @@ public final class SessionRecoveryManager {
      */
     private void markHomeReturning(HomeSessionRecord home) {
         if(home.state()!=SessionState.ARMING && home.state()!=SessionState.SUPERPOSITION
-                || !(home.home().selection() instanceof HomeSessionRecord.Unselected)) return;
+                || home.selected()) return;
         var sid=home.sessionUuid();
         if(!home.equals(journal.allSessions().get(sid))) throw new IllegalStateException("HOME 列有未確認的寫入，斷線返還稍後重試：session="+sid);
         CorridorPageManager.forServer(server).exclusiveOperation(sid,() -> {
-            var result=journal.commitHomeRestore(server,home,new HomeSessionRecord(sid,home.chamberUuid(),home.rootAnchor(),home.entryEndpoint(),
-                    home.participants(),home.spaceLeases(),SessionState.RETURNING,home.home()));
+            var result=journal.commitHomeRestore(server,home,home.withState(SessionState.RETURNING));
             if(!result.committed()) throw new IllegalStateException("HOME 斷線返還尚未 checked："+result.status(),result.failure().orElse(null));
             return null;
         });
@@ -612,8 +611,7 @@ public final class SessionRecoveryManager {
         var people=record.participants().stream().map(person -> person.playerUuid().equals(player)
                 ? new SessionRecoveryRecord.Participant(person.playerUuid(),person.sourcePosition(),person.sourceVelocity(),person.yaw(),person.pitch(),
                     person.quantumStateSnapshot(),true) : person).toList();
-        return new HomeSessionRecord(record.sessionUuid(),record.chamberUuid(),record.rootAnchor(),record.entryEndpoint(),people,record.spaceLeases(),
-                record.state(),record.home());
+        return record.withProgress(people);
     }
 
     private static void warnOnce(Map<UUID,Set<UUID>> warned,UUID session,UUID player,String message) {

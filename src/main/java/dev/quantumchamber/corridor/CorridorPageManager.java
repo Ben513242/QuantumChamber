@@ -865,7 +865,7 @@ public final class CorridorPageManager {
     public static HomeAttach homeAttachAction(HomeSessionRecord row) {
         var home=row.home();
         if (!(home.closeIntent() instanceof HomeSessionRecord.None) || row.state()==SessionState.PASSAGE_READY || row.state()==SessionState.SEALED) return HomeAttach.NONE;
-        if (home.selection() instanceof HomeSessionRecord.Unselected) return switch (row.state()) {
+        if (!row.selected()) return switch (row.state()) {
             case ARMING, SUPERPOSITION -> HomeAttach.RETURN_TICKET_AND_SPACE;
             case RETURNING -> HomeAttach.TICKET_AND_SPACE;
             default -> HomeAttach.NONE;
@@ -999,7 +999,7 @@ public final class CorridorPageManager {
         int outstanding=(int)spaces.values().stream().filter(value -> value.releasing).count();
         if (!canTrackRelease(completedReleases.size(),outstanding)) throw new IllegalStateException("收尾追蹤與未消費收據達容量");
         var record=homeDurable(space);
-        if (record.state()!=SessionState.RETURNING || !(record.home().selection() instanceof HomeSessionRecord.Unselected)
+        if (record.state()!=SessionState.RETURNING || record.selected()
                 || record.participants().stream().anyMatch(person -> !person.returned()))
             throw new IllegalStateException("HOME 退休前必須 checked 未選定 RETURNING 且全員已返回 B");
         acquireTickets(space);
@@ -1079,7 +1079,7 @@ public final class CorridorPageManager {
     private void tickHomeRelease(Space space) {
         if (!journal.recoveryWritesSafe()) return;
         var row=homeDurable(space);
-        if (row.state()!=SessionState.RETURNING || !(row.home().selection() instanceof HomeSessionRecord.Unselected)
+        if (row.state()!=SessionState.RETURNING || row.selected()
                 || row.participants().stream().anyMatch(person -> !person.returned())
                 || !row.equals(journal.allSessions().get(space.id)) || journal.rollForwardPending(space.id)) return;
         // T5-4 Step 0（T5-2 規格 M-2，spec §9.1）：同 SID 的 session operation guard 被占時不清除、不存檔、不移除（operating 或 space.operations 任一）。
@@ -1147,11 +1147,10 @@ public final class CorridorPageManager {
     private void failHome(Space space,Exception failure) {
         space.selectable=Map.of(); space.failed=true;
         try {
-            if (journal.allFlushedSessions().get(space.id) instanceof HomeSessionRecord record && record.home().selection() instanceof HomeSessionRecord.Unselected
+            if (journal.allFlushedSessions().get(space.id) instanceof HomeSessionRecord record && !record.selected()
                     && (record.state()==SessionState.ARMING || record.state()==SessionState.SUPERPOSITION) && record.equals(journal.allSessions().get(space.id))
                     && !operationInProgress(space.id)) {
-                var next=new HomeSessionRecord(record.sessionUuid(),record.chamberUuid(),record.rootAnchor(),record.entryEndpoint(),record.participants(),
-                        record.spaceLeases(),SessionState.RETURNING,record.home());
+                var next=record.withState(SessionState.RETURNING);
                 var result=exclusiveOperation(space.id,() -> journal.commitHomeRestore(server,record,next));
                 if (!result.committed()) failure.addSuppressed(result.failure().orElseGet(() -> new IllegalStateException(result.status().name())));
             }
@@ -1175,13 +1174,14 @@ public final class CorridorPageManager {
 
     /** checked 未選定的 SUPERPOSITION、current 與 flushed 一致、沒有未確認的 roll-forward：才可以換頁、提交或退休租約。 */
     private boolean homeRemappable(Space space,HomeSessionRecord record) {
-        return record.state()==SessionState.SUPERPOSITION && record.home().selection() instanceof HomeSessionRecord.Unselected
+        return record.state()==SessionState.SUPERPOSITION && !record.selected()
                 && record.equals(journal.allSessions().get(space.id)) && !journal.rollForwardPending(space.id);
     }
 
+    /** current 或 flushed 的列已選定（HOME 門或一般門）。 */
     private boolean homeSelected(Space space) {
         return java.util.stream.Stream.of(journal.allFlushedSessions().get(space.id),journal.allSessions().get(space.id))
-                .anyMatch(row -> row instanceof HomeSessionRecord home && home.home().selection() instanceof HomeSessionRecord.Selected);
+                .anyMatch(row -> row instanceof HomeSessionRecord home && home.selected());
     }
 
     private void requireHomeBuff(Space space) {
@@ -1212,8 +1212,7 @@ public final class CorridorPageManager {
         try {
             requirePageCapacity(space,occupiedPages); requirePinCapacity();
             var prepared=reserve(space,expectedCurrentEpoch,occupiedPages);
-            var next=new HomeSessionRecord(record.sessionUuid(),record.chamberUuid(),record.rootAnchor(),record.entryEndpoint(),record.participants(),
-                    List.copyOf(space.leases.values()),record.state(),record.home());
+            var next=record.withLeases(List.copyOf(space.leases.values()));
             var result=journal.commitHomeRollForward(server,record,next);
             if (result.status()==SessionRecoveryState.CommitResult.Status.ROLL_FORWARD_PENDING) homeRollForwardPendingTick=server.getTicks();
             if (!result.committed()) {
@@ -1344,7 +1343,7 @@ public final class CorridorPageManager {
         if (space.operations!=0) throw new IllegalStateException("HOME 空間操作中，不可取消 mapping");
         if (prepared.baseEpoch()==0) throw new IllegalStateException("HOME 初始 reservation 只經 abandonHomeReservation 放棄");
         var record=homeDurable(space);
-        if (record.state()!=SessionState.SUPERPOSITION || !(record.home().selection() instanceof HomeSessionRecord.Unselected))
+        if (record.state()!=SessionState.SUPERPOSITION || record.selected())
             throw new IllegalStateException("RETURNING 或已選定的 HOME 不可當作普通 remap 取消");
         if (space.batch!=null) {
             for (var move : space.batch.moves()) {
@@ -1378,8 +1377,7 @@ public final class CorridorPageManager {
         if (!clear(space,slot,lease.bounds())) return;
         var remaining=space.leases.values().stream().filter(other -> other.slotId()!=slot).toList();
         if (remaining.isEmpty()) throw new IllegalStateException("最後租約必須經 release 收尾");
-        var next=new HomeSessionRecord(record.sessionUuid(),record.chamberUuid(),record.rootAnchor(),record.entryEndpoint(),record.participants(),
-                remaining,record.state(),record.home());
+        var next=record.withLeases(remaining);
         var result=exclusiveOperation(space.id,() -> journal.commitHomeRollForward(server,record,next));
         if (result.status()==SessionRecoveryState.CommitResult.Status.ROLL_FORWARD_PENDING) {
             homeRollForwardPendingTick=server.getTicks();
@@ -1494,8 +1492,8 @@ public final class CorridorPageManager {
      * {@code tickHomeMeasuredRelease} 都另要求非空）。
      */
     private static boolean homeReturnable(HomeSessionRecord record) {
-        return record.home().selection() instanceof HomeSessionRecord.Unselected ? record.state()==SessionState.RETURNING
-                : record.state()==SessionState.MEASURED || record.state()==SessionState.COLLAPSING;
+        return record.selected() ? record.state()==SessionState.MEASURED || record.state()==SessionState.COLLAPSING
+                : record.state()==SessionState.RETURNING;
     }
 
     /** 選定 HOME 全員已返回 B：開始保留式清理（比照 {@link #releaseMeasured}）；收尾在 {@link #tickHomeMeasuredRelease}。已開始時不做事。 */
@@ -1504,7 +1502,7 @@ public final class CorridorPageManager {
         if (!space.home) throw new IllegalArgumentException("不是 HOME 走廊");
         if (space.homeMeasuredReleasing) return;
         var record=homeDurable(space);
-        if (!(record.home().selection() instanceof HomeSessionRecord.Selected) || !homeReturnable(record) || record.spaceLeases().isEmpty()
+        if (!record.selected() || !homeReturnable(record) || record.spaceLeases().isEmpty()
                 || record.participants().stream().anyMatch(person -> !person.returned()))
             throw new IllegalStateException("HOME 保留式清理前必須 checked 選定、全員已返回 B、租約仍在");
         acquireTickets(space);
@@ -1515,7 +1513,7 @@ public final class CorridorPageManager {
     public boolean homeMeasuredReleaseComplete(UUID sessionUuid) {
         requireThread();
         return !spaces.containsKey(sessionUuid) && journal.allFlushedSessions().get(sessionUuid) instanceof HomeSessionRecord row
-                && row.home().selection() instanceof HomeSessionRecord.Selected && row.spaceLeases().isEmpty() && row.equals(journal.allSessions().get(sessionUuid));
+                && row.selected() && row.spaceLeases().isEmpty() && row.equals(journal.allSessions().get(sessionUuid));
     }
 
     /**
@@ -1526,7 +1524,7 @@ public final class CorridorPageManager {
     private void tickHomeMeasuredRelease(Space space) {
         if (!journal.recoveryWritesSafe()) return;
         var row=homeDurable(space);
-        if (!(row.home().selection() instanceof HomeSessionRecord.Selected) || !homeReturnable(row) || row.spaceLeases().isEmpty()
+        if (!row.selected() || !homeReturnable(row) || row.spaceLeases().isEmpty()
                 || row.participants().stream().anyMatch(person -> !person.returned())
                 || !row.equals(journal.allSessions().get(space.id)) || journal.rollForwardPending(space.id)) return;
         if (operationInProgress(space.id) || space.leases.values().stream().anyMatch(lease -> !leaseReady(lease.bounds()) || !pins(lease.bounds()).isEmpty())) return;
@@ -1542,7 +1540,7 @@ public final class CorridorPageManager {
             for (var pos : BlockPos.iterate(box.getMinX(),box.getMinY(),box.getMinZ(),box.getMaxX(),box.getMaxY(),box.getMaxZ()))
                 if (!world.getBlockState(pos).isAir()) throw new IllegalStateException("HOME 選定之後的走廊幾何仍未清空");
         }
-        var next=new HomeSessionRecord(row.sessionUuid(),row.chamberUuid(),row.rootAnchor(),row.entryEndpoint(),row.participants(),List.of(),row.state(),row.home());
+        var next=row.withLeases(List.of());
         var result=exclusiveOperation(space.id,() -> {
             try { MeasuredWorldSaveCheckpoint.save(server,row); }
             catch (RuntimeException failure) {
@@ -1581,7 +1579,7 @@ public final class CorridorPageManager {
             return true;
         }
         if (!(journal.allFlushedSessions().get(space.id) instanceof HomeSessionRecord checked) || !checked.equals(journal.allSessions().get(space.id))
-                || !(checked.home().selection() instanceof HomeSessionRecord.Selected) || !checked.spaceLeases().isEmpty() || space.leases.isEmpty()) return false;
+                || !checked.selected() || !checked.spaceLeases().isEmpty() || space.leases.isEmpty()) return false;
         releaseHomeMeasuredSpace(space,checked.state(),false);
         return true;
     }

@@ -47,7 +47,18 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
     public record Unselected() implements Selection {}
     public record Selected(DoorKey doorKey, UUID selectedBy, long selectedAtGameTime) implements Selection {}
     public enum RootReason { ROOT_DISABLED, ROOT_INVALID_STRUCTURE, ROOT_DESTROYED, ROOT_IDENTITY_MISMATCH }
-    public enum Seal { ENTRY_AUTHORITY_INVALID, AUTHORITY_CORRUPT, AUTHORITY_UNREADABLE, TRANSFER_RECOVERY_REQUIRED }
+    /** 封存原因的聯集（M8 spec 7.1）：M7 列與 HOME 列是 {@link Seal}，一般門列是 {@link ExploreSeal}；兩者不互轉。 */
+    public sealed interface SealCause permits Seal, ExploreSeal {
+        String name();
+        /** 永久原因：沒有 SEALED→COLLAPSING 的邊，也不結案。 */
+        boolean permanent();
+        default boolean unreadable() { return this == Seal.AUTHORITY_UNREADABLE || this == ExploreSeal.AUTHORITY_UNREADABLE; }
+        default boolean transferRecovery() { return this == Seal.TRANSFER_RECOVERY_REQUIRED || this == ExploreSeal.TRANSFER_RECOVERY_REQUIRED; }
+    }
+    public enum Seal implements SealCause {
+        ENTRY_AUTHORITY_INVALID, AUTHORITY_CORRUPT, AUTHORITY_UNREADABLE, TRANSFER_RECOVERY_REQUIRED;
+        @Override public boolean permanent() { return this != AUTHORITY_UNREADABLE; }
+    }
     public enum CloseReason { ALL_CROSSED, EXPIRED, PARTICIPANT_CLOSED, ENTRY_STOPPED, RESTART_CLOSED,
         ROOT_DISABLED, ROOT_INVALID_STRUCTURE, ROOT_DESTROYED, ROOT_IDENTITY_MISMATCH }
     public enum DoorGoal { OPEN, CLOSE_IF_CLEAR_ELSE_OPEN }
@@ -77,15 +88,17 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
         }
     }
     /** 一般門列的封存原因（M8 spec 5.6、D-23）。M7 的 {@link Seal} 不加值。 */
-    public enum ExploreSeal {
-        ALLOCATION_IO_FAILED(false), PROJECTION_FAILED(false),
-        MATERIALIZE_FAILED(false), AUTHORITY_UNREADABLE(false),
-        EXISTING_INELIGIBLE(true), AUTHORITY_CORRUPT(true), PROJECTION_CONFLICT(true), ENTRY_AUTHORITY_INVALID(true), TRANSFER_RECOVERY_REQUIRED(true);
+    public enum ExploreSeal implements SealCause {
+        ALLOCATION_IO_FAILED(false, false), PROJECTION_FAILED(false, false),
+        MATERIALIZE_FAILED(false, true), AUTHORITY_UNREADABLE(false, true),
+        EXISTING_INELIGIBLE(true, false), AUTHORITY_CORRUPT(true, false), PROJECTION_CONFLICT(true, false), ENTRY_AUTHORITY_INVALID(true, false),
+        TRANSFER_RECOVERY_REQUIRED(true, false);
 
-        private final boolean permanent;
-        ExploreSeal(boolean permanent) { this.permanent = permanent; }
-        /** 永久原因沒有 SEALED→COLLAPSING 的邊。 */
-        public boolean permanent() { return permanent; }
+        private final boolean permanent, restartOnly;
+        ExploreSeal(boolean permanent, boolean restartOnly) { this.permanent = permanent; this.restartOnly = restartOnly; }
+        @Override public boolean permanent() { return permanent; }
+        /** 只在重啟之後重試，每個 server instance 一次（比照 M5 {@code SealedReason}）。永久原因一律為假。 */
+        public boolean restartOnly() { return restartOnly; }
     }
     /** 一般門旅程的目的地：在 MEASURED→COLLAPSING 那一筆寫入，之後不變（M8 spec 7.3）。 */
     public sealed interface Destination {
@@ -125,6 +138,11 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
             if (candidateSelection instanceof CandidateSelection.Selected s) check(candidateLedger.size() == 1 && candidateLedger.getFirst().doorKey().equals(s.doorKey())
                     && candidateLedger.getFirst().candidate().candidateId().equals(s.candidateId()), "選定後只保留被選中的候選");
         }
+        public Explore withLedger(List<CandidateLedgerEntry> ledger) { return new Explore(candidateContext, ledger, candidateSelection, destination, sealedReason); }
+        /** 選定之前，ledger 必須先以 {@link #withLedger} 縮成被選中的那一筆。 */
+        public Explore withSelection(CandidateSelection selection) { return new Explore(candidateContext, candidateLedger, selection, destination, sealedReason); }
+        public Explore withDestination(Destination target) { return new Explore(candidateContext, candidateLedger, candidateSelection, target, sealedReason); }
+        public Explore withSealedReason(Optional<ExploreSeal> reason) { return new Explore(candidateContext, candidateLedger, candidateSelection, destination, reason); }
     }
 
     public HomeSessionRecord {
@@ -145,14 +163,13 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
         check(!spaceLeases.isEmpty() || state.retainsReceipt() && allReturned, "空租約");
         // HOME 的選擇在 Home.Selection，一般門的在 Explore；兩者互斥（M8 spec 7.1）。
         check(explore.isEmpty() || home.selection() instanceof Unselected, "選了 HOME 的列不得帶 Explore");
-        var door = explore.map(Explore::candidateSelection).orElse(null) instanceof CandidateSelection.Selected d ? d : null;
-        check(state.retainsReceipt() == (home.selection() instanceof Selected || door != null), "選擇與狀態");
+        check(state.retainsReceipt() == (home.selection() instanceof Selected || generalDoor(explore) != null), "選擇與狀態");
         if (home.selection() instanceof Selected s) {
             // T5-4 Step 0（T5-1 審查 M-2）：固定選門與走廊幾何同一個來源（HomeDoorLayout.key）。
             check(HomeDoorLayout.key(sessionUuid).equals(s.doorKey())
                     && people.contains(s.selectedBy()) && s.selectedAtGameTime() >= 0, "固定選門");
         }
-        long selected = home.selection() instanceof Selected s ? s.selectedAtGameTime() : door != null ? door.selectedAtGameTime() : -1;
+        long selected = selectedAt(home, explore);
         boolean committed = state == COLLAPSING || state == PASSAGE_READY || state == SEALED;
         check(committed ? home.committedAtGameTime() >= selected : home.committedAtGameTime() == -1, "提交時間");
         boolean opened = home.passageOpenedAtGameTime() >= 0;
@@ -162,32 +179,48 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
                 "通道時間");
         check((state != PASSAGE_READY && state != SEALED) || allReturned && spaceLeases.isEmpty(), "未清理的通道");
         check(explore.isEmpty() || home.sealedReason().isEmpty(), "M8 列的 Home.SealedReason 必須為空");
-        var generalSeal = explore.flatMap(Explore::sealedReason);
-        check((home.sealedReason().isPresent() || generalSeal.isPresent()) == (state == SEALED), "封存原因");
+        var cause = sealCause(home, explore); boolean unreadable = cause.filter(SealCause::unreadable).isPresent();
+        check(cause.isPresent() == (state == SEALED), "封存原因");
         check(people.containsAll(home.crossed()) && new HashSet<>(home.crossed()).size() == home.crossed().size()
                 && (opened || home.crossed().isEmpty()), "跨越者");
-        boolean recovery = home.sealedReason().orElse(null) == Seal.TRANSFER_RECOVERY_REQUIRED
-                || generalSeal.orElse(null) == ExploreSeal.TRANSFER_RECOVERY_REQUIRED;
+        boolean recovery = cause.filter(SealCause::transferRecovery).isPresent();
         check(recovery ? opened && home.recoveryRequired().size() == 1 && people.contains(home.recoveryRequired().getFirst())
                 && !home.crossed().contains(home.recoveryRequired().getFirst()) : home.recoveryRequired().isEmpty(), "移動恢復");
-        check(home.stopReason().isEmpty() || state!=SEALED || unreadable(home,explore), "永久封存與原艙停止互斥");
+        check(home.stopReason().isEmpty() || state!=SEALED || unreadable, "永久封存與原艙停止互斥");
         check(home.stopReason().isPresent() ? selected >= 0 && home.stoppedAtGameTime() >= selected
                 : home.stoppedAtGameTime() == -1, "停止時間");
         if (explore.isPresent()) validateExplore(sessionUuid, entryEndpoint, people, state, home, explore.get());
         if (home.closeIntent() instanceof Close close)
-            validateClose(state, home, people, allReturned && spaceLeases.isEmpty(), selected, unreadable(home,explore), close);
+            validateClose(state, home, people, allReturned && spaceLeases.isEmpty(), selected, unreadable, close);
     }
 
     /** 已選 HOME 門。這些列都沒有 {@link Explore}。 */
     public boolean homeSelected() { return home.selection() instanceof Selected; }
     /** 已選 HOME 門或一般門。 */
-    public boolean selected() {
-        return homeSelected() || explore.map(Explore::candidateSelection).orElse(null) instanceof CandidateSelection.Selected;
-    }
+    public boolean selected() { return homeSelected() || generalDoor(explore) != null; }
+    /** 選定的時間：HOME 取 {@link Home#selection()}，一般門取 {@link Explore#candidateSelection()}；未選定是 -1。 */
+    public long selectedAtGameTime() { return selectedAt(home, explore); }
 
-    private static boolean unreadable(Home home, Optional<Explore> explore) {
-        return home.sealedReason().orElse(null) == Seal.AUTHORITY_UNREADABLE
-                || explore.flatMap(Explore::sealedReason).orElse(null) == ExploreSeal.AUTHORITY_UNREADABLE;
+    /** 封存原因；不是 SEALED 時為空。一般門列的 {@link Home#sealedReason()} 一律是空的，所以讀封存原因都要經這裡或下面四個方法。 */
+    public Optional<SealCause> sealCause() { return sealCause(home, explore); }
+    public boolean sealIsUnreadable() { return sealCause().filter(SealCause::unreadable).isPresent(); }
+    public boolean sealIsTransferRecovery() { return sealCause().filter(SealCause::transferRecovery).isPresent(); }
+    public boolean sealIsPermanent() { return sealCause().filter(SealCause::permanent).isPresent(); }
+    /** SEALED 而且不是 AUTHORITY_UNREADABLE：不能結案。一般門列的可重試封存也在內，由重試處理（M8 spec 7.1）。 */
+    public boolean sealBlocksClose() { return state == SEALED && !sealIsUnreadable(); }
+
+    // 建構子驗證時欄位還沒有指定，所以與上面的方法共用收參數的版本。
+    /** 已選的一般門；沒有時為 null。 */
+    private static CandidateSelection.Selected generalDoor(Optional<Explore> explore) {
+        return explore.map(Explore::candidateSelection).orElse(null) instanceof CandidateSelection.Selected door ? door : null;
+    }
+    private static long selectedAt(Home home, Optional<Explore> explore) {
+        if (home.selection() instanceof Selected s) return s.selectedAtGameTime();
+        var door = generalDoor(explore);
+        return door == null ? -1 : door.selectedAtGameTime();
+    }
+    private static Optional<SealCause> sealCause(Home home, Optional<Explore> explore) {
+        return explore.isPresent() ? explore.get().sealedReason().map(SealCause.class::cast) : home.sealedReason().map(SealCause.class::cast);
     }
 
     /** M8 列中要看外層欄位的規則（M8 spec 7.3）。{@code Home} 其餘的欄位沿 M7 對應狀態的規則，由建構子與 {@link #validateClose} 驗。 */
@@ -256,11 +289,11 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
         }
         var h=a.home; String seal=a.explore.isPresent() ? "Explore.SealedReason" : "SealedReason";
         if(a.state==b.state) {
-            if(a.state==SEALED && !unreadable(h,a.explore)) return false;
+            if(a.state==SEALED && !a.sealIsUnreadable()) return false;
             if(restore) return a.state==SUPERPOSITION && changes.equals(Set.of("Explore.CandidateLedger"))
                     && new HashSet<>(b.explore.orElseThrow().candidateLedger()).containsAll(a.explore.orElseThrow().candidateLedger());
             if(changes.equals(Set.of("StopReason","StoppedAtGameTime")))
-                return h.stopReason.isEmpty() && (a.state!=SEALED || unreadable(h,a.explore));
+                return h.stopReason.isEmpty() && (a.state!=SEALED || a.sealIsUnreadable());
             if(changes.equals(Set.of("CloseIntent"))) return b.home.closeIntent instanceof Close;
             if(changes.equals(Set.of("SpaceLeases"))) {
                 if(a.state==ARMING || a.state==SUPERPOSITION) return true;
@@ -291,9 +324,8 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
             case MEASURED -> b.state==COLLAPSING && changes.equals(a.explore.isEmpty() ? Set.of("State","CommittedAtGameTime")
                     : Set.of("State","CommittedAtGameTime","Explore.Destination"));
             case COLLAPSING -> b.state==PASSAGE_READY && changes.equals(Set.of("State","PassageOpenedAtGameTime","PassageExpiresAtGameTime"));
-            // M7 列只有 AUTHORITY_UNREADABLE 可以重試；一般門列是非永久的原因（M8 spec 5.6）。曾 READY 的都不重開。
-            case SEALED -> b.state==COLLAPSING && (a.explore.isEmpty() ? unreadable(h,a.explore) : !a.explore.get().sealedReason().orElseThrow().permanent())
-                    && h.passageOpenedAtGameTime==-1 && changes.equals(Set.of("State",seal));
+            // 非永久的原因可以重試：M7 列只有 AUTHORITY_UNREADABLE，一般門列見 M8 spec 5.6。曾 READY 的都不重開。
+            case SEALED -> b.state==COLLAPSING && !a.sealIsPermanent() && h.passageOpenedAtGameTime==-1 && changes.equals(Set.of("State",seal));
             default -> false;
         };
     }
@@ -311,7 +343,16 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
     static void check(boolean valid, String field) {
         if (!valid) throw new IllegalArgumentException("HOME 資料不合法：" + field);
     }
-    public HomeSessionRecord withClose(CloseIntent intent) {
-        return new HomeSessionRecord(sessionUuid, chamberUuid, rootAnchor, entryEndpoint, participants, spaceLeases, state, home.withClose(intent));
+    // ---- 同一列換欄位：一律保留 Explore（M8 spec 7.1、D-22）。8 參數建構子只用來建立沒有 Explore 的列。 ----
+    public HomeSessionRecord withState(SessionState next) { return with(participants, spaceLeases, next, home, explore); }
+    public HomeSessionRecord withLeases(List<SessionRecoveryRecord.SpaceLease> leases) { return with(participants, leases, state, home, explore); }
+    public HomeSessionRecord withProgress(List<SessionRecoveryRecord.Participant> people) { return with(people, spaceLeases, state, home, explore); }
+    public HomeSessionRecord withHome(SessionState next, Home fields) { return with(participants, spaceLeases, next, fields, explore); }
+    public HomeSessionRecord withClose(CloseIntent intent) { return withHome(state, home.withClose(intent)); }
+    /** 一筆寫入同時換狀態、Home 與 Explore：候選追加、選一般門、提交、封存與重試。 */
+    public HomeSessionRecord withExplore(SessionState next, Home fields, Explore value) { return with(participants, spaceLeases, next, fields, Optional.of(value)); }
+    private HomeSessionRecord with(List<SessionRecoveryRecord.Participant> people, List<SessionRecoveryRecord.SpaceLease> leases, SessionState next, Home fields,
+            Optional<Explore> value) {
+        return new HomeSessionRecord(sessionUuid, chamberUuid, rootAnchor, entryEndpoint, people, leases, next, fields, value);
     }
 }

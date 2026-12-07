@@ -24,7 +24,6 @@ import dev.quantumchamber.persistence.HomeSessionRecord.Close;
 import dev.quantumchamber.persistence.HomeSessionRecord.Home;
 import dev.quantumchamber.persistence.HomeSessionRecord.None;
 import dev.quantumchamber.persistence.HomeSessionRecord.Seal;
-import dev.quantumchamber.persistence.HomeSessionRecord.Selected;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.superposition.SessionState;
@@ -213,7 +212,9 @@ public final class HomePassage {
             yieldToClosure(row, state, now);
             return;
         }
-        if (!(h.selection() instanceof Selected)) return;
+        if (!row.selected()) return;
+        // 一般門支在 M8 T10；在那之前，已選一般門的列不得走進下面的 HOME 流程（提交、A 的準備票、HOME 膜、moveToHome）。
+        if (!row.homeSelected()) return;
         state.paused = false;
         switch (row.state()) {
             case MEASURED -> {
@@ -306,8 +307,8 @@ public final class HomePassage {
         var sid = row.sessionUuid();
         var h = row.home();
         // HomeSessionRecord 的「提交時間」要求 committedAt ≥ selectedAt：世界時間被調回時以選定時間為下限（比照 HomeRootFence 的 stoppedAt）。
-        long committedAt = Math.max(server.getOverworld().getTime(), ((Selected) h.selection()).selectedAtGameTime());
-        var next = withHome(row, SessionState.COLLAPSING, new Home(h.selection(), committedAt, h.passageOpenedAtGameTime(), h.passageExpiresAtGameTime(), h.crossed(),
+        long committedAt = Math.max(server.getOverworld().getTime(), row.selectedAtGameTime());
+        var next = row.withHome(SessionState.COLLAPSING, new Home(h.selection(), committedAt, h.passageOpenedAtGameTime(), h.passageExpiresAtGameTime(), h.crossed(),
                 h.recoveryRequired(), h.stopReason(), h.stoppedAtGameTime(), h.closeIntent(), h.sealedReason()));
         var result = pages.exclusiveOperation(sid, () -> settled(journal, row) ? journal.commitHomeRestore(server, row, next) : null);
         if (result == null) return;
@@ -523,7 +524,7 @@ public final class HomePassage {
         var h = row.home();
         long opened = Math.max(server.getOverworld().getTime(), h.committedAtGameTime());
         long expires = Math.addExact(opened, PASSAGE_TICKS);
-        var next = withHome(row, SessionState.PASSAGE_READY, new Home(h.selection(), h.committedAtGameTime(), opened, expires, h.crossed(), h.recoveryRequired(),
+        var next = row.withHome(SessionState.PASSAGE_READY, new Home(h.selection(), h.committedAtGameTime(), opened, expires, h.crossed(), h.recoveryRequired(),
                 h.stopReason(), h.stoppedAtGameTime(), h.closeIntent(), h.sealedReason()));
         var result = pages.exclusiveOperation(sid, () -> settled(journal, row) ? journal.commitHomeRestore(server, row, next) : null);
         if (result == null) return;
@@ -736,7 +737,7 @@ public final class HomePassage {
                 current.chamberUuid(), id, player.getPos(), player.getYaw(), player.getPitch());
         var crossed = new ArrayList<>(h.crossed());
         crossed.add(id);
-        var next = withHome(current, SessionState.PASSAGE_READY, new Home(h.selection(), h.committedAtGameTime(), h.passageOpenedAtGameTime(), h.passageExpiresAtGameTime(),
+        var next = current.withHome(SessionState.PASSAGE_READY, new Home(h.selection(), h.committedAtGameTime(), h.passageOpenedAtGameTime(), h.passageExpiresAtGameTime(),
                 crossed, h.recoveryRequired(), h.stopReason(), h.stoppedAtGameTime(), h.closeIntent(), h.sealedReason()));
         var journal = SessionRecoveryState.get(server);
         var result = CorridorPageManager.forServer(server).exclusiveOperation(sid, () -> settled(journal, current) ? journal.commitHomeRollForward(server, current, next) : null);
@@ -806,7 +807,7 @@ public final class HomePassage {
     private void recoveryRequired(HomeSessionRecord current, Row state, UUID player, IllegalStateException cause, int now) {
         var sid = current.sessionUuid();
         var h = current.home();
-        var next = withHome(current, SessionState.SEALED, new Home(h.selection(), h.committedAtGameTime(), h.passageOpenedAtGameTime(), h.passageExpiresAtGameTime(), h.crossed(),
+        var next = current.withHome(SessionState.SEALED, new Home(h.selection(), h.committedAtGameTime(), h.passageOpenedAtGameTime(), h.passageExpiresAtGameTime(), h.crossed(),
                 List.of(player), h.stopReason(), h.stoppedAtGameTime(), h.closeIntent(), Optional.of(Seal.TRANSFER_RECOVERY_REQUIRED)));
         var journal = SessionRecoveryState.get(server);
         var result = CorridorPageManager.forServer(server).exclusiveOperation(sid, () -> settled(journal, current) ? journal.commitHomeRollForward(server, current, next) : null);
@@ -877,7 +878,7 @@ public final class HomePassage {
         var h = current.home();
         var phase = current.state() == SessionState.PASSAGE_READY ? "PASSAGE" : "PREPARE";
         var cause = new IllegalStateException("回程 " + phase + " 時 B 權威是 " + status + "（B 端點的身分紀錄、投影 ledger 或 catalog；物理訊號已 OK，未確認的寫入已收斂）");
-        var next = withHome(current, SessionState.SEALED, new Home(h.selection(), h.committedAtGameTime(), h.passageOpenedAtGameTime(), h.passageExpiresAtGameTime(), h.crossed(),
+        var next = current.withHome(SessionState.SEALED, new Home(h.selection(), h.committedAtGameTime(), h.passageOpenedAtGameTime(), h.passageExpiresAtGameTime(), h.crossed(),
                 h.recoveryRequired(), h.stopReason(), h.stoppedAtGameTime(), h.closeIntent(), Optional.of(reason)));
         var journal = SessionRecoveryState.get(server);
         var result = CorridorPageManager.forServer(server).exclusiveOperation(sid, () -> settled(journal, current) ? journal.commitHomeRollForward(server, current, next) : null);
@@ -1045,7 +1046,7 @@ public final class HomePassage {
             return;
         }
         state.warnings.remove(UNREADABLE_RETRY_REFUSED);
-        var next = withHome(row, SessionState.COLLAPSING, new Home(h.selection(), h.committedAtGameTime(), h.passageOpenedAtGameTime(), h.passageExpiresAtGameTime(), h.crossed(),
+        var next = row.withHome(SessionState.COLLAPSING, new Home(h.selection(), h.committedAtGameTime(), h.passageOpenedAtGameTime(), h.passageExpiresAtGameTime(), h.crossed(),
                 h.recoveryRequired(), h.stopReason(), h.stoppedAtGameTime(), h.closeIntent(), Optional.empty()));
         var result = CorridorPageManager.forServer(server).exclusiveOperation(sid, () -> settled(journal, row) ? journal.commitHomeRestore(server, row, next) : null);
         if (result == null) return;
@@ -1203,7 +1204,7 @@ public final class HomePassage {
      * T6-4：回程 B 門攔截的擁有期間（v1.6 B :450–454；設計稿 2.3 末段、第 4 節）。{@code row} 是 {@link OriginDoors#door} 依 exact Entry 查到的 flushed HOME 列。只讀本類的記憶體
      * 與 journal，不寫入、不持 guard；這個 SID 沒有 per-SID 狀態（HomePassage 沒有推進過它）時是 false。
      * <ul>
-     * <li>列本身：已選定、CloseIntent＝NONE、沒有 StopReason、沒有隔離；COLLAPSING 已清理，或 PASSAGE_READY、不在開服集合、世界時間 &lt; expires。</li>
+     * <li>列本身：已選 HOME 門（一般門列在 M8 T10 之前不由這裡推進，也就不擁有門）、CloseIntent＝NONE、沒有 StopReason、沒有隔離；COLLAPSING 已清理，或 PASSAGE_READY、不在開服集合、世界時間 &lt; expires。</li>
      * <li>記憶體：COLLAPSING 時是 PREPARE（含 A 預載、HOME_CHECK_WAIT、B 的 PREPARE 膜），PASSAGE_READY 時是 PASSAGE；都不在暫停（隔離、READY 被拒之後的退避、
      *     SEALED(TRANSFER_RECOVERY_REQUIRED) 的寫入被拒待重試、T6-6 起其他原因進入 SEALED 的寫入被拒待重試）。
      *     WAITING（B 斷電等待）、RETURNING、DORMANT、SEALED 都在期間外。</li>
@@ -1214,7 +1215,7 @@ public final class HomePassage {
         var state = rows.get(sid);
         if (state == null) return false;
         var h = row.home();
-        if (!(h.selection() instanceof Selected) || !(h.closeIntent() instanceof None) || h.stopReason().isPresent()
+        if (!row.homeSelected() || !(h.closeIntent() instanceof None) || h.stopReason().isPresent()
                 || SessionRecoveryState.get(server).quarantinedSessions().contains(sid)) return false;
         int now = server.getTicks();
         return switch (row.state()) {
@@ -1398,11 +1399,6 @@ public final class HomePassage {
         }
 
         long since() { return since; }
-    }
-
-    /** 同一筆列只換狀態與 Home（其他欄位沿用；T6-2 品質 M-4）。 */
-    private static HomeSessionRecord withHome(HomeSessionRecord row, SessionState state, Home home) {
-        return new HomeSessionRecord(row.sessionUuid(), row.chamberUuid(), row.rootAnchor(), row.entryEndpoint(), row.participants(), row.spaceLeases(), state, home);
     }
 
     /** B 的艙體 frame（Entry 的 Controller 位置與朝向）。 */

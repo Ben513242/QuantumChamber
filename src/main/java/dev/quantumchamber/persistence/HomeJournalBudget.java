@@ -52,7 +52,7 @@ public final class HomeJournalBudget {
     private static HomeSessionRecord compact(HomeSessionRecord r) {
         var people=r.participants().stream().map(p -> new SessionRecoveryRecord.Participant(p.playerUuid(),
                 p.sourcePosition(),p.sourceVelocity(),p.yaw(),p.pitch(),new NbtCompound(),p.returned())).toList();
-        return new HomeSessionRecord(r.sessionUuid(),r.chamberUuid(),r.rootAnchor(),r.entryEndpoint(),people,r.spaceLeases(),r.state(),r.home());
+        return r.withProgress(people);
     }
     private static final class Peaks {
         long hot,receipt;
@@ -64,7 +64,7 @@ public final class HomeJournalBudget {
     private static Peaks peaks(HomeSessionRecord r) {
         var result=new Peaks(); result.add(r);
         if(r.home().closeIntent() instanceof Close || r.state()==RETURNING
-                || r.state()==SEALED && r.home().sealedReason().orElseThrow()!=Seal.AUTHORITY_UNREADABLE) return result;
+                || r.state()==SEALED && !r.sealIsUnreadable()) return result;
         var cohort=r.participants().stream().map(SessionRecoveryRecord.Participant::playerUuid).toList();
         var selection=new Selected(dev.quantumchamber.corridor.HomeDoorLayout.key(r.sessionUuid()),cohort.getFirst(),0);
         var leases=r.spaceLeases();

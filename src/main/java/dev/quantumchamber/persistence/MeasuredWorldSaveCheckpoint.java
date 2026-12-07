@@ -53,7 +53,7 @@ public final class MeasuredWorldSaveCheckpoint {
         return relevant(server,record).entrySet().stream().allMatch(entry -> ChunkSaveCheckpoint.ready(entry.getKey(),entry.getValue()));
     }
     private static Map<ServerWorld,Set<ChunkPos>> relevant(MinecraftServer server,HomeSessionRecord record) {
-        var selected=record.home().selection() instanceof HomeSessionRecord.Selected;
+        var selected=record.selected();
         var phase=record.state()==dev.quantumchamber.superposition.SessionState.RETURNING && !selected
                 || selected && (record.state()==dev.quantumchamber.superposition.SessionState.MEASURED
                         || record.state()==dev.quantumchamber.superposition.SessionState.COLLAPSING);

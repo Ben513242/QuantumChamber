@@ -70,7 +70,7 @@ public final class CorridorRepositionService {
     private void tickHome(SessionRecoveryState journal) {
         for(var row : journal.allFlushedSessions().values()) {
             if(!(row instanceof HomeSessionRecord home)) continue;
-            if(home.state()!=SessionState.SUPERPOSITION || !(home.home().selection() instanceof HomeSessionRecord.Unselected) || !managedHomeSession.test(home)) {
+            if(home.state()!=SessionState.SUPERPOSITION || home.selected() || !managedHomeSession.test(home)) {
                 endHomeCapacityPending(home.sessionUuid());
                 continue;
             }

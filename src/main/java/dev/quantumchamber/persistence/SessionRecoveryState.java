@@ -450,8 +450,7 @@ public final class SessionRecoveryState extends PersistentState {
         JournalSession target=durable;
         if(durable instanceof SessionRecoveryRecord old) target=convergenceTarget(old);
         if(durable instanceof HomeSessionRecord h && (h.state()==SessionState.ARMING || h.state()==SessionState.SUPERPOSITION))
-            target=new HomeSessionRecord(h.sessionUuid(),h.chamberUuid(),h.rootAnchor(),h.entryEndpoint(),h.participants(),
-                    h.spaceLeases(),SessionState.RETURNING,h.home());
+            target=h.withState(SessionState.RETURNING);
         var candidate=new LinkedHashMap<>(records);
         if(target==null) candidate.remove(sessionUuid); else candidate.put(sessionUuid,target);
         validateOwnership(candidate);
@@ -840,7 +839,7 @@ public final class SessionRecoveryState extends PersistentState {
      */
     public TerminalResult finishHomeReturn(MinecraftServer server, HomeSessionRecord expected, dev.quantumchamber.corridor.CorridorPageManager.HomeReturnProof proof) {
         requireServerThread(server);
-        if(expected.home().closeIntent() instanceof HomeSessionRecord.Close || !(expected.home().selection() instanceof HomeSessionRecord.Unselected)
+        if(expected.home().closeIntent() instanceof HomeSessionRecord.Close || expected.selected()
                 || proof==null || !proof.consume(server,expected))
             return TerminalResult.of(TerminalResult.Status.REJECTED,new IllegalStateException("沒有走廊 owner 的未選定返還 proof"));
         HomeReceiptStore store;
