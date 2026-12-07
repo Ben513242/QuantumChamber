@@ -40,6 +40,9 @@
   - T6 的 Step 0 處理 T5 品質席的 3 項 Minor，只改註解：`P/corridor/{CorridorGeometry,CorridorPageManager}.java`、`P/chamber/QuantumBulkheadBlock.java`、`P/persistence/HomeJournalBudget.java`。
   - T6、T7、T8 的新補充標在各 task 的「補充（2026-12-07，T5 結案時）」。
   - 三項新的已知限制寫在 M8 note「M8 已知限制與技術債」節：經 Controller 方塊關門時拒絕提示被蓋掉；候選資料檔受損時投影不能出發；寫入結果不明期間換頁會被送回當站。
+- T6 結案時的調整（2026-12-08；controller 的決定，不是使用者裁示；不改 spec、不改 T4 檔、不縮小驗收）：
+  - T7 的 Step 0 處理 T6 正式審查的 5 項 Minor，見 Task 7 的「補充（T6 結案時）」。
+  - T15 的修改清單加根目錄 `README.md`：T6 起從投影艙出發不檢查原艙，README 的「M7 正規回程」節仍寫 M7 的規則，原計畫沒有 task 負責更新（T6 規格席 minor-2）。T15 之前不合併 main，期間 README 與 feature 分支的行為不一致。
 
 ---
 
@@ -444,15 +447,15 @@ T3 規格席 M-1 讀碼後重寫（2026-12-07；行號是 `efef17c`）。列的�
 - 以上 GameTest 都以 `M7HomeProbe.enableEntry` 開啟 B 分支（比照 M7 Entry 段），batch `m7_home_explore_<案>_windows`。
 
 **步驟**
-- [ ] S0：Step 0 盤點；讀 spec 第 2、6 節、D-6、D-7、D-26、§13 與勘誤節；確認 Q5 的裁示。
-- [ ] S1：寫 V02、V03 的 RED（現行程式會取 START_CHECK 票、Dead 與未核實同提示），記 RED root。
-- [ ] S2：`HomeEndpointAuthority` 分類查詢與 JUnit，GREEN。
-- [ ] S3：`startHome` 同步入場與 RecordVersion 3 ARMING；以 `projection_departure_checked_arming_before_return` 確認成功時的 `StartResult` 契約，以 `unchecked_home_arming_keeps_chamber_busy_until_converged` 確認 ARMING 寫出結果不明時的契約（不成立時停下問 controller）；V02 GREEN。
-- [ ] S4：協調器 B 分支與提示、lang；V03 GREEN。
-- [ ] S5：寫 V10、V17 的案並 GREEN。
-- [ ] S6：依上面的分類改寫既有 GameTest（每個類別一步），各段 focused；核對「不變」各項的推論。
-- [ ] S7：改寫原生 entry、transfer、corridor 族的預期，三族 focused。
-- [ ] S8：mutation、凍結 pin、完整回歸。
+- [x] S0：Step 0 盤點；讀 spec 第 2、6 節、D-6、D-7、D-26、§13 與勘誤節；確認 Q5 的裁示。
+- [x] S1：寫 V02、V03 的 RED（現行程式會取 START_CHECK 票、Dead 與未核實同提示），記 RED root。
+- [x] S2：`HomeEndpointAuthority` 分類查詢與 JUnit，GREEN。
+- [x] S3：`startHome` 同步入場與 RecordVersion 3 ARMING；以 `projection_departure_checked_arming_before_return` 確認成功時的 `StartResult` 契約，以 `unchecked_home_arming_keeps_chamber_busy_until_converged` 確認 ARMING 寫出結果不明時的契約（不成立時停下問 controller）；V02 GREEN。
+- [x] S4：協調器 B 分支與提示、lang；V03 GREEN。
+- [x] S5：寫 V10、V17 的案並 GREEN。
+- [ ] S6：依上面的分類改寫既有 GameTest（每個類別一步），各段 focused；核對「不變」各項的推論。（不勾：成果已完成，四個類別都改寫，各段 focused 通過，「不變」各項也已核對；四個類別共用 helper，一次放進去再逐段跑，不是每個類別一步。）
+- [x] S7：改寫原生 entry、transfer、corridor 族的預期，三族 focused。
+- [x] S8：mutation、凍結 pin、完整回歸。
 
 **mutation**
 
@@ -493,6 +496,14 @@ T3 規格席 M-1 讀碼後重寫（2026-12-07；行號是 `efef17c`）。列的�
 - `home_corridor_walls_never_produce_candidates` 改名為 `home_door_never_candidate_other_doors_are`。
 - `HomeEntry.superpositionReady` 多等候選都處理過一次（已寫入，或已失敗、在退避），等待變嚴，既有斷言不變。
 - V18 的 flat：M7 的 GameTest server 是 normal，所以案例期間把 registry 裡 canonical 主世界的設定換成真的 flat，收尾還原；production 的偵測沒有替換。
+
+**補充（T6 結案時，2026-12-08）**（controller 的決定；來源是 T6 正式審查，C0／I0／M6）　Step 0 獨立一筆 commit，只改 testmod 與 `S/README.md`，案數、batch、tickLimit 不變：
+- `root_stop_unlocks_only_after_checkpoint` 的「沒有新 SID」改為同時讀 journal（同步出發之後，只讀暫占看不到新的 SID）；
+- `home_arming_rejected_before_write_releases_at_once` 補「被拒不設重試記號」，並加「候選資料讀不到而被拒」的子情境；
+- V02 案的取樣範圍與 Javadoc 相符；
+- `entry_unverified_projection_stays_inert` 補「投影未核實、A 同時已移除，仍送 `m7.entry_unverified`」（D-26 的優先次序）；
+- `S/README.md` 的 corridor 族兩列同步 T6 的切點與新斷言；
+- 另做三項 mutation：被拒之後不解除暫占、被拒時恢復重試記號、`deadChamber` 不要求投影已核實。
 
 **具名 RED**
 - V04：`M7ExploreCorridorGameTests.explore_corridor_publishes_candidates_beside_home_door`（四朝向；ledger 沒有 HOME key；`candidateDoor(HOME 門格)` 與 `homeDoorAt(候選門格)` 都 empty；入口 overlay 全是 AIR；換頁後仍恰一扇 HOME 門、新實例的一般門照樣發佈）、`a_corridor_station1_positive_stays_candidate`；
@@ -820,13 +831,13 @@ T3 規格席 M-1 讀碼後重寫（2026-12-07；行號是 `efef17c`）。列的�
 
 **規模** M｜**T4 檔** 否｜**審查** 規格、品質兩席並行（整分支）；文件一席｜**依賴** T1～T14 結案
 
-**修改**　`docs/manual-acceptance/2026-12-06-m8-manual-smoke.md`、`docs/implementation-notes/2026-12-06-m8-continuous-travel.md`、`AGENTS.md`、本計畫（controller）。
+**修改**　`docs/manual-acceptance/2026-12-06-m8-manual-smoke.md`、`docs/implementation-notes/2026-12-06-m8-continuous-travel.md`、`AGENTS.md`、本計畫、根目錄 `README.md`（都由 controller 寫）。README 要改：「M7 正規回程」節的出發規則、走廊門位與提示；補 Dead Chamber、M8 一般門，以及有 M8 列的存檔不能退回 M7 build。
 
 - [ ] 最終證據：最終 code pin 之後若只有 docs，沿用該 pin 的完整回歸與同 SHA CI；否則以最終 pin 重跑完整回歸。accept-check 正例 `-Rows 84 -Phases 168 -NegCount <實測> -M7Game '<實測>' -JUnit <實測>`、舊值負控各一次。
 - [ ] 交付負控：既有 SelfTest 與 ci-rule fixture 已涵蓋的不重做；只補沒涵蓋的（例如「漏 H 列」以收尾人工核對）。CI fixture：對最終 root 跑各段驗證 step 的正例、`Final` 正例與缺一段的負例（第 2 節的指令）。
 - [ ] 整分支審查：範圍 `acec10f..<最終 pin>`，規格、品質兩席並行一輪；另逐點讀碼確認 T3 追溯表中沒有測試能觀察的遷移點。C／I 回 owning task，production 修正重跑完整門檻；Minor 記入 M8 note 技術債表。
 - [ ] 人工 smoke（第 8 節）：開始前問使用者代操作；只用新建的專用測試世界，世界與證據放 repo 外。
-- [ ] 文件：note 結案節只記最終證據、各片審查結論、額度與止損；一個起草加一席審查；正常 push，同 SHA CI 的 Windows 各 job success。
+- [ ] 文件：根目錄 `README.md` 的玩家說明與不可降版說明；note 結案節只記最終證據、各片審查結論、額度與止損；一個起草加一席審查；正常 push，同 SHA CI 的 Windows 各 job success。
 - [ ] main ff-only、tag `m8`、worktree 退役：各自另問使用者。
 
 ---

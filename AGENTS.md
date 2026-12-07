@@ -133,7 +133,14 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-12-07 最新：M8 T5 已結案（code pin `7eeec28`）；T6 進行中，T7 已備稿。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：T5 結案（2026-12-07）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄最後兩段「T2～T4 期間的調整」「T5 結案與 T6、T7 備稿時的調整」）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
+**2026-12-08 最新：M8 T6 已結案（code pin `69d32b5`，第一個改變玩法的 task）；T7、T8 已實作，回歸與剩下的測試進行中。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：T6 結案（2026-12-08）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄最後三段）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
+- 使用者 2026-12-07 15:40 原話：「回歸過了直接做 T5，T5 好了接 T6」。T6 之後接 T7 是 controller 依 plan 的次序續做，不是新的裁示。
+- 完整回歸之後以 `scripts/verification/m8-accept-check.ps1` 核對數字，加 `-ExpectedHead <pin>`；預期值逐片寫在 plan 與各 task 報告。T6 這次是 `-JUnit 1310`、`Corridor:36`、`Entry:22`，SUMMARY 另看 `m7scale=PASS:15`；實際時長 2 時 02 分。
+- T7（`caeda57`）、T8（`a18d2a4`）的 commit 已在分支上，還沒結案：各自還缺的測試與完整回歸看 SDD `progress.md`。T9、T10 的備稿與草稿審查在 SDD 的 `t9/`、`t10/`（gitignored）。逐項進度與 controller 的決定看 SDD `progress.md`。
+- 跑測試之前先看下方 AccessDenied 規則段的「2026-12-07 調查與 T7 的額度」（環境變數、不掃 `run/`）。
+- 中間版本不作試玩版：T12 結案前 feature 分支的玩法不完整（plan [P-6]）。目前分支已含 T8：選一般門之後整座艙會一直忙碌，要到 T10（前往另一個宇宙）或 T12（留在當站）才走得完。main 合併、tag `m8`、人工代操作的開始、工作樹退役各自另問。
+
+**（歷史）2026-12-07：M8 T5 已結案（code pin `7eeec28`）；T6 進行中，T7 已備稿。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「T5 結案（2026-12-07）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄「T2～T4 期間的調整」「T5 結案與 T6、T7 備稿時的調整」兩段）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
 - 使用者 2026-12-07 15:40 原話：「回歸過了直接做 T5，T5 好了接 T6」。
 - 完整回歸之後以 `scripts/verification/m8-accept-check.ps1` 核對數字，加 `-ExpectedHead <pin>`；預期值逐片寫在 plan 與各 task 報告。T5 這次是 `-JUnit 1307`，SUMMARY 另看 `m7scale=PASS:15`；實際時長 2 時 16 分。
 - T6、T7 的備稿、草稿審查與開工指示在 M8 SDD 的 `t6/`、`t7/`（gitignored）；逐項進度與 controller 的決定看 SDD `progress.md`。
@@ -374,6 +381,9 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 - **2026-11-25 擴充（使用者裁示）**：題目「這是 M7 第 2 次碰到「AccessDenied 加上它連帶的失敗」（上次是 11-18 T4 完整回歸，當時你也授權重跑一次）。之後再遇到同樣情況，要不要也併入「每個版本重跑一次」的規則，不必每次問你？」，使用者選「併入，追得到起點才算（建議）」。選項說明原文：「M7 之後的完整回歸與 focused：唯一的起點是真實 AccessDenied，而且其餘失敗都能從 log 追到是被它連帶時，視同只有 AccessDenied，保留原 root、換新 nonce 重跑一次，不必再問。每個版本仍只一次，同一版本第 2 次就停報；追不到連帶關係就停下問你。」原文檔：M7 SDD `user-t5-3-accessdenied-ruling-20261125.md`。
   - controller 的執行說明（不是使用者裁示）：「版本」指 code pin，只改 docs 不重置次數；「真實 AccessDenied」依上方「判定說明補充」辨識，路徑含 `m7-t4p2-native-fault` 的刻意注入不算；`852f27c` 的額度已由同日第 1 題授權的重跑用掉。上面「混有其他 FAIL 不適用」那一點，對能追到起點的連坐失敗由本擴充取代。focused 只遇到真實 AccessDenied、沒有其他失敗時，「其餘失敗」是空集合，同樣適用本擴充：每個 code pin 一次。完整回歸與 focused 共用同一個 code pin 的一次額度。
 - **2026-12-01 額度改為兩次（使用者收斂裁示第 7 條）**：原文「唯一起點是真實 AccessDenied（含追得到的連坐）時，同一個 code pin 可換新 nonce 自動重跑 2 次，第 3 次才停下回報。其餘條款（保留原 root 與原判、只改 docs 不重置次數、混有追不到的失敗不適用）不變。」本段上面「每個 code pin 一次」的說法自此改為兩次；見下方「M7 完成定義與收斂」段。T7 的使用：`c1bcd9b` 1 次（fix2c 驗證），剩 1 次（controller 記錄，不是使用者裁示）。
+- **2026-12-07 調查與 T7 的額度**：專案內的失敗主要來自會遵守 VS Code 監看排除設定的程式，最可能是 VS Code 自己（同時對照：排除監看的 `run/` 0／91,036，專案內沒排除的路徑 56／91,011）；專案外另有少量不明來源。見 M8 note「測試期間 AccessDenied 的調查」節。
+  - 使用者同日 22:57 原話：「兩個都同意，T7 再給 2 次，VS Code 也排除」（題目見 note 該節）。controller 的讀法（不是使用者裁示）：「T7 這個版本」是 `caeda57`，重跑額度由 2 次加為 4 次，focused 與完整回歸共用，22:26 失敗後的重跑是第 3 次；其他 pin 仍是 2 次。
+  - controller 的執行規則（不是使用者裁示）：測試前確認主 checkout 的 `.vscode/settings.json` 還在（排除 `run`、`.superpowers`；換電腦或重建 checkout 要重設）；啟動 Gradle 的測試設 `GRADLE_OPTS=-Dorg.gradle.vfs.watch=false`（效果未證實）；測試期間不讀、不掃 `run/`。
 
 **M5 投影不變格熔岩偶發的 CI 處理（使用者 2026-11-18）：** 題目「M5 既有測試「投影不變格」在 Windows CI 約 3.5% 會因自然熔岩搶先流入而失敗（和 M7 無關）。要怎麼處理？」，三個選項（修測試 fixture、記為已知偶發並可重跑一次、維持現狀每次都問）使用者都沒有選，以「Other」自行輸入，原文：「可以忽略，我記的玩家穿越到水底下或岩漿裡面就要承擔風險，盒子照樣生成」。原文檔：M7 SDD `user-m5-water-flake-ruling-20261118.md`，題目與選項由 controller 撰寫；選項原文與調查見 M7 note「最新：T4A CLOSED（2026-11-18）」節的「M5 熔岩偶發與使用者裁示」小節。
 - 對象：M5 既有 GameTest `m5universeprojectiongametests.projection_invariant_cells_resist_breaking_placing_explosions_pistons_and_fluids` 的對照組，在 normal 地形上被自然熔岩搶先流入而等待逾時（M7 SDD `m5-water-control-flake-investigation.md`）。同簽章已出現 4 次：42355698932（`dfed554`）、44078380354（`a8755ce`）、44259424086（`c091581`）、45406804011（`8d868e7`，2026-11-24，依這條讀法不阻擋，逐筆紀錄見 M7 note「最新：T5-3 結案（2026-11-25）」節「補記」）。
