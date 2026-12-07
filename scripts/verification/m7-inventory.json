@@ -34,7 +34,8 @@
     "Entry": {
       "classes": [
         "M7HomeEntryGameTests",
-        "M7ExploreDepartureGameTests"
+        "M7ExploreDepartureGameTests",
+        "M7ExploreCorridorGameTests"
       ]
     },
     "EntryTrip": {
@@ -199,7 +200,13 @@
       "dev.quantumchamber.corridor.M7ExploreSpaceModeTest.modeFixedAtReservation",
       "dev.quantumchamber.collapse.M7ExploreEndpointClassifyTest.healthyRegistryMissingRecordIsDead",
       "dev.quantumchamber.collapse.M7ExploreEndpointClassifyTest.destroyedRecordIsDead",
-      "dev.quantumchamber.collapse.M7ExploreEndpointClassifyTest.unhealthyOrThrowingRegistryIsUnverified"
+      "dev.quantumchamber.collapse.M7ExploreEndpointClassifyTest.unhealthyOrThrowingRegistryIsUnverified",
+      "dev.quantumchamber.candidate.M7ExploreCandidateTest.homeKeyExcludedOnlyForExploreRows",
+      "dev.quantumchamber.candidate.M7ExploreCandidateTest.failedKeysBackOffNewKeysStillPublish",
+      "dev.quantumchamber.candidate.M7ExploreCandidateTest.oneFailingProfileKeepsOtherNewDoors",
+      "dev.quantumchamber.candidate.M7ExploreCandidateTest.expiredRetryReachesDoorsBehindAFullBatch",
+      "dev.quantumchamber.candidate.M7ExploreCandidateTest.capacityStopsPublishingWithoutFailing",
+      "dev.quantumchamber.candidate.M7ExploreCandidateTest.sourceSnapshotUsesStationCatalog"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
@@ -375,7 +382,13 @@
       "quantumchamber:m1_empty|m7exploredeparturegametests.unselected_returns_to_station_on_milk_expiry_and_power_loss",
       "quantumchamber:m1_empty|m7exploredeparturegametests.unselected_returns_to_station_after_relog",
       "quantumchamber:m1_empty|m7exploredeparturegametests.corridor_death_respawns_at_station",
-      "quantumchamber:m1_empty|m7exploredeparturegametests.legacy_entry_retry_flag_clears_by_m7_rules"
+      "quantumchamber:m1_empty|m7exploredeparturegametests.legacy_entry_retry_flag_clears_by_m7_rules",
+      "quantumchamber:m1_empty|m7explorecorridorgametests.explore_corridor_publishes_candidates_beside_home_door",
+      "quantumchamber:m1_empty|m7explorecorridorgametests.a_corridor_station1_positive_stays_candidate",
+      "quantumchamber:m1_empty|m7explorecorridorgametests.station_rules_follow_entry_universe",
+      "quantumchamber:m1_empty|m7explorecorridorgametests.reload_keeps_frozen_explore_candidates",
+      "quantumchamber:m1_empty|m7explorecorridorgametests.unknown_preset_station_hides_new_doors_only",
+      "quantumchamber:m1_empty|m7explorecorridorgametests.unknown_preset_worst_case_returns_by_expiry"
     ],
     "native": [
       "close-ordinary-before-close",

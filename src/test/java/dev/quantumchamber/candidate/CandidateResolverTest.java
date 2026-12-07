@@ -334,21 +334,21 @@ class CandidateResolverTest {
         for (int i = 0; i < 1000; i++) if (derivation.bucket(key(i), 2) >= 25) return key(i);
         throw new AssertionError("fixture 找不到 NEW bucket");
     }
-    private static NbtCompound parameters(String preset, boolean structures) {
+    static NbtCompound parameters(String preset, boolean structures) {
         var nbt = new NbtCompound(); nbt.putString("OverworldPreset", preset);
         nbt.putByte("GenerateStructures", (byte) (structures ? 1 : 0)); return nbt;
     }
-    private static UniverseProfileRegistry builtinRegistry() {
+    static UniverseProfileRegistry builtinRegistry() {
         var registry = new UniverseProfileRegistry();
         registry.register(new Minecraft121VanillaPresetProfileProvider("quantumchamber:vanilla_normal_v1"));
         registry.register(new Minecraft121VanillaPresetProfileProvider("quantumchamber:vanilla_amplified_v1"));
         registry.freeze(); return registry;
     }
-    private record SettingsFixture(LifecycledResourceManagerImpl resources,
+    record SettingsFixture(LifecycledResourceManagerImpl resources,
             DynamicRegistryManager.Immutable registries) implements AutoCloseable {
         @Override public void close() { resources.close(); }
     }
-    private static SettingsFixture settingsFixture() {
+    static SettingsFixture settingsFixture() {
         net.minecraft.SharedConstants.createGameVersion(); net.minecraft.Bootstrap.initialize();
         dev.quantumchamber.registry.ModBlocks.register();
         // 建立唯讀 registry view 後不能補註冊；先備妥同一測試 JVM 會使用的模組型別。

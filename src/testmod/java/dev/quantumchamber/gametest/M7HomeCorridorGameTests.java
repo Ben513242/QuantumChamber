@@ -3,6 +3,7 @@ package dev.quantumchamber.gametest;
 import dev.quantumchamber.chamber.*;
 import dev.quantumchamber.collapse.*;
 import dev.quantumchamber.corridor.CorridorPageManager;
+import dev.quantumchamber.corridor.DoorKey;
 import dev.quantumchamber.corridor.HomeDoorLayout;
 import dev.quantumchamber.persistence.*;
 import dev.quantumchamber.persistence.HomeSessionRecord.EntryEndpoint;
@@ -1216,8 +1217,14 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         private boolean finishing;
 
         HomeEntry(TestContext c, int count, M2CorridorGameTests.TestHooks hooks, boolean powerA) {
+            this(c, count, hooks, powerA, net.minecraft.util.math.Direction.NORTH, BlockPos.ORIGIN, (server, id) -> M6ProfileProbePhases.fixtureSource(server, id, "normal"));
+        }
+
+        /** {@code station} 建立並物化當站的宇宙；{@code facing} 與 {@code offset} 是這座艙的朝向與位置。 */
+        HomeEntry(TestContext c, int count, M2CorridorGameTests.TestHooks hooks, boolean powerA, net.minecraft.util.math.Direction facing, BlockPos offset,
+                java.util.function.BiFunction<MinecraftServer, UniverseId, ServerWorld> station) {
             this.c = c; this.hooks = hooks;
-            f = new M2CorridorGameTests.NativeEntry(c, count);
+            f = new M2CorridorGameTests.NativeEntry(c, count, facing, true, offset);
             server = f.server; a = c.getWorld(); journal = SessionRecoveryState.get(server); pages = f.pages;
             predicateCleanup = M7HomeClosureGameTests.onPredicateFailure(c, failure -> {
                 try { close(); }
@@ -1230,7 +1237,7 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
                 chamber = origin.chamberUuid();
                 frame = new ChamberFrame(origin.getPos(), origin.getCachedState().get(ChamberControllerBlock.FACING));
                 var id = UniverseId.of(UUID.randomUUID());
-                b = M6ProfileProbePhases.fixtureSource(server, id, "normal");
+                b = station.apply(server, id);
                 var authorities = CollapseAuthorities.get(server);
                 var index = ProjectionProtectionIndex.get(server);
                 var pending = authorities.writeProjection(new ProjectionLedger.Entry(chamber, id, DimensionRole.OVERWORLD, frame.controllerPos(),
@@ -1649,8 +1656,47 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         }
 
         /**
-         * {@code view} 以 M8 幾何模式建造：帶 home_marker 的 bulkhead 恰 25 格（一扇 HOME 門；第二扇會變成 50 格），不帶 marker 的 bulkhead 恰為入口 replica 的正門 25 格與候選門位。
-         * 候選門位（M8 spec 3.1）：每 8 格一站、兩側各 5×5，扣掉入口 replica 的範圍（z 0..6）與 HOME 門。期望值由邏輯座標算出，不用 production 的幾何輸出。
+         * {@code view} 的候選門（M8 spec 3.1）：每 8 格一站、兩側各一扇，5×5 完整落在實例內；扣掉入口 replica 占的 station 0 與 HOME 門。由邏輯座標算出，不用 production 的幾何輸出。
+         * 前提是實例有入口，也就是玩家在 page 0 附近。
+         */
+        static Set<DoorKey> candidateKeys(UUID sid, CorridorPageManager.MappingView view) {
+            var keys = new HashSet<DoorKey>();
+            for (long station = Math.floorDiv(view.aliasStartBlock(), 8); station * 8 < view.aliasEndBlock(); station++) {
+                if (station == 0 || station * 8 + 1 < view.aliasStartBlock() || station * 8 + 5 >= view.aliasEndBlock()) continue;
+                for (var side : DoorKey.DoorWallSide.values()) if (station != 1 || side != DoorKey.DoorWallSide.POSITIVE_LATERAL) keys.add(new DoorKey(sid, station, side));
+            }
+            return keys;
+        }
+
+        /** current 各實例的 {@link #candidateKeys(UUID, CorridorPageManager.MappingView)}。 */
+        Set<DoorKey> candidateKeys(UUID sid) {
+            var keys = new HashSet<DoorKey>();
+            for (var view : pages.currentMappings(sid).instances()) keys.addAll(candidateKeys(sid, view));
+            return keys;
+        }
+
+        /** {@code view} 上每一格候選門與它的 DoorKey（每扇 25 格）。 */
+        Map<BlockPos, DoorKey> candidateCells(UUID sid, CorridorPageManager.MappingView view) {
+            var cells = new HashMap<BlockPos, DoorKey>();
+            for (var key : candidateKeys(sid, view)) for (int z = 1; z <= 5; z++) for (int y = 1; y <= 5; y++) cells.put(doorCell(view, key, y, z), key);
+            return cells;
+        }
+
+        /** {@code key} 這扇側門在 {@code view} 上的一格：{@code y}、{@code z} 都是 1..5。 */
+        BlockPos doorCell(CorridorPageManager.MappingView view, DoorKey key, int y, int z) {
+            double x = key.wallSide() == DoorKey.DoorWallSide.NEGATIVE_LATERAL ? 0.5 : 6.5;
+            return BlockPos.ofFloored(pages.toPhysical(view.ref(), new CorridorPageManager.LogicalPose(x, y + 0.5, key.logicalStationIndex() * 8 + z + 0.5, Vec3d.ZERO, 0, 0)).position());
+        }
+
+        /** checked 列的候選 ledger；沒有這個 SID 的列，或列不是 M8 列時是空的。 */
+        List<dev.quantumchamber.candidate.CandidateLedgerEntry> ledger(UUID sid) {
+            var row = homeRow();
+            return row == null || !row.sessionUuid().equals(sid) ? List.of() : row.explore().map(HomeSessionRecord.Explore::candidateLedger).orElse(List.of());
+        }
+
+        /**
+         * {@code view} 以 M8 幾何模式建造：帶 home_marker 的 bulkhead 恰 25 格（一扇 HOME 門；第二扇會變成 50 格），不帶 marker 的 bulkhead 恰為入口 replica 的正門 25 格與候選門位
+         * （{@link #candidateCells}）。
          */
         void assertSingleHomeDoor(UUID sid, CorridorPageManager.MappingView view, String label) {
             var cells = bulkheads(view.bounds());
@@ -1659,14 +1705,7 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
             var entrance = pages.entrance(sid);
             var expected = new HashSet<BlockPos>();
             for (int x = 1; x <= 5; x++) for (int y = 1; y <= 5; y++) expected.add(ChamberSpaceCoordinates.block(entrance, x, y, 0));
-            for (long z = view.aliasStartBlock(); z < view.aliasEndBlock(); z++) {
-                if (Math.floorMod(z, 8) < 1 || Math.floorMod(z, 8) > 5 || z >= 0 && z <= 6) continue;
-                for (int x : new int[]{0, 6}) {
-                    if (x == 6 && z >= 9 && z <= 13) continue;
-                    for (int y = 1; y <= 5; y++) expected.add(BlockPos.ofFloored(
-                            pages.toPhysical(view.ref(), new CorridorPageManager.LogicalPose(x + 0.5, y + 0.5, z + 0.5, Vec3d.ZERO, 0, 0)).position()));
-                }
-            }
+            expected.addAll(candidateCells(sid, view).keySet());
             c.assertTrue(markers.size() == 25 && plain.equals(expected), label + "：實例內恰一扇 25 格 HOME 門，其他 bulkhead 恰為入口正門與候選門位：marker="
                     + markers.size() + " plain=" + plain.size() + " expected=" + expected.size() + " extra=" + plain.stream().filter(pos -> !expected.contains(pos)).limit(5).toList()
                     + " missing=" + expected.stream().filter(pos -> !plain.contains(pos)).limit(5).toList());
@@ -1754,11 +1793,16 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
 
         /** 成功路徑的收尾：先確認沒有殘留，再結束 test。 */
         void finish() {
+            finishFixture();
+            hooks.release();
+            c.complete();
+        }
+
+        /** 同 {@link #finish}，但 test 還沒結束（同一個 test 依序用好幾座艙）。 */
+        void finishFixture() {
             c.assertTrue(homeRow() == null && provisionalSid(chamber) == null && !gate().globalChamberBusy(server, chamber), "收尾前沒有殘留");
             finishing = true;
             close();
-            hooks.release();
-            c.complete();
         }
 
         @Override public void close() {

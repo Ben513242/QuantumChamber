@@ -740,7 +740,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
     }
 
     /** 走廊實例只有一扇 25 格 HOME 門；第 {@code selector} 位參與者走到門前、真互動點門受理，等 COLLAPSING 已清理（全員由返還引擎送回 exact B）之後執行 {@code then}。 */
-    private static void selectAndReturn(TestContext c, M7HomeCorridorGameTests.HomeEntry e, UUID sid, int selector, String label, Runnable then) {
+    static void selectAndReturn(TestContext c, M7HomeCorridorGameTests.HomeEntry e, UUID sid, int selector, String label, Runnable then) {
         e.assertSingleHomeDoor(sid, e.pages.currentMappings(sid).instances().getFirst(), "UNIQUE_HOME_DOOR");
         var player = e.player(selector);
         e.walkHome(sid, player, 11.5);
@@ -754,7 +754,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
     }
 
     /** 等 checked PASSAGE_READY 與 passable 量子膜，再等兩端比較器 B 15、A 11，之後執行 {@code then}。 */
-    private static void awaitReady(TestContext c, M7HomeCorridorGameTests.HomeEntry e, UUID sid, String label, Runnable then) {
+    static void awaitReady(TestContext c, M7HomeCorridorGameTests.HomeEntry e, UUID sid, String label, Runnable then) {
         var passable = ChamberDoorService.DoorState.passable(e.frame.outwardFacing());
         M7HomeClosureGameTests.until(c, label + "/ready", 200, () -> M7HomePassageSupport.ready(e.homeRow(), e.journal, sid) && M7HomePassageSupport.doorIs(e.b, e.frame, passable),
                 e.step(() -> M7HomeClosureGameTests.until(c, label + "/ready_comparators", 45, () -> comparator(e.b, e.frame) == 15 && comparator(e.a, e.frame) == 11, e.step(then),
@@ -763,7 +763,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
     }
 
     /** 第 {@code index} 位參與者由門板中線內側（這個 callback）走到外側（下一個 callback），再下一個 callback 執行 {@code then}（比照 {@code Trip.stepAcross}）。 */
-    private static void stepAcross(M7HomeCorridorGameTests.HomeEntry e, int index, Runnable then) {
+    static void stepAcross(M7HomeCorridorGameTests.HomeEntry e, int index, Runnable then) {
         M5GameTestSupport.standInDoorway(e.player(index), e.frame, M7HomePassageSupport.column(index), 1, M7HomePassageSupport.INSIDE_MIDLINE, 0, 0, Vec3d.ZERO);
         e.nextTick(() -> {
             M5GameTestSupport.standInDoorway(e.player(index), e.frame, M7HomePassageSupport.column(index), 1, M7HomePassageSupport.OUTSIDE_MIDLINE, 0, 0, Vec3d.ZERO);

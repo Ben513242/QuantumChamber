@@ -1,8 +1,11 @@
 package dev.quantumchamber.candidate;
 
+import dev.quantumchamber.collapse.CollapseBackoff;
 import dev.quantumchamber.persistence.HomeJournalBudget.CapacityExceeded;
 import dev.quantumchamber.corridor.DoorKey;
+import dev.quantumchamber.corridor.HomeDoorLayout;
 import dev.quantumchamber.persistence.FailureText;
+import dev.quantumchamber.persistence.HomeSessionRecord;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.superposition.SessionState;
@@ -17,6 +20,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.WorldSavePath;
 
@@ -68,14 +73,7 @@ public final class CandidateLedgerService {
     public CandidateBatchResult commitCandidates(MinecraftServer server, UUID sessionUuid, List<DoorKey> completeKeys) {
         CandidateBatchResult result;
         try {
-            result = commitCandidates(journal(server), () -> requireServerThread(server), () -> {
-                var root = server.getSavePath(WorldSavePath.ROOT);
-                // 已存在 candidate session 就是 M4 evidence；缺失的 entropy 不得重新產生。
-                return new CandidateInputs(new CandidateResolver(CandidateEntropyState.loadOrCreate(root, true),
-                        dev.quantumchamber.universe.Minecraft121SettingsLifecycle.registry(),
-                        () -> dev.quantumchamber.universe.Minecraft121SettingsLifecycle.acquire(server)),
-                        UniverseDiscoveryState.load(root), source -> sourceSnapshot(server, source));
-            }, sessionUuid, completeKeys);
+            result = commitCandidates(journal(server), () -> requireServerThread(server), () -> inputs(server), sessionUuid, completeKeys);
         } catch (RuntimeException exception) {
             LOGGER.warn("候選 batch 無法進入 checked 提交，session={} 將安全返還：{}", sessionUuid, FailureText.describe(exception));
             return failedBatch();
@@ -140,10 +138,18 @@ public final class CandidateLedgerService {
 
     /** 只由 NEW lazy 分支呼叫；以凍結來源取得當次 exact server 的設定 lease。 */
     private static SourceGenerationSnapshot sourceSnapshot(MinecraftServer server, SourceFamilyRef source) {
-        var lease = dev.quantumchamber.universe.Minecraft121SettingsLifecycle.acquire(server);
-        var registry = dev.quantumchamber.universe.Minecraft121SettingsLifecycle.registry();
+        return sourceSnapshot(source, dev.quantumchamber.universe.Minecraft121SettingsLifecycle.acquire(server),
+                dev.quantumchamber.universe.Minecraft121SettingsLifecycle.registry(), () -> dev.quantumchamber.universe.UniverseRegistryState.get(server),
+                () -> server.getSaveProperties().getGeneratorOptions().getSeed());
+    }
+    /**
+     * NEW 的來源設定。來源是 CATALOG（投影艙的當站，M8 spec 第 4 節）而且有自己的生成設定時，取那個宇宙的 seed 與設定；
+     * schema1 的宇宙與存檔同 seed、同設定，和原版來源一樣取 canonical。
+     */
+    static SourceGenerationSnapshot sourceSnapshot(SourceFamilyRef source, dev.quantumchamber.universe.ServerSettingsContext lease,
+            dev.quantumchamber.universe.UniverseProfileRegistry registry, Supplier<dev.quantumchamber.universe.UniverseRegistryState> catalogs, LongSupplier canonicalSeed) {
         if (source instanceof SourceFamilyRef.Catalog catalogSource) {
-            var catalog = dev.quantumchamber.universe.UniverseRegistryState.get(server);
+            var catalog = catalogs.get();
             catalog.requireHealthy();
             var record = java.util.Objects.requireNonNull(catalog.flushedRecords().get(catalogSource.universeId()), "來源 catalog");
             if (!record.equals(catalog.records().get(catalogSource.universeId())))
@@ -161,7 +167,7 @@ public final class CandidateLedgerService {
         parameters.putByte("GenerateStructures", (byte)(lease.sourceGenerateStructures() ? 1 : 0));
         var snapshot = registry.createSnapshot("quantumchamber:vanilla_" + preset + "_v1", 1, parameters, lease);
         lease.requireValid();
-        return new SourceGenerationSnapshot(server.getSaveProperties().getGeneratorOptions().getSeed(), snapshot);
+        return new SourceGenerationSnapshot(canonicalSeed.getAsLong(), snapshot);
     }
     SelectionOutcome trySelect(JournalPort journal, Runnable threadGuard,
             UUID sessionUuid, DoorKey doorKey, UUID playerUuid, long gameTime) {
@@ -294,6 +300,33 @@ public final class CandidateLedgerService {
             @Override public boolean quarantine(UUID sessionUuid) { return state.quarantine(sessionUuid); }
         };
     }
+    private static CandidateInputs inputs(MinecraftServer server) throws IOException {
+        var root = server.getSavePath(WorldSavePath.ROOT);
+        // 已存在 candidate session 就是 M4 evidence；缺失的 entropy 不得重新產生。
+        return new CandidateInputs(new CandidateResolver(CandidateEntropyState.loadOrCreate(root, true),
+                dev.quantumchamber.universe.Minecraft121SettingsLifecycle.registry(),
+                () -> dev.quantumchamber.universe.Minecraft121SettingsLifecycle.acquire(server)),
+                UniverseDiscoveryState.load(root), source -> sourceSnapshot(server, source));
+    }
+
+    // ---- 從投影艙出發的走廊（M8 列；M8 spec 第 4 節、7.4）。A 出發的提交在上面，兩邊的失敗語意不同，所以不共用。 ----
+
+    /** M8 列的候選追加：checked 的列、現在能不能寫，以及 restore CAS 的提交。 */
+    interface ExplorePort {
+        HomeSessionRecord checkedRow(UUID sessionUuid);
+        /** 沒有結果不明的寫出（那段期間 HOME 類的提交一律被拒，M8 spec 7.4），這個 session 也不在隔離。 */
+        boolean writable(UUID sessionUuid);
+        SessionRecoveryState.CommitResult append(HomeSessionRecord expected, HomeSessionRecord next);
+    }
+
+    /** 一條投影走廊的候選進度。 */
+    public static final class ExploreProgress {
+        /** 這個 tick 要送去提交的門；{@code missing} 是走廊上完整、還沒有候選的門。 */
+        public List<DoorKey> due(Set<DoorKey> missing, long tick) { return List.of(); }
+    }
+
+    void commitExplore(ExplorePort journal, Runnable threadGuard, InputsLoader inputs, UUID sessionUuid, List<DoorKey> due, ExploreProgress progress, long tick) {}
+
     private static void requireServerThread(MinecraftServer server) {
         if (!server.isOnThread()) throw new IllegalStateException("候選服務必須在伺服器執行緒操作");
     }
