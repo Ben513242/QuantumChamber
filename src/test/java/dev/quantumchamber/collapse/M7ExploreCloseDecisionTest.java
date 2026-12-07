@@ -54,7 +54,8 @@ import net.minecraft.world.World;
 import org.junit.jupiter.api.Test;
 
 /**
- * M8 T9（M8 spec 5.5、5.6、D-5）：一般門列的結案決策。每個案都拿同一組時間與跨越者的 HOME 列對照：除了原艙停止，兩種列的結果要一樣。
+ * M8 T9（M8 spec 5.5、5.6、D-5）：一般門列的結案決策。拿同一組時間與跨越者的 HOME 列對照：除了原艙停止，兩種列的結果要一樣。{@link #sourceRowNeverCloses} 的對照組是前往另一個
+ * 宇宙的一般門列。
  */
 class M7ExploreCloseDecisionTest {
     private static final UUID SID = new UUID(0x9A, 1), CHAMBER = new UUID(0x9A, 2), INSTANCE = new UUID(0x9A, 3), FIRST = new UUID(0x9A, 11), SECOND = new UUID(0x9A, 12);

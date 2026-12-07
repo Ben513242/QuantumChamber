@@ -1208,7 +1208,7 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 
 一般門列的當站門與收尾（`M7ExploreDoorGameTests`）自成一段；其他規則照上一節。
 
-- 分配：T9 的 production commit 先把類別暫放在 `ExploreSelect`（29 案），CI commit 才建段並移入：`ExploreSelect` 22、`ExploreDoor` 7，九段合計 Windows 198、Ubuntu 54。T10 的當站門案與 T12 的 SOURCE 案直接加進這一段。
+- 分配：T9 的 production commit 先把類別暫放在 `ExploreSelect`（29 案），CI commit 才建段並移入：`ExploreSelect` 22、`ExploreDoor` 7，九段合計 Windows 198、Ubuntu 54。T10 的當站門案直接加進這一段；T12 的 SOURCE 案放 `Passage`。
 - 一般門列由 `M7ExploreFixture` 以正式的 journal 入口與邊造出，不經走廊，HomePassage 也不推進；只有 `home_selected_row_dead_root_closes_root_destroyed` 真的出發並點 HOME 門。
 - CI（`m7-validation`）：在 ExploreSelect 段的兩個 step 之後加「執行 M7 ExploreDoor 段 GameTest」（`.superpowers/m7-exploredoor`，20 分）與「確認 M7 ExploreDoor 段精確集合與隔離」（10 分），artifact 是 `m7-exploredoor-<平台>`；兩處段名守門都加上 `ExploreDoor`。
 - `ci-rule-check.ps1` 的 `-M7Segment` 多 `ExploreDoor`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：ExploreDoor root 缺席` 拒絕。

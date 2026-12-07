@@ -52,12 +52,13 @@ import org.slf4j.LoggerFactory;
 
 /**
  * 從投影艙出發的旅程的唯一終局 owner（M7 spec §5.3、§9.2、§10）。以下的 B 是當站。
- * <p>選了 HOME 的列與經一般門前往另一個宇宙的列走同一套流程（M8 spec 5.5、D-5）。一般門列不受原艙影響，沒有 StopReason，所以不會有 ROOT_* 的結案；可重試的封存也不在這裡結案。
+ * <p>選了 HOME 的列與經一般門前往另一個宇宙的列走同一套流程（M8 spec 5.5、D-5）。一般門列不受原艙影響，沒有 StopReason，所以不會有 ROOT_* 的結案。
  * 留在當站（SOURCE）的列不開通道、不結案，{@link HomeSessionRecord} 的驗證會拒絕。
  * <ul>
  * <li><b>決策</b>：{@link #decide} 依共同矩陣與優先序（已凍結的 CLOSE → 已 latch 的原艙停止 → 全跨／開服收尾／到期）決定可 mint 的結案；參與者關門只經
- *     {@link #onParticipantClose}，B 停止只經 {@link #onEntryStopped}，無事件的 {@link #step} 不補造 actor、時間或訊號。永久封存（TRR、ENTRY_AUTHORITY_INVALID、
- *     AUTHORITY_CORRUPT）一律不歸檔。RESTART_CLOSED 只給開服當下由 {@link #startup} 擷取的集合，持本 instance 的 UUID。</li>
+ *     {@link #onParticipantClose}，B 停止只經 {@link #onEntryStopped}，無事件的 {@link #step} 不補造 actor、時間或訊號。RESTART_CLOSED 只給開服當下由 {@link #startup} 擷取的
+ *     集合，持本 instance 的 UUID。SEALED 的列只有 AUTHORITY_UNREADABLE 可能在這裡結案：曾 READY 的以 RESTART_CLOSED；已選 HOME 而原艙已停止的以 ROOT_*，不論開過通道沒有。
+ *     其他封存原因不論永久、可重試或限重啟重試，都不在這裡結案（{@link HomeSessionRecord#sealBlocksClose}）。</li>
  * <li><b>凍結</b>：NONE→CLOSE 只經 {@link SessionRecoveryState#latchHomeClose} 與本類在事件 guard 內建立的一次性 {@link CloseMint}；未 checked 前只收斂、不改門。</li>
  * <li><b>交接</b>（§5.3 :172）：exact B 依 DoorGoal 實際改門（普通關門也會改，不以膜已是 NONE 當完成）→ B 相關 chunks 原生 checkpoint → 發佈或 exact 驗既有單 SID 收據
  *     → 同一 tick 再確定門仍是目標 → 以一次性 {@link HomeClosureProof} checked 移除熱列 → 釋放原艙票。任何一步未知或錯配都保留 CLOSE 與 busy，下一個 tick 再試；
@@ -177,7 +178,7 @@ public final class HomeClosure {
         return valid(row, close);
     }
 
-    /** 參與者關門的結案（§9.2 PARTICIPANT_CLOSED）：actor 屬 cohort、phase 對 state、時間就是當下事件；原艙停止或永久封存優先。 */
+    /** 參與者關門的結案（§9.2 PARTICIPANT_CLOSED）：actor 屬 cohort、phase 對 state、時間就是當下事件；原艙停止或不能結案的封存優先。 */
     public static Optional<Close> participantClose(HomeSessionRecord row, UUID actor, DoorPhase phase, long observedAt, long now) {
         var h = row.home();
         if (observedAt != now || !(h.closeIntent() instanceof None) || h.stopReason().isPresent() || row.sealBlocksClose()
