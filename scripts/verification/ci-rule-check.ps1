@@ -12,7 +12,7 @@
 #   -Mutation drop｜skip｜fail＋-MutationTarget（XML testcase name）＋-MutationXml default｜m5（預設 default）
 #   -SourceMutation interpose-annotation｜rename-windows＋-SourceTarget（方法名稱）；rename-windows 之後，-MutationTarget 用改名後的名稱
 #   -EvidenceRoot  root 的上層；必須在 repo 內且被 gitignore，預設 <repo>/.superpowers/verification
-#   -M7GameTestXml＋-M7Segment Main|Corridor|Select|Passage|HomeDoor|Entry|EntryTrip|ExploreSelect（預設 Main）：M7 單段驗證 step 的 fixture；-M7Segment Final＋-M7SegmentRoots：最後重驗 step 的 fixture（T5-5 Step 0；Passage 是 T6-1，HomeDoor 是 T6-4，Entry 與 EntryTrip 是 T7-1，ExploreSelect 是 M8 T7）
+#   -M7GameTestXml＋-M7Segment Main|Corridor|Select|Passage|HomeDoor|Entry|EntryTrip|ExploreSelect|ExploreDoor（預設 Main）：M7 單段驗證 step 的 fixture；-M7Segment Final＋-M7SegmentRoots：最後重驗 step 的 fixture（T5-5 Step 0；Passage 是 T6-1，HomeDoor 是 T6-4，Entry 與 EntryTrip 是 T7-1，ExploreSelect 是 M8 T7，ExploreDoor 是 M8 T9）
 param(
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9][A-Za-z0-9-]*$')][string]$Label,
     [Parameter(Mandatory)][string]$Workflow,
@@ -30,10 +30,10 @@ param(
     [string]$M7GameTestXml='',
     [string]$M7RuntimeLog='',
     [ValidateSet('Windows','Ubuntu')][string]$M7Platform='Windows',
-    # M7 fixture 的段（T5-5 Step 0，拆段審查 M2；T6-1 加 Passage，T6-4 加 HomeDoor，T7-1 加 Entry、EntryTrip，M8 T7 加 ExploreSelect）：各段各對應自己的
+    # M7 fixture 的段（T5-5 Step 0，拆段審查 M2；T6-1 加 Passage，T6-4 加 HomeDoor，T7-1 加 Entry、EntryTrip，M8 T7 加 ExploreSelect，M8 T9 加 ExploreDoor）：各段各對應自己的
     # 驗證 step 與 OutputRoot，-M7GameTestXml 是該段 root 的 raw/gametest.xml；Final 對應「確認 M7 各 GameTest 段都已執行」，改以 -M7SegmentRoots 逐段給 root（段名取自各 root 的
     # inputs.json，可以故意少給一段做負控）。
-    [ValidateSet('Main','Corridor','Select','Passage','HomeDoor','Entry','EntryTrip','ExploreSelect','Final')][string]$M7Segment='Main',
+    [ValidateSet('Main','Corridor','Select','Passage','HomeDoor','Entry','EntryTrip','ExploreSelect','ExploreDoor','Final')][string]$M7Segment='Main',
     [string[]]$M7SegmentRoots=@(),
     [string]$M6GameTestXml='',
     [string]$M6RuntimeLog='',
@@ -90,7 +90,7 @@ $common=($body | Where-Object {$_.Length -gt 0} | ForEach-Object {($_ -replace '
 $script=($body | ForEach-Object { if($_.Length -ge $common){$_.Substring($common)}else{$_} }) -join "`n"
 if($M7GameTestXml -or $M7SegmentRoots.Count){
     # 各段的驗證 step 與 OutputRoot 比照 workflow（Main 是 .superpowers/m7-own，其他段是 .superpowers/m7-<段名小寫>）；step 與 -M7Segment 不符是 M7_FIXTURE_STEP。
-    $m7Steps=[ordered]@{Main='確認 M7 精確集合與隔離';Corridor='確認 M7 走廊段精確集合與隔離';Select='確認 M7 選門段精確集合與隔離';Passage='確認 M7 Passage 段精確集合與隔離';HomeDoor='確認 M7 HomeDoor 段精確集合與隔離';Entry='確認 M7 Entry 段精確集合與隔離';EntryTrip='確認 M7 EntryTrip 段精確集合與隔離';ExploreSelect='確認 M7 ExploreSelect 段精確集合與隔離';Final='確認 M7 各 GameTest 段都已執行'}
+    $m7Steps=[ordered]@{Main='確認 M7 精確集合與隔離';Corridor='確認 M7 走廊段精確集合與隔離';Select='確認 M7 選門段精確集合與隔離';Passage='確認 M7 Passage 段精確集合與隔離';HomeDoor='確認 M7 HomeDoor 段精確集合與隔離';Entry='確認 M7 Entry 段精確集合與隔離';EntryTrip='確認 M7 EntryTrip 段精確集合與隔離';ExploreSelect='確認 M7 ExploreSelect 段精確集合與隔離';ExploreDoor='確認 M7 ExploreDoor 段精確集合與隔離';Final='確認 M7 各 GameTest 段都已執行'}
     if($Step -cne $m7Steps[$M7Segment]){throw "M7_FIXTURE_STEP：-M7Segment $M7Segment 只接受 step「$($m7Steps[$M7Segment])」"}
     function M7-FixtureOutput([string]$Segment){if($Segment -ceq 'Main'){return '.superpowers/m7-own'};return '.superpowers/m7-'+$Segment.ToLowerInvariant()}
     if($M7Segment -ceq 'Final'){

@@ -44,7 +44,11 @@
     },
     "ExploreSelect": {
       "classes": [
-        "M7ExploreCorridorGameTests",
+        "M7ExploreCorridorGameTests"
+      ]
+    },
+    "ExploreDoor": {
+      "classes": [
         "M7ExploreDoorGameTests"
       ]
     }
