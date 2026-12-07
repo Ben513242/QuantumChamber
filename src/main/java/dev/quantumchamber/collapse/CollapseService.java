@@ -15,7 +15,6 @@ import dev.quantumchamber.chamber.ChamberRegistryState;
 import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.chamber.WorldChamberBlockView;
 import dev.quantumchamber.corridor.CorridorPageManager;
-import dev.quantumchamber.persistence.ChunkSaveCheckpoint;
 import dev.quantumchamber.persistence.CollapseFields;
 import dev.quantumchamber.persistence.FailureText;
 import dev.quantumchamber.persistence.HomeSessionRecord;
@@ -31,7 +30,6 @@ import dev.quantumchamber.universe.DimensionRole;
 import dev.quantumchamber.universe.UniverseId;
 import dev.quantumchamber.universe.UniverseLifecycleService;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -49,7 +47,6 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ChunkTicketType;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.ChunkPos;
@@ -86,7 +83,7 @@ import org.slf4j.MarkerFactory;
  *     SEALED→COLLAPSING（restore 類），再取得來源 ticket，之後依推導階段重跑 RESOLVE（未確認的權威由 resolver 先收斂）。</li>
  * <li>WAITING／PREPARE（§7.3）：第一次走到閘門階段時立即評估閘門，之後只在邊緣觸發時再評估；推導回傳 PREPARE 的轉換（{@link CollapsePhase.Transition}）。
  *     SOURCE 進入 PREPARE 即走 §7.4 的 fast path：先 checked 終局、再把門改為一般開門、再顯示訊息；終局之後釋放 runtime 與來源 ticket（spec §5）。
- *     UNIVERSE 的 PREPARE（F4b-2，目的宇宙這一側，§9、§6.5）：預載目的世界（M5 的 chunk ticket，非建立模式查詢）→ 退化時進 SEALED → projection ledger
+ *     UNIVERSE 的 PREPARE（F4b-2，目的宇宙這一側，§9、§6.5；M8 T1 起預載與投影的本體在 {@link DestinationPreparer}，這裡處置它回傳的結果）：預載目的世界（M5 的 chunk ticket，非建立模式查詢）→ 退化時進 SEALED → projection ledger
  *     （§6.5 的實體交叉檢查、既有 entry 的 site 驗證）→ §9.2 的衝突 → checked PENDING → 寫投影（第一次寫入或修復）→ 原生存檔 checkpoint → 再驗不變量 cell
  *     → checked COMPLETE（修復寫了任何一格，或之前的段落寫過的方塊還沒有 checkpoint 時，也先做 checkpoint，F5-1 的 S-M2 與 fix round 1 的 Q-m1）→ 準備完成 → §10.2 的前置條件都成立時 checked 提交 PASSAGE_READY（restore 類，
  *     {@link #ready}；F5-1）。閘門在 PREPARE 進行到一半時不再成立就釋放目的世界的 ticket、退回 WAITING。目的世界的 ticket 在閘門失效、進入 SEALED、終局時釋放，
@@ -132,7 +129,7 @@ public final class CollapseService {
     public static final String MESSAGE_PASSAGE_TRANSFER_FAILED = "message.quantumchamber.m5.passage_transfer_failed";
     /** spec §10.8「通道結束」：通道結束 (a)–(d) 時只對在線、而且不在 Crossed 中的參與者顯示（F5-1；對象依 v5.5 的 §20.9，F5-3；判斷見 {@link PassageService}）。 */
     public static final String MESSAGE_PASSAGE_CLOSED = "message.quantumchamber.m5.passage_closed";
-    // 到達目的宇宙的 title（spec §10.8、§20.8、§20.9，F5-3）只由 PassageService 送出，key 在那裡：PassageService.MESSAGE_ARRIVED_NEW／MESSAGE_ARRIVED_EXISTING。
+    // 到達目的宇宙的 title（spec §10.8、§20.8、§20.9，F5-3）由 PassageService 經 UniverseCrossing 送出，key 在那裡：UniverseCrossing.MESSAGE_ARRIVED_NEW／MESSAGE_ARRIVED_EXISTING。
     /** spec §6.2：RESOLVE 的等待（catalog 或 discovery 有未確認的寫入）持續超過這個 tick 數時記一次 WARN。 */
     static final int WAIT_WARN_TICKS = 600;
     /** {@link #warn} 的寫入種類：進入 SEALED 的 journal 寫入、SEALED→COLLAPSING 的重試。 */
@@ -143,11 +140,6 @@ public final class CollapseService {
     private static final String ACQUIRE_TICKET = "取得來源 ticket", ACQUIRE_TICKET_NEXT = "本 server instance 不重試，開服 attach 時會為 COLLAPSING 重新取得";
     /** 進入 SEALED 的 WARN／ERROR 的去重鍵前綴（後接原因）；RESOLVE 成功時清除。 */
     private static final String SEALED_LOG = "進入 SEALED ";
-    /**
-     * spec §9.1：M5 在目的世界的預載 chunk ticket（比照 {@code quantumchamber_source}／{@code quantumchamber_corridor}）。argument 是 session UUID，
-     * radius 0（level FULL）：只讓預載範圍的 chunk 到達 FULL，不讓它們 tick。
-     */
-    private static final ChunkTicketType<UUID> DESTINATION_TICKET = ChunkTicketType.create("quantumchamber_destination", Comparator.comparing(UUID::toString));
     private static final Map<MinecraftServer, CollapseService> INSTANCES = new ConcurrentHashMap<>();
     private static boolean initialized;
 
@@ -179,11 +171,11 @@ public final class CollapseService {
      */
     final HomePassage homePassage;
     /**
-     * 每個 session 在目的世界持有的預載 ticket（§9.1，以 session 為 key，不持久化）。在 PREPARE 期間結束（閘門失效）、進入 SEALED、終局時釋放
-     * （{@link #releaseDestination(UUID)}）；PASSAGE_READY 期間繼續持有，通道結束 (a)–(d) 是 checked 終局，由 {@link #terminated} 釋放（F5-1）。終局不論由誰執行，
-     * 下一個 tick 看到 session 已不在 journal 時都會釋放。
+     * legacy 候選列的目的端準備（預載與投影；M8 T1 由這裡純搬移出去）。每個 session 在目的世界持有的預載 ticket（§9.1，以 session 為 key，不持久化）也在裡面，釋放的時機由
+     * 這裡決定：在 PREPARE 期間結束（閘門失效）、進入 SEALED、終局時釋放（{@link #releaseDestination(UUID)}）；PASSAGE_READY 期間繼續持有，通道結束 (a)–(d) 是 checked
+     * 終局，由 {@link #terminated} 釋放（F5-1）。終局不論由誰執行，下一個 tick 看到 session 已不在 journal 時都會釋放。
      */
-    private final Map<UUID, DestinationTicket> destinations = new HashMap<>();
+    private final DestinationPreparer preparer;
     private String tickWarning, tickWarningText;
     // 每個 tick 開頭（以及原艙門的攔截開頭）由 refreshContext 取得；只在 server thread 使用。
     SessionRecoveryState journal;
@@ -196,6 +188,7 @@ public final class CollapseService {
         this.startupSessions = new LinkedHashSet<>(startupSessions);
         this.startupPassages = new LinkedHashSet<>(startupPassages);
         this.homePassage = new HomePassage(server, startupHome);
+        this.preparer = new DestinationPreparer(server);
     }
 
     /** 這個 server 的回程塌縮流程（{@link HomePassage#tick} 的委派對象）；這個 server 沒有塌縮流程（例如開服時讀不到 journal）時為 null。 */
@@ -612,155 +605,21 @@ public final class CollapseService {
         if (progress.preloadedAt < 0) {
             progress.preloadedAt = now;
             LOGGER.info(LOG_MARKER, "目的世界預載完成：session={} chamber={} 目的地={}，{} 個 chunk，等了 {} ticks", view.sessionUuid(), view.chamberUuid(),
-                    describe(view.collapse().destination()), destinations.get(view.sessionUuid()).chunks().size(), now - progress.since);
+                    describe(view.collapse().destination()), preparer.heldChunks(view.sessionUuid()), now - progress.since);
         }
-        project(view, track, progress, world, frame, id, index);
+        project(view, track, progress, world, id, index);
     }
 
     /**
-     * 預載完成之後的投影（spec §6.5、§9.2；F4b-1 交下的呼叫順序），每個 tick 從權威重新推導：
-     * <ol>
-     * <li>projection ledger：未確認的寫入先收斂（以權威為單位退避）；仍未確認時等下一個 tick（可能是別的 session 的寫入：只重試收斂、不做新決策，也不進
-     *     SEALED；F4b-2 fix round 1，quality Q-M1），損壞或讀不到時以結果帶的原因進 SEALED。沒有這個 (chamber, UniverseId) 的 entry 時做 §6.5 的實體交叉檢查：
-     *     目的地的投影 Controller 位置已有 Controller 就是
-     *     {@code PROJECTION_CONFLICT}，不寫 PENDING、不清 interior。已有 entry（PENDING 或 COMPLETE）時不做這個檢查。</li>
-     * <li>§9.2 的衝突：目的 volume 與另一座艙的 COMPLETE 投影相交 → {@code PROJECTION_CONFLICT}，不覆寫。</li>
-     * <li>PENDING：一律以 {@code writeProjection(PENDING)} 取得 site 驗證（plan Step 1 第 4 組；不直接拿查到的 COMPLETE 跳過驗證）：新 key 是 checked 寫入，
-     *     既有 PENDING 是 {@code UNCHANGED}（照第一次寫入），既有 COMPLETE 是 {@code ALREADY_COMPLETE}（只修復）；site 不符是 {@code AUTHORITY_CORRUPT}。
-     *     寫入沒有確認（含讀回失敗）就進 SEALED，不寫任何方塊（§6 收斂規則第 2 點）。確認之後以寫入結果登記到投影保護索引（只供辨識）。</li>
-     * <li>寫方塊（{@link ProjectionWriter}）：第一次寫入（PENDING）或修復（COMPLETE）。玩家擋住、volume 的 chunk 不是都 FULL：下一個 tick 再試；
-     *     驗證或寫入失敗：{@code PROJECTION_FAILED}，以結果帶的 failure 當 root cause。修復一格都沒有寫，而且這個 session 之前寫過的方塊都已有 checkpoint，就是準備完成
-     *     （方塊沒有改變，不寫 ledger、不做 checkpoint）；修復寫了任何一格時，與第一次寫入一樣要先做下面的 checkpoint 才算準備完成（F5-1，F4b-2 spec S-M2），只是不寫 COMPLETE
-     *     （ledger 已是 COMPLETE）。「之前寫過的方塊還沒有 checkpoint」跨 PREPARE 的段落記在 {@link Track#projectionUncheckpointed}（F5-1 fix round 1，quality Q-m1：上一段修復了
-     *     方塊、checkpoint 之前閘門失效時，下一段的修復寫 0 格也要先做 checkpoint）。</li>
-     * <li>寫了方塊之後：目的 volume 的 chunks 先問 {@link ChunkSaveCheckpoint#ready}（未就緒等下一個 tick）。</li>
-     * <li>checkpoint 之前，以修復模式再驗一次不變量 cell（F4b-1 交下的未保護窗口：PENDING 期間不變量 cell 不受保護，第一次寫入之後可能被改動）。修復了任何一格，
-     *     或被擋住（玩家站在要修復的格上、chunk 不是 FULL）：不做 checkpoint，下一個 tick 再驗（F4b-2 fix round 1，quality Q-I1：不變量 cell 一直被改動時不會每個
-     *     tick 都存檔；這是等待，併入 §9.1 的 600 ticks WARN，「已修復」的 INFO 每一段 PREPARE 只記一次）。</li>
-     * <li>再驗乾淨才做原生存檔 checkpoint（失敗 {@code PROJECTION_FAILED}）。</li>
-     * <li>checkpoint 之後、寫 COMPLETE 之前，以修復模式再驗一次：這次修復寫了任何一格，checkpoint 就沒有涵蓋它，不寫 COMPLETE，下一個 tick 從 checkpoint 之前的
-     *     再驗重來。同一個 tick 內，checkpoint、這次驗證與 COMPLETE 的寫入之間沒有任何遊戲邏輯執行，所以驗證通過時寫下的 COMPLETE 對應的就是 checkpoint 存下的
-     *     方塊；只有 checkpoint 本身改動方塊時這次驗證才會修復（GameTest 以 checkpoint 探針模擬）。</li>
-     * <li>第一次寫入：checked 寫入 COMPLETE（沒有確認就進 SEALED），確認之後登記到索引（不變量 cell 從這時起受保護）。之後（修復則直接）準備完成。</li>
-     * </ol>
+     * 預載完成之後的投影（spec §6.5、§9.2）：每個 tick 走一次 {@link DestinationPreparer#project}（M8 T1 由這裡純搬移過去，步驟與順序見那裡），這裡只處置它的結果：
+     * 等待（{@link #prepareWait}）、進 SEALED（{@link #seal}），或準備完成（{@link #prepared}）。
      */
-    private void project(SessionRecoveryRecord view, Track track, Prepare progress, ServerWorld world, ChamberFrame frame, UniverseId id,
-            ProjectionProtectionIndex index) {
-        var authorities = CollapseAuthorities.get(server);
-        authorities.convergeIfNeeded(CollapseAuthorities.Authority.PROJECTION_LEDGER);
-        var known = authorities.projection(view.chamberUuid(), id);
-        if (known.status() == CollapseAuthorities.Lookup.Status.UNCONFIRMED) {
-            // F4b-2 fix round 1（quality Q-M1，controller 裁定）：未確認的寫入可能是別的 session 的；收斂之前只重試收斂、不做新決策（spec §6 收斂規則第 2 點），
-            // 也不進 SEALED。只有本 session 自己的 checked 寫入失敗才進 SEALED（下面的 PENDING 與 COMPLETE）。
-            prepareWait(view, progress, "projection ledger 有尚未確認的寫入（收斂之前不做新決策）");
-            return;
+    private void project(SessionRecoveryRecord view, Track track, Prepare progress, ServerWorld world, UniverseId id, ProjectionProtectionIndex index) {
+        switch (preparer.project(CollapseTarget.of(view), track.projection, progress.projection, world, index)) {
+            case DestinationPreparer.Step.Waiting waiting -> prepareWait(view, progress, waiting.what());
+            case DestinationPreparer.Step.Sealed sealed -> seal(view, track, sealed.reason(), sealed.cause());
+            case DestinationPreparer.Step.Prepared done -> prepared(view, track, progress, done.mode(), done.written(), world, id);
         }
-        if (!known.succeeded()) {
-            seal(view, track, known.sealedReason().orElseThrow(), known.failure().orElseThrow());
-            return;
-        }
-        if (known.status() == CollapseAuthorities.Lookup.Status.ABSENT) {
-            switch (ProjectionWriter.controllerPresence(world, frame)) {
-                case PRESENT -> {
-                    seal(view, track, SealedReason.PROJECTION_CONFLICT, new IllegalStateException("projection ledger 沒有這座艙在這個宇宙的 entry，目的地的投影 Controller 位置 "
-                            + frame.controllerPos().toShortString() + " 卻已有 Controller（spec §6.5 的實體交叉檢查）：不寫 PENDING、不清 interior"));
-                    return;
-                }
-                case NOT_LOADED -> {
-                    prepareWait(view, progress, "投影 Controller 位置的 chunk 不是 FULL");
-                    return;
-                }
-                case ABSENT -> { }
-            }
-        }
-        var conflict = conflict(index.intersecting(world.getRegistryKey(), ChamberGeometry.bounds(frame)), view.chamberUuid(), id);
-        if (conflict.isPresent()) {
-            seal(view, track, SealedReason.PROJECTION_CONFLICT, new IllegalStateException("目的 volume 已有另一座艙的 COMPLETE 投影（spec §9.2，不覆寫）："
-                    + conflict.get()));
-            return;
-        }
-        var pending = authorities.writeProjection(new ProjectionLedger.Entry(view.chamberUuid(), id, DimensionRole.OVERWORLD, frame.controllerPos(),
-                frame.outwardFacing(), ProjectionLedger.Entry.Status.PENDING));
-        if (!pending.succeeded()) {
-            seal(view, track, pending.sealedReason().orElseThrow(), pending.failure().orElseThrow());
-            return;
-        }
-        var entry = pending.entry().orElseThrow();
-        if (!entry.equals(progress.registered)) {
-            index.confirmed(pending);
-            progress.registered = entry;
-        }
-        var mode = writeMode(pending.status());
-        if (!progress.written) {
-            var first = ProjectionWriter.write(world, frame, mode);
-            if (!proceeds(view, track, progress, first)) return;
-            if (mode == ProjectionWriter.Mode.REPAIR && first.written() == 0) {
-                if (!track.projectionUncheckpointed) {
-                    // 修復一格都沒有寫，而且這個 session 寫過的方塊都已有 checkpoint：方塊與已完成的投影相同，不需要 checkpoint（F4b-2「偏離」第 2 條）。
-                    prepared(view, track, progress, mode, 0, world, id);
-                    return;
-                }
-                // F5-1 fix round 1（quality Q-m1）：上一段 PREPARE 寫過的方塊（例如修復之後、checkpoint 之前閘門失效）還沒有 checkpoint 涵蓋：這次修復一格都沒有寫，READY
-                // 之前仍走下面同一條 checkpoint 的流程（每段 PREPARE 只會到這裡一次）。
-                LOGGER.info(LOG_MARKER, "這次修復一格都沒有寫，但這個 session 之前寫過的投影方塊還沒有原生存檔 checkpoint（例如上一段 PREPARE 在 checkpoint 之前中斷）："
-                        + "READY 之前仍先做 checkpoint：session={} chamber={}", view.sessionUuid(), view.chamberUuid());
-            }
-            // 寫了方塊（第一次寫入，或修復寫了任何一格），或之前寫過的方塊還沒有 checkpoint：READY 之前要有原生存檔 checkpoint（F5-1，F4b-2 spec S-M2：修復之後、存檔之前
-            // crash 時，修復會遺失而 READY 已提交）。checkpoint 之前與之後的再驗、只在再驗乾淨時存檔，都與第一次寫入相同（不會每個 tick 存檔，F4b-2 Q-I1）。
-            progress.written = true;
-            progress.writtenCells = first.written();
-            track.projectionUncheckpointed = true;
-        }
-        var chunks = volumeChunks(frame);
-        if (!ChunkSaveCheckpoint.ready(world, chunks)) {
-            prepareWait(view, progress, "目的 chunks 的原生存檔 checkpoint 未就緒（chunk 或 entity storage 尚未完整載入）");
-            return;
-        }
-        // checkpoint 之前先再驗（F4b-2 fix round 1，quality Q-I1）：修復了任何一格、或被擋住，都不存檔、下一個 tick 再驗，所以不變量 cell 一直被改動
-        // （或有人站在要修復的格上）時不會每個 tick 都做一次 checkpoint（ChunkSaveCheckpoint 的呼叫端契約）。
-        var recheck = ProjectionWriter.write(world, frame, ProjectionWriter.Mode.REPAIR);
-        if (!proceeds(view, track, progress, recheck)) return;
-        if (recheck.written() > 0) {
-            repairedBeforeComplete(view, progress, recheck.written());
-            return;
-        }
-        try {
-            ChunkSaveCheckpoint.save(server, Map.of(world, chunks));
-        } catch (RuntimeException failure) {
-            seal(view, track, SealedReason.PROJECTION_FAILED, failure);
-            return;
-        }
-        var verify = ProjectionWriter.write(world, frame, ProjectionWriter.Mode.REPAIR);
-        if (!proceeds(view, track, progress, verify)) return;
-        if (verify.written() > 0) {
-            repairedBeforeComplete(view, progress, verify.written());
-            return;
-        }
-        // checkpoint 存下的就是目前的方塊（之後的再驗沒有改動）：這個 session 寫過的方塊都已有 checkpoint（F5-1 fix round 1，Q-m1）。
-        track.projectionUncheckpointed = false;
-        if (mode == ProjectionWriter.Mode.FIRST_WRITE) {
-            var complete = authorities.writeProjection(entry.withStatus(ProjectionLedger.Entry.Status.COMPLETE));
-            if (!complete.succeeded()) {
-                seal(view, track, complete.sealedReason().orElseThrow(), complete.failure().orElseThrow());
-                return;
-            }
-            index.confirmed(complete);
-            progress.registered = complete.entry().orElseThrow();
-        }
-        prepared(view, track, progress, mode, progress.writtenCells, world, id);
-    }
-
-    /**
-     * 第一次寫入之後、寫 COMPLETE 之前的再驗修復了 {@code written} 格（F4b-2 fix round 1，quality Q-I1）：不寫 COMPLETE，下一個 tick 再驗，乾淨才做
-     * checkpoint。INFO 這一段 PREPARE 只記一次（{@link Prepare#repairLogged}）；這也是等待，併入 §9.1 的 {@value #WAIT_WARN_TICKS} ticks WARN。
-     */
-    private void repairedBeforeComplete(SessionRecoveryRecord view, Prepare progress, int written) {
-        if (!progress.repairLogged) {
-            progress.repairLogged = true;
-            LOGGER.info(LOG_MARKER, "投影的不變量 cell 在寫入之後被改動，已修復 {} 格；要等再驗沒有改動才做 checkpoint，之後才寫 COMPLETE（修復時不寫）、準備完成"
-                    + "（這一段 PREPARE 只記一次）：session={} chamber={}", written, view.sessionUuid(), view.chamberUuid());
-        }
-        prepareWait(view, progress, "投影的不變量 cell 在第一次寫入之後一直被改動（每次再驗都要修復，checkpoint 要等再驗沒有改動才做）");
     }
 
     /**
@@ -885,7 +744,9 @@ public final class CollapseService {
                 CollapseAuthorities.Authority.ALLOCATION_LEDGER);
     }
 
-    /** {@link ProjectionWriter.Result} 的下一步（純函式）。 */
+    // M8 T1：以下 writeStep、writeMode、conflict、volumeChunks 的本體在 DestinationPreparer；這裡保留名稱與簽章（CollapseServiceTest 的接點），只委派。
+
+    /** {@link ProjectionWriter.Result} 的下一步（{@link DestinationPreparer#writeStep}）。 */
     enum WriteStep {
         /** 寫入完成而且逐格驗證通過：繼續。 */
         PROCEED,
@@ -896,79 +757,24 @@ public final class CollapseService {
     }
 
     static WriteStep writeStep(ProjectionWriter.Status status) {
-        return switch (Objects.requireNonNull(status, "status")) {
-            case WRITTEN -> WriteStep.PROCEED;
-            case BLOCKED_BY_PLAYER, NOT_LOADED -> WriteStep.WAIT;
-            case VERIFY_FAILED, WRITE_FAILED -> WriteStep.SEAL;
-        };
+        return DestinationPreparer.writeStep(status);
     }
 
-    /**
-     * 寫入器結果的共同處置（{@link #writeStep}，F4b-2 fix round 1，quality Q-M5）：WAIT 交給 {@link #prepareWait}、SEAL 以結果帶的 failure 進
-     * SEALED(PROJECTION_FAILED)，兩者都回 false（呼叫端 return）；PROCEED 回 true。
-     */
-    private boolean proceeds(SessionRecoveryRecord view, Track track, Prepare progress, ProjectionWriter.Result result) {
-        return switch (writeStep(result.status())) {
-            case PROCEED -> true;
-            case WAIT -> {
-                prepareWait(view, progress, waitingFor(result));
-                yield false;
-            }
-            case SEAL -> {
-                seal(view, track, SealedReason.PROJECTION_FAILED, result.failure().orElseThrow());
-                yield false;
-            }
-        };
-    }
-
-    /**
-     * 確認之後的 PENDING 寫入結果決定寫法（純函式，spec §9.2）：新 key（{@code WRITTEN}）與既有 PENDING（{@code UNCHANGED}）照第一次寫入；既有 COMPLETE
-     * （{@code ALREADY_COMPLETE}）只修復。其他狀態沒有確認，是 caller 錯誤。
-     */
     static ProjectionWriter.Mode writeMode(CollapseAuthorities.WriteResult.Status status) {
-        return switch (Objects.requireNonNull(status, "status")) {
-            case WRITTEN, UNCHANGED -> ProjectionWriter.Mode.FIRST_WRITE;
-            case ALREADY_COMPLETE -> ProjectionWriter.Mode.REPAIR;
-            case UNCONFIRMED, WRITE_FAILED, CORRUPT, UNREADABLE -> throw new IllegalArgumentException("沒有確認的 PENDING 不能決定寫法：" + status);
-        };
+        return DestinationPreparer.writeMode(status);
     }
 
-    /** §9.2 的衝突（純函式）：相交的已登記投影中，另一座艙（或另一個宇宙）的 COMPLETE；本艙在這個宇宙的 entry（PENDING 或 COMPLETE）與 PENDING 都不算。 */
     static Optional<ProjectionLedger.Entry> conflict(List<ProjectionLedger.Entry> intersecting, UUID chamber, UniverseId universe) {
-        return intersecting.stream().filter(entry -> entry.status() == ProjectionLedger.Entry.Status.COMPLETE
-                && !(entry.chamberUuid().equals(chamber) && entry.universeId().equals(universe))).findFirst();
+        return DestinationPreparer.conflict(intersecting, chamber, universe);
     }
 
-    /** 投影寫入時要等的事（WARN 的字句）。 */
-    private static String waitingFor(ProjectionWriter.Result result) {
-        return result.status() == ProjectionWriter.Status.BLOCKED_BY_PLAYER ? "玩家的 bbox 與要寫入的投影 cell 相交（不把方塊寫在玩家身上）：" + result.blockingPlayers()
-                : "投影 volume 的 chunk 不是都 FULL";
-    }
-
-    /** 投影的 7×7×7 涵蓋的 chunk（原生存檔 checkpoint 的相關 chunks）。 */
     static Set<ChunkPos> volumeChunks(ChamberFrame frame) {
-        var bounds = ChamberGeometry.bounds(frame);
-        var chunks = new LinkedHashSet<ChunkPos>();
-        for (int x = bounds.getMinX() >> 4; x <= bounds.getMaxX() >> 4; x++)
-            for (int z = bounds.getMinZ() >> 4; z <= bounds.getMaxZ() >> 4; z++) chunks.add(new ChunkPos(x, z));
-        return Set.copyOf(chunks);
+        return DestinationPreparer.volumeChunks(frame);
     }
 
-    /**
-     * §9.1 的預載：這個 session 在目的世界還沒有 ticket 時，對 {@link #preloadChunks} 的每個 chunk 加上 {@link #DESTINATION_TICKET}（level FULL，argument
-     * 是 session UUID）；之後每個 tick 以非建立模式（{@code getWorldChunk}，不載入、不阻塞）查詢，全部 FULL 才回 true。
-     */
+    /** §9.1 的預載（{@link DestinationPreparer#preload}）：目的世界的預載範圍全部 FULL 才回 true。 */
     private boolean preload(UUID sid, ServerWorld world, ChamberFrame frame) {
-        var held = destinations.get(sid);
-        if (held == null || held.world() != world) {
-            if (held != null) releaseDestination(sid);
-            held = new DestinationTicket(world, preloadChunks(frame));
-            // 先記下再加：加到一半丟出時，釋放會移除已加的（removeTicket 對沒有的 ticket 不做任何事）。
-            destinations.put(sid, held);
-            for (var chunk : held.chunks()) world.getChunkManager().addTicket(DESTINATION_TICKET, chunk, 0, sid);
-        }
-        for (var chunk : held.chunks()) if (world.getChunkManager().getWorldChunk(chunk.x, chunk.z) == null) return false;
-        return true;
+        return preparer.preload(sid, world, frame);
     }
 
     /**
@@ -989,18 +795,15 @@ public final class CollapseService {
 
     /** 終局（不論由誰執行，例如 F4b-3 的參與者關門、F5 的通道結束）：session 已不在 journal（current 與 flushed 都沒有）時，釋放它在目的世界的 ticket。 */
     private void releaseTerminatedDestinations() {
-        for (var sid : List.copyOf(destinations.keySet())) {
+        for (var sid : preparer.held()) {
             if (journal.records().containsKey(sid) || journal.flushedRecords().containsKey(sid)) continue;
             if (releaseDestination(sid)) LOGGER.info(LOG_MARKER, "session 已終局，釋放目的世界的 ticket：session={}", sid);
         }
     }
 
-    /** 釋放這個 session 在目的世界的 ticket（沒有時不做任何事），回傳是否釋放了。 */
+    /** 釋放這個 session 在目的世界的 ticket（{@link DestinationPreparer#release}；沒有時不做任何事），回傳是否釋放了。 */
     private boolean releaseDestination(UUID sid) {
-        var held = destinations.remove(sid);
-        if (held == null) return false;
-        for (var chunk : held.chunks()) held.world().getChunkManager().removeTicket(DESTINATION_TICKET, chunk, 0, sid);
-        return true;
+        return preparer.release(sid);
     }
 
     /**
@@ -1427,7 +1230,7 @@ public final class CollapseService {
      * <table>
      * <tr><th>欄位</th><th>重設時點</th><th>理由</th></tr>
      * <tr><td>{@code doorLoaded}、{@code doorSeenLoaded}</td><td>不重設</td><td>來源艙載入的觀察，在 SEALED 與重試之間仍有效</td></tr>
-     * <tr><td>{@code projectionUncheckpointed}</td><td>checkpoint 之後的再驗乾淨時</td><td>寫過的投影方塊跨 PREPARE 的段落仍沒有 checkpoint</td></tr>
+     * <tr><td>{@code projection}（{@code uncheckpointed}）</td><td>checkpoint 之後的再驗乾淨時</td><td>寫過的投影方塊跨 PREPARE 的段落仍沒有 checkpoint</td></tr>
      * <tr><td>{@code readyRetryPending}</td><td>提交 PASSAGE_READY 成功，或退避期過後 PREPARE 恢復時</td><td>暫停跟著 per-session 退避，閘門失效之後再進入 PREPARE 仍有效</td></tr>
      * <tr><td>{@code backoff}、{@code resolved}、{@code restartRetryConsumed}、{@code sealedReported}、{@code pendingSeal}、{@code pendingRecovery}、{@code passageZ}、{@code waitSince}</td>
      *     <td>見各自的說明</td><td>不屬於閘門或 PREPARE 的一段</td></tr>
@@ -1456,13 +1259,8 @@ public final class CollapseService {
         boolean restartRetryConsumed;
         /** UNIVERSE 這一段 PREPARE 的記憶體內進度（進入 PREPARE 時建立，離開、進入 SEALED、重試時丟棄；不持久化，重啟之後重新推導）。 */
         Prepare prepare;
-        /**
-         * 這個 session 寫過的投影方塊（第一次寫入或修復）還沒有被原生存檔 checkpoint 涵蓋（F5-1 fix round 1，quality Q-m1）：寫了方塊時設定，checkpoint 之後的再驗乾淨時清除
-         * （{@link CollapseService#project}）。跨 PREPARE 的段落保留：不隨 {@link #resetGate} 重設，閘門失效、進入 SEALED 與重試之間也保留。修復一格都沒有寫時，它為真就仍要先做 checkpoint 才準備
-         * 完成（F4b-2 spec S-M2 原本只在單一一段 PREPARE 內成立：上一段修復了方塊、checkpoint 之前閘門失效，下一段的修復寫 0 格就沒有 checkpoint 地提交 PASSAGE_READY）。
-         * 不持久化：重啟之前沒有存到的修復，重啟之後的修復會再寫一次（寫了方塊就做 checkpoint）。
-         */
-        boolean projectionUncheckpointed;
+        /** 這個 session 的投影簿記（寫過的方塊是否還沒有 checkpoint，{@link DestinationPreparer.SessionProgress}）：跨 PREPARE 的段落保留，不隨 {@link #resetGate} 重設。 */
+        final DestinationPreparer.SessionProgress projection = new DestinationPreparer.SessionProgress();
         /**
          * 提交 PASSAGE_READY 的寫入沒有完成過、PREPARE 還沒恢復（restore 類，F5-1；F5-2 Step 0 由 {@code Prepare.readyFailed} 移到這裡，F5-1 fix round 1 quality re-review R-m1）：
          * per-session 退避期內 PREPARE 暫停（{@link #readyPaused}）。綁在 Track 上，與退避同一個生命週期：退避期內閘門失效（{@code leavePrepare} 丟棄 {@link Prepare}）、參與者再進入
@@ -1576,13 +1374,8 @@ public final class CollapseService {
         int preloadedAt = -1;
         /** 這一段的等待 WARN 是否已記過。 */
         boolean waitWarned;
-        /** 最近一次登記到投影保護索引的已確認 entry（同一份不重複登記）。 */
-        ProjectionLedger.Entry registered;
-        /** 第一次寫入已寫完並逐格驗證（本段），之後只等 checkpoint、再驗與 COMPLETE；{@code writtenCells} 是那次實際改變的格數。 */
-        boolean written;
-        int writtenCells;
-        /** 「第一次寫入之後被改動、已修復」的 INFO 已記過（每一段 PREPARE 一次，F4b-2 fix round 1，quality Q-I1）。 */
-        boolean repairLogged;
+        /** 這一段 PREPARE 的投影進度（{@link DestinationPreparer#project} 讀寫）。 */
+        final DestinationPreparer.SegmentProgress projection = new DestinationPreparer.SegmentProgress();
         /** 這一段 PREPARE 已記過「套用 sealed 量子膜」／「維持一般開門」的 INFO（{@link OriginDoors#prepareDoor}，各一次，F4b-3）。 */
         boolean sealedLogged, openLogged;
         /** 準備完成（預載與投影都已完成）；之後只等 PASSAGE_READY 的前置條件（{@link #ready}）。提交失敗之後的暫停在 {@link Track#readyRetryPending}（F5-2 Step 0，R-m1）。 */
@@ -1590,7 +1383,4 @@ public final class CollapseService {
 
         Prepare(int since) { this.since = since; }
     }
-
-    /** 一個 session 在目的世界持有的預載 ticket：世界與 ticket 涵蓋的 chunk（{@link #preloadChunks}）。 */
-    private record DestinationTicket(ServerWorld world, List<ChunkPos> chunks) { }
 }

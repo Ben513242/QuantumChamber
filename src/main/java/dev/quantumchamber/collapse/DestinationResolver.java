@@ -1,6 +1,5 @@
 package dev.quantumchamber.collapse;
 
-import dev.quantumchamber.candidate.CandidateSelection;
 import dev.quantumchamber.candidate.NewUniverseIntent;
 import dev.quantumchamber.candidate.QuantumCandidate;
 import dev.quantumchamber.collapse.CollapseAuthorities.Authority;
@@ -20,7 +19,6 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.LongSupplier;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
@@ -123,28 +121,32 @@ public final class DestinationResolver {
     }
 
     /**
-     * 解析 {@code view} 的目的地。
+     * 解析 legacy 候選列 {@code view} 的目的地（{@link #resolve(CollapseTarget)}）。
      * @param view COLLAPSING、{@code Destination=UNIVERSE}、全員已返還、沒有 lease 的 collapse view（spec §7.3 的 RESOLVE）；不符時丟
-     *     {@link IllegalArgumentException}
+     *     {@link IllegalArgumentException}（後兩項由 {@link CollapseTarget#of} 檢查）
      */
     public ResolveResult resolve(SessionRecoveryRecord view) {
         Objects.requireNonNull(view, "view");
-        if (view.state() != SessionState.COLLAPSING || !(view.collapse().destination() instanceof CollapseDestination.Universe universe)) {
+        if (view.state() != SessionState.COLLAPSING || !(view.collapse().destination() instanceof CollapseDestination.Universe)) {
             throw new IllegalArgumentException("RESOLVE 只處理 Destination=UNIVERSE 的 COLLAPSING：" + view.state());
         }
-        if (!view.spaceLeases().isEmpty() || !view.participants().stream().allMatch(SessionRecoveryRecord.Participant::returned)) {
-            throw new IllegalArgumentException("RESOLVE 在全員返還、lease 清空之後才開始（spec §7.3）");
-        }
-        return switch (view.selectedCandidate().orElseThrow()) {
-            case QuantumCandidate.New created -> resolveNew(view, universe.id(), created.intent());
-            case QuantumCandidate.Existing existing -> resolveExisting(view, universe.id());
+        return resolve(CollapseTarget.of(view));
+    }
+
+    /** 解析 {@code target} 的目的地（M8 T1，spec D-4：legacy 候選列與 M8 的一般門列共用；不看、不寫 journal 的列）。呼叫端保證列已到 RESOLVE。 */
+    ResolveResult resolve(CollapseTarget target) {
+        Objects.requireNonNull(target, "target");
+        var id = target.destination().id();
+        return switch (target.candidate()) {
+            case QuantumCandidate.New created -> resolveNew(target, id, created.intent());
+            case QuantumCandidate.Existing existing -> resolveExisting(target, id);
             case QuantumCandidate.Source ignored -> throw new IllegalArgumentException("SOURCE 沒有 RESOLVE");
         };
     }
 
     // ---- NEW（§8.2） ----
 
-    private ResolveResult resolveNew(SessionRecoveryRecord view, UniverseId id, NewUniverseIntent intent) {
+    private ResolveResult resolveNew(CollapseTarget target, UniverseId id, NewUniverseIntent intent) {
         // 1. allocation ledger（§6.1）。
         authorities.convergeIfNeeded(Authority.ALLOCATION_LEDGER);
         var allocation = authorities.lookupOrAppendAllocation(intent);
@@ -178,12 +180,12 @@ public final class DestinationResolver {
             case NOT_READY -> { return ResolveResult.waiting("lifecycle 沒有 ready 的 context：" + materialized.detail()); }
             case FAILED -> {
                 materializeSpent.add(id);
-                return materializeFailed(view, id, materialized.detail());
+                return materializeFailed(target, id, materialized.detail());
             }
         }
         // 4. discovery（§6.4）。
         authorities.convergeIfNeeded(Authority.DISCOVERY);
-        var discovered = authorities.appendDiscovery(id, gameTime.getAsLong(), selectedBy(view));
+        var discovered = authorities.appendDiscovery(id, gameTime.getAsLong(), target.selectedBy());
         if (!discovered.succeeded()) return failed(discovered);
         return ResolveResult.resolved();
     }
@@ -214,21 +216,21 @@ public final class DestinationResolver {
      * 這兩種都進 {@code MATERIALIZE_FAILED}。其他失敗（初始化失敗、catalog 不健康、變更本身失敗）比照 {@link #reenable}，直接採用權威結果帶的原因與
      * root cause（{@code AUTHORITY_CORRUPT}／{@code AUTHORITY_UNREADABLE}），不當成寫出未確認（F4b-1 Step 0，F4a fix round 2 quality Q2-m2）。
      */
-    private ResolveResult materializeFailed(SessionRecoveryRecord view, UniverseId id, String detail) {
+    private ResolveResult materializeFailed(CollapseTarget target, UniverseId id, String detail) {
         var disabled = authorities.changeCatalogAvailability(id, DesiredAvailability.DISABLED, WriteDirection.ROLL_FORWARD);
         if (!disabled.succeeded()) {
             if (disabled.status() != Lookup.Status.WRITE_FAILED) return failed(disabled);
             var failure = disabled.failure().orElseThrow();
             LOGGER.error(CollapseService.LOG_MARKER, "物化失敗之後，把 catalog 改為 DISABLED 的寫出未確認（roll-forward：current 保留 DISABLED 並維持 dirty，"
                     + "由收斂或原生 autosave 寫出；確認之前重啟，開服仍可能因這筆停止，需要管理員留意）：session={} universe={}：{}",
-                    view.sessionUuid(), id.value(), FailureText.describe(failure), failure);
+                    target.sessionUuid(), id.value(), FailureText.describe(failure), failure);
         }
         return ResolveResult.sealed(SealedReason.MATERIALIZE_FAILED, new IllegalStateException("物化失敗，catalog 已改為 DISABLED：" + detail));
     }
 
     // ---- EXISTING（§8.1） ----
 
-    private ResolveResult resolveExisting(SessionRecoveryRecord view, UniverseId id) {
+    private ResolveResult resolveExisting(CollapseTarget target, UniverseId id) {
         authorities.convergeIfNeeded(Authority.DISCOVERY);
         authorities.convergeIfNeeded(Authority.CATALOG);
         // F4a fix round 2（m-3）：catalog 與 discovery 都已確認之後才從磁碟讀 discovery。catalog 的查詢只看記憶體。
@@ -251,7 +253,7 @@ public final class DestinationResolver {
             case NOT_ACTIVE -> { return ineligible("lifecycle 沒有 exact ACTIVE world", id); }
             case NOT_READY -> { return ResolveResult.waiting("lifecycle 沒有 ready 的 context（EXISTING 不做新決策）"); }
         }
-        if (view.candidateContext().orElseThrow().sourceFamilyRef().role() != DimensionRole.OVERWORLD) return ineligible("來源 role 不是 OVERWORLD", id);
+        if (target.sourceRole() != DimensionRole.OVERWORLD) return ineligible("來源 role 不是 OVERWORLD", id);
         return ResolveResult.resolved();
     }
 
@@ -265,13 +267,6 @@ public final class DestinationResolver {
     private static ResolveResult failed(Lookup<?> lookup) {
         if (lookup.status() == Lookup.Status.WAIT) return ResolveResult.waiting("權威有未確認的寫入");
         return ResolveResult.sealed(lookup.sealedReason().orElseThrow(), lookup.failure().orElseThrow());
-    }
-
-    private static UUID selectedBy(SessionRecoveryRecord view) {
-        if (!(view.candidateSelection().orElseThrow() instanceof CandidateSelection.Selected selected)) {
-            throw new IllegalArgumentException("塌縮狀態必須是 SELECTED");
-        }
-        return selected.selectedBy();
     }
 
     /** production 的 lifecycle port。 */
