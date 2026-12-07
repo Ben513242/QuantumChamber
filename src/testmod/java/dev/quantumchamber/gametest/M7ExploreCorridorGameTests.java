@@ -374,6 +374,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
                         c.assertTrue(disk.size() > frozen.size() && now.candidateLedger().stream().noneMatch(entry -> entry.candidate() instanceof QuantumCandidate.Existing existing
                                 && !existing.universeId().equals(known)), "POOL_NOT_FROZEN：新的門用出發時的 pool，不含之後發現的宇宙");
                         withoutPassage(e);
+                        shown(e, 0, label + "（換頁之後）");
                         select(e, sid, 0, new DoorKey(sid, 24, DoorKey.DoorWallSide.NEGATIVE_LATERAL), label);
                         var chosen = diskLedger(e, sid);
                         c.assertTrue(chosen.size() == 1 && frozen.entrySet().containsAll(chosen.entrySet()), "SELECTED_NOT_FROZEN：選中的候選與 /reload 之前的 entry 逐位元相同：" + chosen.keySet());
@@ -600,6 +601,12 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
     /** 讀掉第 {@code index} 位參與者目前收到的 actionbar。 */
     private static List<String> shown(HomeEntry e, int index, String where) { return M7HomeEntryGameTests.hud(e.c, e.f.players.get(index), where).overlays(); }
 
+    /** 提示只送點門者：輪到第 {@code index} 位點門之前，他沒有收過別人點門的提示。 */
+    private static void requireNoMessage(HomeEntry e, int index, String where) {
+        var overlays = shown(e, index, where);
+        e.c.assertTrue(overlays.isEmpty(), "MESSAGE_TO_BYSTANDER（" + where + "）：提示只送點門者，第 " + (index + 1) + " 位這次點門之前就收到：" + overlays);
+    }
+
     private static ActionResult clickHome(HomeEntry e, UUID sid, int index) { return M7HomeSelectGameTests.click(e, e.player(index), M7HomeSelectGameTests.doorCell(e, sid)); }
 
     private static ActionResult clickDoor(HomeEntry e, int index, DoorKey key) {
@@ -639,14 +646,14 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
 
     /**
      * 第 {@code index} 位參與者點一般門並選定：同一筆 checked 寫入推進到 MEASURED，選門者與時間正確，ledger 恰剩被選中的那一筆、內容與點門之前相同，其他欄位不變；點門者收到鎖定的
-     * 提示恰一則。
+     * 提示恰一則，之前沒有收過別人的提示。
      * 回傳選定的列。
      */
     private static HomeSessionRecord select(HomeEntry e, UUID sid, int index, DoorKey key, String label) {
         var before = e.homeRow();
         var explore = before.explore().orElseThrow();
         var entry = explore.candidateLedger().stream().filter(candidate -> candidate.doorKey().equals(key)).findFirst().orElseThrow();
-        shown(e, index, label + "（點一般門之前）");
+        requireNoMessage(e, index, label + "（點一般門之前）");
         var result = clickDoor(e, index, key);
         var overlays = shown(e, index, label + "（點一般門之後）");
         var row = e.homeRow();
@@ -901,7 +908,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
         }));
     }
 
-    /** {@code breaks} 之後乙點一般門：不受理、不寫入；點完立刻 {@code restore}，再判定。 */
+    /** {@code breaks} 之後乙點一般門：不受理、不寫入，兩人都沒有提示；點完立刻 {@code restore}，再判定。 */
     private static void requireIneligible(HomeEntry e, UUID sid, String what, Runnable breaks, Runnable restore) {
         var before = e.ownership();
         ActionResult result;
@@ -909,6 +916,10 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
         try { result = clickDoor(e, 1, door(sid)); }
         finally { restore.run(); }
         e.c.assertTrue(result == ActionResult.FAIL && before.equals(e.ownership()), "INELIGIBLE_SELECTED（" + what + "）：不合格的點門不受理、不寫入：" + result + " " + state(e));
+        for (int i = 0; i < 2; i++) {
+            var overlays = shown(e, i, what);
+            e.c.assertTrue(overlays.isEmpty(), "INELIGIBLE_MESSAGE（" + what + "）：不合格的點門不提示，第 " + (i + 1) + " 位收到：" + overlays);
+        }
     }
 
     /** V05(9)：占住期間 {@code /reload}：當場解除並釋票，甲看到檢查逾時恰一則；乙接著點一般門就選定。 */
@@ -959,7 +970,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
     }
 
     /**
-     * D-21、M8 spec 7.4：選一般門的寫入沒有成立時，點門者看到選門沒有完成，列保持未選定，沒有人被送回當站。
+     * D-21、M8 spec 7.4：選一般門的寫入沒有成立時，點門者看到選門沒有完成，列保持未選定，沒有人被送回當站；兩種失敗之後各再過 5 個 tick，仍然如此。
      * <ul>
      * <li>寫出結果不明（journal 留著 pending）：在它收斂之前，其他人點門也寫不進，同樣提示。</li>
      * <li>寫出前失敗：同一個原因連續兩次只記一則 WARN；其他人立即再點就選定。</li>
@@ -978,22 +989,41 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
                 requireSelectFailed(e, sid, row, 0, nextDoor(sid), label + "/結果不明");
                 c.assertTrue(fault.hits() == 1 && e.journal.pendingSessions().containsKey(sid), "M8_T8_PRECONDITION：寫出已嘗試、結果不明：hits=" + fault.hits() + " pending=" + e.journal.pendingSessions().keySet());
                 requireSelectFailed(e, sid, row, 1, door(sid), label + "/其他人");
-                fault.disarm();
-                e.journal.flush(e.server);
-                c.assertTrue(e.journal.pendingSessions().isEmpty() && row.equals(e.homeRow()), "M8_T8_PRECONDITION：解除故障之後 pending 收斂、仍未選定：" + state(e));
-                var attempts = failSelectWrites(e, sid, 2);
-                for (int i = 1; i <= 2; i++) requireSelectFailed(e, sid, row, 0, nextDoor(sid), label + "/寫出前失敗第 " + i + " 次");
-                var warns = capture.matching(Level.WARN, "一般門選門的寫出未確認（RESTORED）", sid.toString(), SELECT_FAULT);
-                c.assertTrue(attempts[0] == 2 && e.journal.pendingSessions().isEmpty() && warns.size() == 1 && warns.getFirst().thrown() != null,
-                        "GENERAL_FAILURE_WARN：同一個原因恰一則 WARN、附 cause，journal 沒有 pending：attempts=" + attempts[0] + " warns=" + warns.size());
-                selectAndSettle(e, sid, 1, door(sid), label, e::finish);
+                holdUnselected(e, sid, row, capture, true, label + "/結果不明之後", () -> {
+                    fault.disarm();
+                    e.journal.flush(e.server);
+                    c.assertTrue(e.journal.pendingSessions().isEmpty() && row.equals(e.homeRow()), "M8_T8_PRECONDITION：解除故障之後 pending 收斂、仍未選定：" + state(e));
+                    var attempts = failSelectWrites(e, sid, 2);
+                    for (int i = 1; i <= 2; i++) requireSelectFailed(e, sid, row, 0, nextDoor(sid), label + "/寫出前失敗第 " + i + " 次");
+                    holdUnselected(e, sid, row, capture, false, label + "/寫出前失敗之後", () -> {
+                        var warns = capture.matching(Level.WARN, "一般門選門的寫出未確認（RESTORED）", sid.toString(), SELECT_FAULT);
+                        c.assertTrue(attempts[0] == 2 && e.journal.pendingSessions().isEmpty() && warns.size() == 1 && warns.getFirst().thrown() != null,
+                                "GENERAL_FAILURE_WARN：同一個原因恰一則 WARN、附 cause，journal 沒有 pending：attempts=" + attempts[0] + " warns=" + warns.size());
+                        selectAndSettle(e, sid, 1, door(sid), label, e::finish);
+                    });
+                });
             });
         });
     }
 
+    /**
+     * 再過 5 個 tick，每 tick 核：列仍是 {@code row}，走廊沒有失敗，runtime 沒有轉成返還，全員仍在走廊。{@code pending}：這段期間 journal 是否留著結果不明的寫出。
+     * runtime 轉成返還時，pending 會擋住 RETURNING 的寫出，列與走廊都看不出來，所以另看它的 WARN。
+     */
+    private static void holdUnselected(HomeEntry e, UUID sid, HomeSessionRecord row, LogCapture capture, boolean pending, String label, Runnable then) {
+        e.hold(5, () -> {
+            var returning = capture.matching(Level.WARN, "HOME 入場交易保留 RETURNING", sid.toString());
+            boolean inside = e.ids().stream().map(e.server.getPlayerManager()::getPlayer).allMatch(player -> player != null && player.getServerWorld() == e.corridor());
+            if (!row.equals(e.homeRow()) || !row.equals(e.journal.allSessions().get(sid)) || e.pages.homeFailed(sid) || !returning.isEmpty() || !inside)
+                throw new GameTestException("GENERAL_FAILURE_RETURNED（" + label + "）：列保持未選定，走廊不失敗，沒有人被送回當站：" + state(e) + " failed=" + e.pages.homeFailed(sid)
+                        + " returning=" + returning.size() + " inside=" + inside);
+            if (e.journal.pendingSessions().containsKey(sid) != pending) throw new GameTestException("M8_T8_PRECONDITION（" + label + "）：journal 的 pending 應為 " + pending);
+        }, then);
+    }
+
     /** 點一般門而寫入沒有成立：不受理、提示恰一則；列仍是點門之前的那一列，走廊沒有標記失敗。 */
     private static void requireSelectFailed(HomeEntry e, UUID sid, HomeSessionRecord row, int index, DoorKey key, String label) {
-        shown(e, index, label + "（之前）");
+        requireNoMessage(e, index, label + "（之前）");
         var result = clickDoor(e, index, key);
         var overlays = shown(e, index, label + "（之後）");
         e.c.assertTrue(row.equals(e.homeRow()) && row.equals(e.journal.allSessions().get(sid)) && !e.pages.homeFailed(sid),

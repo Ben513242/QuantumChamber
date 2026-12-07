@@ -71,7 +71,8 @@ public final class CandidateDoorInteraction {
      *     凍結，真 client 的點門封包到不了這裡，所以看不到這一則（沿 M4 spec §10、M5 spec §10.8）。</li>
      * <li>HOME 占住期間不受理：其他人看到已有人在選，原點門者看到檢查中（D-29），都不改變占住。</li>
      * <li>其餘在 guard 內重新定位並核對選門條件，以一筆 checked 寫入選定；先寫成的人贏。條件不符時不提示，與 A 的走廊相同。</li>
-     * <li>寫入沒有成立時只提示點門者、記 WARN，列保持未選定，大家可以再點（D-21）；不像 A 的走廊那樣整組返還。</li>
+     * <li>寫入沒有成立時只提示點門者、記 WARN，列保持未選定，大家可以再點（D-21）；不像 A 的走廊那樣整組返還。寫出結果不明時，下一次存檔核對之前再點仍寫不進；
+     *     QUARANTINED 由隔離收斂返還當站（M8 spec 7.4）。</li>
      * </ol>
      */
     private ActionResult useExplore(CorridorPageManager pages, SuperpositionSessionManager sessions, ServerWorld world, BlockPos pos, ServerPlayerEntity player,

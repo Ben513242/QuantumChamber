@@ -429,8 +429,9 @@ public final class CorridorPageManager {
     }
 
     /**
-     * 投影走廊選一般門的條件（M8 spec 3.2），比照 {@link #candidateSelectionRecord}：checked 列未選定、沒有未確認的寫入，門已發佈，選門者是凍結 cohort 的一員，全員仍有效、
-     * 沒有人已返還。只在持有操作 guard 時查詢；回傳可供 CAS 的列，不可選時為空。當站是不是入場時的那座艙，由 gateway 另核。
+     * 投影走廊選一般門的條件（M8 spec 3.2），比照 {@link #candidateSelectionRecord}：checked 列未選定、沒有未確認的 roll-forward，門已發佈，選門者是凍結 cohort 的一員，全員仍有效、
+     * 沒有人已返還。journal 有結果不明的寫出時仍回傳列，由提交回 REJECTED，呼叫端才能提示。只在持有操作 guard 時查詢；回傳可供 CAS 的列，不可選時為空。當站是不是入場時的
+     * 那座艙，由 gateway 另核。
      */
     public Optional<HomeSessionRecord> exploreSelectionRow(CandidateDoorLocation door,ServerPlayerEntity player) {
         var space=space(door.key().sessionUuid());
