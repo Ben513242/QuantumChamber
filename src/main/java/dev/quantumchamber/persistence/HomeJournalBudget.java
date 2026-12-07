@@ -4,12 +4,21 @@ import java.io.*;
 import java.util.*;
 import net.minecraft.nbt.*;
 import net.minecraft.util.math.BlockBox;
+import dev.quantumchamber.candidate.*;
+import dev.quantumchamber.corridor.DoorKey;
+import dev.quantumchamber.corridor.HomeDoorLayout;
 import dev.quantumchamber.superposition.SessionState;
+import dev.quantumchamber.universe.GenerationSettingsSnapshot;
 import static dev.quantumchamber.persistence.HomeSessionRecord.*;
 import static dev.quantumchamber.superposition.SessionState.*;
 
-/** 量測整檔與每個 SID 的可達峰值；一律使用原生有界 NBT 計量。 */
+/**
+ * 量測整檔與每個 SID 的可達峰值，都以原生 NBT 計量為準。M7 列與 M8 列各自列舉還走得到的形狀（M8 spec 7.6）；候選的追加不預留（D-13），
+ * 容量不足時以 {@link CapacityExceeded} 拒絕那一批。成長計算只丟 {@link CapacityExceeded}：其他例外會讓同一份 journal 的所有列都寫不出。
+ */
 public final class HomeJournalBudget {
+    /** SOURCE 列只會因當站權威封存，與 {@link HomeSessionRecord} 的同名集合相同（M8 spec 5.2）。 */
+    private static final List<ExploreSeal> SOURCE_SEALS=List.of(ExploreSeal.ENTRY_AUTHORITY_INVALID,ExploreSeal.AUTHORITY_CORRUPT,ExploreSeal.AUTHORITY_UNREADABLE);
     private HomeJournalBudget() {}
     /** 僅由已知大小上限觸發；嚴格內容、深度與 IO 問題一律交原本錯誤路徑。 */
     public static final class CapacityExceeded extends IllegalArgumentException {
@@ -40,74 +49,160 @@ public final class HomeJournalBudget {
         }
     }
     static long remaining(HomeSessionRecord row) { return reserve(row,HomeJournalCodec.encode(row)).growth(); }
+
+    /** 一列的成長計算：{@code input} 是實際拿來計算的代理列，{@code growth} 是熱列還需要的最大成長，{@code receipt} 是最壞的單 SID 收據（走不到結案時是 0）。 */
     record Reserve(HomeSessionRecord input,long growth,long receipt) {}
+    /**
+     * 輸入是代理列，不是整列：除了找最大的一筆，工作量與 ledger 的筆數無關（M8 spec D-24）。{@code encoded} 是 {@code row} 的編碼，
+     * 來源快照與各筆候選的大小都取自它，不重新編碼整列。
+     */
     static Reserve reserve(HomeSessionRecord row,NbtCompound encoded) {
-        var input=compact(row); long base=measure(HomeJournalCodec.encode(input)); var peaks=peaks(input);
-        // 固定來源快照的差額只計一次；wrapper 與 NBT list 祖先各自實測。
-        return new Reserve(input,peaks.hot-base,peaks.receipt==0 ? 0 : measure(encoded)-base+peaks.receipt);
+        var input=proxy(row,encoded); var proxy=HomeJournalCodec.encode(input);
+        long base=measure(proxy),hot=0,closed=0;
+        // 形狀都不帶來源快照，只有數十 KB，不必壓縮再讀回：getSizeInBytes 和有界 tracker 的算法相同（M7ExploreBudgetTest 對列舉到的每個形狀核對）。
+        for(var shape:shapes(input)) {
+            hot=Math.max(hot,HomeJournalCodec.encode(shape).getSizeInBytes());
+            if(shape.home().closeIntent() instanceof Close) closed=Math.max(closed,HomeReceiptStore.wrapper(shape).getSizeInBytes());
+        }
+        // 收據在選定之後才產生，那時 ledger 至多一筆，所以由代理列的形狀算，再加上固定來源快照的差額（只計一次）。差額只量 Participants：
+        // 空 ledger 的代理列比實際列大，整列一起量會先碰到 measure 自己的 16 MiB 上限，擋下已經預留的寫入。
+        long receipt=closed==0 ? 0 : measure(participants(encoded))-measure(participants(proxy))+closed;
+        return new Reserve(input,hot-base,receipt);
     }
-    private static HomeSessionRecord compact(HomeSessionRecord r) {
+    private static NbtCompound participants(NbtCompound row) { var n=new NbtCompound(); n.put("Participants",row.get("Participants")); return n; }
+    /**
+     * 去掉來源快照，租約只留筆數（見 {@link #leases}）；未選定的 M8 列另把 ledger 換成編碼最大的一筆，空的時候換成合法最壞形狀的 NEW。ledger 只會在選擇邊縮成一筆
+     * 或整個移除，所以選定之後的成長只和被選中的那一筆有關。其他欄位都不變。
+     */
+    private static HomeSessionRecord proxy(HomeSessionRecord r,NbtCompound encoded) {
         var people=r.participants().stream().map(p -> new SessionRecoveryRecord.Participant(p.playerUuid(),
                 p.sourcePosition(),p.sourceVelocity(),p.yaw(),p.pitch(),new NbtCompound(),p.returned())).toList();
-        return r.withProgress(people);
+        var explore=r.selected() ? r.explore() : r.explore().map(e -> e.withLedger(List.of(largest(r.sessionUuid(),e.candidateLedger(),encoded))));
+        return row(r,people,leases(r.spaceLeases().size()),r.state(),r.home(),explore);
     }
-    private static final class Peaks {
-        long hot,receipt;
-        void add(HomeSessionRecord r) {
-            hot=Math.max(hot,measure(HomeJournalCodec.encode(r)));
-            if(r.home().closeIntent() instanceof Close) receipt=Math.max(receipt,measure(HomeReceiptStore.wrapper(r)));
+    /**
+     * {@code count} 格排得很緊的合法租約。用量只和筆數有關，和座標無關；列的建構子會重播租約的 ticket 覆蓋，64 格分散的租約每建構一次要數毫秒到二十多毫秒，
+     * 排緊之後約 1 毫秒。
+     */
+    private static List<SessionRecoveryRecord.SpaceLease> leases(int count) {
+        var result=new ArrayList<SessionRecoveryRecord.SpaceLease>();
+        for(int i=0;i<count;i++) {
+            int x=i%8*8,y=i/8*8; result.add(new SessionRecoveryRecord.SpaceLease(i,new BlockBox(x,y,0,x+6,y+6,6)));
         }
+        return List.copyOf(result);
     }
-    private static Peaks peaks(HomeSessionRecord r) {
-        var result=new Peaks(); result.add(r);
-        if(r.home().closeIntent() instanceof Close || r.state()==RETURNING
-                || r.state()==SEALED && !r.sealIsUnreadable()) return result;
-        var cohort=r.participants().stream().map(SessionRecoveryRecord.Participant::playerUuid).toList();
-        var selection=new Selected(dev.quantumchamber.corridor.HomeDoorLayout.key(r.sessionUuid()),cohort.getFirst(),0);
-        var leases=r.spaceLeases();
-        if(r.home().selection() instanceof Unselected) {
-            var slots=new ArrayList<SessionRecoveryRecord.SpaceLease>();
-            for(int i=0;i<64;i++) slots.add(new SessionRecoveryRecord.SpaceLease(i,new BlockBox(i*192,64,0,i*192+6,70,6)));
-            leases=List.copyOf(slots);
+    /** {@code encoded} 的 CandidateLedger 與 {@code ledger} 逐筆對應、次序相同（codec 核對過 canonical 順序）。 */
+    private static CandidateLedgerEntry largest(UUID sid,List<CandidateLedgerEntry> ledger,NbtCompound encoded) {
+        var raw=encoded.getCompound("Explore").getList("CandidateLedger",NbtElement.COMPOUND_TYPE); int best=-1,size=0;
+        for(int i=0;i<raw.size();i++) {
+            int bytes=raw.getCompound(i).getSizeInBytes();
+            if(bytes>size) { best=i; size=bytes; }
         }
+        return best<0 ? worst(sid) : ledger.get(best);
+    }
+    /** 編碼最大的合法候選：profile 名稱最長的 toggle，來源與目標恰好一個 normal、一個 amplified。只供計量，不會寫出。 */
+    private static CandidateLedgerEntry worst(UUID sid) {
+        byte[] material=new byte[32]; material[0]=2; // policy 3 由這個 material 選出 toggle
+        var zero=new CandidateBytes(new byte[32]);
+        return new CandidateLedgerEntry(new DoorKey(sid,0,DoorKey.DoorWallSide.NEGATIVE_LATERAL),new QuantumCandidate.New(new CandidateId(zero),
+                new NewUniverseIntent(zero,new CandidateBytes(material),3,NewUniverseIntent.TOGGLE_AMPLIFIED_PROFILE_ID,1,0,settings("normal"),settings("amplified"),0)));
+    }
+    private static GenerationSettingsSnapshot settings(String preset) {
+        var parameters=new NbtCompound(); parameters.putString("OverworldPreset",preset); parameters.putByte("GenerateStructures",(byte)0);
+        var n=new NbtCompound(); n.putInt("SnapshotVersion",1); n.putString("ProviderId","quantumchamber:vanilla_"+preset+"_v1"); n.putInt("ProviderVersion",1);
+        n.put("Parameters",parameters); n.putByteArray("OutputFingerprint",new byte[32]);
+        return GenerationSettingsSnapshot.fromNbt(n);
+    }
+
+    /** 代理列 {@code r} 自己，以及它之後還走得到的最大形狀。每個形狀都經 {@link HomeSessionRecord} 的建構子，不合法的拼裝當場就會丟出。 */
+    static List<HomeSessionRecord> shapes(HomeSessionRecord r) {
+        var result=new ArrayList<>(List.of(r));
+        // 永久封存不再成長。一般門列的可重試與重啟限定封存還能回到 COLLAPSING 走完全程，所以照樣預留（M8 spec 5.6）。
+        if(r.home().closeIntent() instanceof Close || r.state()==RETURNING || r.sealIsPermanent()) return result;
+        var leases=r.selected() ? r.spaceLeases() : leases(64);
         var returned=r.participants().stream().map(p -> new SessionRecoveryRecord.Participant(p.playerUuid(),p.sourcePosition(),
                 p.sourceVelocity(),p.yaw(),p.pitch(),p.quantumStateSnapshot(),true)).toList();
+        // 未選定的 M8 列兩種門都還能選；選了 HOME 就是 M7 列（M8 spec D-2）。
+        if(r.explore().isEmpty() || !r.selected()) homeShapes(result,r,leases,returned);
+        if(r.explore().isPresent()) generalShapes(result,r,r.explore().get(),leases,returned);
+        return result;
+    }
+    /** M7 列：選定 HOME 之後的全部峰值。 */
+    private static void homeShapes(List<HomeSessionRecord> result,HomeSessionRecord r,List<SessionRecoveryRecord.SpaceLease> leases,List<SessionRecoveryRecord.Participant> returned) {
+        var cohort=cohort(r);
+        var selection=new Selected(HomeDoorLayout.key(r.sessionUuid()),cohort.getFirst(),0);
         var root=RootReason.ROOT_INVALID_STRUCTURE;
         // 持租約時，停止原因與 COLLAPSING 狀態字串都可能同時增長（包含固定 32 格）。
-        if(r.state()==ARMING || r.state()==SUPERPOSITION || r.state()==MEASURED || r.state()==COLLAPSING) {
+        if(holding(r)) {
             var held=new Home(selection,0,-1,-1,List.of(),List.of(),Optional.of(root),0,new None(),Optional.empty());
-            result.add(row(r,r.participants(),leases,COLLAPSING,held));
+            result.add(row(r,r.participants(),leases,COLLAPSING,held,Optional.empty()));
         }
         // 清租約後的上界按合法形狀取最大值，不能將 TRR 與全員 Crossed 拼在同一列。
         for(var reason:CloseReason.values()) {
-            boolean stopped=reason.name().startsWith("ROOT_");
+            boolean stopped=rootReason(reason);
             var stop=stopped ? Optional.of(RootReason.valueOf(reason.name())) : Optional.<RootReason>empty();
-            var ev=switch(reason) {
-                case ALL_CROSSED -> new AllCrossed();
-                case EXPIRED -> new Expired(1200);
-                case ENTRY_STOPPED -> new EntryStopped(Signal.DISABLED,0);
-                case PARTICIPANT_CLOSED -> new ParticipantClosed(cohort.getFirst(),Phase.PASSAGE,0);
-                case RESTART_CLOSED -> new RestartClosed(r.sessionUuid(),0);
-                default -> new RootStop(stop.orElseThrow(),0);
-            };
-            var goal=reason==CloseReason.PARTICIPANT_CLOSED ? DoorGoal.CLOSE_IF_CLEAR_ELSE_OPEN : DoorGoal.OPEN;
-            var close=new Close(reason,1200,goal,ev);
+            var close=close(r,reason);
             var h=new Home(selection,0,0,1200,cohort,List.of(),stop,stopped?0:-1,close,Optional.empty());
-            result.add(row(r,returned,List.of(),PASSAGE_READY,h));
+            result.add(row(r,returned,List.of(),PASSAGE_READY,h,Optional.empty()));
             if(stopped || reason==CloseReason.RESTART_CLOSED) result.add(row(r,returned,List.of(),SEALED,
-                    new Home(selection,0,0,1200,cohort,List.of(),stop,stopped?0:-1,close,Optional.of(Seal.AUTHORITY_UNREADABLE))));
+                    new Home(selection,0,0,1200,cohort,List.of(),stop,stopped?0:-1,close,Optional.of(Seal.AUTHORITY_UNREADABLE)),Optional.empty()));
         }
         for(var seal:Seal.values()) {
             boolean trr=seal==Seal.TRANSFER_RECOVERY_REQUIRED;
             var crossed=trr?cohort.subList(0,cohort.size()-1):cohort;
             var recovery=trr?List.of(cohort.getLast()):List.<UUID>of();
             var stop=seal==Seal.AUTHORITY_UNREADABLE ? Optional.of(root) : Optional.<RootReason>empty();
-            result.add(row(r,returned,List.of(),SEALED,new Home(selection,0,0,1200,crossed,recovery,stop,stop.isPresent()?0:-1,new None(),Optional.of(seal))));
+            result.add(row(r,returned,List.of(),SEALED,new Home(selection,0,0,1200,crossed,recovery,stop,stop.isPresent()?0:-1,new None(),Optional.of(seal)),Optional.empty()));
         }
-        return result;
     }
+    /**
+     * 一般門列：選定代理列唯一的那一筆之後的全部峰值。比 M7 列多 Explore 的選擇、目的地與封存原因；沒有原艙停止，結案原因只有 M8 spec 5.5 的子集。
+     */
+    private static void generalShapes(List<HomeSessionRecord> result,HomeSessionRecord r,Explore explore,List<SessionRecoveryRecord.SpaceLease> leases,
+            List<SessionRecoveryRecord.Participant> returned) {
+        var cohort=cohort(r);
+        var entry=explore.candidateLedger().getFirst(); var target=Destination.of(entry.candidate());
+        var chosen=explore.withSelection(new CandidateSelection.Selected(entry.doorKey(),entry.candidate().candidateId(),cohort.getFirst(),0,1))
+                .withDestination(target).withSealedReason(Optional.empty());
+        var committed=general(-1,-1,List.of(),List.of(),new None());
+        if(holding(r)) result.add(row(r,r.participants(),leases,COLLAPSING,committed,Optional.of(chosen)));
+        if(target instanceof Destination.Source) {
+            // 不開通道、不結案（M8 spec 5.2）；清租約之後只剩封存會再變大。
+            for(var seal:SOURCE_SEALS) result.add(row(r,returned,List.of(),SEALED,committed,Optional.of(chosen.withSealedReason(Optional.of(seal)))));
+            return;
+        }
+        for(var reason:CloseReason.values()) {
+            if(rootReason(reason)) continue;
+            var h=general(0,1200,cohort,List.of(),close(r,reason));
+            result.add(row(r,returned,List.of(),PASSAGE_READY,h,Optional.of(chosen)));
+            if(reason==CloseReason.RESTART_CLOSED) result.add(row(r,returned,List.of(),SEALED,h,
+                    Optional.of(chosen.withSealedReason(Optional.of(ExploreSeal.AUTHORITY_UNREADABLE)))));
+        }
+        for(var seal:ExploreSeal.values()) {
+            boolean trr=seal==ExploreSeal.TRANSFER_RECOVERY_REQUIRED;
+            var h=general(0,1200,trr?cohort.subList(0,cohort.size()-1):cohort,trr?List.of(cohort.getLast()):List.of(),new None());
+            result.add(row(r,returned,List.of(),SEALED,h,Optional.of(chosen.withSealedReason(Optional.of(seal)))));
+        }
+    }
+    private static Home general(long opened,long expires,List<UUID> crossed,List<UUID> recovery,CloseIntent close) {
+        return new Home(new Unselected(),0,opened,expires,crossed,recovery,Optional.empty(),-1,close,Optional.empty());
+    }
+    private static Close close(HomeSessionRecord r,CloseReason reason) {
+        var ev=switch(reason) {
+            case ALL_CROSSED -> new AllCrossed();
+            case EXPIRED -> new Expired(1200);
+            case ENTRY_STOPPED -> new EntryStopped(Signal.DISABLED,0);
+            case PARTICIPANT_CLOSED -> new ParticipantClosed(cohort(r).getFirst(),Phase.PASSAGE,0);
+            case RESTART_CLOSED -> new RestartClosed(r.sessionUuid(),0);
+            default -> new RootStop(RootReason.valueOf(reason.name()),0);
+        };
+        return new Close(reason,1200,reason==CloseReason.PARTICIPANT_CLOSED ? DoorGoal.CLOSE_IF_CLEAR_ELSE_OPEN : DoorGoal.OPEN,ev);
+    }
+    private static boolean rootReason(CloseReason reason) { return reason.name().startsWith("ROOT_"); }
+    private static boolean holding(HomeSessionRecord r) { return r.state()==ARMING || r.state()==SUPERPOSITION || r.state()==MEASURED || r.state()==COLLAPSING; }
+    private static List<UUID> cohort(HomeSessionRecord r) { return r.participants().stream().map(SessionRecoveryRecord.Participant::playerUuid).toList(); }
     private static HomeSessionRecord row(HomeSessionRecord r,List<SessionRecoveryRecord.Participant> people,
-            List<SessionRecoveryRecord.SpaceLease> leases,SessionState state,Home h) {
-        return new HomeSessionRecord(r.sessionUuid(),r.chamberUuid(),r.rootAnchor(),r.entryEndpoint(),people,leases,state,h);
+            List<SessionRecoveryRecord.SpaceLease> leases,SessionState state,Home h,Optional<Explore> explore) {
+        return new HomeSessionRecord(r.sessionUuid(),r.chamberUuid(),r.rootAnchor(),r.entryEndpoint(),people,leases,state,h,explore);
     }
 }

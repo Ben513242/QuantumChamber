@@ -83,6 +83,23 @@ class M7ExploreBudgetTest {
         commitsAtLimit("empty", state(empty, "ARMING"), empty, wide(empty), homeSelected(wide(empty)));
     }
 
+    /** 形狀用 {@code getSizeInBytes} 量；對列舉到的每個形狀與它的收據，都等於有界 tracker 的用量。 */
+    @Test void shapeSizesMatchBoundedTracker() throws Exception {
+        var rows = new ArrayList<>(List.of(M7BudgetSpikeTest.home(1), M7HomeJournalTest.measured(64), homeCollapsing(1), HomeJournalCodec.encode(M7CloseMatrixTest.ready(0, "", -1))));
+        for (var start : List.of(active(), alone(active()), ledger(active(), List.of()))) {
+            rows.add(start); rows.add(state(start, "RETURNING"));
+            for (int choice = 0; choice < ledger(start).size(); choice++) {
+                var collapsing = settle(commit(choose(start, choice))); rows.addAll(List.of(choose(start, choice), collapsing, seal(collapsing, "AUTHORITY_UNREADABLE")));
+            }
+        }
+        for (var row : rows) for (var shape : HomeJournalBudget.shapes(reserve(row).input())) {
+            var hot = HomeJournalCodec.encode(shape); assertEquals(size(hot), hot.getSizeInBytes(), () -> row.getString("State") + " 的形狀 " + shape.state());
+            if (shape.home().closeIntent() instanceof HomeSessionRecord.Close) {
+                var receipt = HomeReceiptStore.wrapper(shape); assertEquals(size(receipt), receipt.getSizeInBytes(), () -> row.getString("State") + " 的收據 " + shape.home().closeIntent());
+            }
+        }
+    }
+
     /** 容量不足只拒絕那一批：journal 與已提交的候選不變，這趟旅程照常，已發佈的門仍選得成（spec 7.4、7.6）。 */
     @Test void candidateAppendCapacityExceededKeepsCommittedKeys() throws Exception {
         var three = entries(active());

@@ -34,13 +34,13 @@ class M7ExploreBudgetScaleTest {
         var encoded = filledNew(CAPACITY); var row = HomeJournalCodec.decode(encoded);
         assertEquals(List.of(25, 64, CAPACITY), List.of(row.participants().size(), row.spaceLeases().size(), row.explore().orElseThrow().candidateLedger().size()));
         long checksum = 0; var nanos = new long[ROUNDS];
-        for (int i = 0; i < WARMUP; i++) checksum += HomeJournalBudget.reserve(row, encoded).growth();
+        for (int i = 0; i < WARMUP; i++) checksum += HomeJournalBudget.reserve(row, encoded).receipt();
         for (int i = 0; i < ROUNDS; i++) {
-            long started = System.nanoTime(); checksum += HomeJournalBudget.reserve(row, encoded).growth(); nanos[i] = System.nanoTime() - started;
+            long started = System.nanoTime(); checksum += HomeJournalBudget.reserve(row, encoded).receipt(); nanos[i] = System.nanoTime() - started;
         }
         Arrays.sort(nanos); double median = (nanos[ROUNDS / 2 - 1] + nanos[ROUNDS / 2]) / 2e6;
         System.out.printf("M8_BUDGET_GROWTH medianMs=%.1f minMs=%.1f maxMs=%.1f limitMs=%.0f%n", median, nanos[0] / 1e6, nanos[ROUNDS - 1] / 1e6, LIMIT_MILLIS);
-        assertTrue(checksum > 0); assertTrue(median <= LIMIT_MILLIS, "單一 M8 列的成長計算中位數 " + median + " ms");
+        assertTrue(checksum > 0, "每次都真的算過"); assertTrue(median <= LIMIT_MILLIS, "單一 M8 列的成長計算中位數 " + median + " ms");
     }
 
     /** 輸入列至多一筆候選，結果也和只有那一筆時相同。 */

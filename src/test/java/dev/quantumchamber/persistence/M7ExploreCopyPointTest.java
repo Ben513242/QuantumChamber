@@ -51,7 +51,7 @@ class M7ExploreCopyPointTest {
         }
     }
 
-    /** 開通道與跨越。另經磁碟提交：每次寫出都算預算，那裡也複製這一列（{@code HomeJournalBudget.compact}）。 */
+    /** 開通道與跨越。另經磁碟提交：每次寫出都算預算，那裡也複製這一列（{@code HomeJournalBudget.proxy}）。 */
     @Test void withHomePreservesExplore() throws Exception {
         var collapsing = collapsing(EXISTING); var ready = open(collapsing); var crossed = cross(ready, 1);
         copied("開通道", collapsing, ready, row(collapsing).withHome(SessionState.PASSAGE_READY, row(ready).home()), true);

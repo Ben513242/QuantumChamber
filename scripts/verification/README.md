@@ -992,7 +992,7 @@ strict 趟抽樣（T4 B2b-4，B2b3-M1）：CI 44107563893 的「執行 M7 獨立
 
 - exact 集合（`m7-inventory.json` schema 4）：
   - M7 gate（`m7-ci-gametest.ps1 -Segment Main`；當時是預設值，2026-11-25 起必須明確指定，GameTest 也拆成兩段，見下方「M7 GameTest 拆段」）：`portable.junit`＋`<平台>.junit`（不含規模測試），GameTest 與兩個 JAR 照舊；
-  - 規模段（`-Segment Scale`）：`scale.portable.junit`＋`scale.<平台>.junit`，目前是 `M7HomeHistoryScaleTest` 的 11 個方法，兩平台都跑。
+  - 規模段（`-Segment Scale`）：`scale.portable.junit`＋`scale.<平台>.junit`，目前是 `M7HomeHistoryScaleTest` 的 11 個方法與 `M7ExploreBudgetScaleTest` 的 3 個方法（M8 T4），兩平台都跑。
   - Gradle 的 `--tests` 由各段的 class 集合產生，兩段的 class 必須互斥（`M7_JUNIT_SEGMENT_OVERLAP`）。`src/test/java` 內每個 `M7*Test.java` 都要列入 Main 或 Scale（`M7_JUNIT_CLASS_UNLISTED`）；兩段的聯集必須與 class 集合（`M7_JUNIT_CLASS_SET`）、方法集合（`M7_JUNIT_DECLARATION_SET`）各自完全一致。
   - 一般無參數 `void` 測試支援 `@Test`、`@org.junit.jupiter.api.Test` 與 `public`、`final` 等合法修飾詞。`@ParameterizedTest`、`@RepeatedTest`、`@TestFactory`、`@TestTemplate` 等未支援的宣告，以 `M7_JUNIT_DECLARATION_FORM` 和實際 class／註解名稱拒絕。
 - 執行：
@@ -1004,10 +1004,10 @@ strict 趟抽樣（T4 B2b-4，B2b3-M1）：CI 44107563893 的「執行 M7 獨立
   - 規模段只收 JUnit XML（同一個 `TEST-dev.quantumchamber.*.M7*.xml` glob）。有 GameTest XML、runtime log 或 JAR，XML 數量不符，或不是本次寫出的，都是 `M7_NOT_CURRENT`。summary 的 `scope` 是 `m7_scale`，欄位集合必須恰等於重算的結果（`M7_SAVED_SUMMARY`）。
   - 規模段 SelfTest 的反例：`junit-drop`（`M7_JUNIT_SET`）、`junit-skip`（`M7_JUNIT_NOT_PASS`）、`wrong-segment` 與 `wrong-head`（`M7_INPUT_IDENTITY`）、`hash`（`M7_INPUT_HASH`）、`summary-junit-cases`（`M7_SAVED_JUNIT_CASES`）、`summary-scope` 與 `summary-extra-field`（`M7_SAVED_SUMMARY`），以及 `live-head-mismatch`。Main 段的 SelfTest 也多了 `wrong-segment`。
   - 兩段的宣告 SelfTest 接受 `@Test public final`，並分別核對未列 class 與列入 class 卻混有 `@ParameterizedTest` 時的具名錯因。
-  - 輸出行：`M7_SCALE_VERIFIED PASS platform=<平台> junit=11 launched=… HEAD=…`。
+  - 輸出行：`M7_SCALE_VERIFIED PASS platform=<平台> junit=14 launched=… HEAD=…`。
 - CI（`m7-validation`，Windows 與 Ubuntu matrix）：在原本的「確認 M7 精確集合與隔離」之後新增「執行 M7 規模測試」（`-Segment Scale -OutputRoot .superpowers/m7-scale`）與「確認 M7 規模測試精確集合」（`-VerifyOnly -SelfTest`），證據另存 artifact `m7-scale-<平台>`（`.superpowers/m7-scale/**`）。原本的 step 與 artifact `m7-validation-<平台>` 沒有改。T5-0 起（使用者 2026-11-24 指示先以 Windows 為主），`m7-validation` 的 Ubuntu 那一格與 Ubuntu `build` 照跑但不擋 workflow（job 層 `continue-on-error`）；Ubuntu 失敗時 run 層的 conclusion 仍可能是 success，判讀時逐 job 看 Windows 各 job 的 conclusion，Ubuntu 只照錄。
   - T5 Step 0（B2b-5 審查 M2）：這兩個規模段 step 加 `if: ${{ !cancelled() }}`，前面的 Main 段（或編譯）失敗時規模段照跑，兩段互不連坐（Main 段失敗時 job 仍是失敗）；step 時限執行 20 分、驗證 10 分（Ubuntu 原本只受 job 的 90 分鐘限制；Windows 另有 `Invoke-Gradle` 的 600 秒）。
-- run-all：`m7-home` 之後緊接新 step `m7-scale`（執行，再 `-VerifyOnly -SelfTest`；root 是 `<run root>/m7-scale`）。`summary` step 在 `M7_FINAL_PROOF` 之後唯讀重驗同一個 root（不跑負控，`M7_SCALE_FINAL_PROOF`），結果寫進 `summary.json` 新增的 `m7HomeScale`（在 `m7HomeNative` 之後），`SUMMARY` 行尾加 `m7scale=PASS:11`。其他 step 與 `summary.json` 既有欄位沒有改；`m7Home` 的 `junitCases` 不再含規模測試，Windows 從 59 個變成 48 個。
+- run-all：`m7-home` 之後緊接新 step `m7-scale`（執行，再 `-VerifyOnly -SelfTest`；root 是 `<run root>/m7-scale`）。`summary` step 在 `M7_FINAL_PROOF` 之後唯讀重驗同一個 root（不跑負控，`M7_SCALE_FINAL_PROOF`），結果寫進 `summary.json` 新增的 `m7HomeScale`（在 `m7HomeNative` 之後），`SUMMARY` 行尾加 `m7scale=PASS:14`。其他 step 與 `summary.json` 既有欄位沒有改；`m7Home` 的 `junitCases` 不再含規模測試，Windows 從 59 個變成 48 個。
 
 ### M7 GameTest 拆段（使用者 2026-11-25 裁示「拆成兩段」）
 
