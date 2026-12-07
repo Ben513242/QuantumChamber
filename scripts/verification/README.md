@@ -1198,7 +1198,7 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 
 投影走廊的候選與選門（`M7ExploreCorridorGameTests`）自成一段。本節只列和上一節不同的部分，其他規則照「M7 GameTest 第七段 Entry、第八段 EntryTrip」。
 
-- 分配：T7 的 production commit 先把類別暫放在 `Entry`（28 案），CI commit 才建段並移入：`Entry` 22、`ExploreSelect` 6，八段合計 Windows 175、Ubuntu 54。T8 的選門案直接加進這一段（16 案，`ExploreSelect` 22），八段合計 Windows 191、Ubuntu 54；`Main` 的 JUnit 加 `M7HomeFeedbackTest` 1 案。
+- 分配：T7 的 production commit 先把類別暫放在 `Entry`（28 案），CI commit 才建段並移入：`Entry` 22、`ExploreSelect` 6，八段合計 Windows 175、Ubuntu 54。T8 的選門案直接加進這一段（16 案，`ExploreSelect` 22），八段合計 Windows 191、Ubuntu 54；`Main` 的 JUnit 加 `M7HomeFeedbackTest` 1 案。T9 的收尾案（`M7ExploreDoorGameTests` 7 案）先暫放在這一段（29），八段合計 Windows 198、Ubuntu 54；`Main` 的 JUnit 加 `M7ExploreCloseDecisionTest` 5 案。
 - batch 是 `m7_home_explore_<案>_windows`，全部列在 `windows.gametest`；Ubuntu 由最後一個 step 以 `M7_SEGMENT_PLATFORM_SKIP` 具名略過。
 - CI（`m7-validation`）：在 EntryTrip 段的兩個 step 之後加「執行 M7 ExploreSelect 段 GameTest」（`.superpowers/m7-exploreselect`，20 分）與「確認 M7 ExploreSelect 段精確集合與隔離」（10 分），artifact 是 `m7-exploreselect-<平台>`；兩處段名守門都加上 `ExploreSelect`。
 - `ci-rule-check.ps1` 的 `-M7Segment` 多 `ExploreSelect`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：ExploreSelect root 缺席` 拒絕。
@@ -1237,10 +1237,10 @@ CI（`.github/workflows/build.yml`）新增兩個 job，其他 job 不變：
 
 ```powershell
 pwsh -NoProfile -File scripts/verification/m8-accept-check.ps1 -RunRoot <RUN_ROOT> -Rows 65 -Phases 130 -NegCount 632 `
-    -M7Game 'Main:36,Corridor:36,Select:28,Passage:18,HomeDoor:23,Entry:22,EntryTrip:6,ExploreSelect:22' -RecoveryPhases 25 -CollapsePhases 69 -JUnit <JUnit 總數>
+    -M7Game 'Main:36,Corridor:36,Select:28,Passage:18,HomeDoor:23,Entry:22,EntryTrip:6,ExploreSelect:29' -RecoveryPhases 25 -CollapsePhases 69 -JUnit <JUnit 總數>
 ```
 
-- 只讀 `<RUN_ROOT>/console.log`，不重跑 gate、不改檔案。上面的值是 M8 T8 的預期；之後的 task 改列數、段或案例時，照該 task 的門檻給新值。`-JUnit` 可省略，省略時不核對 `junit=`。
+- 只讀 `<RUN_ROOT>/console.log`，不重跑 gate、不改檔案。上面的值是 M8 T9 的預期（建 `ExploreDoor` 段之前）；之後的 task 改列數、段或案例時，照該 task 的門檻給新值。`-JUnit` 可省略，省略時不核對 `junit=`。
 - `-ExpectedHead <完整 SHA>` 可省略（M8 T2）；給了就要求 START、`END ALL` 與原生驗證行的 HEAD 都等於它，誤給別的 pin 的 root 時以 `start.head`、`endAll.line`、`native.head` 失敗。
 - 核對的項目：
   - `console`：`console.log` 存在而且不是空的；

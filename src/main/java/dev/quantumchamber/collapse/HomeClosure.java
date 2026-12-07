@@ -26,8 +26,6 @@ import dev.quantumchamber.persistence.HomeSessionRecord.None;
 import dev.quantumchamber.persistence.HomeSessionRecord.ParticipantClosed;
 import dev.quantumchamber.persistence.HomeSessionRecord.RestartClosed;
 import dev.quantumchamber.persistence.HomeSessionRecord.RootStop;
-import dev.quantumchamber.persistence.HomeSessionRecord.Seal;
-import dev.quantumchamber.persistence.HomeSessionRecord.Selected;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.superposition.SessionState;
@@ -53,7 +51,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 回程旅程的唯一終局 owner（M7 spec §5.3、§9.2、§10）。
+ * 從投影艙出發的旅程的唯一終局 owner（M7 spec §5.3、§9.2、§10）。以下的 B 是當站。
+ * <p>選了 HOME 的列與經一般門前往另一個宇宙的列走同一套流程（M8 spec 5.5、D-5）。一般門列不受原艙影響，沒有 StopReason，所以不會有 ROOT_* 的結案；可重試的封存也不在這裡結案。
+ * 留在當站（SOURCE）的列不開通道、不結案，{@link HomeSessionRecord} 的驗證會拒絕。
  * <ul>
  * <li><b>決策</b>：{@link #decide} 依共同矩陣與優先序（已凍結的 CLOSE → 已 latch 的原艙停止 → 全跨／開服收尾／到期）決定可 mint 的結案；參與者關門只經
  *     {@link #onParticipantClose}，B 停止只經 {@link #onEntryStopped}，無事件的 {@link #step} 不補造 actor、時間或訊號。永久封存（TRR、ENTRY_AUTHORITY_INVALID、
@@ -133,8 +133,7 @@ public final class HomeClosure {
         try {
             for (var row : SessionRecoveryState.get(server).allFlushedSessions().values())
                 if (row instanceof HomeSessionRecord h && h.home().closeIntent() instanceof None && h.home().passageOpenedAtGameTime() >= 0
-                        && (h.state() == SessionState.PASSAGE_READY
-                        || h.state() == SessionState.SEALED && h.home().sealedReason().orElse(null) == Seal.AUTHORITY_UNREADABLE))
+                        && (h.state() == SessionState.PASSAGE_READY || h.sealIsUnreadable()))
                     startup.add(h.sessionUuid());
         } catch (RuntimeException unreadable) {
             LOGGER.error(TICK_LOG_MARKER, "回程終局 owner 開服時讀不到 journal，本 instance 沒有開服收尾集合", unreadable);
@@ -161,7 +160,7 @@ public final class HomeClosure {
     /** 無事件的結案決策；回傳的 Close 一定通過 {@link HomeSessionRecord} 的正式矩陣。PARTICIPANT_CLOSED 與 ENTRY_STOPPED 永不從這裡產生。 */
     public static Optional<Close> decide(HomeSessionRecord row, Facts facts) {
         var h = row.home();
-        if (!(h.closeIntent() instanceof None) || !(h.selection() instanceof Selected) || permanent(row) || !cleaned(row)) return Optional.empty();
+        if (!(h.closeIntent() instanceof None) || !row.selected() || row.sealBlocksClose() || !cleaned(row)) return Optional.empty();
         long now = facts.now();
         Close close = null;
         if (h.stopReason().isPresent()) {
@@ -181,7 +180,7 @@ public final class HomeClosure {
     /** 參與者關門的結案（§9.2 PARTICIPANT_CLOSED）：actor 屬 cohort、phase 對 state、時間就是當下事件；原艙停止或永久封存優先。 */
     public static Optional<Close> participantClose(HomeSessionRecord row, UUID actor, DoorPhase phase, long observedAt, long now) {
         var h = row.home();
-        if (observedAt != now || !(h.closeIntent() instanceof None) || h.stopReason().isPresent() || permanent(row)
+        if (observedAt != now || !(h.closeIntent() instanceof None) || h.stopReason().isPresent() || row.sealBlocksClose()
                 || row.participants().stream().noneMatch(p -> p.playerUuid().equals(actor))) return Optional.empty();
         var expected = switch (row.state()) {
             case COLLAPSING -> DoorPhase.PREPARE;
@@ -197,10 +196,6 @@ public final class HomeClosure {
         if (close == null) return Optional.empty();
         try { row.withClose(close); return Optional.of(close); }
         catch (IllegalArgumentException invalid) { return Optional.empty(); }
-    }
-
-    private static boolean permanent(HomeSessionRecord row) {
-        return row.state() == SessionState.SEALED && row.home().sealedReason().orElse(null) != Seal.AUTHORITY_UNREADABLE;
     }
 
     private static boolean cleaned(HomeSessionRecord row) {
@@ -356,8 +351,8 @@ public final class HomeClosure {
 
     /**
      * M7 T7-2（設計稿 8.1；spec §8 :221、§11 :322；plan :383、:395）：結案凍結 checked 之後的在地提示，對 cohort 中在線、不在 Crossed 的參與者各一則（比照 M5 的
-     * {@code notifyNotCrossed}；已到 A 的人不再收到）。結案原因是原艙停止（ROOT_*）時「回程已停止，回家的選擇已保留」；否則原列是 PASSAGE_READY 時沿用 M5 的「量子通道已關閉」；
-     * 其他情況不提示。提示不是 log，送不出時不做事。
+     * {@code notifyNotCrossed}；已到 A 的人不再收到）。結案原因是原艙停止（ROOT_*）時「回程已停止，回家的選擇已保留」；否則原列是 PASSAGE_READY 時沿用 M5 的「量子通道已關閉」，
+     * 一般門列只會是這一則（M8 spec 5.5）；其他情況不提示。提示不是 log，送不出時不做事。
      */
     private static void notifyClosed(MinecraftServer server, HomeSessionRecord row) {
         if (!(row.home().closeIntent() instanceof Close close)) return;
@@ -500,8 +495,7 @@ public final class HomeClosure {
     static boolean restartVerifies(MinecraftServer server, HomeSessionRecord row) {
         var context = CONTEXTS.get(server);
         var h = row.home();
-        return context != null && context.startup.contains(row.sessionUuid()) && row.state() == SessionState.SEALED
-                && h.sealedReason().orElse(null) == Seal.AUTHORITY_UNREADABLE && h.closeIntent() instanceof None
+        return context != null && context.startup.contains(row.sessionUuid()) && row.sealIsUnreadable() && h.closeIntent() instanceof None
                 && h.stopReason().isEmpty() && h.passageOpenedAtGameTime() >= 0;
     }
 
