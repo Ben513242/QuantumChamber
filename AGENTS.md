@@ -133,11 +133,18 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-12-07 最新：M8 plan 已採用（T1～T15），plan 第 7 節 Q1～Q5 與「環境證據」讀法都已裁示；下一步是 T1。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：plan 採用與使用者裁示（2026-12-07）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md) 與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
+**2026-12-07 最新：M8 T1 已結案（code pin `b33dc3b`）；T2 進行中，之後直接接 T3。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：T1 結案（2026-12-07）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄「T1 結案與 T2 備稿時的調整」）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
+- T1（目的端共用元件純搬移，不改行為）：本機完整回歸 `run-all-98327a33…` 自然 `END ALL exit=0`；同 SHA CI 47730230187 的 Windows 10 個 job 全 success（Ubuntu `build` 失敗，未採計）；規格、品質兩席都是 C0／I0。`b33dc3b` 的 AccessDenied 額度用 1 次、剩 1 次。
+- 使用者 2026-12-07 指示：「回歸過了直接進 T2」「T2 好了直接接 T3」。
+- 完整回歸之後用 `scripts/verification/m8-accept-check.ps1` 核對數字，各 task 的預期值在 plan。T1 的實際時長是 2 時 16 分。
+- 中間版本不作試玩版：T12 結案前 feature 分支的玩法不完整（plan [P-6]）；使用者若要中途試玩，先說明當時的狀態。
+- main 合併、tag `m8`、人工代操作的開始、工作樹退役各自另問。
+
+**（歷史；裁示仍有效）2026-12-07：M8 plan 已採用（T1～T15），plan 第 7 節 Q1～Q5 與「環境證據」讀法都已裁示；下一步是 T1。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「plan 採用與使用者裁示（2026-12-07）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md) 與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
 - 使用者裁示（2026-12-07，六題都選建議項，原文見 M8 note 該節）：「同意兩檔（建議）」（T9 改 T4 檔 `HomeClosure.java`、T13／T14 在 `M7HomeClosurePhases.rows()` 各加一行；其他 T4 檔不改，實作中發現必須改就先問）；「加三段（建議）」（新 GameTest 段 `ExploreSelect`、`ExploreDoor`、`ExploreTrip`，分別在 T7、T9、T10 建；出發類併入 `Entry`）；「併入既有分片（建議）」（19 個原生列併入 `corridor`、`restart-receipt` 兩片，不新增 CI job）；「同意（建議）」（依 spec §13 與勘誤節移除或改寫 M7 測試，原生列數不變）；「同意這節勘誤（建議）」（spec 文末勘誤節生效）；「算，可以重跑（建議）」（見下方「M7 CI 單一 job 偶發失敗重跑一次」段的擴充）。
 - 中間版本不作試玩版：T12 結案前 feature 分支的玩法不完整（plan [P-6]）；使用者若要中途試玩，先說明當時的狀態。
 
-**（歷史）2026-12-07：M8 binding spec v1.5 已採用（兩席 C／I 清零）；下一步是 plan。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：binding spec v1.5 採用（2026-12-07）」節，再讀 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)。
+**（歷史）2026-12-07：M8 binding spec v1.5 已採用（兩席 C／I 清零）；下一步是 plan。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「binding spec v1.5 採用（2026-12-07）」節，再讀 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)。
 - spec：v1.5，SHA-256 `EBEE8EC7438C6A2E27F046D43167022456095D168F8FEEC257D859417E9B3E4F`。規格席初審 C0／I4／M13 → 窄審 C0／I0／M4；技術席初審 C0／I5／M11 → 窄審五輪，最後 C0／I0／M2。審查期間 controller 的決定列在 spec 第 16 節（待使用者知悉），要點見 M8 note 該節。
 - 玩法補充裁示（使用者 2026-12-06，四題都選建議項，原文見 M8 note 第 7～10 題）：「變 Dead Chamber（建議）」「先點的人贏（建議）」「不檢查，點 HOME 才查（建議）」「沿用現行（建議）」。
 - 依常駐規則⑥留到 plan 審查清零後、實作前問使用者（spec 第 17 節）：修改 M7 T4 檔 `HomeClosure.java`；M8 GameTest 是否加 CI 段；原生列與 SelfTest 上限、CI job 或分片；既有原生列若必須減少。

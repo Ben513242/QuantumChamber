@@ -2,9 +2,24 @@
 
 本檔記錄 M8（連續穿越）的範圍裁示、Step0 與之後各 task 的實際狀態。本檔的「範圍裁示（2026-12-06）」節是 M8 範圍唯一的使用者決策來源，binding spec 據此定義技術契約；M7 沿用的規則見「沿用 M7 的常駐規則」節與 AGENTS。
 
-## 最新：plan 採用與使用者裁示（2026-12-07）
+## 最新：T1 結案（2026-12-07）
 
-狀態：implementation plan [`docs/superpowers/plans/2026-12-06-m8-continuous-travel.md`](../superpowers/plans/2026-12-06-m8-continuous-travel.md) 已採用（T1～T15）；plan 第 7 節 Q1～Q5 與 Step0 CI 的「環境證據」讀法，使用者都已裁示（六題都選建議項）。spec 文末的勘誤節依第 5 題生效。production 尚未改動；下一步是 T1。
+狀態：T1（D-4 目的端共用元件純搬移）結案，code pin `b33dc3b0f712d29c33475f7c8aaf1019f25b76e9`；push 後 `ls-remote` 讀回 feature `b33dc3b`、main `acec10f`。T2 已開始；使用者同日指示「回歸過了直接進 T2」「T2 好了直接接 T3」。
+
+- 內容：`db497d9..b33dc3b` 三筆。新增 `CollapseTarget`、`DestinationPreparer`、`UniverseCrossing`，`CollapseService`、`DestinationResolver`、`PassageService` 改為呼叫它們；新增 `scripts/verification/m8-accept-check.ps1`。不改行為：既有 JUnit、testmod、mixin 與 T4 檔都沒有變動，原有 log 字句一個不少。
+- 測試：RED 是 `CollapseTargetTest` 的編譯失敗（只缺 `CollapseTarget`）；plan 列的 4 個 mutation 都被指定的案殺掉並逐位元還原；focused 全過，其中 HomeDoor 段重跑過一次（見「額度」）。
+- 審查：規格席 ✅ C0／I0／M1，品質席 Approved C0／I0／M5（兩席的一項 Minor 相同）。Minor 併入 T2 的 Step 0 與 T10，plan 已補記。
+- 本機完整回歸：`run-all-98327a332e874586ace55cffe2a06c31`（09:36:33～11:52:51，2 時 16 分，沒有跨午夜）自然 `END ALL exit=0 HEAD=b33dc3b…`；`summary.json` SHA-256 `68AF7DCF99913CCDCCB29678F1E0D067EB0A76F2FE9DA5D1DA5C739A2751E71D`；`m7native=COMPLETE:65`、`m7game=Main:36,Corridor:37,Select:28,Passage:18,HomeDoor:23,Entry:15,EntryTrip:6`、`m6=35/35`、`junit=1247`（M7 結案 1245＋2）。`m8-accept-check` 正例 `ACCEPT_FAILS=0`；舊值負控 `ACCEPT_FAILS=4`、exit 1。
+- 同 SHA CI：run 47730230187 attempt 1，Windows 10 個 job 全 success（default GameTest 1436 秒；M7 Main 244、Corridor 207、Select 197、Passage 161、HomeDoor 289、Entry 141、EntryTrip 98、Scale 146 秒）。Ubuntu 未採計：`m7-validation` success；`build` failure（M5 GameTest `sealed_door_with_a_membrane_keeps_its_pending_close_when_a_player_uses_it`，其後兩個 M6 step 也失敗）；同案在 `db497d9` 的 Ubuntu 與 `b33dc3b` 的 Windows 都通過，依 Windows 優先驗證不調查。
+- 額度：`b33dc3b` 的 AccessDenied 用 1 次、剩 1 次。HomeDoor 第一次 23 案中 21 案失敗，起點是唯一一次真實 AccessDenied（`HomePassage.commit` 寫 `quantumchamber_sessions.dat` 時原子移動被拒，不經過搬移的程式），其餘 20 案是連坐；其中 3 案由留下的列的座標推得，17 案的 log 有「HOME 入場前置不符」。原 root `m8-t1-f-b33dc3b0/homedoor` 保留原判，換新 root 重跑 23／23 通過。熔岩與 CI 單一 job 重跑都沒有動用。
+- plan Task 1 的 10 個核取框勾 9 個；S4 的做法和寫法有差異，不勾並在行末註明。
+- 上一筆文件 `db497d9` 的同 SHA CI 47724909115 attempt 1，12 個 job 全 success。
+- controller 在 T1 結案與 T2 備稿時的決定（不是使用者裁示）寫在 plan 變更紀錄「T1 結案與 T2 備稿時的調整」。
+- 本節文件一席審查 C0／I0／M6（M8 SDD `docs-t1/review.md`），Minor 同輪修。
+
+## plan 採用與使用者裁示（2026-12-07）
+
+狀態：implementation plan [`docs/superpowers/plans/2026-12-06-m8-continuous-travel.md`](../superpowers/plans/2026-12-06-m8-continuous-travel.md) 已採用（T1～T15）；plan 第 7 節 Q1～Q5 與 Step0 CI 的「環境證據」讀法，使用者都已裁示（六題都選建議項）。spec 文末的勘誤節依第 5 題生效。（當時）production 尚未改動，下一步是 T1。
 
 - plan 審查（審查報告都在 M8 SDD）：
   - 規格席：初審 C0／I3／M7 → 窄審 C0／I1／M2；
@@ -264,5 +279,6 @@ controller 的讀法（不是使用者裁示）：
 2. （已完成）binding spec v1.5 採用。
 3. （已完成）spec 採用的文件（spec、本檔、AGENTS）一席審查 C0／I1／M5（I-1：Step0 重跑的「環境證據」前提沒寫清楚）→ fix1 → 同席窄審 C0／I0／M1（Minor 同輪修）→ commit `efef17c`、push，同 SHA CI 47676899652 全 success。
 4. （已完成）plan 採用，Q1～Q5 與「環境證據」已裁示；spec 勘誤節生效（spec 檔 SHA-256 變為 `AE882BB7379B3957D5084C3434A99BFC7555CD73AE2391BA443FCFE39DFD009F`，plan `8AF394B61E99652501F33E5C6027637AB5E436D65774C30D614CCD0028A50B9E`，本筆一起 commit）。
-5. 本筆文件（plan、spec 勘誤生效、本檔、AGENTS）一席審查 C0／I0／M3（Minor 同輪修）→ commit、push → 讀回同 SHA CI。
-6. 開始 T1（目的端共用元件純搬移），依 plan 以 Subagent-Driven Development 推進：每片 1 個 implementer、規格與品質兩席並行審查。
+5. （已完成）plan 採用的文件一席審查 C0／I0／M3（Minor 同輪修）→ commit `db497d9`、push，同 SHA CI 47724909115 全 success。
+6. （已完成）T1 結案，見「最新：T1 結案（2026-12-07）」節。
+7. T2（RecordVersion 3 的型別、codec 與 validator）進行中，之後直接接 T3，依 plan 以 Subagent-Driven Development 推進。

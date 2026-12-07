@@ -20,6 +20,12 @@
 - fix2（2026-12-07）：依 fix1 兩席窄審（規格席 C0／I1／M2、技術席 C0／I1／M4，Important 是同一項）照 controller 的決定修改：T12 的寫出阻擋改用既有 flush 探針（V09 (a)）、Q1 只讀清單刪掉 T12；`entry_closure_latches_b_until_player_recloses` 改為精確替換、`reloadB` 隨 :404 案移除（spec 勘誤 E-2 同步）；1.2 第 7 點列出兩個例外；T8 守門案加 LogCapture 斷言；T9 的 production 與建段 commit 一起 push；T6 的 `StartResult` 契約補 ARMING 寫出結果不明的情形；T13、T14 的常數核對移到定向驗證之後。逐項對照見 SDD `plan-fix2-report.md`。
 - 審查清零（2026-12-07）：技術席 fix2 窄審 C0／I0／M1（SDD `plan-review-tech-seat-fix2.md`；兩席上一輪是同一項 Important，由技術席一席窄審）。唯一的 Minor（T8 守門案只看 COMMIT 類 WARN）由 controller 在同一輪修正：改為斷言 `HomePassage` 對這個 SID 沒有任何 WARN。狀態：plan 已採用；第 7 節 Q1～Q5 待使用者裁示，裁示前不開始 T1。
 - 使用者裁示（2026-12-07）：Q1～Q5 都選建議項（「同意兩檔（建議）」「加三段（建議）」「併入既有分片（建議）」「同意（建議）」「同意這節勘誤（建議）」），題目與選項說明原文見 M8 note「plan 採用與使用者裁示（2026-12-07）」節。spec 勘誤節已生效。可以開始 T1。
+- T1 結案與 T2 備稿時的調整（2026-12-07，controller 的決定，不是使用者裁示；不改 spec、不改 T4 檔、不縮小驗收）：
+  - T2 的 Step 0：T1 審查的 Minor（`DestinationPreparer.project` 的 Javadoc、`CollapseTargetTest` 的拒絕案、`m8-accept-check.ps1` 加可選的 `-ExpectedHead`）。
+  - T2：`SessionJournalStore.java` 不改（列的分派在 `SessionRecoveryState.fromNbt` → `HomeJournalCodec.decode`，raw 檢重已涵蓋 Explore）；`SessionRecoveryRecord.LEDGER_ORDER` 改成 package-private 供 `Explore` 共用；`admitHome` 拒絕帶非空候選 ledger 的 M8 列（spec 7.3：ledger 只能在 SUPERPOSITION 追加，入場是唯一不經單步邊的寫入）。
+  - T3：加入 `HomeJournalBudget.compact`（:55）保留 Explore 的最小改法；代理列仍在 T4。
+  - T10：加入 `CollapseService.java`（T1 品質席 M-2、M-3），見該 task 的「補充（2026-12-07）」。
+  - T11：READY 之後的封存原因只寫當站權威三種與 TRR，見該 task 的「補充（2026-12-07）」。
 
 ---
 
@@ -155,16 +161,16 @@
 **具名 RED**　純搬移沒有行為 RED。以新 API 的編譯失敗當 RED：`CollapseTargetTest#legacyAdapterCarriesSelectedCandidateFrameAndDestination`、`#legacyAdapterRejectsUnsettledRows`（先寫測試、未建類別時編譯失敗，記下 root）。行為不變的證據是上面「不變接點」與 M5 的既有測試全數照舊通過。
 
 **步驟**
-- [ ] S0：讀 spec D-4 與第 12 節、M5 spec §7–§10；以 grep 列出上面各方法的呼叫者與「不變接點」，記在 SDD。
-- [ ] S1：寫 `CollapseTargetTest` 兩案，跑 `gates.ps1 -Mode M6JUnit -TestClass dev.quantumchamber.collapse.CollapseTargetTest`，記下編譯失敗的 RED root。
-- [ ] S2：建 `CollapseTarget` 與 `of(SessionRecoveryRecord)`；跑同一 JUnit 至 GREEN。
-- [ ] S3：`DestinationResolver` 加 `resolve(CollapseTarget)`，舊入口改委派；跑 `DestinationResolverTest`。
-- [ ] S4：把 `project` 一族的本體逐方法搬到 `DestinationPreparer`，`CollapseService` 留同名委派（每次只搬一個方法，搬完跑 `CollapseServiceTest`）。
-- [ ] S5：搬 `preload`、`releaseDestination` 的本體；跑 `CollapseServiceTest`、`CollapseLogMarkerGuardTest`、`ChamberCollapseDependencyGuardTest`。
-- [ ] S6：`PassageService` 的跨越與到達提示改呼叫 `UniverseCrossing`；跑 `PassageTransferPolicyTest`。
-- [ ] S7：以 `git diff --stat` 核對「不變接點」的檔案沒有變動；mutation（下表），逐項還原。
-- [ ] S8：寫 `S/m8-accept-check.ps1`（參數 `-RunRoot -Rows -Phases -NegCount -M7Game -RecoveryPhases -CollapsePhases`，另有可選的 `-JUnit`，給了才核 SUMMARY 行的 `junit=`；核 `END ALL exit=0`、SUMMARY 行的對應欄位、原生驗證行的 `negativeChecks`；任何一項不符時印 `ACCEPT_FAILS=<n> <項目>` 並 exit 1）。
-- [ ] S9：focused、凍結 pin、完整回歸、accept-check 正例與舊值負控。
+- [x] S0：讀 spec D-4 與第 12 節、M5 spec §7–§10；以 grep 列出上面各方法的呼叫者與「不變接點」，記在 SDD。
+- [x] S1：寫 `CollapseTargetTest` 兩案，跑 `gates.ps1 -Mode M6JUnit -TestClass dev.quantumchamber.collapse.CollapseTargetTest`，記下編譯失敗的 RED root。
+- [x] S2：建 `CollapseTarget` 與 `of(SessionRecoveryRecord)`；跑同一 JUnit 至 GREEN。
+- [x] S3：`DestinationResolver` 加 `resolve(CollapseTarget)`，舊入口改委派；跑 `DestinationResolverTest`。
+- [ ] S4：把 `project` 一族的本體逐方法搬到 `DestinationPreparer`，`CollapseService` 留同名委派（每次只搬一個方法，搬完跑 `CollapseServiceTest`）。（不勾：成果已完成，`CollapseServiceTest` 每次搬移後都通過；但 `project` 與它呼叫的 `repairedBeforeComplete`、`proceeds`、`waitingFor` 互相依賴，一起搬，後三者沒有其他呼叫者，不留委派。）
+- [x] S5：搬 `preload`、`releaseDestination` 的本體；跑 `CollapseServiceTest`、`CollapseLogMarkerGuardTest`、`ChamberCollapseDependencyGuardTest`。
+- [x] S6：`PassageService` 的跨越與到達提示改呼叫 `UniverseCrossing`；跑 `PassageTransferPolicyTest`。
+- [x] S7：以 `git diff --stat` 核對「不變接點」的檔案沒有變動；mutation（下表），逐項還原。
+- [x] S8：寫 `S/m8-accept-check.ps1`（參數 `-RunRoot -Rows -Phases -NegCount -M7Game -RecoveryPhases -CollapsePhases`，另有可選的 `-JUnit`，給了才核 SUMMARY 行的 `junit=`；核 `END ALL exit=0`、SUMMARY 行的對應欄位、原生驗證行的 `negativeChecks`；任何一項不符時印 `ACCEPT_FAILS=<n> <項目>` 並 exit 1）。
+- [x] S9：focused、凍結 pin、完整回歸、accept-check 正例與舊值負控。
 
 **mutation**
 
@@ -187,7 +193,7 @@
 
 **新增**　`J/persistence/M7ExploreRecordTest.java`。
 
-**修改**　`P/persistence/HomeSessionRecord.java`（第 9 個 component `Optional<Explore> explore`；巢狀 `Explore`、`ExploreSeal`、`Destination`；保留 8 參數建構子＝沒有 Explore；兩個謂詞 `selected()`、`homeSelected()`；7.3 的 exact keys 與單步邊：ledger 只在選一般門的邊縮成恰好一筆、選 HOME 的邊移除 Explore 並改 RecordVersion 2／TravelCapabilityVersion 1、已選一般門的 Home 欄位規則、CloseReason 只收 5.5 子集、Destination 只在 MEASURED→COLLAPSING 寫入一次、SOURCE 列只能以三種當站權威原因封存）、`P/persistence/HomeJournalCodec.java`（RecordVersion 2／3 分派；`decode:41` 的 2 不放寬）、`P/persistence/SessionJournalStore.java`（schema6 列依 RecordVersion 分派）、`P/persistence/SessionRecoveryState.java`（M6 intent validator :49-51 擴及 `Explore.CandidateLedger`）、`S/m7-inventory.json`（`portable.junit` 逐案加入）。
+**修改**　`P/persistence/HomeSessionRecord.java`（第 9 個 component `Optional<Explore> explore`；巢狀 `Explore`、`ExploreSeal`、`Destination`；保留 8 參數建構子＝沒有 Explore；兩個謂詞 `selected()`、`homeSelected()`；7.3 的 exact keys 與單步邊：ledger 只在選一般門的邊縮成恰好一筆、選 HOME 的邊移除 Explore 並改 RecordVersion 2／TravelCapabilityVersion 1、已選一般門的 Home 欄位規則、CloseReason 只收 5.5 子集、Destination 只在 MEASURED→COLLAPSING 寫入一次、SOURCE 列只能以三種當站權威原因封存）、`P/persistence/HomeJournalCodec.java`（RecordVersion 2／3 分派；`decode:41` 的 2 不放寬）、`P/persistence/SessionRecoveryState.java`（M6 intent validator :49-51 擴及 `Explore.CandidateLedger`；`admitHome` 拒絕帶非空 ledger 的 M8 列）、`P/persistence/SessionRecoveryRecord.java`（`LEDGER_ORDER` 改 package-private）、`S/m7-inventory.json`（`portable.junit` 逐案加入）。
 
 **產出（給 T3 以後）**　上述型別、謂詞與 validator；`HomeSessionRecord` 的 strict decode／encode。還沒有任何 production 呼叫者建立 RecordVersion 3 的列。
 
@@ -232,6 +238,7 @@
 **新增**　`J/persistence/M7ExploreCopyPointTest.java`、`J/persistence/M7ExploreSealAccessorTest.java`。
 
 **修改**
+- `P/persistence/HomeJournalBudget.java`：`compact` :55 保留 Explore 的最小改法（2026-12-07 補充；`#requireReservedWithSealedGeneralRowDoesNotThrow` 需要；代理列仍在 T4）。
 - `P/persistence/HomeSessionRecord.java`：保留 Explore 的 `withState`、`withLeases`、`withProgress`、`withHome`、`withClose`（:191）；`selectedAtGameTime()`；`sealCause()`、`sealIsUnreadable()`、`sealIsTransferRecovery()`、`sealIsPermanent()`、`sealBlocksClose()`；:78、:79、:84、:93、:96、:99、:107、:108、:110、:148、:151、:181 依 spec 7.1 改用存取方法。
 - spec 7.1 第一張表的複製點：`P/corridor/CorridorPageManager.java`（:1153、:1215、:1381、:1545）、`P/persistence/SessionRecoveryManager.java`（:602、:615）、`P/persistence/SessionRecoveryState.java`（:445 `convergeQuarantined`）、`P/superposition/SuperpositionSessionManager.java`（:951、:1005；:1154 維持 8 參數建構）、`P/collapse/HomePassage.java`（:1405 `withHome`、:311、:527、:740）。
 - spec 7.1 謂詞表中非 T4 檔的位置：`P/collapse/HomePassage.java`（:216 改成兩段：`if (!row.selected()) return; if (!row.homeSelected()) return;`，第二段註明「一般門支在 T10」；:1217 `owns` 在 T10 之前改成 `homeSelected()`；:309 改 `selectedAtGameTime()`）、`P/corridor/CorridorPageManager.java`（:868、:1002、:1082、:1150、:1178、:1184、:1347、:1497、:1507、:1518、:1529、:1584）、`P/corridor/CorridorRepositionService.java`（:73）、`P/persistence/MeasuredWorldSaveCheckpoint.java`（:56）、`P/persistence/SessionRecoveryManager.java`（:557、:568、:598）、`P/persistence/SessionRecoveryState.java`（:833）、`P/superposition/SuperpositionSessionManager.java`（:332、:758、:828、:1003、:1018、:1102、:1185、:1315、:1337）。
@@ -563,6 +570,11 @@
 **修改**　`P/collapse/HomePassage.java`（:216 的第二段改成一般門支：commit 寫 Destination、RESOLVE 以 `CollapseTarget` 呼叫 `DestinationResolver`、WAITING／PREPARE 的閘門只看物理訊號（D-32）、PREPARE 每 tick「膜規則 → 當站權威 → 目的端」、權威 VALID 才提交 PASSAGE_READY、跨越以 `UniverseCrossing`、Crossed 與 playerdata、到達提示；SOURCE 列在 T12 之前仍停在 MEASURED；`owns` :1217 擴及 UNIVERSE 一般門列）、`P/collapse/{DestinationPreparer,UniverseCrossing,CollapseTarget}.java`（一般門列的 factory）、`P/collapse/OriginDoors.java`（D-15：擁有期間與攔截擴及一般門列）、`P/chamber/{ChamberPowerCoordinator,M7HomeFeedback}.java`（READY 比較器 15；Controller 互動送 `m8.controller_passage`，M7HomeFeedback :86 依列種類）、`R/lang/{zh_tw,en_us}.json`、`G/M7ExploreDoorGameTests.java`、`G/M7ExploreCorridorGameTests.java`（改寫 T8 的守門案）、`S/m7-inventory.json`、`TM`。
 建段的 CI commit（見 6.1）：`gametestSegments` 加 `ExploreTrip`（`M7ExploreTripGameTests`）、`.github/workflows/build.yml`（`ExploreTrip` 的三個 step；:55、:177）、`S/ci-rule-check.ps1`（:36、:93）、`S/m7-ci-gametest.ps1`（只改註解）、`S/README.md`。
 
+**補充（2026-12-07）**（controller 的決定）
+- 修改清單加 `P/collapse/CollapseService.java`：`ready` 在提交之前的目的端檢查（預載再確認、`readyAuthorities` 收斂、投影 COMPLETE、NEW 的 discovery 仍 eligible、EXISTING 重驗；M5§10.2）抽成 `DestinationPreparer` 的一步，`HomePassage` 與 `ready` 共用；`ready` 的名稱與 descriptor 不變（`CollapseReadyHoldMixin`）。
+- `HomePassage` 用自己的 `DestinationPreparer` instance（共用會被舊列的終局清理釋放票）；依 `preload` → 投影索引的退化檢查（M5§9.3，現在在 `CollapseService.prepareUniverse`）→ `project` 的順序呼叫；回過 `Step.Prepared` 之後同一段不再呼叫 `project`。
+- 接上時核對傳給 `project` 的 world 就是目的宇宙（`HomePassage` 同時有 A、當站、目的地三個同座標的世界）。
+
 **交接**　本 task 的當站權威「持續失效」暫時只等待、不封存（[P-6]），T11 補。
 
 **具名 RED**
@@ -605,6 +617,8 @@
 **規模** M～L｜**T4 檔** 否｜**審查** 兩席｜**依賴** T10
 
 **修改**　`P/collapse/HomePassage.java`（一般門列的封存：`sealReason` :856、`seal` :875、`retrySeal`、`sealCommitted` :929、`sealedLog` :953、`remindAtStartup` :1266、`PendingSeal` :1504 改成 `sealCause()` 的聯集型別或依版本分兩支；:809-814、:858-860、:880、:931-937、:992、:1258-1262、:1299 依 spec 7.1；PREPARE 與 READY 的持續失效封存；目的端回傳的封存原因寫成 `ExploreSeal`；可重試與重啟限定的重試；D-33：重啟限定封存的重試只因技術等待不提交，VALID 或持續失效都 checked SEALED→COLLAPSING，回 COLLAPSING 後登記當站來源票的 owner（比照 :1016、:1065-1066））、`P/chamber/ChamberPowerCoordinator.java`（封存時比較器 11）、`G/M7ExploreTripGameTests.java`、`J/collapse/M7ExplorePassageDecisionTest.java`、`S/m7-inventory.json`。
+
+**補充（2026-12-07）**（controller 的決定）　PASSAGE_READY 之後只寫當站權威的三種原因或 `TRANSFER_RECOVERY_REQUIRED`：validator 不限制 READY 之後的原因（spec 7.3 沒有這條），但曾 READY 的列帶著通道時間，回不了 COLLAPSING（該狀態不得有通道時間），結案又只接受 AUTHORITY_UNREADABLE；寫了目的端原因就既不能重試也不能結案，會一直佔住艙。由本 task 的測試守住。
 
 **具名 RED**
 - V15（UNIVERSE）：`projection_conflict_seals_permanent`、`existing_disabled_catalog_seals_ineligible`、`prepare_entry_ledger_mismatch_seals_permanent`、`writer_fault_seals_retryable_then_recovers`、`permanent_general_seal_releases_root`（A 停用＋LOW → A 為 OFF、可拆，B 仍 COLLAPSE 11）、`waiting_authority_invalid_seals_on_entry`、`unreadable_seal_then_invalid_becomes_permanent_after_restart`（開服集合 fixture）；
