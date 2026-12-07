@@ -132,6 +132,9 @@ public final class CorridorGeometry {
         Builder(CorridorPageManager.MappingView view, boolean frontOpen, boolean rearOpen,SessionSemantics semantics) {
             this(view,frontOpen,rearOpen,semantics,false);
         }
+        Builder(CorridorPageManager.MappingView view, boolean frontOpen, boolean rearOpen,SessionSemantics semantics,HomeDoorLayout.Mode mode) {
+            this(view,frontOpen,rearOpen,semantics,mode==HomeDoorLayout.Mode.HOME_ONLY);
+        }
         /**
          * {@code home=true}：M7 HOME 走廊（spec §4.2）。側門格只有 {@link HomeDoorLayout} 的 25 格是帶 HOME 標記的 bulkhead，
          * 其餘側門格是牆（bedrock）；入口 overlay 與其他格和 legacy 相同。HOME 只用 lateral 語意。

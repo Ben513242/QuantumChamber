@@ -189,7 +189,13 @@
       "dev.quantumchamber.persistence.M7ExploreWriteOutcomeTest.pendingRejectsExploreAndHomeCommits",
       "dev.quantumchamber.persistence.M7ExploreWriteOutcomeTest.oldAuthorityOnDiskClearsPending",
       "dev.quantumchamber.persistence.M7ExploreWriteOutcomeTest.exactAttemptOnDiskRequiresRestart",
-      "dev.quantumchamber.persistence.M7ExploreWriteOutcomeTest.strictReloadReturnsAttemptedRow"
+      "dev.quantumchamber.persistence.M7ExploreWriteOutcomeTest.strictReloadReturnsAttemptedRow",
+      "dev.quantumchamber.corridor.M7ExploreDoorLayoutTest.exploreModeHasBulkheadsBesideHomeCell",
+      "dev.quantumchamber.corridor.M7ExploreDoorLayoutTest.homeCellIsHomeMarkerInExploreMode",
+      "dev.quantumchamber.corridor.M7ExploreDoorLayoutTest.entranceOverlayStaysAir",
+      "dev.quantumchamber.corridor.M7ExploreDoorLayoutTest.m7HomeAndLegacyDigestsUnchanged",
+      "dev.quantumchamber.corridor.M7ExploreSpaceModeTest.restoreModeFollowsRecordVersion",
+      "dev.quantumchamber.corridor.M7ExploreSpaceModeTest.modeFixedAtReservation"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",

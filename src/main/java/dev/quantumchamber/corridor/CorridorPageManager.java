@@ -880,7 +880,7 @@ public final class CorridorPageManager {
      * {@link #acquireTickets} 取走廊票。current／pending／retiring 都是空的（重建的列不再換頁，checked 列的全部租約在收尾時一次清掉）。驗證失敗時與 legacy 相同，attach 丟出。
      */
     private void restoreHomeSpace(HomeSessionRecord row) {
-        var space=new Space(row.sessionUuid(),row.rootAnchor(),row.entryEndpoint(),row.participants(),SessionSemantics.LATERAL_BUFF_MAINTAINED);
+        var space=restoredHomeSpace(row);
         for (var lease : row.spaceLeases()) {
             validateFacingBounds(lease.bounds(),space.semantics.corridorFacing(space.origin.facing()));
             validateWorldBounds(lease.bounds());
@@ -890,15 +890,25 @@ public final class CorridorPageManager {
         }
         spaces.put(space.id,space);
     }
+    /**
+     * 開服重建的 HOME Space，還沒有租約。幾何模式依列的版本（M8 spec D-25）：RecordVersion 3（有 Explore）是 M8 模式，RecordVersion 2 是 M7 模式。
+     * M8 列選了 HOME 之後也是 RecordVersion 2，所以重建成 M7 模式；重建的 space 只負責返還與提示，不再建造，也不發佈候選。
+     */
+    static Space restoredHomeSpace(HomeSessionRecord row) {
+        return new Space(row.sessionUuid(),row.rootAnchor(),row.entryEndpoint(),row.participants(),SessionSemantics.LATERAL_BUFF_MAINTAINED,
+                HomeDoorLayout.Mode.HOME_ONLY);
+    }
 
     // ---- M7 HOME（T5-2）：從 B 入走廊與未選定的整組返回 B。legacy 方法本體不動，HOME Space 只經下列方法與 tick／fail 的 HOME 分派。 ----
 
     /**
      * HOME 初始 reservation（plan Task 5 :315）：比照 {@link #reserveInitial}，但來源是 exact B——cohort 與快照取自 B 艙內，Space 記 Entry；Root（A）只提供 chamber 身分與朝向。
      * 沒有 journal、沒有幾何；之後由呼叫端 checked ARMING（{@code SessionRecoveryState.admitHome}），成功才 {@link #prepareHome}，失敗由 {@link #abandonHomeReservation} 歸還。
+     * <p>{@code mode} 是這條走廊的幾何模式，之後不變（M8 spec D-25）：M7 列用 {@link HomeDoorLayout.Mode#HOME_ONLY}，M8 列用
+     * {@link HomeDoorLayout.Mode#HOME_WITH_CANDIDATES}。
      */
     public PreparedMappings reserveHomeInitial(UUID sessionUuid, ChamberOriginAuthority root, HomeSessionRecord.EntryEndpoint entry, ServerWorld entryWorld,
-            Set<Long> occupiedPages) {
+            Set<Long> occupiedPages, HomeDoorLayout.Mode mode) {
         requireThread();
         if (spaces.containsKey(sessionUuid) || completedReleases.contains(sessionUuid) || journal.allSessions().containsKey(sessionUuid)
                 || journal.allFlushedSessions().containsKey(sessionUuid) || !occupiedPages.equals(Set.of(0L)))
@@ -916,7 +926,7 @@ public final class CorridorPageManager {
             snapshots.add(new SessionRecoveryRecord.Participant(player.getUuid(),player.getPos(),player.getVelocity(),player.getYaw(),
                     player.getPitch(),(net.minecraft.nbt.NbtCompound)effect.writeNbt(),false));
         }
-        var space=new Space(sessionUuid,root,entry,snapshots,SessionSemantics.LATERAL_BUFF_MAINTAINED);
+        var space=new Space(sessionUuid,root,entry,snapshots,SessionSemantics.LATERAL_BUFF_MAINTAINED,mode);
         requirePageCapacity(space,occupiedPages);
         spaces.put(sessionUuid,space);
         try { return reserve(space,0,occupiedPages); }
@@ -926,7 +936,13 @@ public final class CorridorPageManager {
         }
     }
 
-    /** checked ARMING 之後取得走廊票、排入 HOME 幾何（Builder 的 HOME 模式）。比照 {@link #prepare(PreparedMappings)}。 */
+    /** M7 列的 reservation：{@link HomeDoorLayout.Mode#HOME_ONLY}。 */
+    public PreparedMappings reserveHomeInitial(UUID sessionUuid, ChamberOriginAuthority root, HomeSessionRecord.EntryEndpoint entry, ServerWorld entryWorld,
+            Set<Long> occupiedPages) {
+        return reserveHomeInitial(sessionUuid,root,entry,entryWorld,occupiedPages,HomeDoorLayout.Mode.HOME_ONLY);
+    }
+
+    /** checked ARMING 之後取得走廊票、排入 HOME 幾何（Space 的幾何模式）。比照 {@link #prepare(PreparedMappings)}。 */
     public void prepareHome(PreparedMappings initial) {
         var space=pending(initial);
         if (!space.home || initial.baseEpoch()!=0 || space.queued || space.releasing || space.operations!=0) throw new IllegalStateException("HOME initial 狀態不合法");
@@ -1162,7 +1178,7 @@ public final class CorridorPageManager {
     }
 
     // ---- M7 HOME（T5-3）：換頁（remap／頁面伸展）。legacy 的 remap 方法只在開頭加 HOME 分派；以下比照 legacy，durable 核對換成 HOME 列、租約以 checked roll-forward 寫入，
-    // 容量拒絕是可重試的 pending（spec §5.1），其他失敗只回 B。新實例照 enqueue 傳入的 space.home 以同一個 HOME mode 建造。 ----
+    // 容量拒絕是可重試的 pending（spec §5.1），其他失敗只回 B。新實例以 reservation 時的幾何模式建造（Space.queueBuilds）。 ----
 
     /** HOME 頁面移動的一般故障（正式 reposition 呼叫）：交 HOME 的故障路徑（未選定的 ARMING／SUPERPOSITION checked 轉 RETURNING，只回 B）。已標記故障的 space 不重複記錄。 */
     public void failHome(UUID sessionUuid,Exception cause) {
@@ -1683,9 +1699,7 @@ public final class CorridorPageManager {
     }
     private void enqueue(Space space) {
         space.prepareTick=server.getTicks(); space.prepareNanos=System.nanoTime();
-        for (var view : space.pending.target().instances()) if (!space.current.instances().contains(view)) {
-            space.builds.put(view.ref().slotId(),new Build(view,space.frontOpen,space.rearOpen,space.semantics,space.home));
-        }
+        space.queueBuilds();
         space.queued=true;
     }
     private void requirePageCapacity(Space replacement, Set<Long> pages) {
@@ -2040,14 +2054,13 @@ public final class CorridorPageManager {
         finite(new Vec3d(pose.lateral(),pose.height(),pose.logicalZ())); finite(pose.localVelocity()); LogicalAddress.from(pose.logicalZ());
         if (!Float.isFinite(pose.localYaw()) || !Float.isFinite(pose.pitch())) throw new IllegalArgumentException("pose 視角必須有限");
     }
-    private static final class Build {
+    static final class Build {
         final MappingView view; final CorridorGeometry.Builder builder; CorridorGeometry.Cell next;
-        /** {@code home} 是 Space 的 HOME 旗標（T5-2）：false 時與四參數 Builder 逐格相同（T5-1 的 legacy hash 對照）。 */
-        Build(MappingView view,boolean front,boolean rear,SessionSemantics semantics,boolean home) {
-            this.view=view; builder=new CorridorGeometry.Builder(view,front,rear,semantics,home);
+        Build(MappingView view,boolean front,boolean rear,SessionSemantics semantics,HomeDoorLayout.Mode mode) {
+            this.view=view; builder=new CorridorGeometry.Builder(view,front,rear,semantics,mode);
         }
     }
-    private static final class Space {
+    static final class Space {
         final UUID id; final ChamberOriginAuthority origin; final List<SessionRecoveryRecord.Participant> source;
         final SessionSemantics semantics;
         /**
@@ -2056,6 +2069,11 @@ public final class CorridorPageManager {
          */
         final HomeSessionRecord.EntryEndpoint entry;
         final boolean home;
+        /**
+         * 側門格的幾何模式，在 reservation（或開服重建）時決定，之後不變（M8 spec D-25）。不能改由列的版本推得：M8 列選了 HOME 之後是 RecordVersion 2，
+         * 走廊實體仍是 M8 模式。
+         */
+        final HomeDoorLayout.Mode mode;
         /** HOME 收尾的原生 checkpoint 失敗時的 record（退避用；與 legacy 的 {@code checkpointFailedFor} 分開型別）。 */
         HomeSessionRecord homeCheckpointFailedFor;
         String homeReleaseFailure;
@@ -2085,11 +2103,17 @@ public final class CorridorPageManager {
         int checkpointBackoff,checkpointRetryTick,checkpointFailures; SessionRecoveryRecord checkpointFailedFor;
         String measuredFailure; int measuredFailureRepeats;
         Space(UUID id,ChamberOriginAuthority origin,List<SessionRecoveryRecord.Participant> source,SessionSemantics semantics) {
-            this(id,origin,null,source,semantics);
+            this(id,origin,null,source,semantics,HomeDoorLayout.Mode.LEGACY);
         }
-        Space(UUID id,ChamberOriginAuthority origin,HomeSessionRecord.EntryEndpoint entry,List<SessionRecoveryRecord.Participant> source,SessionSemantics semantics) {
+        Space(UUID id,ChamberOriginAuthority origin,HomeSessionRecord.EntryEndpoint entry,List<SessionRecoveryRecord.Participant> source,SessionSemantics semantics,
+                HomeDoorLayout.Mode mode) {
             this.id=id; this.origin=origin; this.source=List.copyOf(source); this.semantics=Objects.requireNonNull(semantics);
-            this.entry=entry; this.home=entry!=null;
+            this.entry=entry; this.home=entry!=null; this.mode=mode;
+        }
+        /** pending 的新實例各排一份建造工作；沿用的實例不重建。 */
+        void queueBuilds() {
+            for (var view : pending.target().instances()) if (!current.instances().contains(view))
+                builds.put(view.ref().slotId(),new Build(view,frontOpen,rearOpen,semantics,home ? HomeDoorLayout.Mode.HOME_ONLY : HomeDoorLayout.Mode.LEGACY));
         }
     }
 }

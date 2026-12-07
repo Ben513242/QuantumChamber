@@ -4,12 +4,27 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * M7 HOME 走廊唯一的 HOME 門（spec §4.2）：{@code HomeDoorKey=(SessionUuid, LogicalStationIndex=1, WallSide=POSITIVE_LATERAL)}。
+ * 從投影艙出發的走廊唯一的 HOME 門（M7 spec §4.2、M8 spec 3.1）：{@code HomeDoorKey=(SessionUuid, LogicalStationIndex=1, WallSide=POSITIVE_LATERAL)}。
  * station0 的 POSITIVE 側是 lateral 入口 overlay（入口返還門），不得作 HOME。
  */
 public final class HomeDoorLayout {
     private static final long STATION = 1;
     private static final DoorKey.DoorWallSide WALL_SIDE = DoorKey.DoorWallSide.POSITIVE_LATERAL;
+
+    /** 走廊側門格放什麼（M8 spec D-18）。走廊 Space 在 reservation 時決定，之後不變（D-25）；入口 overlay 與其他格不受影響。 */
+    public enum Mode {
+        /** 從 A 出發的走廊：沒有 HOME 門，側門格都是一般門。 */
+        LEGACY(false, true),
+        /** M7 列的走廊：HOME 門，其餘側門格是牆。 */
+        HOME_ONLY(true, false),
+        /** M8 列的走廊：HOME 門，其餘側門格是一般門。 */
+        HOME_WITH_CANDIDATES(true, true);
+
+        private final boolean homeDoor, candidateDoors;
+        Mode(boolean homeDoor, boolean candidateDoors) { this.homeDoor = homeDoor; this.candidateDoors = candidateDoors; }
+        public boolean homeDoor() { return homeDoor; }
+        public boolean candidateDoors() { return candidateDoors; }
+    }
 
     private HomeDoorLayout() {}
 
