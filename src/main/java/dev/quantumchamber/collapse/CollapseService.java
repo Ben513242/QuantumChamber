@@ -649,7 +649,7 @@ public final class CollapseService {
      * 艙內有非參與者時也照樣提交）→ 刷新 Controller（§10.7）→ 對在艙內的參與者顯示「量子通道已開啟」（§10.2 第 3 步）。PREPARE 的簿記丟棄，之後由 {@link PassageService}
      * 處理。提交沒有完成時依 §6「journal 寫入失敗時的 session 行為」（:260）：record 留在上一份已確認的 COLLAPSING，per-session 退避（§11.2），退避期內 PREPARE 暫停、原艙門
      * 依 §7.3 閘門失效的處理改為一般開門（sealed 量子膜有碰撞，不能在重試期間把人困在艙內），開關門照一般門的邏輯；退避期過後 PREPARE 恢復（門照條件判斷）並重試這筆提交
-     * （{@link Track#readyPaused}，F5-1 fix round 1，S-m2／Q-m2）。
+     * （{@link Track#readyPaused}，F5-1 fix round 1，S-m2／Q-m2）。{@code id} 在 M8 T10 之後不再使用，簽章由測試接點固定（testmod 的 {@code CollapseReadyHoldMixin}）。
      */
     private void ready(SessionRecoveryRecord view, Track track, Prepare progress, ServerWorld world, UniverseId id) {
         var sid = view.sessionUuid();

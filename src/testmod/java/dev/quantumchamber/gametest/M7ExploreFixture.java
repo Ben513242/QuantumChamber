@@ -176,12 +176,18 @@ final class M7ExploreFixture {
         return ready.withHome(SessionState.PASSAGE_READY, home(h.committedAtGameTime(), h.passageOpenedAtGameTime(), crossed));
     }
 
-    /** 一般門旅程不碰原艙：沒有借過、也沒有持有原艙的票，沒有參與者到過 A 的世界。 */
+    /** 一般門旅程不碰原艙：沒有借過、也沒有持有原艙的票，沒有參與者到過 A 的世界，A 的 Controller 也沒有鎖成要玩家重新關門。 */
     static void requireRootUntouched(HomeEntry e, String label) {
         int tickets = e.homeRootTickets(), acquires = M7HomeProbe.rootAcquires(e.chamber);
-        boolean visited = e.f.players.stream().anyMatch(connection -> connection.player().getServerWorld() == e.a);
-        if (tickets != 0 || acquires != 0 || visited)
-            throw new GameTestException("HOME_PATH_TAKEN（" + label + "）：一般門旅程不得走 HOME 的流程：tickets=" + tickets + " acquires=" + acquires + " visitedA=" + visited + " row=" + e.homeRow());
+        boolean visited = e.f.players.stream().anyMatch(connection -> connection.player().getServerWorld() == e.a), latched = e.f.controller().rearmRequiresPlayerClose();
+        if (tickets != 0 || acquires != 0 || visited || latched)
+            throw new GameTestException("HOME_PATH_TAKEN（" + label + "）：一般門旅程不得走 HOME 的流程：tickets=" + tickets + " acquires=" + acquires + " visitedA=" + visited + " latchedA=" + latched + " row=" + e.homeRow());
+    }
+
+    /** 別人跨越或傳送失敗時，第 {@code index} 位參與者沒有收到任何提示；他的 HUD 要先讀空。 */
+    static void requireNotTold(HomeEntry e, int index, String label) {
+        var seen = M7HomeEntryGameTests.hud(e.c, e.f.players.get(index), label);
+        e.c.assertTrue(seen.overlays().isEmpty() && seen.titles().isEmpty(), "OTHER_PLAYER_TOLD（" + label + "）：提示只給跨越的那一位：" + seen);
     }
 
     /** 選定之後提交 COLLAPSING：同一筆寫入由候選推導的目的地，候選與選擇不變。{@code each} 每 tick 執行一次。 */

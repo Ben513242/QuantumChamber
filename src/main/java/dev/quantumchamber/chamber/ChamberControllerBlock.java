@@ -76,7 +76,7 @@ public final class ChamberControllerBlock extends BlockWithEntity implements Blo
         var view = new WorldChamberBlockView(world);
         var frame = new ChamberFrame(pos, state.get(FACING));
         if (!new ChamberDetector().validate(view, frame).valid()) return ActionResult.FAIL;
-        // M5 塌縮流程的攔截在 toggle 裡、門切換之前（spec §7.3）：處理了（INTERCEPTED）視同已切換，照常顯示門切換的訊息；被拒（REFUSED）時門不變、不顯示訊息。
+        // M5 塌縮流程的攔截在 toggle 裡、門切換之前（spec §7.3）：處理了（INTERCEPTED）視同已切換，照常顯示門切換的訊息；被拒（REFUSED）時門不變、不顯示門切換的訊息。
         var toggled = WorldChamberDoorAdapter.toggle(serverWorld, view, frame, player);
         if (toggled == WorldChamberDoorAdapter.Result.REFUSED) {
             // M8 spec 第 10 節：一般門的通道開著時，門由 session 管、這次不切換；他按的是 Controller，所以告訴他艙體的狀態。

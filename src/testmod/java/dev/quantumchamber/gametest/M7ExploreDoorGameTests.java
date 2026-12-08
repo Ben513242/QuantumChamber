@@ -704,7 +704,7 @@ public final class M7ExploreDoorGameTests implements FabricGameTest {
     }
 
     /**
-     * V21、D-30：甲跨越的原生移動被拒、已回滾：人留在當站，Crossed 不變，看到傳送失敗恰一則，沒有到達提示。通道還開著。接著兩人同一個 tick 越過中線，甲的 Crossed 寫出失敗、待確認：
+     * V21、D-30：甲跨越的原生移動被拒、已回滾：人留在當站，Crossed 不變，看到傳送失敗恰一則，沒有到達提示；乙沒有收到提示。通道還開著。接著兩人同一個 tick 越過中線，甲的 Crossed 寫出失敗、待確認：
      * 甲已在目的宇宙，乙這個 tick 不傳送。收斂之後乙再走一次就到，收據依序是甲、乙。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_door_rollback_windows", tickLimit = 3400)
@@ -718,6 +718,7 @@ public final class M7ExploreDoorGameTests implements FabricGameTest {
                 c.assertTrue(fault.destinationHits() == 1 && fault.otherHits() == 0, "M8_T10_PRECONDITION：往目的宇宙的移動被拒一次，回滾成功：" + fault.hits());
                 c.assertTrue(M7HomePassageSupport.inWorld(e.player(0), e.b) && station.row().equals(e.homeRow()) && opened(e), "ROLLBACK_WRONG：回滾之後人留在當站，列與通道不變：" + e.homeRow());
                 c.assertTrue(refused.overlays().equals(List.of(TRANSFER_FAILED)) && refused.titles().isEmpty(), "ROLLBACK_PROMPT_WRONG：看到傳送失敗恰一則，沒有到達提示：" + refused);
+                M7ExploreFixture.requireNotTold(e, 1, label + "（甲回滾之後的乙）");
                 M5TestHooks.NATIVE_MOVE_FAULT.remove(fault);
                 crossTogether(e, station, label);
             });

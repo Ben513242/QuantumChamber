@@ -125,10 +125,10 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
      * <li>乙選 NEW 的門；提交 COLLAPSING 時寫入由這個候選推導的 C，兩人都看到量子態塌縮。</li>
      * <li>全員回 B，C 物化。C 的投影 checkpoint 開始時：列仍是 COLLAPSING、投影紀錄是 PENDING、discovery 已追加、B 門是 sealed 膜、A 比較器 11。</li>
      * <li>READY：一個刷新週期內 B 比較器 15、A 比較器 11（到期之前再核一次），B 門 passable，兩人都看到通道已開啟。C 的投影完整、紀錄 COMPLETE，第一位觀察者是選門的乙。外人按 B 的 Controller，門不變，看到艙體維持封鎖。</li>
-     * <li>甲跨越：同 XYZ、yaw、pitch，title 是進入新的宇宙。Crossed 寫出的當下，磁碟上的 playerdata 還不在 C；確認之後才存成 C。</li>
+     * <li>甲跨越：同 XYZ、yaw、pitch，title 是進入新的宇宙。Crossed 寫出的當下，磁碟上的 playerdata 還不在 C；確認之後才存成 C。乙這時沒有收到提示。</li>
      * <li>乙留在 B。到期以 EXPIRED 收尾，收據 exact，列移除，B 門開。只有乙看到通道已關閉。</li>
      * </ol>
-     * 從選門到收尾，每個 tick 都核對沒有取過原艙的票、沒有人到 A；A 的方塊與箱子內容從頭到尾不變。
+     * 從選門到收尾，每個 tick 都核對沒有取過原艙的票、沒有人到 A、A 的 Controller 沒有上鎖；A 的方塊與箱子內容從頭到尾不變。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_trip_new_windows", tickLimit = 5000)
     public void b_to_new_c_full_trip(TestContext c) {
@@ -220,6 +220,7 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
             c.assertTrue(!atWrite[0].equals("沒有寫出") && !atWrite[0].equals(there), "PLAYERDATA_BEFORE_CROSSED（" + label + "）：Crossed 寫出的當下，playerdata 還不在 C：" + atWrite[0]);
             c.assertTrue(savedWorld(e, first.getUuid()).equals(there), "PLAYERDATA_NOT_SAVED（" + label + "）：Crossed 確認之後存下甲的 playerdata：" + savedWorld(e, first.getUuid()));
             c.assertTrue(e.inB(e.player(1)), "STAYED_PLAYER_MOVED（" + label + "）：沒有跨越的乙留在 B");
+            M7ExploreFixture.requireNotTold(e, 1, label + "（甲跨越之後的乙）");
             M7HomePassageSupport.unwatch(writes);
             expire(e, crossed, world, origin, watch, label);
         });
@@ -325,6 +326,8 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
                         crossAlone(e, ready, world, ARRIVED_NEW, label, () -> {
                             watch.run();
                             requireOriginUnchanged(e, origin, label);
+                            var record = ChamberRegistryState.get(e.server).registry().records().get(e.chamber);
+                            c.assertTrue(record != null && !record.enabled(), "ORIGIN_CHANGED（" + label + "）：收尾之後 A 仍停用：" + record);
                             e.finish();
                         });
                     });
@@ -336,7 +339,8 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
     // ---------------------------------------------------------------- 投影寫入未確認
 
     /**
-     * C 的投影寫入讀回失敗一次，ledger 未確認；當站接著斷電，列退回等待，沒有人進艙。未確認期間，投影艙都讀成 AUTHORITY_UNREADABLE；退避解除之後由這一列收斂，當站恢復 VALID，這一趟也收得了尾。
+     * C 的投影 COMPLETE 寫入讀回失敗一次，ledger 未確認；當站接著斷電，列退回等待，沒有人進艙。未確認期間，投影艙都讀成 AUTHORITY_UNREADABLE；退避解除之後由這一列收斂，當站恢復 VALID，這一趟也收得了尾。
+     * 之後沒有再準備過 C，所以收斂的那一列也要登記保護索引，C 的外殼才受保護。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_ledger_waiting_windows", tickLimit = 2600)
     public void general_projection_write_failure_converges_while_waiting(TestContext c) {
@@ -345,7 +349,7 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
         e.guard(() -> {
             e.hooks.add(() -> M7HomePassageSupport.healLedger(e.server));
             var fault = new M5TestHooks.CheckedReadFault[1];
-            M7ExploreDoorGameTests.travel(e, 178, label, world -> fault[0] = M5GameTestSupport.installCheckedReadFault(c, ProjectionLedger.FILE_NAME, 0, 1, e.hooks),
+            M7ExploreDoorGameTests.travel(e, 178, label, world -> fault[0] = M5GameTestSupport.installCheckedReadFault(c, ProjectionLedger.FILE_NAME, 1, 1, e.hooks),
                     station -> M7HomeClosureGameTests.until(c, label + "/write_failed", 200, () -> fault[0].hits() == 1, e.step(() -> {
                         c.assertTrue(!M7ExploreFixture.ledgerConfirmed(e) && HomeEndpointAuthority.inspectEntry(e.server, e.entry) == EntryStatus.AUTHORITY_UNREADABLE && station.row().equals(e.homeRow()),
                                 "M8_T10_PRECONDITION：投影寫入未確認，當站讀成 AUTHORITY_UNREADABLE：" + HomeEndpointAuthority.inspectEntry(e.server, e.entry) + " " + e.homeRow());
@@ -353,6 +357,16 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
                         waitForLedger(e, station, label);
                     }), e.step(() -> { throw new GameTestException("PROJECTION_NOT_WRITTEN（" + label + "）：沒有寫到 C 的投影紀錄：" + e.homeRow()); })));
         });
+    }
+
+    /** C 的投影：ledger 與保護索引都是 COMPLETE，外殼受保護。 */
+    private static void requireProtected(HomeEntry e, M7ExploreDoorGameTests.Station station, String label) {
+        var key = station.destination().getRegistryKey();
+        var ledger = M7ExploreFixture.projection(e, M7ExploreFixture.destination(station.row()));
+        var indexed = ProjectionProtectionIndex.get(e.server).intersecting(key, ChamberGeometry.bounds(e.frame)).stream().map(ProjectionLedger.Entry::status).toList();
+        boolean shell = ProjectionProtectionIndex.protectedCell(e.server, key, ChamberGeometry.localToWorld(e.frame, 0, 3, 3));
+        e.c.assertTrue(ledger.equals("COMPLETE") && indexed.equals(List.of(ProjectionLedger.Entry.Status.COMPLETE)) && shell,
+                "PROJECTION_UNPROTECTED（" + label + "）：收斂之後，C 的投影紀錄與保護索引都是 COMPLETE，外殼受保護：ledger=" + ledger + " index=" + indexed + " shell=" + shell);
     }
 
     private static void waitForLedger(HomeEntry e, M7ExploreDoorGameTests.Station station, String label) {
@@ -370,6 +384,7 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
             }, e.step(() -> {
                 var status = HomeEndpointAuthority.inspectEntry(e.server, e.entry);
                 e.c.assertTrue(status == EntryStatus.VALID, "STATION_NOT_RESTORED（" + label + "）：收斂之後當站恢復 VALID：" + status);
+                requireProtected(e, station, label);
                 M7ExploreFixture.finishTrip(e, 0, station.destination(), label, e::finish);
             }), e.step(() -> { throw new GameTestException("LEDGER_NOT_CONVERGED（" + label + "）：列在等待期間也要收斂投影 ledger：" + e.homeRow()); }));
         });
@@ -406,7 +421,10 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
         }, () -> {
             converge.run();
             M7ExploreDoorGameTests.awaitClosed(e, before, close, "CLOSED/NONE", List.of(List.of()), label, () -> { },
-                    () -> M7ExploreFixture.awaitGone(e, station.sid(), station.destination(), label, e::finish));
+                    () -> M7ExploreFixture.awaitGone(e, station.sid(), station.destination(), label, () -> {
+                        requireProtected(e, station, label);
+                        e.finish();
+                    }));
         });
     }
 }

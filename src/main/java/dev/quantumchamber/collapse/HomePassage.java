@@ -90,7 +90,7 @@ import org.slf4j.LoggerFactory;
  *     或其他來源的 AUTHORITY_UNREADABLE（只在重啟之後重試）時，在 guard 內 roll-forward 進 SEALED，同一步釋放 A 準備票、B 門改為關門；永久原因記一則帶解除路徑的管理員 ERROR，
  *     之後不重試、不結案。寫入被拒時暫停、依退避只重試這筆。AUTHORITY_UNREADABLE 每 instance 只重試一次（沒開過通道的回到 COLLAPSING），開過通道的不重開
  *     （交 HomeClosure 的 RESTART_CLOSED）；開服集合內的永久封存每 instance 一則提醒 ERROR。live runtime 與 B 來源票由 SSM 在列進入 SEALED 之後釋放（2.6）。</li>
- * <li>M8 T10（M8 spec 5.4；前往另一個宇宙的一般門列）：每列開頭的檢查、MEASURED 的分流與提交、當站（上面的 B）的閘門、門與膜、READY 與 Crossed 的寫入、跨越的判定都與 HOME 列
+ * <li>M8 T10（M8 spec 5.1、5.3、5.4；前往另一個宇宙的一般門列）：每列開頭的檢查、MEASURED 的分流與提交、當站（上面的 B）的閘門、門與膜、READY 與 Crossed 的寫入、跨越的判定都與 HOME 列
  *     共用；只有目的端不同（{@link #generalCollapsing}）：提交時同一筆寫入 Destination，之後由 {@link DestinationResolver}、{@link DestinationPreparer}、{@link UniverseCrossing}
  *     （與 M5 共用，D-4）解析、準備、傳送。一般門列不讀、不寫、不借原艙 A 的任何東西。目的端失敗、當站權威持續失效、傳送無法回滾的封存在 M8 T11，在那之前只等待或退避；
  *     「留在這裡」的列（Destination＝SOURCE）在 M8 T12 之前停在 MEASURED。</li>
@@ -227,7 +227,7 @@ public final class HomePassage {
         if (journal.rollForwardPending(sid) || !settled(journal, row)) return;
         // M8 T10：一般門列自己寫投影 ledger；它不是 PersistentState，autosave 不會寫。寫入未確認時，每座投影艙都讀成 AUTHORITY_UNREADABLE，本列的收尾也會停住。所以只要列還在，不論在等待、
         // 退避、到期或已凍結結案，都由它收斂：已確認時只看一個旗標，未確認時依權威自己的退避重寫。終局 owner 在同一個 END tick 的後面，收斂成功就能接著收尾。
-        if (state.general) CollapseAuthorities.get(server).convergeIfNeeded(CollapseAuthorities.Authority.PROJECTION_LEDGER);
+        if (state.general) convergeProjection(row, state);
         var h = row.home();
         if (!(h.closeIntent() instanceof None) || h.stopReason().isPresent() || HomeRootFence.queued(server, sid)) {
             yieldToClosure(row, state, now);
@@ -431,7 +431,7 @@ public final class HomePassage {
         return row.spaceLeases().isEmpty() && row.participants().stream().allMatch(SessionRecoveryRecord.Participant::returned);
     }
 
-    // ---- M8 T10：前往另一個宇宙的一般門列（M8 spec 5.4、D-4、D-32） ----
+    // ---- M8 T10：前往另一個宇宙的一般門列（M8 spec 5.1、5.3、5.4、D-4、D-32） ----
 
     /** 一般門列被選中的候選：選定之後 ledger 只剩這一筆（{@link HomeSessionRecord.Explore} 的驗證）。 */
     private static QuantumCandidate candidate(HomeSessionRecord row) {
@@ -450,7 +450,25 @@ public final class HomePassage {
     }
 
     /**
-     * 一般門列 COLLAPSING 的一個 tick（M8 spec 5.4）。
+     * 收斂投影 ledger。未確認的寫入沒有登記到保護索引，而列可能接著收尾，不會再走到 {@link DestinationPreparer#project}；所以由未確認變成已確認時（不論是哪一列收斂的），補登記本列
+     * 目的宇宙的投影。再寫一次 ledger 已有的同一筆，結果是 UNCHANGED，不寫檔。
+     */
+    private void convergeProjection(HomeSessionRecord row, Row state) {
+        var authorities = CollapseAuthorities.get(server);
+        authorities.convergeIfNeeded(CollapseAuthorities.Authority.PROJECTION_LEDGER);
+        if (authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER)) {
+            state.projectionUnconfirmed = true;
+            return;
+        }
+        if (!state.projectionUnconfirmed) return;
+        state.projectionUnconfirmed = false;
+        if (row.explore().orElseThrow().destination() instanceof Destination.Universe universe)
+            authorities.projection(row.chamberUuid(), universe.id()).value()
+                    .ifPresent(entry -> ProjectionProtectionIndex.get(server).confirmed(authorities.writeProjection(entry)));
+    }
+
+    /**
+     * 一般門列 COLLAPSING 的一個 tick（M8 spec 5.1、5.3）。
      * <ol>
      * <li>返還還沒完成：不動作（與 HOME 列相同）。</li>
      * <li>RESOLVE（{@link #resolve}）：本 instance 還沒確認過目的地時先確認；不看當站的供電與人（比照 M5）。</li>
@@ -917,7 +935,7 @@ public final class HomePassage {
     }
 
     /**
-     * 一般門列的跨越（M8 spec 5.4）：傳送到目的宇宙的同 XYZ、yaw、pitch 與速度（{@link UniverseCrossing}）。MOVED：寫入 Crossed，之後顯示到達 title（寫入的三種結果他都已在目的
+     * 一般門列的跨越（M8 spec 5.1、5.3）：傳送到目的宇宙的同 XYZ、yaw、pitch 與速度（{@link UniverseCrossing}）。MOVED：寫入 Crossed，之後顯示到達 title（寫入的三種結果他都已在目的
      * 宇宙，都顯示）。沒有傳送或已回滾：仍在當站，通道開著，可以再試。回傳之後的人要用的列；這個 tick 不再檢查其他人時回 null。
      */
     private HomeSessionRecord crossUniverse(HomeSessionRecord current, Row state, ServerPlayerEntity player) {
@@ -1472,14 +1490,14 @@ public final class HomePassage {
     }
 
     /**
-     * 本 SID 的記憶體狀態擁有 B 門（2.3 擁有期間：PREPARE 而且不在暫停，或 PASSAGE）。暫停：隔離中交還過門（{@link Row#paused}）、提交 PASSAGE_READY 被拒之後的退避期內
+     * 本 SID 的記憶體狀態擁有 B 門（2.3 擁有期間：PREPARE 而且不在暫停，或 PASSAGE）。暫停：隔離中交還過門（{@link Row#paused}）、提交 PASSAGE_READY 被拒或一般門列的目的端失敗之後的退避期內
      * （{@link #readyPaused}；T6-3 品質 M-1：比照 M5 依時間判斷，不是旗標），或 T6-6 起進入 SEALED 的寫入被拒待重試（{@link Row#pendingSeal}；spec :455，T6-4 規格 M-2 封存的一半）。
      */
     private static boolean owns(Row state, int now) {
         return !state.paused && state.pendingSeal == null && (state.stage == Stage.PREPARE && !readyPaused(state, now) || state.stage == Stage.PASSAGE);
     }
 
-    /** READY_PAUSED（2.3 READY 提交被拒）：被拒過、還沒恢復，而且仍在退避期內（比照 M5 {@code readyPaused(now)}；{@link Row#readyPaused} 跨過 {@link #leavePrepare} 保留）。 */
+    /** READY_PAUSED（2.3 READY 提交被拒；M8 T10 起也包括一般門列 PREPARE 的目的端失敗，{@link #destinationFailed}）：被拒或失敗過、還沒恢復，而且仍在退避期內（比照 M5 {@code readyPaused(now)}；{@link Row#readyPaused} 跨過 {@link #leavePrepare} 保留）。 */
     private static boolean readyPaused(Row state, int now) {
         return state.readyPaused && !state.backoff.ready(now);
     }
@@ -1489,7 +1507,7 @@ public final class HomePassage {
      * 與 journal，不寫入、不持 guard；這個 SID 沒有 per-SID 狀態（HomePassage 沒有推進過它）時是 false。
      * <ul>
      * <li>列本身：已選 HOME 門，或前往另一個宇宙的一般門（M8 spec D-15；「留在這裡」不開通道、不擁有門）、CloseIntent＝NONE、沒有 StopReason、沒有隔離；COLLAPSING 已清理，或 PASSAGE_READY、不在開服集合、世界時間 &lt; expires。</li>
-     * <li>記憶體：COLLAPSING 時是 PREPARE（含 A 預載、HOME_CHECK_WAIT、B 的 PREPARE 膜），PASSAGE_READY 時是 PASSAGE；都不在暫停（隔離、READY 被拒之後的退避、
+     * <li>記憶體：COLLAPSING 時是 PREPARE（含 A 預載、HOME_CHECK_WAIT、B 的 PREPARE 膜），PASSAGE_READY 時是 PASSAGE；都不在暫停（隔離、READY 被拒或一般門列的目的端失敗之後的退避、
      *     SEALED(TRANSFER_RECOVERY_REQUIRED) 的寫入被拒待重試、T6-6 起其他原因進入 SEALED 的寫入被拒待重試）。
      *     WAITING（B 斷電等待）、RETURNING、DORMANT、SEALED 都在期間外。</li>
      * </ul>
@@ -1779,7 +1797,8 @@ public final class HomePassage {
     void stepFailed(UUID sid, RuntimeException failure) {
         var key = FailureText.dedupeKey(failure);
         if (key.equals(stepFailures.put(sid, key))) return;
-        LOGGER.warn(LOG_MARKER, "回程塌縮流程的推進丟出例外，下一個 tick 重試：session={}：{}", sid, FailureText.describe(failure), failure);
+        var state = rows.get(sid);
+        LOGGER.warn(LOG_MARKER, "{}的推進丟出例外，下一個 tick 重試：session={}：{}", state != null && state.general ? "一般門旅程" : "回程塌縮流程", sid, FailureText.describe(failure), failure);
     }
 
     /** {@link #tick} 正常回傳：清掉推進例外的去重鍵。 */
@@ -1810,7 +1829,7 @@ public final class HomePassage {
         /** FULL 之後原艙核對 UNKNOWN 的自身退避（200→12000；{@code HomeRootTickets} 的 retry 另計）。 */
         final CollapseBackoff checkWait = new CollapseBackoff();
         /**
-         * 提交 PASSAGE_READY 被拒過、還沒恢復（T6-4 起跨過 {@link HomePassage#leavePrepare} 保留，比照 M5 {@code readyRetryPending}）。READY_PAUSED（B 門交還、不擁有）是它加上
+         * 提交 PASSAGE_READY 被拒過，或一般門列 PREPARE 的目的端失敗過（M8 T10，{@link HomePassage#destinationFailed}），還沒恢復（T6-4 起跨過 {@link HomePassage#leavePrepare} 保留，比照 M5 {@code readyRetryPending}）。READY_PAUSED（B 門交還、不擁有）是它加上
          * 退避期內（{@link HomePassage#readyPaused(Row, int)}）；退避期滿、PREPARE 恢復時記一則 INFO 並清除。
          */
         boolean readyPaused;
@@ -1855,6 +1874,8 @@ public final class HomePassage {
         EntryWatch retryEntry;
         /** M8 T10：已選一般門的列（每次 {@link HomePassage#tick} 從 journal 列記下）。 */
         boolean general;
+        /** M8 T10：一般門列看過投影 ledger 未確認，還沒補登記保護索引（{@link HomePassage#convergeProjection}）。 */
+        boolean projectionUnconfirmed;
         /** M8 T10：一般門列的目的地已在本 instance 確認過（RESOLVE）。 */
         boolean resolved;
         /** M8 T10：目的端的等待（RESOLVE、預載、投影、READY 之前的檢查）的 WARN。 */

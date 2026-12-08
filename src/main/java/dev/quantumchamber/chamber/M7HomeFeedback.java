@@ -98,7 +98,7 @@ public final class M7HomeFeedback {
         return kind == ChamberInstanceKind.PROJECTION ? key(Reason.CONTROLLER_PASSAGE) : "message.quantumchamber.m5.controller_passage";
     }
 
-    /** 同上；{@code explore} 是這座投影艙正開著一般門的通道（M8 spec 第 10 節、D-16）。 */
+    /** 同上；{@code explore} 是這座投影艙目前的旅程是一般門的（只看列的種類，不看通道是否還開著；M8 spec 第 10 節、D-16）。 */
     public static String controllerPassageKey(ChamberInstanceKind kind, boolean explore) {
         return explore && kind == ChamberInstanceKind.PROJECTION ? key(Reason.EXPLORE_CONTROLLER_PASSAGE) : controllerPassageKey(kind);
     }
