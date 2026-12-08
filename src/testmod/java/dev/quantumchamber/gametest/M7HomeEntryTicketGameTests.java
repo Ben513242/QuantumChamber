@@ -693,7 +693,7 @@ public final class M7HomeEntryTicketGameTests implements FabricGameTest {
     }
 
     /** 冷 B 案的先生成結果（{@link #pregenerate}）；沒有執行時是 {@link Pregen#NOT_RUN}。 */
-    private record Pregen(boolean ran, int regionChunks, long wallMillis) {
+    record Pregen(boolean ran, int regionChunks, long wallMillis) {
         static final Pregen NOT_RUN = new Pregen(false, 0, -1);
     }
 
@@ -711,8 +711,9 @@ public final class M7HomeEntryTicketGameTests implements FabricGameTest {
     /**
      * 先生成 B 地形：同步（不消耗 tick）把 B 各 home chunk 周圍半徑 {@value #ENTITY_TICKING_RADIUS} 的聯集載入到 FULL（{@link #loadEntityTickingRegion}；
      * 1.21 正式票 level 31 要等這個範圍全部 FULL 才開始讀 entity），再自檢全部 FULL，否則以 {@code PREGEN_REGION_NOT_FULL} 失敗。
+     * M8 T9：{@code M7HomeEntryGameTests} 的段內首案也用它，{@code home} 是 B 的 Controller chunk。
      */
-    private static Pregen pregenerate(ServerWorld world, Set<ChunkPos> home) {
+    static Pregen pregenerate(ServerWorld world, Set<ChunkPos> home) {
         long start = System.nanoTime();
         loadEntityTickingRegion(world, home);
         long wallMillis = (System.nanoTime() - start) / 1_000_000L;
