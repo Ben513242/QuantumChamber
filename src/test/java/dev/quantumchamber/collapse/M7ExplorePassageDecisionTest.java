@@ -2,6 +2,7 @@ package dev.quantumchamber.collapse;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import dev.quantumchamber.candidate.CandidateBytes;
@@ -18,14 +19,17 @@ import dev.quantumchamber.chamber.M7HomeFeedback;
 import dev.quantumchamber.collapse.HomeEndpointAuthority.EntryStatus;
 import dev.quantumchamber.collapse.HomePassage.EntryCheck;
 import dev.quantumchamber.collapse.HomePassage.PrepareStep;
+import dev.quantumchamber.collapse.HomePassage.RetryEntry;
 import dev.quantumchamber.corridor.DoorKey;
 import dev.quantumchamber.corridor.HomeDoorLayout;
 import dev.quantumchamber.persistence.HomeSessionRecord;
 import dev.quantumchamber.persistence.HomeSessionRecord.Destination;
 import dev.quantumchamber.persistence.HomeSessionRecord.EntryEndpoint;
 import dev.quantumchamber.persistence.HomeSessionRecord.Explore;
+import dev.quantumchamber.persistence.HomeSessionRecord.ExploreSeal;
 import dev.quantumchamber.persistence.HomeSessionRecord.Home;
 import dev.quantumchamber.persistence.HomeSessionRecord.None;
+import dev.quantumchamber.persistence.HomeSessionRecord.Seal;
 import dev.quantumchamber.persistence.HomeSessionRecord.Selected;
 import dev.quantumchamber.persistence.HomeSessionRecord.Unselected;
 import dev.quantumchamber.persistence.SessionRecoveryRecord.Participant;
@@ -47,7 +51,10 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import org.junit.jupiter.api.Test;
 
-/** M8 T10：前往另一個宇宙的一般門列，PREPARE 的次序（D-32）、目的端的目標（D-4）、投影寫到哪個世界，以及 Controller 的字句（D-16）。 */
+/**
+ * M8 T10：前往另一個宇宙的一般門列，PREPARE 的次序（D-32）、目的端的目標（D-4）、投影寫到哪個世界，以及 Controller 的字句（D-16）。
+ * M8 T11：當站權威的封存與重試（M8 spec 5.6、D-32、D-33）；M7 的 HOME 列不變。
+ */
 class M7ExplorePassageDecisionTest {
     private static final UUID SID = new UUID(0xA0, 1), CHAMBER = new UUID(0xA0, 2), FIRST = new UUID(0xA0, 11), SECOND = new UUID(0xA0, 12);
     private static final UniverseId STATION = UniverseId.of(new UUID(0xA0, 21)), ELSEWHERE = UniverseId.of(new UUID(0xA0, 22));
@@ -55,7 +62,7 @@ class M7ExplorePassageDecisionTest {
     private static final QuantumCandidate TRAVEL = new QuantumCandidate.Existing(new CandidateId(bytes(5)), ELSEWHERE), STAY = new QuantumCandidate.Source(new CandidateId(bytes(7)));
     private static final String MEMBRANE = "膜", AUTHORITY = "權威";
 
-    /** D-32：PREPARE 的閘門只看當站的物理訊號。訊號不是 OK 時，不論權威如何都離開，而且不碰膜、不查權威；訊號 OK 時，不論權威如何都留在 PREPARE，膜規則在查權威之前照常執行。 */
+    /** D-32：PREPARE 的閘門只看當站的物理訊號。訊號不是 OK 時，不論權威如何都離開，而且不碰膜、不查權威；訊號 OK 時，膜規則在查權威之前照常執行，再依權威推進、等待或封存。 */
     @Test void gateIgnoresAuthority() {
         for (var check : everyCheck()) {
             for (var signal : SourceSignal.values()) for (boolean backoffReady : new boolean[]{true, false}) {
@@ -65,21 +72,81 @@ class M7ExplorePassageDecisionTest {
                 assertEquals(List.of(), ran, "離開時不碰膜、不查權威：" + signal + " " + check);
             }
             var ran = new ArrayList<String>();
-            assertEquals(check.status() == EntryStatus.VALID ? PrepareStep.DESTINATION : PrepareStep.WAIT, step(SourceSignal.OK, true, check, ran), "留在 PREPARE：" + check);
+            assertEquals(check.status() == EntryStatus.VALID ? PrepareStep.DESTINATION : waits(check) ? PrepareStep.WAIT : PrepareStep.SEAL, step(SourceSignal.OK, true, check, ran), "閘門之後：" + check);
             assertEquals(List.of(MEMBRANE, AUTHORITY), ran, "膜規則在查權威之前：" + check);
         }
     }
 
-    /** 當站權威不是 VALID（包括有未確認的寫入）時不碰目的端，也就不提交 PASSAGE_READY；退避期內什麼都不做。 */
+    /** 當站權威是技術等待時不碰目的端，也就不提交 PASSAGE_READY；退避期內什麼都不做。 */
     @Test void technicalWaitBlocksDestinationAndReady() {
         assertEquals(PrepareStep.WAIT, step(SourceSignal.OK, true, new EntryCheck(EntryStatus.AUTHORITY_UNREADABLE, true), new ArrayList<>()), "技術等待");
         for (var check : everyCheck()) {
-            if (check.status() != EntryStatus.VALID) assertEquals(PrepareStep.WAIT, step(SourceSignal.OK, true, check, new ArrayList<>()), check.toString());
+            if (waits(check)) assertEquals(PrepareStep.WAIT, step(SourceSignal.OK, true, check, new ArrayList<>()), check.toString());
             var ran = new ArrayList<String>();
             assertEquals(PrepareStep.PAUSED, step(SourceSignal.OK, false, check, ran), "退避期內：" + check);
             assertEquals(List.of(), ran, "退避期內不擁有門、不查權威：" + check);
         }
         assertEquals(PrepareStep.DESTINATION, step(SourceSignal.OK, true, new EntryCheck(EntryStatus.VALID, false), new ArrayList<>()), "權威 VALID 才輪到目的端");
+    }
+
+    /** D-32：技術等待（UNKNOWN，或讀不到的原因是未確認的寫入）不封存、不重試。對照：同樣讀不到，不是未確認的寫入時就封存。 */
+    @Test void technicalWaitDoesNotSeal() {
+        for (var check : List.of(new EntryCheck(EntryStatus.UNKNOWN, false), new EntryCheck(EntryStatus.AUTHORITY_UNREADABLE, true))) {
+            for (boolean general : new boolean[]{true, false}) {
+                assertEquals(Optional.empty(), HomePassage.sealReason(check, general), "不封存：" + check + " general=" + general);
+                assertEquals(RetryEntry.WAIT, HomePassage.retryEntry(general, check.status(), check.technicalWait()), "不重試、不消耗觸發：" + check + " general=" + general);
+            }
+            assertEquals(PrepareStep.WAIT, step(SourceSignal.OK, true, check, new ArrayList<>()), "PREPARE 只等：" + check);
+        }
+        assertEquals(PrepareStep.SEAL, step(SourceSignal.OK, true, new EntryCheck(EntryStatus.AUTHORITY_UNREADABLE, false), new ArrayList<>()), "對照：其他來源的讀不到要封存");
+    }
+
+    /** M8 spec 5.6、7.1：持續失效封存，一般門列寫 ExploreSeal，HOME 列寫 Seal；VALID 不封存。目的端的原因與 M5 同名、同一類。 */
+    @Test void persistentFailureSeals() {
+        for (var status : List.of(EntryStatus.ENTRY_AUTHORITY_INVALID, EntryStatus.AUTHORITY_CORRUPT, EntryStatus.AUTHORITY_UNREADABLE)) {
+            var check = new EntryCheck(status, false);
+            assertEquals(Optional.of(ExploreSeal.valueOf(status.name())), HomePassage.sealReason(check, true), "一般門列：" + status);
+            assertEquals(Optional.of(Seal.valueOf(status.name())), HomePassage.sealReason(check, false), "HOME 列：" + status);
+            assertEquals(PrepareStep.SEAL, step(SourceSignal.OK, true, check, new ArrayList<>()), "PREPARE 封存：" + status);
+        }
+        for (boolean general : new boolean[]{true, false}) assertEquals(Optional.empty(), HomePassage.sealReason(new EntryCheck(EntryStatus.VALID, false), general), "VALID general=" + general);
+        for (var reason : SealedReason.values()) {
+            var seal = ExploreSeal.valueOf(reason.name());
+            assertEquals(reason.retryable(), !seal.permanent(), reason + " 可不可以重試");
+            assertEquals(reason.restartOnly(), seal.restartOnly(), reason + " 是不是只在重啟之後");
+        }
+    }
+
+    /** D-33：一般門列的重試觸發成立時，持續失效也回到 COLLAPSING，由 PREPARE 改封成永久原因。HOME 列照 M7：不是 VALID 就維持封存。 */
+    @Test void restartRetryCommitsOnPersistentFailure() {
+        for (var status : List.of(EntryStatus.ENTRY_AUTHORITY_INVALID, EntryStatus.AUTHORITY_CORRUPT, EntryStatus.AUTHORITY_UNREADABLE)) {
+            assertEquals(RetryEntry.COMMIT, HomePassage.retryEntry(true, status, false), "一般門列：" + status);
+            assertEquals(RetryEntry.REFUSE, HomePassage.retryEntry(false, status, false), "HOME 列：" + status);
+        }
+        for (boolean general : new boolean[]{true, false}) assertEquals(RetryEntry.COMMIT, HomePassage.retryEntry(general, EntryStatus.VALID, false), "VALID general=" + general);
+    }
+
+    /**
+     * M8 spec 5.6：永久原因不重試；開過通道的不重開；MATERIALIZE_FAILED、AUTHORITY_UNREADABLE 只在重啟之後、每個 instance 一次；ALLOCATION_IO_FAILED、PROJECTION_FAILED 不限。
+     * HOME 列只有 AUTHORITY_UNREADABLE 可以重試，條件不變。
+     */
+    @Test void retryFollowsReasonClass() {
+        for (boolean opened : new boolean[]{true, false}) for (boolean startup : new boolean[]{true, false}) for (boolean consumed : new boolean[]{true, false}) {
+            var where = " opened=" + opened + " startup=" + startup + " consumed=" + consumed;
+            boolean afterRestart = !opened && startup && !consumed;
+            for (var seal : ExploreSeal.values()) {
+                boolean expected = switch (seal) {
+                    case ALLOCATION_IO_FAILED, PROJECTION_FAILED -> !opened;
+                    case MATERIALIZE_FAILED, AUTHORITY_UNREADABLE -> afterRestart;
+                    default -> false;
+                };
+                assertEquals(expected, HomePassage.retryAllowed(seal, opened, startup, consumed), seal + where);
+            }
+            for (var seal : Seal.values()) {
+                if (seal == Seal.AUTHORITY_UNREADABLE) assertEquals(afterRestart, HomePassage.retryAllowed(seal, opened, startup, consumed), "HOME " + seal + where);
+                else assertFalse(HomePassage.retryAllowed(seal, opened, startup, consumed), "HOME " + seal + where);
+            }
+        }
     }
 
     /** 原艙、當站與目的地三個世界在同座標各有一座艙：投影只接受目的宇宙的主世界。 */
@@ -116,6 +183,9 @@ class M7ExplorePassageDecisionTest {
             return check;
         });
     }
+
+    /** 技術等待：無法判斷，或有未確認的寫入。 */
+    private static boolean waits(EntryCheck check) { return check.status() == EntryStatus.UNKNOWN || check.technicalWait(); }
 
     private static List<EntryCheck> everyCheck() {
         var checks = new ArrayList<EntryCheck>();

@@ -26,6 +26,7 @@ import dev.quantumchamber.persistence.HomeSessionRecord.Destination;
 import dev.quantumchamber.persistence.HomeSessionRecord.Home;
 import dev.quantumchamber.persistence.HomeSessionRecord.None;
 import dev.quantumchamber.persistence.HomeSessionRecord.Seal;
+import dev.quantumchamber.persistence.HomeSessionRecord.SealCause;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.superposition.SessionState;
@@ -607,7 +608,7 @@ public final class HomePassage {
     }
 
     /** 一般門列 PREPARE 這個 tick 的下一步（{@link #prepareStep}）。 */
-    enum PrepareStep { LEAVE, PAUSED, WAIT, DESTINATION }
+    enum PrepareStep { LEAVE, PAUSED, WAIT, SEAL, DESTINATION }
 
     /**
      * 一般門列 PREPARE 的次序（純函式；{@code membrane}、{@code authority} 只在走到那一步時執行）：當站的物理訊號 → 退避 → 當站的膜 → 當站權威 → 目的端。
@@ -1162,6 +1163,10 @@ public final class HomePassage {
         };
     }
 
+    static Optional<SealCause> sealReason(EntryCheck check, boolean general) {
+        return general ? Optional.empty() : sealReason(check).map(SealCause.class::cast);
+    }
+
     /**
      * 進入 SEALED 的寫入（設計稿 7.1、7.2；PREPARE 的 COLLAPSING 或 PASSAGE 的 PASSAGE_READY→SEALED，roll-forward 類，只改 State 與 SealedReason，保留 timing 與 Crossed）。
      * 前置核對與寫入都在這個 SID 的 session operation guard 內，寫入前核 current＝flushed＝傳入的列（2.7）。
@@ -1307,6 +1312,18 @@ public final class HomePassage {
      */
     static boolean unreadableRetryAllowed(boolean opened, boolean startup, boolean restartRetryConsumed) {
         return !opened && startup && !restartRetryConsumed;
+    }
+
+    static boolean retryAllowed(SealCause reason, boolean opened, boolean startup, boolean restartRetryConsumed) {
+        return reason.unreadable() && unreadableRetryAllowed(opened, startup, restartRetryConsumed);
+    }
+
+    /** 封存的重試觸發成立之後，依 B 權威的處置（{@link #retryEntry}）。 */
+    enum RetryEntry { COMMIT, WAIT, REFUSE }
+
+    static RetryEntry retryEntry(boolean general, EntryStatus status, boolean technicalWait) {
+        if (dormantEntry(status, technicalWait) == DormantEntry.WAIT) return RetryEntry.WAIT;
+        return status == EntryStatus.VALID ? RetryEntry.COMMIT : RetryEntry.REFUSE;
     }
 
     /**

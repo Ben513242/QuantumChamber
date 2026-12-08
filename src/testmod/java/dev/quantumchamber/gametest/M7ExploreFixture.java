@@ -18,6 +18,7 @@ import dev.quantumchamber.chamber.ChamberSpaceCoordinates;
 import dev.quantumchamber.collapse.CollapseAuthorities;
 import dev.quantumchamber.collapse.CollapseBackoff;
 import dev.quantumchamber.collapse.HomeClosure;
+import dev.quantumchamber.collapse.HomeEndpointAuthority;
 import dev.quantumchamber.corridor.DoorKey;
 import dev.quantumchamber.gametest.M7HomeCorridorGameTests.HomeEntry;
 import dev.quantumchamber.persistence.HomeSessionRecord;
@@ -46,7 +47,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtElement;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTestException;
@@ -164,6 +167,29 @@ final class M7ExploreFixture {
         backoff.failed(e.server.getTicks());
         e.c.assertTrue(authorities.unconfirmed(authority), "M8_T10_FIXTURE：" + authority + " 未確認");
         return backoff::reset;
+    }
+
+    /**
+     * M8 T11：當站在投影 ledger 的紀錄換成相反的朝向，當站因此是 ENTRY_AUTHORITY_INVALID；艙體與物理訊號不變。只換記憶體中已確認的內容，檔案不動，期間不可以再寫投影。回傳還原的動作，
+     * 案結束時也會還原。
+     */
+    @SuppressWarnings("unchecked")
+    static Runnable mismatchStation(HomeEntry e) {
+        var slot = M4CandidateTestAccess.get(CollapseAuthorities.get(e.server), "projection");
+        var original = M4CandidateTestAccess.get(slot, "current");
+        e.c.assertTrue(original == M4CandidateTestAccess.get(slot, "confirmed") && ledgerConfirmed(e), "M8_T11_FIXTURE：投影 ledger 已確認");
+        var nbt = ((Function<Object, NbtCompound>) M4CandidateTestAccess.get(slot, "encode")).apply(original);
+        for (var element : nbt.getList("Entries", NbtElement.COMPOUND_TYPE)) {
+            var entry = (NbtCompound) element;
+            if (entry.getUuid("ChamberUuid").equals(e.chamber) && entry.getUuid("UniverseId").equals(e.entry.universeId().value())) entry.putString("OutwardFacing", e.frame.outwardFacing().getOpposite().name());
+        }
+        var changed = ((Function<NbtCompound, Object>) M4CandidateTestAccess.get(slot, "decode")).apply(nbt);
+        Runnable restore = () -> { for (var field : List.of("current", "confirmed")) if (M4CandidateTestAccess.get(slot, field) == changed) M4CandidateTestAccess.set(slot, field, original); };
+        e.hooks.add(restore);
+        for (var field : List.of("current", "confirmed")) M4CandidateTestAccess.set(slot, field, changed);
+        var status = HomeEndpointAuthority.inspectEntry(e.server, e.entry);
+        e.c.assertTrue(status == HomeEndpointAuthority.EntryStatus.ENTRY_AUTHORITY_INVALID, "M8_T11_FIXTURE：當站的投影紀錄錯配：" + status);
+        return restore;
     }
 
     static HomeSessionRecord withCrossed(HomeSessionRecord ready, List<UUID> crossed) {

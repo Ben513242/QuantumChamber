@@ -39,7 +39,8 @@
     },
     "EntryTrip": {
       "classes": [
-        "M7HomeEntryTripGameTests"
+        "M7HomeEntryTripGameTests",
+        "M7ExploreSealGameTests"
       ]
     },
     "ExploreSelect": {
@@ -231,7 +232,11 @@
       "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.technicalWaitBlocksDestinationAndReady",
       "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.projectionOnlyIntoDestinationOverworld",
       "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.generalRowTargetsSelectedUniverse",
-      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.controllerPassageKeyFollowsTrip"
+      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.controllerPassageKeyFollowsTrip",
+      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.technicalWaitDoesNotSeal",
+      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.persistentFailureSeals",
+      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.restartRetryCommitsOnPersistentFailure",
+      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.retryFollowsReasonClass"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
@@ -449,7 +454,8 @@
       "quantumchamber:m1_empty|m7exploretripgametests.existing_revisit_repairs_and_keeps_chest",
       "quantumchamber:m1_empty|m7exploretripgametests.root_off_general_trip_completes",
       "quantumchamber:m1_empty|m7exploretripgametests.general_projection_write_failure_converges_while_waiting",
-      "quantumchamber:m1_empty|m7exploretripgametests.general_close_waits_for_ledger_then_completes"
+      "quantumchamber:m1_empty|m7exploretripgametests.general_close_waits_for_ledger_then_completes",
+      "quantumchamber:m1_empty|m7exploresealgametests.waiting_authority_invalid_seals_on_entry"
     ],
     "native": [
       "close-ordinary-before-close",
