@@ -472,7 +472,12 @@
       "quantumchamber:m1_empty|m7exploretripgametests.dead_root_selected_general_trip_completes",
       "quantumchamber:m1_empty|m7exploretripgametests.dead_root_unselected_general_trip_completes",
       "quantumchamber:m1_empty|m7exploretripgametests.after_dead_trip_no_departure",
-      "quantumchamber:m1_empty|m7exploresourcegametests.source_removal_rejected_backs_off"
+      "quantumchamber:m1_empty|m7exploresourcegametests.source_removal_rejected_backs_off",
+      "quantumchamber:m1_empty|m7exploresourcegametests.source_closes_door_checkpoint_then_removes",
+      "quantumchamber:m1_empty|m7exploresourcegametests.source_redo_without_power_and_participants",
+      "quantumchamber:m1_empty|m7exploresourcegametests.source_authority_invalid_seals_permanent",
+      "quantumchamber:m1_empty|m7exploresourcegametests.source_technical_wait_neither_seals_nor_closes",
+      "quantumchamber:m1_empty|m7exploresourcegametests.source_unreadable_retry_without_participants"
     ],
     "native": [
       "close-ordinary-before-close",

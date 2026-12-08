@@ -201,12 +201,14 @@ final class M7ExploreFixture {
         return restore;
     }
 
-    /** 這個 SID 在 HomePassage 的退避（被拒的寫入、可重試的封存）。 */
-    static CollapseBackoff passageBackoff(HomeEntry e, UUID sid) {
+    /** 這個 SID 在 HomePassage 的記憶體簿記；第一次推進之前沒有。 */
+    static Object passageRow(HomeEntry e, UUID sid) {
         var service = ((Map<?, ?>) M4CandidateTestAccess.get(CollapseService.class, "INSTANCES")).get(e.server);
-        var row = ((Map<?, ?>) M4CandidateTestAccess.get(M4CandidateTestAccess.get(service, "homePassage"), "rows")).get(sid);
-        return (CollapseBackoff) M4CandidateTestAccess.get(row, "backoff");
+        return ((Map<?, ?>) M4CandidateTestAccess.get(M4CandidateTestAccess.get(service, "homePassage"), "rows")).get(sid);
     }
+
+    /** 這個 SID 在 HomePassage 的退避（被拒的寫入、可重試的封存）。 */
+    static CollapseBackoff passageBackoff(HomeEntry e, UUID sid) { return (CollapseBackoff) M4CandidateTestAccess.get(passageRow(e, sid), "backoff"); }
 
     /** 讓 {@code backoff} 現在就期滿；延遲的長度不變，所以下一次失敗照樣加倍。 */
     static void elapse(HomeEntry e, CollapseBackoff backoff) { M4CandidateTestAccess.set(backoff, "retryAtTick", (long) e.server.getTicks()); }

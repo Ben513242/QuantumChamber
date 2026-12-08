@@ -1186,7 +1186,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         var pages=CorridorPageManager.forServer(owner);
         for(var runtime : homeRuntimes()) {
             var sid=runtime.initial.sessionUuid();
-            // 選定之後的列已由回程終局 owner（HomeClosure）checked 移除（例如 COLLAPSING 清理之後的原艙停止）：runtime 不再有列可跟隨，一併釋放。
+            // 選定之後的列已 checked 移除（回程終局 owner 的結案，或 HomePassage 收完「留在這裡」的列）：runtime 不再有列可跟隨，一併釋放。
             boolean removed=runtime.state!=SessionState.ARMING && runtime.state!=SessionState.SUPERPOSITION && runtime.state!=SessionState.RETURNING
                     && !homeResidue(sid) && !pages.hasReservation(sid);
             var row=journal.allFlushedSessions().get(sid) instanceof HomeSessionRecord home ? home : null;
@@ -1197,6 +1197,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             homeReturnRetries.remove(sid); homeWarnings.remove(sid);
             if(sealed) org.slf4j.LoggerFactory.getLogger("quantumchamber").info("HOME 列已進入 SEALED（{}），釋放 live runtime 與 B 來源票（封存列留在 journal、艙仍由 journal 持鎖）：chamber={} session={}",
                     row.sealCause().map(HomeSessionRecord.SealCause::name).orElse("?"),runtime.initial.chamberUuid(),sid);
+            else if(removed) org.slf4j.LoggerFactory.getLogger("quantumchamber").info("HOME 選定之後的旅程已收完、列已移除，釋放 runtime 與 B 來源票，艙解除占用：chamber={} session={}",
+                    runtime.initial.chamberUuid(),sid);
             else org.slf4j.LoggerFactory.getLogger("quantumchamber").info("HOME 選定之後全員已返回 B、走廊已清理，MEASURED DORMANT 持鎖、釋放 runtime 與 B 來源票：chamber={} session={}",
                     runtime.initial.chamberUuid(),sid);
         }

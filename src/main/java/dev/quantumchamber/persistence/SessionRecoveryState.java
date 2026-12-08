@@ -847,29 +847,48 @@ public final class SessionRecoveryState extends PersistentState {
         catch(IOException failure) { return TerminalResult.of(TerminalResult.Status.REJECTED,new UncheckedIOException(failure)); }
         return terminateHome(store,() -> flush(server),expected);
     }
+    /**
+     * 「留在這裡」的列的移除（M8 spec 5.2、D-5）：不經 CloseIntent，沒有收據。只收 COLLAPSING、Destination＝SOURCE（也就是已選 SOURCE 的 M8 列）、全員已返還、租約已清、沒有結案的列，
+     * 以及當站 owner 在同一個 tick 建立的一次性 proof。CAS 與移除本身和 {@link #terminateHome} 相同；沒有移除時由呼叫端退避，之後以新的 proof 重試。
+     */
     public TerminalResult finishHomeSource(MinecraftServer server, HomeSessionRecord expected, dev.quantumchamber.collapse.HomePassage.HomeSourceProof proof) {
         requireServerThread(server);
         return finishHomeSource(() -> flush(server),expected,proof,server,server.getTicks());
     }
     TerminalResult finishHomeSource(Runnable flush, HomeSessionRecord expected, dev.quantumchamber.collapse.HomePassage.HomeSourceProof proof,
             MinecraftServer owner, int tick) {
-        return TerminalResult.of(TerminalResult.Status.REJECTED,new IllegalStateException("還沒有「留在這裡」的移除入口"));
+        requireMutationThread(); requireHealthy();
+        if(expected.state()!=SessionState.COLLAPSING || !(expected.home().closeIntent() instanceof HomeSessionRecord.None)
+                || expected.explore().filter(e -> e.destination() instanceof HomeSessionRecord.Destination.Source).isEmpty()
+                || !expected.spaceLeases().isEmpty() || expected.participants().stream().anyMatch(p -> !p.returned()))
+            return TerminalResult.of(TerminalResult.Status.REJECTED,new IllegalStateException("不是已清理的「留在這裡」的列"));
+        if(!homeSettled(expected)) return TerminalResult.of(TerminalResult.Status.REJECTED,new IllegalStateException("HOME 移除 CAS 不符"));
+        if(proof==null || !proof.consume(owner,tick,expected))
+            return TerminalResult.of(TerminalResult.Status.REJECTED,new IllegalStateException("沒有當站 owner 的移除 proof"));
+        return removeHome(expected.sessionUuid(),flush);
     }
     /**
      * HOME 列 checked 移除的共用本體（package-private）。外部 caller 不能自宣 HOME 列已完成：未選定的 RETURNING 只經 {@link #finishHomeReturn}（要求 HOME checkpoint 的 proof），
-     * 已結案列只經 {@link #finishHomeClose}。T5-2 收窄成一律拒絕的 public overload 已在 T5-4 Step 0 移除（T5-2 規格 M-3、品質 M-6）。
+     * 已結案列只經 {@link #finishHomeClose}，「留在這裡」的列只經 {@link #finishHomeSource}（不經這裡）。T5-2 收窄成一律拒絕的 public overload 已在 T5-4 Step 0 移除（T5-2 規格 M-3、品質 M-6）。
      */
     TerminalResult terminateHome(HomeReceiptStore store,Runnable flush,HomeSessionRecord expected) {
-        requireMutationThread(); requireHealthy(); var sid=expected.sessionUuid();
-        if(!expected.equals(records.get(sid)) || !expected.equals(flushed.get(sid)) || quarantined.contains(sid)
-                || pending!=null || rollForwardPending.contains(sid))
-            return TerminalResult.of(TerminalResult.Status.REJECTED,new IllegalStateException("HOME 移除 CAS 不符"));
+        requireMutationThread(); requireHealthy();
+        if(!homeSettled(expected)) return TerminalResult.of(TerminalResult.Status.REJECTED,new IllegalStateException("HOME 移除 CAS 不符"));
         try {
             if(expected.home().closeIntent() instanceof HomeSessionRecord.Close) {
                 store.requireExact(expected);
             } else if(expected.state()!=SessionState.RETURNING || expected.participants().stream().anyMatch(p -> !p.returned()))
                 throw new IOException("HOME 尚未完成返還或結案");
         } catch(IOException failure) { return TerminalResult.of(TerminalResult.Status.REJECTED,new UncheckedIOException(failure)); }
+        return removeHome(expected.sessionUuid(),flush);
+    }
+    /** 移除的 CAS：current＝flushed＝{@code expected}、沒有隔離、沒有送出中的寫出、沒有未確認的 roll-forward。 */
+    private boolean homeSettled(HomeSessionRecord expected) {
+        var sid=expected.sessionUuid();
+        return expected.equals(records.get(sid)) && expected.equals(flushed.get(sid)) && !quarantined.contains(sid) && pending==null && !rollForwardPending.contains(sid);
+    }
+    /** 前置都成立之後的移除與讀回：沒有移除時還原上一份 checked 列（RESTORED），還原不了就隔離。 */
+    private TerminalResult removeHome(UUID sid,Runnable flush) {
         records.remove(sid); markDirty(); var failure=checkedFlush(flush);
         if(!flushed.containsKey(sid)) {
             afterConfirmedWrite(sid,"HOME 終局",failure); authorityHistory.remove(sid); checkedAuthority.remove(sid);

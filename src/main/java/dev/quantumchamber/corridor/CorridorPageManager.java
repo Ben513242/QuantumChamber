@@ -1647,8 +1647,8 @@ public final class CorridorPageManager {
      * 已選定（HOME 門或一般門）的清 lease 寫出未確認、之後被其他寫出確認：checked 列已沒有租約，補做原生釋放。回傳是否已釋放（space 已移除）。
      * <p>T5-4 fix1（品質 I-2）：確認寫出的重試（SSM 的 recovery）與回程終局 owner（{@code HomeRootFence}／{@code HomeClosure}）都排在走廊之後；cleaned＋stop 時同一個
      * tick 內就能結案並 checked 移除列。這時清 lease 已送出（{@code homeMeasuredClearSent}），而 current、flushed、pending 都已沒有這個 SID、也不在隔離：<b>已選定的</b> HOME 列只經
-     * {@code terminateHome} 的 checked 移除才會從三份都消失，而它要求 current＝flushed、沒有未確認的 roll-forward，所以清 lease 一定已確認、走廊幾何已清空並 checkpoint
-     * （T5-5 S0-2：T6 新增選定列的移除路徑時，須重驗此前提）；
+     * {@code terminateHome}，或 M8 T12 起「留在這裡」的列經 {@code finishHomeSource}，checked 移除才會從三份都消失；兩者都要求 current＝flushed、沒有未確認的 roll-forward（後者另要求
+     * 租約已清），所以清 lease 一定已確認、走廊幾何已清空並 checkpoint（T5-5 S0-2：再新增選定列的移除路徑時，須重驗此前提）；
      * 沒有任何 durable 列再引用這些租約，補做原生釋放（票、slot、保護範圍）。之後 gateway 的 {@code removed} 分支釋放 HOME runtime 與 B 來源票。
      */
     private boolean settleConfirmedHomeMeasuredRelease(Space space) {
@@ -1668,7 +1668,7 @@ public final class CorridorPageManager {
         for (int slot : space.leases.keySet()) { releaseTickets(space,slot); allocator.release(slot); protectedLeases.remove(slot); }
         spaces.remove(space.id);
         var logger=org.slf4j.LoggerFactory.getLogger("quantumchamber");
-        if (rowRemoved) logger.info("HOME 選定之後的清 lease 寫出確認之後，列已由回程終局 owner checked 結案移除；補做走廊的原生釋放（票、slot、保護範圍）：session={} state={}",
+        if (rowRemoved) logger.info("HOME 選定之後的清 lease 寫出確認之後，列已 checked 移除（回程終局 owner 的結案，或「留在這裡」的收尾）；補做走廊的原生釋放（票、slot、保護範圍）：session={} state={}",
                 space.id,state);
         else logger.info("HOME 選定之後的保留式清理完成：全員已返回 B、走廊清除、原生 checkpoint 與清 lease 都已 checked，選擇保留：session={} state={}",space.id,state);
     }
