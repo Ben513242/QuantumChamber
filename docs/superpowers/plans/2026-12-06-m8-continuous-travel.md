@@ -5,7 +5,7 @@
 **Goal（目標）**　從任一站的投影艙（B、C、D…）出發時，走廊同時有一般候選門與 HOME 門：一般門以當站為準前往下一個宇宙，或留在當站（SOURCE）；HOME 門照 M7 回原艙 A。A 被拆除時，這座艙的投影變成 Dead Chamber。
 **Architecture（架構）**　沿用 M7 的 `HomeSessionRecord`，加 `Optional<Explore>`（RecordVersion 3），選 HOME 時列變回 M7 列。當站端由 `HomePassage` 推進，目的端從 M5 抽出共用元件（不寫 journal 列）。UNIVERSE 的終局沿 `HomeClosure` 的 CloseIntent 與單 SID 收據；SOURCE 由 `HomePassage` 以專用 finish 入口移除。
 **Tech Stack（技術基線）**　Minecraft 1.21、Yarn 1.21+build.9、Fabric Loader 0.17.2、Fabric API 0.102.0+1.21、Loom 1.7.4、Java 21、Gradle 8.8、PowerShell 7。
-**對應規格（Spec）**　[binding spec v1.5](../specs/2026-12-06-m8-continuous-travel-design.md)，SHA-256 `AE882BB7379B3957D5084C3434A99BFC7555CD73AE2391BA443FCFE39DFD009F`（921 行，含文末的勘誤節；使用者 2026-12-07 同意，已生效，第 13 節以勘誤節為準）。勘誤之前的版本是 commit `efef17c`，SHA-256 `EBEE8EC7438C6A2E27F046D43167022456095D168F8FEEC257D859417E9B3E4F`（892 行）。範圍與使用者裁示的唯一來源是 [M8 note](../../implementation-notes/2026-12-06-m8-continuous-travel.md)；本計畫與 spec 衝突時以 spec 為準。
+**對應規格（Spec）**　[binding spec v1.5](../specs/2026-12-06-m8-continuous-travel-design.md)，SHA-256 `05B3BFAE1E6EFDE2C197603C46394544C64508682268D3DC7B13B6E2AD7FB95B`（1119 行，含文末的勘誤節與修訂節；勘誤節使用者 2026-12-07 同意，已生效，第 13 節以勘誤節為準；修訂節 2026-12-08 寫入，與第 1～16 節不同的地方以修訂節為準，標 [C*] 那幾點的玩法結論與 E-3～E-6 的勘誤句是使用者裁示，其餘是 controller 決定）。修訂之前的版本是 commit `db497d9`，SHA-256 `AE882BB7379B3957D5084C3434A99BFC7555CD73AE2391BA443FCFE39DFD009F`（921 行）；勘誤之前的版本是 commit `efef17c`，SHA-256 `EBEE8EC7438C6A2E27F046D43167022456095D168F8FEEC257D859417E9B3E4F`（892 行）。範圍與使用者裁示的唯一來源是 [M8 note](../../implementation-notes/2026-12-06-m8-continuous-travel.md)；本計畫與 spec 衝突時以 spec 為準。
 
 變更紀錄：
 - 初稿（2026-12-07）。
@@ -53,10 +53,10 @@
   - 建段之後多兩筆：`99c136d` 修測試（兩位玩家要在同一個 tick 跨越），`3a5dbdf` 收審查意見，其中一項改程式：投影紀錄寫入失敗、之後補寫成功時，`HomePassage` 另外補登記投影保護索引。
   - 補登記的 RED 取在 `general_projection_write_failure_converges_while_waiting`，讀回故障移到 COMPLETE 那一次寫入；原本想用的 `general_close_waits_for_ledger_then_completes` 從 PASSAGE_READY 開始，索引早已登記，取不到 RED。兩案都加了斷言。
   - 當站資料永久失效、但旅程已先決定收尾的列：T11 只讓「通道剛好到期」那一種改成先封存，其餘照 M7 保留占用，列已知限制，不改 `HomeClosure`。
-- 使用者裁示（2026-12-08，原文見 M8 note「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節）：T12 之後加一片 T12A（投影艙第一次出現時的粒子與佔位致死）；T12 的 4 處 spec 字句都同意。T12A 的 spec 修訂與任務內容經獨立審查後才寫進 spec 與本計畫。
+- 使用者裁示（2026-12-08，原文見 M8 note「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節）：T12 之後加一片 T12A（投影艙第一次出現時的粒子與佔位致死）；T12 的 4 處 spec 字句都同意。T12A 的 spec 修訂與任務內容經獨立審查後已寫入（2026-12-08；寫入方式是 controller 的決定，裁示原文不變）：spec 文末加「修訂」節（R-1～R-5、E-3～E-6；其中只有標 [C*] 那幾點的玩法結論與 E-3～E-6 的勘誤句是使用者裁示，其餘是 controller 決定），spec 新 SHA-256 `05B3BFAE…`、1119 行（全文見檔頭）；本計畫加 Task 12A，並跟著改檔頭、第 0 節、[P-5]、[P-6]、第 4 節、Task 11～15、6.1、7.0、第 8 節與第 9 節。
 - T11 結案時的調整（2026-12-08；除註明者外是 controller 的決定，不是使用者裁示；不改 spec、不縮小驗收、不改 T4 檔）：
   - 開工前先做一筆只改測試的修正 `12ec798`（等投影艙區塊之前先生成，等投影艙的案改等載入同步）；T11 的 Step 0 `816cb20` 收它的審查 Minor，並刪掉因此重複的 `generateStation`。
-  - 不改 `ChamberPowerCoordinator`：封存期間當站是 11；因當站自己的紀錄失效而封存時，當站是未核實的投影，比較器 0。修改清單的「封存時比較器 11」只對當站紀錄正常的封存成立。（這一句是使用者裁示）使用者 2026-12-08 同意把「失效時是 0」補進 spec（M8 note「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節第 4 題第 (3) 點）；「恢復之後是 11」是 controller 的讀法。兩者都還沒寫入，和 T12A 的修訂一起寫進 spec 勘誤 E-5。
+  - 不改 `ChamberPowerCoordinator`：封存期間當站是 11；因當站自己的紀錄失效而封存時，當站是未核實的投影，比較器 0。修改清單原寫的「封存時比較器 11」只對當站紀錄正常的封存成立。（這一句是使用者裁示）使用者 2026-12-08 同意把「失效時是 0」補進 spec（M8 note「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節第 4 題第 (3) 點）；「恢復之後是 11」是 controller 的讀法。兩者已在 2026-12-08 隨 T12A 的修訂寫進 spec 修訂節 E-5（「恢復之後是 11」標為 controller 的讀法）；Task 11 修改清單的比較器項同時從清單移出，改成清單之後另起的一句。
   - 修改清單以外的檔：`G/M7ExploreSealGameTests.java` 與註冊它的 testmod `fabric.mod.json`；`G/mixin/M7HomeTransferWindowMixin.java`（以完整簽章綁 `sealCommitted`，參數型別跟著改）；`G/M7ExploreFixture.java`；`G/M7ExploreDoorGameTests.java`、`G/M7ExploreCorridorGameTests.java`、`G/M7HomeDoorGameTests.java` 只放寬 helper 的可見性（`settleGeneral` 另拆出 `awaitSettled`，內容不變）；`S/README.md`。
   - 具名案之外另加 GameTest `ready_authority_failure_seals_before_expiry`（通道開著時當站紀錄失效，以及到期那一刻先封存）與 JUnit `retryFollowsReasonClass`；T10 的 `general_projection_write_failure_converges_while_waiting` 改寫成 `general_projection_write_failure_converges_while_sealed`。
   - 可重試的封存在技術等待時也不提交（spec 只對重啟限定寫了這條）；封存寫入被拒時釋放目的世界的票（照 M7，M5 是繼續持有）；退避照 M5，確認目的地成功才重算。
@@ -70,7 +70,7 @@
 - 路徑記號：`P/`＝`src/main/java/dev/quantumchamber/`，`J/`＝`src/test/java/dev/quantumchamber/`，`G/`＝`src/testmod/java/dev/quantumchamber/gametest/`，`M/`＝`G/mixin/`，`S/`＝`scripts/verification/`，`R/`＝`src/main/resources/assets/quantumchamber/`，`TM`＝`src/testmod/resources/fabric.mod.json`。SDD workspace：`.superpowers/sdd/2026-12-06-m8-continuous-travel/`（下稱 SDD，gitignored）。
 - 程式行號以 `efef17c`（`src` 與 main `acec10f` 相同）為準；新程式還沒有行號的地方，以方法或敘述指明。
 - 「推論」是讀碼推得，沒有實跑。
-- `[P-n]` 是本計畫的決定（起草者提案、經 plan 審查採用；不是使用者裁示）。`[D-n]`、`[Qn]`、`[R⑤]`、`[R⑥]` 沿 spec 的記號；`E-1`、`E-2` 指 spec 文末的勘誤節。
+- `[P-n]` 是本計畫的決定（起草者提案、經 plan 審查採用；不是使用者裁示）。`[D-n]`、`[Qn]`、`[R⑤]`、`[R⑥]` 沿 spec 的記號；`E-1`、`E-2` 指 spec 文末的勘誤節；`E-3`～`E-6` 與 `R-1`～`R-5` 指 spec 文末的修訂節。
 - 「T4 檔」以 M8 note「沿用 M7 的常駐規則」⑥ 的清單為準：`P/collapse/{HomeClosure,HomeRootFence,HomeRootTickets}.java`，以及 testmod 的 `M7HomeClosureGameTests`、`M7HomeClosurePhases`、`M7HomeChainPhases`、`M7HomeCloseWindowMixin`、`M7HomeFenceStartupProbe`、`M7HomeReceiptWindowMixin`、`M7NativeSaveFault`。
 
 ## 1. 共通限制與門檻
@@ -147,22 +147,23 @@
 - **[P-4] 謂詞與複製點的遷移**：T3 依 spec 7.1 遷移所有非 T4 檔的謂詞與複製點，對 M7 列行為不變（T3 時還沒有 RecordVersion 3 的列）。兩個例外：
   - `HomePassage` :216 改成兩段：先 `selected()`，再 `homeSelected()`；一般門列在第二段 return，直到 T10 加上一般門支。`owns`（:1217）在 T10 之前只收 `homeSelected()`。理由：T8 起有已選一般門的列，只改成 `selected()` 會讓它走進 HOME 專用流程（`commit`、A 的準備票、HOME 膜、`moveToHome`；技術席 I-1）。
   - T4 檔 `HomeClosure` 的 :137、:164、:203、:504 留到 T9。T9 之前 `HomeClosure.decide` 對一般門列回 empty（推論），而且依上一點，`HomePassage` 在 T10 之前不推進一般門列。
-- **[P-5] 切片順序**：先抽共用元件與資料層（T1～T4），再做幾何（T5），之後依玩家流程：出發（T6）→ 候選（T7）→ 選門（T8）→ 終局（T9）→ 旅程（T10）→ 權威與封存（T11）→ SOURCE（T12）→ 原生列（T13、T14）→ 收尾（T15）。每片結束時 M7 HOME 的既有行為都完整可用。
-- **[P-6] T6～T12 之間的暫時狀態**：各片結束時，M8 的新玩法還不完整。這些狀態不會出貨：T15 之前不合併 main。feature 分支照常 push，但 **T12 結案之前不作試玩版本**；使用者若要試玩，先告知當時的暫時狀態。
+- **[P-5] 切片順序**：先抽共用元件與資料層（T1～T4），再做幾何（T5），之後依玩家流程：出發（T6）→ 候選（T7）→ 選門（T8）→ 終局（T9）→ 旅程（T10）→ 權威與封存（T11）→ SOURCE（T12）→ 投影艙第一次出現（T12A，使用者 2026-12-08 裁示新增）→ 原生列（T13、T14）→ 收尾（T15）。每片結束時 M7 HOME 的既有行為都完整可用。
+- **[P-6] T6～T12A 之間的暫時狀態**：各片結束時，M8 的新玩法還不完整。這些狀態不會出貨：T15 之前不合併 main。feature 分支照常 push，但 **T12A 結案之前不作試玩版本**；使用者若要試玩，先告知當時的暫時狀態。
   - T6 之後：投影走廊的一般門位是 bulkhead，還沒發佈；點了沒有反應。
   - T7 之後：一般門已發佈；點一般門在 T8 之前不受理（推論：現行 `trySelect` 只處理舊候選列）。
   - T8 之後：一般門可以選定；選了之後全員回當站，列停在 MEASURED，整座艙（含 A）一直 BUSY，直到 T10（UNIVERSE）或 T12（SOURCE）加上後續流程。T8 的守門案 `general_selected_row_waits_until_branch` 斷言這個等待，T10 改寫它。
   - T9 之後：`HomeClosure` 能收 READY 的一般門列，但只有 fixture 造得出這種列。
   - T10 之後：UNIVERSE 一般門旅程可以走完；當站權威持續失效時只等待、不封存（T11 補）。SOURCE 列仍停在 MEASURED（T12 補）。
   - T11 之後：UNIVERSE 完整；SOURCE 仍停在 MEASURED。
-  - T12 之後：玩法完整；T13、T14 只加驗證。
+  - T12 之後：玩法完整，只差第一次出現的致死與粒子（有人站在投影位置時仍一直等）。
+  - T12A 之後：玩法完整；T13、T14 只加驗證。
 
 ## 4. 檔案責任圖
 
 | 責任 | 主要檔案 |
 | --- | --- |
 | 資料層（RecordVersion 3、謂詞、封存存取、預算） | `P/persistence/{HomeSessionRecord,HomeJournalCodec,HomeJournalBudget,SessionJournalStore,SessionRecoveryState,SessionRecoveryManager,MeasuredWorldSaveCheckpoint}.java` |
-| 目的端共用元件（不寫 journal 列） | 新 `P/collapse/{CollapseTarget,DestinationPreparer,UniverseCrossing}.java`；`P/collapse/{CollapseService,DestinationResolver,PassageService}.java` |
+| 目的端共用元件（不寫 journal 列） | 新 `P/collapse/{CollapseTarget,DestinationPreparer,UniverseCrossing}.java`、`P/collapse/ProjectionArrival.java`（T12A）；`P/collapse/{CollapseService,DestinationResolver,PassageService,ProjectionWriter}.java` |
 | 出發、選門、占用 | `P/superposition/SuperpositionSessionManager.java`、`P/chamber/{ChamberPowerCoordinator,M7HomeFeedback}.java`、`P/collapse/HomeEndpointAuthority.java` |
 | 走廊與候選 | `P/corridor/{CorridorGeometry,HomeDoorLayout,CorridorPageManager,CorridorRepositionService}.java`、`P/candidate/{CandidateLedgerService,CandidateDoorInteraction,SourceFamilyRef}.java` |
 | 當站端旅程、SOURCE、封存 | `P/collapse/{HomePassage,OriginDoors}.java` |
@@ -719,7 +720,7 @@ T3 規格席 M-1 讀碼後重寫（2026-12-07；行號是 `efef17c`）。列的�
 
 **規模** M～L｜**T4 檔** 否｜**審查** 兩席｜**依賴** T10
 
-**修改**　`P/collapse/HomePassage.java`（一般門列的封存：`sealReason` :856、`seal` :875、`retrySeal`、`sealCommitted` :929、`sealedLog` :953、`remindAtStartup` :1266、`PendingSeal` :1504 改成 `sealCause()` 的聯集型別或依版本分兩支；:809-814、:858-860、:880、:931-937、:992、:1258-1262、:1299 依 spec 7.1；PREPARE 與 READY 的持續失效封存；目的端回傳的封存原因寫成 `ExploreSeal`；可重試與重啟限定的重試；D-33：重啟限定封存的重試只因技術等待不提交，VALID 或持續失效都 checked SEALED→COLLAPSING，回 COLLAPSING 後登記當站來源票的 owner（比照 :1016、:1065-1066））、`P/chamber/ChamberPowerCoordinator.java`（封存時比較器 11）、`G/M7ExploreTripGameTests.java`、`J/collapse/M7ExplorePassageDecisionTest.java`、`S/m7-inventory.json`。
+**修改**　`P/collapse/HomePassage.java`（一般門列的封存：`sealReason` :856、`seal` :875、`retrySeal`、`sealCommitted` :929、`sealedLog` :953、`remindAtStartup` :1266、`PendingSeal` :1504 改成 `sealCause()` 的聯集型別或依版本分兩支；:809-814、:858-860、:880、:931-937、:992、:1258-1262、:1299 依 spec 7.1；PREPARE 與 READY 的持續失效封存；目的端回傳的封存原因寫成 `ExploreSeal`；可重試與重啟限定的重試；D-33：重啟限定封存的重試只因技術等待不提交，VALID 或持續失效都 checked SEALED→COLLAPSING，回 COLLAPSING 後登記當站來源票的 owner（比照 :1016、:1065-1066））、`G/M7ExploreTripGameTests.java`、`J/collapse/M7ExplorePassageDecisionTest.java`、`S/m7-inventory.json`。不改 `P/chamber/ChamberPowerCoordinator.java`：權威正常的封存是 11；當站權威失效而封存時依第 10 節為 0（spec E-5；原寫「封存時比較器 11」，2026-12-08 T12A 寫入時改寫）。
 
 **補充（2026-12-07）**（controller 的決定）　PASSAGE_READY 之後只寫當站權威的三種原因或 `TRANSFER_RECOVERY_REQUIRED`：validator 不限制 READY 之後的原因（spec 7.3 沒有這條），但曾 READY 的列帶著通道時間，回不了 COLLAPSING（該狀態不得有通道時間），結案又只接受 AUTHORITY_UNREADABLE；寫了目的端原因就既不能重試也不能結案，會一直佔住艙。由本 task 的測試守住。
 
@@ -767,11 +768,11 @@ T3 規格席 M-1 讀碼後重寫（2026-12-07；行號是 `efef17c`）。列的�
 
 **補充（2026-12-08，T8 結案時）**（controller 的決定）
 - `M7ExploreSourceGameTests` 放 `Passage` 段；focused 加 `Passage`。
-- 4 處 spec 字句勘誤：使用者 2026-12-08 選「4 處都同意（建議）」，原文見 M8 note「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節第 4 題。還沒寫進 spec；和 T12A 的 spec 修訂同一份草稿，審查清零後寫入，T12 照這 4 點實作：
-  - (a) V15（SOURCE）(1) 的時點：原寫「全員回 B 之前」，正式旅程走不到，擬改成「全員已返還、閘門還沒成立時」；
-  - (b) 3.2 與 :807 補「還沒返還的參與者被凍結，看不到『候選已鎖定。』」；
-  - (c) 5.6 的比較器 11 補「當站權威失效而封存時依第 10 節為 0」；
-  - (d) 5.2 補「提交塌縮時也送一次 `m5.collapsed`」。
+- 4 處 spec 字句勘誤：使用者 2026-12-08 選「4 處都同意（建議）」，原文見 M8 note「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節第 4 題。已寫入 spec 修訂節 E-3～E-6（2026-12-08），T12 照這 4 點實作：
+  - (a) V15（SOURCE）(1) 的時點：原寫「全員回 B 之前」，正式旅程走不到，已改成「全員已返還當站、閘門還沒成立時」（E-3）；
+  - (b) 3.2 與 :807 補「還沒返還的參與者被凍結，看不到『候選已鎖定。』」（E-4）；
+  - (c) 5.6 的比較器 11 補「當站權威失效而封存時依第 10 節為 0」（E-5）；
+  - (d) 5.2 補「提交塌縮時也送一次 `m5.collapsed`」（E-6）。
 
 **寫出阻擋的注入方式（規格席 M-2、fix1 窄審兩席的 Important）**　spec V09 允許 (a)、(b) 擇一。本計畫只用 (a)「每次 checked 寫出都在寫出前失敗，移除回 RESTORED」：
 - 以既有、非 T4 檔的 flush 探針注入：`M5GameTestSupport.installFlushProbe`（:141-145，同 package）安裝 `M5TestHooks.FLUSH_PROBE`，由 `SessionJournalWindowFaultMixin` 在 `SessionRecoveryState.flush` 開頭呼叫（`M5TestHooks.beforeJournalFlush` :166-172）。
@@ -808,9 +809,248 @@ T3 規格席 M-1 讀碼後重寫（2026-12-07；行號是 `efef17c`）。列的�
 
 **commit**　`test(m8): SOURCE 收尾 RED`（本機）→ `feat(m8): 留在當站的 SOURCE 收尾`。
 
+### Task 12A：投影艙第一次出現的粒子與佔位致死（V23、V24）
+
+**規模** M｜**T4 檔** 否｜**審查** 兩席｜**依賴** T12；spec「修訂」節（R-1～R-5、E-3～E-6）已採用
+
+使用者 2026-12-08 裁示，排在 T12 之後。從原艙出發與從投影艙出發都套用；兩者都經 `DestinationPreparer.project`，所以只改一處。
+
+本 task 引用的程式行號：
+- 以 `3dc04b4` 為準，它的 `src` 與 `3a5dbdf` 相同；這和第 0 節的 `efef17c` 基準不同，特此標明。
+- T11 的 `71e6075` 已改動部分 testmod 檔，例如 `M7ExploreDepartureGameTests` 的 :570-573 已位移到 :572-575。
+- S0 以 T12 的實際 pin 重核。
+- 設計依據見 SDD `t12a/design.md`，不是 spec 檔 `…-m8-continuous-travel-design.md`。
+
+**新增**　`P/collapse/ProjectionArrival.java`、`J/collapse/M7ExploreArrivalTest.java`。
+
+**修改**
+
+- `P/collapse/DestinationPreparer.java`，`project` 的第一次寫入：
+  - **寫入之前** Controller 不在時，先等預載範圍的 entity storage（`ChunkSaveCheckpoint.ready`），位置在 PENDING 確認之後。
+  - **寫入之前不在、寫入之後在**，才呼叫 `ProjectionArrival.arrive`，而且要在判斷寫入結果之前。重做時寫入之前就有 Controller，所以不致死。
+  - 死者名單放在 `SessionProgress`，由 `arrive` 每死一人就立即加入。不放 `SegmentProgress`，因為寫入或 checkpoint 失敗時，整段進度會被丟掉。
+  - `ChunkSaveCheckpoint.save` 成功之後、`verify` 之前，呼叫 `ProjectionArrival.savePlayers`。
+  - `SessionProgress` 另加 WARN 去重用的 `warnings`。
+  - Javadoc（`3dc04b4` :168-170）的「同一個 tick 內，checkpoint、這次驗證與 COMPLETE 的寫入之間沒有任何遊戲邏輯執行」改成「……之間只存第一次出現的死者的 playerdata，不改世界」，結論不變。
+- `P/collapse/ProjectionWriter.java`：只有「第一次寫入、而且 Controller 還不在」時跳過玩家檢查；其他情況照舊排除旁觀者。簽章、寫入順序、`Status` 都不變。
+- `R/lang/{zh_tw,en_us}.json`：`death.attack.quantumchamber.projection`。
+- 測試：
+  - `G/M7ExploreTripGameTests.java`：加 1 案。
+  - `G/M5UniverseProjectionGameTests.java`：改 4 案。
+  - `G/M5UniversePassageGameTests.java`：等待原因的白名單加一條。分類依據：第一次出現改成在寫入之前等 entity storage，checkpoint 之前的同類等待在第一次出現時就不再發生；新原因仍是有界的載入等待，不是新增的容許。
+  - `G/M5CollapseDiskEvidence.java`：加一個讀 playerdata 生命值、物品與修改時間的小 helper，比照 `playerDimension`，兩案共用。
+  - `G/M7ExploreDoorGameTests.java`：只改 `prepare` 的註解。
+  - `S/m7-inventory.json`、`S/README.md`。
+
+**不改**　`CollapseService`、`HomePassage`、`ChunkSaveCheckpoint`、`ChamberGlowEmitter`、`.github/workflows/build.yml`（M5 的案名與 60 案不變；`ExploreTrip` 段已經有了）。不加 mixin、相依、存檔欄位、damage_type 或設定。
+
+**`ProjectionArrival` 的內容**
+
+- `arrive(CollapseTarget, ServerWorld, Collection<UUID> killed)`：外層包 try/catch，不往外丟；每個實體各自攔 `RuntimeException`、記 WARN，其他照常。依序：
+  1. 取樣範圍內還活著的玩家，含創造與旁觀。
+  2. 以 `iterateEntities()` 過濾 bbox（先複製成清單），非玩家實體先 `Clearable.clear` 再 `discard`。之後再找一次，直到沒有新的為止，最多 4 輪；超過就記 WARN，繼續往下做。
+  3. 記下附近還在的實體。
+  4. 逐一致死，每人依序：
+     - 傳送尚未確認的，先 `onTeleportationDone()`；
+     - 以 `generic_kill`、`Float.MAX_VALUE` 呼叫 `damage`，死亡訊息由 `DamageSource` 子類別覆寫；
+     - 在這個人處理的 `finally` 裡，只要 `isDead()` 就把 UUID 加進 `killed`。這樣 `damage` 在他死後才丟出例外時，也記得到；
+     - **死後**才 `closeHandledScreen()`，並對 `playerScreenHandler` 呼叫 `onClosed`。游標與合成格的物品因此走原版死者的 `dropItem` 分支。
+  5. 新出現的非玩家實體一律移進 interior、速度歸零，不分種類。
+  6. `effects`。
+  7. 有人死、或有實體被移除時，記一則 INFO，帶 session、艙、目的地、選門者、死者與移除數。
+- `savePlayers(MinecraftServer, SessionProgress, UUID sid)`：
+  - 先取出名單並清空，再逐人以 UUID 找目前在線的玩家；
+  - 每人用 `CollapseService.sideEffect` 存，比照 `PassageService.saveCrossedPlayerData`：失敗只記 WARN、依原因去重，不重試、不往外丟；
+  - 名單不持久化。
+- 範圍是 7×7×7 內縮 1.0E-5。
+- 每一則 log（含 debug）的第一個參數都是 `LOG_MARKER`（`CollapseLogMarkerGuardTest` 會檢查），不要照抄 `ChamberGlowEmitter` 的寫法。
+- `inside(Box, Vec3d, width, height)`：純函式。
+- `effects(ServerWorld, ChamberFrame)`：出現時的特效只寫在這裡，這次只有粒子；之後加音效也只改這裡。
+
+**具名 RED**
+
+- **V23**：`M7ExploreTripGameTests.first_arrival_kills_everyone_inside_and_keeps_their_items`（batch `m7_home_explore_trip_arrival_windows`，`tickLimit` 3400）。
+  - **fixture**：C 是已發現、本艙沒有投影的 EXISTING 宇宙。依序：
+    1. 以 `M7HomeEntryTicketGameTests.pregenerate` 同步生成艙體 chunk 周圍半徑 2 的範圍。
+    2. 以 `M5GameTestSupport.forceProjectionChunks` 取強制票（entity ticking；hooks 收尾時解除）。`holdBTicking` 只涵蓋 Controller 那一個 chunk，不夠用。最多等 100 tick，讓艙體每個 chunk 的 `shouldTickEntity` 成立；逾時是前提失敗 `C_NOT_TICKING`。
+    3. 清空範圍附近並鋪地板。以 `holdEntityStorage` 保留 C 的預載範圍；以 `installChunkCheckpointProbe` 裝上 C 的 checkpoint 探針（見 `DEATH_NOT_SAVED`）。
+    4. 從 B 出發、選門。等到保留生效、而且 B 門是 sealed 膜，才擺人與實體。
+  - **人**：
+    - **甲**（生存）：
+      - 站在側牆那一格的外側那一半，面朝外；
+      - 抗性 V，副手拿不死圖騰，5 級經驗；
+      - 背包 36 格全滿：鑽石 5 顆占一格，其餘 35 格各放 1 個泥土；游標上 1 個地獄之星；
+      - 以 visitor 建在 A，**直接用 `player.teleport` 跨世界送到 C，不確認、之前也不經過 `place`**（同一世界內的 teleport 不會進入傳送中狀態）；
+      - 進入 C 之後，以 `setOnGround(true)` 加 `addShoulderEntity` 讓左肩站一隻鸚鵡（`setShoulderEntityLeft` 是 protected，叫不到）。
+    - **乙**（創造）：坐在範圍內的船上，帶 3 個金錠。
+    - **丙**（旁觀）：先移動，再改成旁觀；帶 3 個綠寶石，游標上 1 顆終界珍珠。
+    - **丁**（生存）：門外 2 格，用來核粒子與撿東西。
+    - **戊**（生存）：另一側牆外，local x＝7.3，bbox 剛好貼著外殼的外側面。
+  - **實體**：
+    - 豬：`setAiDisabled`、`setNoGravity`，離邊界 1 格以上；
+    - 地上的煤炭；
+    - 箱子礦車：裝鐵錠，中心在後牆外 0.4 格（local z＝7.4），bbox 跨進範圍，`setNoGravity`；
+    - 跨邊界的盔甲座、只貼著邊界的盔甲座，兩座都 `setNoGravity`；
+    - 放開保留的同一個 callback 裡，再放一隻生命值 0、大小 4 的史萊姆。
+  - **進行方式**：
+    - **全案只有一條 tick 鏈**；丁的 `playerTick()` 也接在這條鏈上，不另外並行排 callback。
+    - 同一條連線的封包一次讀出全部再分類（`drainOutbound` 會丟掉其他型別）。
+    - 粒子封包只認 dust transition 與 `END_ROD` 兩種。
+  - **先守 25 tick**：鸚鵡要上肩超過 20 tick，原版才會放下它。之後在同一個 callback 依序：
+    1. 斷言甲的 `isInTeleportationState()` 為真，否則是前提失敗 `TELEPORT_CONFIRMED`；
+    2. 放史萊姆；
+    3. 放開保留。
+  - **marker**：
+    - `ARRIVED_BEFORE_ENTITIES`：守的 25 tick 裡，每個 tick 都要成立：
+      - 218 個不變量 cell 都還不是投影的方塊；
+      - 人都活著；
+      - 實體都在：豬沒有被移除、bbox 仍與範圍相交；礦車的中心仍在範圍外、bbox 跨進範圍；
+      - 丁沒有收到那兩種粒子。
+    - 以下在放開之後的**第一個 callback（T+1）**核：
+      - `NOT_KILLED`：甲、乙、丙都死亡，死亡封包是本片的 key。
+      - `OUTSIDER_HIT`：丁、戊都活著、沒有移動；只貼著邊界的盔甲座還在。
+      - `ENTITY_LEFT`：
+        - 範圍內沒有豬、船、礦車、煤炭、任何史萊姆，也沒有跨邊界的盔甲座；
+        - **整個預載範圍內沒有鐵錠的 ItemEntity**。
+      - `NO_PARTICLES`：丁收到 dust transition 與 `END_ROD` 的封包。
+      - `NO_RECORD`：以 `LogCapture` 核 INFO 恰一則，帶這個 session、艙與三名死者，不含丁與戊。
+      - `DROPS_LOST`（第一次）：
+        - 物品依種類加總數量，不追蹤個別實體（物品會合併）。範圍外擴 4 格內，下列種類的每個 ItemEntity，bbox 都完整在 `interiorBox` 內，總數分別是：鑽石 5、圖騰 1、泥土 35、地獄之星 1、金錠 3、終界珍珠 1；
+        - 這些 ItemEntity 的水平速度都是 0。正確做法歸零之後只受重力，水平速度乘上摩擦仍是 0；
+        - 範圍外擴 4 格內的經驗球都在 `interiorBox` 內，總經驗值是 35（甲 5 級，`getXpToDrop` 是 5×7）。原版會把同值的球併成一顆、只加計數，所以每顆以 NBT 的 `Value`×`Count` 計；
+        - 鸚鵡活著，bbox 完整在 `interiorBox` 內。**核完立即 `setAiDisabled(true)`**，之後不再核它的位置：鸚鵡的 `FlyOntoTreeGoal` 會讓它飛出開著的門；
+        - 沒有綠寶石的掉落物。
+      - `DEATH_NOT_SAVED`：
+        - 探針的 `observe` 在第一次出現那次 checkpoint 的開頭讀三人的 playerdata：都**不是**死亡狀態（檔案不存在或生命值大於 0）；
+        - T+1 時三人都是生命值 0，甲沒有鑽石。
+        - 第一次出現與 checkpoint 在同一個 END_SERVER_TICK 內，autosave 排在 END_SERVER_TICK 之前，所以中間不可能插進一次 autosave，這是確定性的檢查。
+    - `NOT_READY`：T+1 之後以 `M7ExploreFixture.awaitReady` 等這一列進 PASSAGE_READY、當站門是 passable 膜。
+    - T+1 之後 60 tick：
+      - `DROPS_LOST`（第二次）：**只核物品**。上列六種物品的總數仍完整在 interior；每個 ItemEntity 的 `getItemAge()` 都至少 60，`cannotPickup()` 為 false。鸚鵡與經驗球不在這一次核；
+      - 丁移到甲的掉落物上，每 tick `playerTick()` 一次，最多 20 tick，要撿到鑽石與地獄之星。
+    - `MODE_CHANGED`：
+      - 乙、丙以真重生封包重生，照 `M7ExploreDepartureGameTests:570-573` 取新的玩家實體並登記移除；
+      - 兩人的模式都不變；
+      - 丙的 3 個綠寶石在身上，終界珍珠不在身上（它照原版掉出，已在 interior 核過）。
+  - 最後由參與者關門結束這一趟，CLOSE 的 Phase 是 PASSAGE。
+- **V24**：
+  - `M5UniverseProjectionGameTests.prepare_waits_while_another_projection_write_is_unconfirmed`：
+    - 擋住第一次寫入的方法改用 `holdEntityStorage`；創造模式的 Q 帶 5 顆鑽石，留在原地；
+    - 原斷言保留；
+    - 加 `aliveWhileWaiting`、`killedAtFirstArrival`、`dropsInside`。
+  - `….prepare_waits_for_a_player_in_the_destination_volume_and_warns_once_after_six_hundred_ticks`：
+    - fixture 先寫 PENDING 並登記，再放好 Controller，記下它的 block entity；
+    - `nothingWrittenWhileBlocked`（基準 :974）與 `stillOneWarnWhileBlocked`（:980-981）裡的「Controller 不在」子句，都改成「Controller 的 block entity 仍是 fixture 放的同一個 instance」；
+    - 其他斷言保留，另加 `neverKilledOnRedo`。
+  - `….projection_writer_waits_for_players_and_repairs_only_the_invariant_cells`：
+    - `controllerAbsentBefore`（:298）留在原處，仍在放舊 Controller 之前核 ABSENT；
+    - 放帶舊身分 Controller 的那幾行（:305-312，含 `staleControllerHasAnIdentity`）移到 :298 之後、:299 的快照之前；同時在範圍內放一位旁觀者 S；
+    - `firstWriteBlockedByQ` 改成 `blockingPlayers` 恰是 `List.of(Q)`，S 不在裡面；
+    - `nothingWrittenWhileBlocked` 不變（快照已包含舊 Controller）；
+    - Q 離開、S 仍在範圍內時，`firstWriteAfterQLeft`、`existingControllerRewrittenWithADefaultBlockEntity`、`controllerPresentAfter` 照舊；
+    - 之後 S 離開範圍，第 2～5 步不變。
+  - `….projection_write_failure_seals_then_retries_after_the_backoff_over_its_own_pending`：
+    - 原斷言保留；範圍以 `forceProjectionChunks` 保持載入；加兩名創造玩家與一個 checkpoint 探針；
+    - Q 帶 5 顆鑽石，第一次寫入時站在範圍內。封存當下核 `killedBeforeSealing`：已死、鑽石在 interior；
+    - 重試之前，以 `playerTick()` 把 Q 推進到移出世界。測試玩家不會自己走完死亡流程，屍體會一直擋住重做；
+    - Q2 在封存之後走進範圍。重試進入 PREPARE 之後 10 tick，核 `redoWaitsWithoutKilling`：Q2 活著、沒有移動、Controller 的 block entity 沒有換、還沒準備完成。Q2 離開之後才完成；
+    - `deathSavedAfterRetry`：探針記下成功那一次 checkpoint 開頭的牆鐘時間。下一個 callback 核：磁碟上 Q 的 playerdata 生命值是 0、沒有鑽石，而且修改時間不早於那個時間。
+      - 這段期間可能發生 autosave，但 autosave 都在那次 checkpoint 之前，或在下一個 callback 之後；
+      - autosave 先存玩家、後存世界，和探針之間至少隔一次全伺服器存檔，毫秒精度足夠。
+- **JUnit**：
+  - `M7ExploreArrivalTest#dropsMoveInsideForEveryFacing`：四個朝向；角落、側牆、門框、屋頂、範圍外 1 格；物品與鸚鵡兩種大小。
+  - `#deathMessageInBothLocales`：zh_tw 逐字，兩份都有 `%1$s`。
+
+**舊行為下（RED）**：
+- unconfirmed 案與寫入失敗案會逾時：Q 一直擋住，前者等不到準備完成，後者等不到封存。
+- 600 ticks 案與寫入器案：照上面改寫之後，舊行為下本來就會過。它們守的是「重做不致死、照樣等人、旁觀者不擋」，由 mutation 證明有用。
+
+**步驟**
+
+- [ ] S0：
+  - 讀 spec 修訂節與 SDD `t12a/design.md`；處理 T12 的 Minor。
+  - 以 T12 的實際 pin 重跑一次 grep，確認 SDD `t12a/design.md` 9.2 的清單沒有增加：
+    - `ProjectionWriter.write`、`BLOCKED_BY_PLAYER`、`holdEntityStorage`、`GameMode.SPECTATOR`；
+    - 等待原因的字串 `PREPARE 持續等待超過|checkpoint 未就緒|正在等：`。
+  - 重核本 task 引用的 testmod 行號。
+  - 以 SDD `t11/order.py` 的規則重算 `ExploreTrip` 的次序，確認首案會先生成當站區塊；T11 若拿掉了 `generateStation`，首案要補回。
+- [ ] S1：寫 JUnit、V23 與四個 M5 案。
+  - RED commit 帶 `ProjectionArrival` 的腳手架：`inside` 原樣回傳，`arrive` 與 `savePlayers` 都沒有人呼叫。
+  - 記 RED root，應該失敗的是：JUnit 兩案、V23（`ARRIVED_BEFORE_ENTITIES`，因為舊行為先寫方塊）、unconfirmed 案、寫入失敗案。
+- [ ] S2：`ProjectionWriter` 與 `DestinationPreparer` 的等待。V23 改成走到 `NOT_KILLED` 才失敗。
+- [ ] S3：`arrive` 的取樣、移除、致死、死後收畫面、移進 interior；lang。
+- [ ] S4：粒子、INFO、`savePlayers`。V23、V24 GREEN。
+- [ ] S5：mutation、focused、凍結 pin、完整回歸。
+
+**mutation**
+
+| 改動 | 預期殺手 |
+| --- | --- |
+| 只在 ledger 是新寫的（`WRITTEN`）時致死 | unconfirmed 案 `killedAtFirstArrival` |
+| `DestinationPreparer` 拿掉「寫入之前不在」的判斷（重做也致死） | 600 ticks 案 `neverKilledOnRedo`；寫入失敗案的 Q2 也殺得到 |
+| `ProjectionWriter` 拿掉 Controller 的判斷（重做也不等人） | 寫入器案 `firstWriteBlockedByQ` |
+| `blockingPlayers` 不排除旁觀者 | 寫入器案 `firstWriteBlockedByQ`（多列了 S）、`firstWriteAfterQLeft` |
+| 不等 entity storage | V23 `ARRIVED_BEFORE_ENTITIES` |
+| 取樣排除旁觀者 | V23 `NOT_KILLED`（丙） |
+| 玩家取樣框外擴（例如 `expand(0.01)`） | V23 `OUTSIDER_HIT`（戊） |
+| 拿掉 1.0E-5 的內縮 | V23 `OUTSIDER_HIT`（戊）。玩家半寬是 float 的 0.3f，換成 double 是 0.30000001192，戊的 bbox 會越過外側面約 1.2E-8 |
+| 傷害改成 `generic`（沒有 BYPASSES_INVULNERABILITY） | V23 `NOT_KILLED`（甲、乙、丙） |
+| 拿掉 `onTeleportationDone` | V23 `NOT_KILLED`（甲） |
+| 先致死、再移除實體 | V23 `DROPS_LOST` |
+| 不清空載具內容 | V23 `ENTITY_LEFT`（礦車中心在範圍外，鐵錠會噴在範圍外那一格，移除迴圈碰不到） |
+| 只移除一輪 | V23 `ENTITY_LEFT`（史萊姆） |
+| 不收畫面 | V23 `DROPS_LOST`（地獄之星、終界珍珠；甲在測試中不會被移除，物品一直留在游標上） |
+| 收畫面移到 `damage` 之前 | V23 `DROPS_LOST`：丙還活著，珍珠收回背包；旁觀者死亡不掉落背包，所以珍珠不在 interior。若再提前到記下實體之前，甲背包全滿，地獄之星會當場掉在側牆裡，T+1 也殺得到 |
+| 不移進 interior | V23 `DROPS_LOST`（T+1，甲的物品還在側牆那一格） |
+| 移進 interior 但不歸零速度 | V23 `DROPS_LOST`（T+1 物品的水平速度不是 0。死亡掉落有隨機的水平初速，游標物品朝視線方向拋出；除非每一件在兩個水平軸都剛好撞牆，否則一定看得到，機率可以忽略） |
+| 只移 `ItemEntity` | V23 `DROPS_LOST`（鸚鵡、經驗球） |
+| 不呼叫 `effects` | V23 `NO_PARTICLES` |
+| checkpoint 之後不存死者 | V23 `DEATH_NOT_SAVED`（T+1 不是死亡狀態） |
+| 存死者移到 checkpoint 之前 | V23 `DEATH_NOT_SAVED`（探針在 checkpoint 開頭就讀到死亡狀態） |
+| `arrive` 移到判斷寫入結果之後 | 寫入失敗案 `killedBeforeSealing` |
+| 死者名單放回 `SegmentProgress` | 寫入失敗案 `deathSavedAfterRetry` |
+| `inside` 少夾一個軸 | `#dropsMoveInsideForEveryFacing` |
+
+**已知沒有殺手的改動**（只靠程式審查）：
+
+| 改動 | 理由 |
+| --- | --- |
+| 玩家取樣的比較改成含等號（保留內縮） | 戊的 bbox 只越過外側面約 1.2E-8，還在 1.0E-5 的內縮之內，結果相同；若要分辨，得另外擺一名剛好越過內縮的玩家，而那個位置本來就該死，沒有意義 |
+| entity storage 的等待改看 `volumeChunks` | 只有在部分擺位殺得到：預載範圍要有 volume 以外的 chunk，大約 68% 的擺位如此。本案不做條件式斷言 |
+| 拿掉寫入之後「Controller 已在」的再查 | 既有的 `ProjectionWriterCrashWindowMixin` 加上 `CRASH_POINT`，可以在寫完 Controller 那一格時把它清回 AIR，造出「寫入之後 Controller 不在」，不必新增 mixin。但成本高於這條的風險：<br>- 這樣一定得到 VERIFY_FAILED 而封存，要另外多一輪封存與重試。<br>- 若併進寫入失敗案：退避從 200 變成 400 tick，案約多 400 tick；`retriedOnce`、RESOLVE 的 INFO 次數等既有斷言都得改。<br>- `CRASH_POINT` 依 `M5TestHooks` 的說明，只給跨 JVM probe 用。<br>要做的話請 controller 決定（另開一案或改寫失敗案） |
+| 沒有人死時不發粒子 | 要另造一次「沒有人死、旁邊又有觀察者」的第一次出現；現有各案都沒有，新加一案的成本高於這一條的風險 |
+| `savePlayers` 的例外往外丟，或沒有先清空名單 | 要讓 `savePlayerData` 丟出例外。現有的 `PlayerNativeSaveWindowFaultMixin` 只會取消，而且綁在 M2 的 probe；`sideEffect` 本身有 `CollapseServiceTest.sideEffectWarningKeysAreClearedOnSuccess` |
+
+先世界、後玩家這個次序，不另加原生 crash 窗口：窗口只在一次全伺服器存檔之內，加原生列要改 M5 collapse 的數字與驗收。V23 的 `DEATH_NOT_SAVED` 已經在同一個 JVM 內確定性地殺掉「先存玩家」的 mutant。
+
+**focused**
+- 新 JUnit、`CollapseServiceTest`、`CollapseLogMarkerGuardTest`、`ChamberStatusSignalTest`（兩份 lang 的 key 集合相同）；
+- M7 段 `ExploreTrip`、`ExploreDoor`、`EntryTrip`（T11 的寫入失敗重試）；
+- `gates.ps1 -Mode M5GameTest`；
+- `m5-collapse-probe.ps1 -Only w4,w4b,w6,w6x`（重做、第一次、修復的跨 JVM 版）。
+
+**段與時間**
+- 新案放既有的 `ExploreTrip`，不加段。
+- 新案本機估 14 秒：含 C 的同步生成，守的時間由 5 tick 加到 25 tick。照 T11 的換算（CI 約為本機的 3 倍），新案在 CI 約多 42 秒。
+- 基準是 T11 `71e6075` 的 CI 實測：`ExploreTrip` 272 秒，9 案；T12 不加這一段的案。加上新案約 314 秒。
+- 那次 CI 偏慢：`ExploreSelect` 377 秒，約是它歷來中位數 295 秒的 1.28 倍（SDD `t11/prep.md` 第 7 節）。換算成一般速度約 255 秒，慢的時候（×1.37）約 350 秒。
+- 即使把 272 當成一般值，再乘 1.37 也約 430 秒，仍低於 450 秒的回報線；但餘裕只剩約 20 秒，T12A 的 CI 出來之後要核。
+- `Main` 只多 2 個 JUnit，不到 1 秒（最高 401 秒）。
+- M5 GameTest 案數不變；寫入失敗案多約 10 tick，外加一次範圍的同步生成。
+- 照 T11 草稿推算，新 batch 排在 `ExploreTrip` 最後一個雜湊桶，首案不變（`root_off_general_trip_completes` 或 `after_dead_trip_no_departure`）；S0 再以實際 pin 重算。
+
+**預期值**（接 T12 草稿；前面各片定稿之後，以實際數字為準）
+- `portable.junit` 179 → 181；`windows.gametest` 176 → 177；Windows 合計 229 → 230；Ubuntu 54 不變。
+- `m7game` 只有 `ExploreTrip:9` 變成 `ExploreTrip:10`；完整回歸 JUnit 1334 → 1336。
+- 不變：M5 GameTest 60、M5 collapse 69、M7 原生 65 列／130 phase、單份負控 632、recovery 25、m7scale 15、M6 35。
+
+**門檻**　production。
+
+**commit**　`test(m8): 投影艙第一次出現 RED`（本機）→ `feat(m8): 投影艙第一次出現的粒子與佔位致死`。
+
 ### Task 13：跨 JVM `explore` 族與舊資料（V16 狀態窗口、V17）
 
-**規模** L｜**T4 檔** **是**（`M7HomeClosurePhases.rows()` 加一行，依 Q1）｜**審查** 一席（只改 testmod 與腳本；若必須改 production，改走完整門檻與兩席）｜**依賴** T12
+**規模** L｜**T4 檔** **是**（`M7HomeClosurePhases.rows()` 加一行，依 Q1）｜**審查** 一席（只改 testmod 與腳本；若必須改 production，改走完整門檻與兩席）｜**依賴** T12A
 
 **新增**　`G/M7ExplorePhases.java`（11 列的 phase 表、fixture、halt 與 final receipt、斷言），必要時 `M/M7ExploreWindowMixin.java`（`HomePassage` 一般門支的 cut 點，只通知、不改參數與結果，`require=1`、`allow=1`）。
 
@@ -845,7 +1085,7 @@ T3 規格席 M-1 讀碼後重寫（2026-12-07；行號是 `efef17c`）。列的�
 
 **規模** L｜**T4 檔** **是**（`M7HomeClosurePhases.rows()` 再加一行，依 Q1）｜**審查** 一席（同 T13）｜**依賴** T13
 
-**新增**　`G/M7ExploreTripPhases.java`（8 列）、`docs/manual-acceptance/2026-12-06-m8-manual-smoke.md`（H01～H08 未執行的清單，第 8 節）。
+**新增**　`G/M7ExploreTripPhases.java`（8 列）、`docs/manual-acceptance/2026-12-06-m8-manual-smoke.md`（H01～H09 未執行的清單，第 8 節）。
 
 **修改**
 - `G/M7HomeEntryTripGameTests.java`（`formal_projection_trip_uses_real_controls` 延伸為正式 A→B→C→A）、`G/M7HomeClosurePhases.java`（`rows()` 加 `rows.addAll(M7ExploreTripPhases.NAMES)`）、`G/M7HomeProbe.java`。
@@ -876,7 +1116,7 @@ T3 規格席 M-1 讀碼後重寫（2026-12-07；行號是 `efef17c`）。列的�
 
 **規模** M｜**T4 檔** 否｜**審查** 規格、品質兩席並行（整分支）；文件一席｜**依賴** T1～T14 結案
 
-**修改**　`docs/manual-acceptance/2026-12-06-m8-manual-smoke.md`、`docs/implementation-notes/2026-12-06-m8-continuous-travel.md`、`AGENTS.md`、本計畫、根目錄 `README.md`（都由 controller 寫）。README 要改：「M7 正規回程」節的出發規則、走廊門位與提示；補 Dead Chamber、M8 一般門，以及有 M8 列的存檔不能退回 M7 build。
+**修改**　`docs/manual-acceptance/2026-12-06-m8-manual-smoke.md`、`docs/implementation-notes/2026-12-06-m8-continuous-travel.md`、`AGENTS.md`、本計畫、根目錄 `README.md`（都由 controller 寫）。README 要改：「M7 正規回程」節的出發規則、走廊門位與提示；補 Dead Chamber、M8 一般門，以及有 M8 列的存檔不能退回 M7 build；另加一段投影艙第一次出現的玩家說明：站在那個位置的玩家會死（所有模式），物品掉在艙內、可以撿回，沒有預警，不要停在艙體的同座標（T12A）。
 
 - [ ] 最終證據：最終 code pin 之後若只有 docs，沿用該 pin 的完整回歸與同 SHA CI；否則以最終 pin 重跑完整回歸。accept-check 正例 `-Rows 84 -Phases 168 -NegCount <實測> -M7Game '<實測>' -JUnit <實測>`、舊值負控各一次。
 - [ ] 交付負控：既有 SelfTest 與 ci-rule fixture 已涵蓋的不重做；只補沒涵蓋的（例如「漏 H 列」以收尾人工核對）。CI fixture：對最終 root 跑各段驗證 step 的正例、`Final` 正例與缺一段的負例（第 2 節的指令）。
@@ -898,7 +1138,7 @@ T3 規格席 M-1 讀碼後重寫（2026-12-07；行號是 `efef17c`）。列的�
   | `M7ExploreDepartureGameTests`（10） | 既有 `Entry` | T6、T13 |
   | `M7ExploreCorridorGameTests`（22） | 新 `ExploreSelect` | T7、T8 |
   | `M7ExploreDoorGameTests`（15） | 新 `ExploreDoor` | T9、T10 |
-  | `M7ExploreTripGameTests`（9） | 新 `ExploreTrip` | T10、T11 |
+  | `M7ExploreTripGameTests`（10） | 新 `ExploreTrip` | T10、T11、T12A |
   | `M7ExploreSealGameTests`（8） | 既有 `EntryTrip` | T11 |
   | `M7ExploreSourceGameTests`（6） | 既有 `Passage` | T12 |
 
@@ -978,8 +1218,8 @@ T3 規格席 M-1 讀碼後重寫（2026-12-07；行號是 `efef17c`）。列的�
 ### 7.0 待使用者知悉（不必裁示）
 
 - **測試名稱裡的「M7」**：M8 的新測試類別叫 `M7Explore*`，CI 的 step 也沿用 `m7-*` 的名稱。這是為了沿用 M7 已驗過的驗證工具，不必另改工具（[P-1]）；名稱裡的 M7 指驗證工具，不指 milestone。
-- **中間版本不能試玩**：M8 分 15 片做，T12 結案之前，feature 分支上的版本玩法不完整（例如能選一般門，但旅程還走不完，艙會一直忙碌）。這些版本不會合併 main；你若要在中途試玩，請先問，會先說明當時的狀態（[P-6]）。
-- **新增的測試數**：逐項列案後，M8 的 GameTest 約 66 案、原生 19 列，比 spec 起草時粗估的 30～40 案多。
+- **中間版本不能試玩**：M8 分 16 片做，T12A 結案之前，feature 分支上的版本玩法不完整（例如能選一般門，但旅程還走不完，艙會一直忙碌）。這些版本不會合併 main；你若要在中途試玩，請先問，會先說明當時的狀態（[P-6]）。（2026-12-08 更新：告知使用者時是「15 片、T12 結案之前」；T12A 是使用者 2026-12-08 裁示新增的一片。）
+- **新增的測試數**：逐項列案後，M8 的 GameTest 約 66 案、原生 19 列，比 spec 起草時粗估的 30～40 案多。（2026-12-08 更新：66 是告知使用者時的原數；現行案數以 6.1 的表為準，寫入時合計 71 案：T5 結案時 `M7ExploreDepartureGameTests` 9→10，T8 結案時依備稿把旅程的 14 案改成 `M7ExploreTripGameTests` 9 案加 `M7ExploreSealGameTests` 8 案（T10 多 2 案、T11 多 1 案），T12A 再加 1 案。）
 - 另有一題（Step0 CI 重跑的「環境證據」讀法，M8 note「Step0 的同 SHA CI」節）由 controller 一起問，本計畫不處理。
 
 ### Q1　修改 M7 的「T4 檔」
@@ -1073,6 +1313,7 @@ plan 審查發現 spec 第 13 節有一處和你第 7 題的裁示矛盾、還�
 | H06 | 在 C 的艙內放有物品的箱子，之後由別站抽到 EXISTING 回到 C。 | 箱子內容保留；外殼與門已修補。 |
 | H07 | release JAR 的 dedicated 伺服器，mods 只有 Fabric API 與 release JAR；實跑 B→C 與 C→A。 | mod 清單沒有 testmod、沒有 mixin 錯誤；兩趟都成功。 |
 | H08 | 從 B 抽到 SOURCE 門（留在當站）。 | 大家回到 B，B 門打開，看到「量子態塌縮。」。 |
+| H09 | 兩人。甲在一個平行宇宙裡，站在乙那座艙的同座標，背包裡放幾樣可辨認的物品。乙從自己在主世界的艙出發，抽到那個宇宙。另以創造模式與旁觀模式各試一次，各記錄死亡畫面。 | 乙的投影艙出現時有粒子，沒有預警。甲當場死亡，死亡訊息是「…被憑空出現的投影艙壓死了」。甲重生之後走回去，物品都在投影艙內、撿得回。創造與旁觀也會死；旁觀者重生後物品還在身上。 |
 
 ## 9. 完成定義與驗收索引
 
@@ -1091,6 +1332,7 @@ plan 審查發現 spec 第 13 節有一處和你第 7 題的裁示矛盾、還�
   | V10 | T6（GT 三案；重啟由原生 `corridor-arming`、`corridor-superposition`） | V19 | T3、T4 |
   | V11 | T14 | V20 | 每個 production task 的完整回歸；T15 |
   | V21 | T9、T10 | V22 | T4 |
+  | V23、V24 | T12A |  |  |
 
-- H01～H08：T15。
+- H01～H09：T15。
 - 本計畫列的是待執行工作；實際的 task、fix round、審查、hash、CI 與阻點記在 SDD `STATUS.md`，tracked 文件由 controller 依事實同步。

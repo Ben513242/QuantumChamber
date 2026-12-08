@@ -133,15 +133,15 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-12-08 最新：M8 T11 已結案（code pin `71e6075`）；下一步：先提交 T12A 的 spec 與 plan 修訂（含 T12 的 4 處勘誤），再做 T12，然後 T12A。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：T11 結案（2026-12-08）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄從「T7、T8 結案與 T9～T12 備稿時的調整」到最後）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
+**2026-12-08 最新：M8 T11 已結案（code pin `71e6075`）；T12A 的 spec 與 plan 修訂（含 T12 的 4 處勘誤）已於 2026-12-08 寫入；下一步是 T12，然後 T12A。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：T11 結案（2026-12-08）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄從「T7、T8 結案與 T9～T12 備稿時的調整」到最後）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節，以及 2026-12-08 寫入的「修訂」節：T12A 的 R-1～R-5 與 T12 的 E-3～E-6）。
 - T7 之後的次序是 controller 依 plan 續做，不是新的裁示；使用者關於次序的原話見下方「（歷史）2026-12-08：M8 T7（`caeda57`）、T8（`a18d2a4`）已結案」那一段。T12 之後加 T12A 是使用者 2026-12-08 的裁示。
 - 完整回歸之後以 `scripts/verification/m8-accept-check.ps1` 核對數字，加 `-ExpectedHead <pin>`；T11 這次是 `-JUnit 1331`，`-M7Game` 的 `EntryTrip` 變 14、`ExploreTrip` 變 9；實際時長 3 時 05 分。
 - push 與重跑 CI 都避開本機 06:45～08:00（`m7-validation` 目前約 61 分；CI 的 M7 GameTest 段跨過 UTC 午夜會誤判；段數再增加要再提早；controller 的執行規則）；跑測試之前先看下方 AccessDenied 規則段的「2026-12-07 調查與 T7 的額度」。
 - T12 的 Step 0 先收 T11 審查的 Minor，清單在 M8 SDD `t12/step0-from-t11.md`；其中 `PRODUCTION-01` 由 (a) 更正為 (b)（保留到期時先封存，代價列 M8 note 的已知限制表），是 controller 的決定。T12 的備稿、草稿審查與開工指示在 SDD `t12/`（gitignored；開工指示是 `phase2-instructions.md` 的 B 節）；逐項進度與 controller 的決定看 SDD `progress.md`。
-- T12 動工前的 4 處 spec 字句勘誤（使用者 2026-12-08 選「4 處都同意（建議）」），和 T12A 的 spec 修訂、plan 任務放在同一份草稿（M8 SDD `t12a/`）。草稿已經定稿，本筆之後另一筆提交，寫入的 diff 先經文件席審查（controller 的安排）。
-- 使用者 2026-12-08 新增一片，排在 T12 之後（T12A）：投影艙第一次在某個世界出現時有粒子特效，佔到的玩家死亡（所有模式，含創造與旁觀；物品照一般死亡掉落、可撿回），原本在範圍內的物品與生物消失，沒有預警；這次只做粒子，音效保留給以後。原文見 M8 note「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節；spec 修訂與 plan 任務和上一點同一筆寫入。
+- T12 動工前的 4 處 spec 字句勘誤（使用者 2026-12-08 選「4 處都同意（建議）」），和 T12A 的 spec 修訂、plan 任務放在同一份草稿（M8 SDD `t12a/`）。寫入的 diff 經文件席審查（controller 的安排）之後，已在 2026-12-08 寫入 spec 文末的「修訂」節（E-3～E-6）。
+- 使用者 2026-12-08 新增一片，排在 T12 之後（T12A）：投影艙第一次在某個世界出現時有粒子特效，佔到的玩家死亡（所有模式，含創造與旁觀；物品照一般死亡掉落、可撿回），原本在範圍內的物品與生物消失，沒有預警；這次只做粒子，音效保留給以後。原文見 M8 note「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節；spec 修訂（文末「修訂」節的 R-1～R-5）與 plan 的 Task 12A 已和上一點同一筆寫入（2026-12-08），要讓使用者知悉的事見 M8 note「T12A 待使用者知悉（controller）」節。
 - T4 檔的同意範圍見下方「（歷史）2026-12-08：M8 T9 已結案」那一段（`HomeClosure.java` 只到 T9）。
-- 中間版本不作試玩版：選了「留在當站」的門，整座艙會一直忙碌，要到 T12 才走得完（plan [P-6]）。main 合併、tag `m8`、人工代操作的開始、工作樹退役各自另問。
+- 中間版本不作試玩版：選了「留在當站」的門，整座艙會一直忙碌，要到 T12 才走得完；T12A 結案之前都不作試玩版（plan [P-6]）。main 合併、tag `m8`、人工代操作的開始、工作樹退役各自另問。
 
 **（歷史）2026-12-08：M8 T10 已結案（code pin `3a5dbdf`）；接著先做一筆只改測試的修正，再做 T11；T12 的草稿已審查、等實作。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「T10 結案（2026-12-08）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄到使用者 2026-12-08 裁示那一段為止）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
 - T7 之後的次序是 controller 依 plan 續做，不是新的裁示；使用者關於次序的原話見下方「（歷史）2026-12-08：M8 T7（`caeda57`）、T8（`a18d2a4`）已結案」那一段；2026-12-08 11:29 當機之後的原話是「繼續剛剛不明原因關機重啟」。
