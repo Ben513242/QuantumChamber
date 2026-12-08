@@ -325,6 +325,12 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                     && rewritten.chamberUuid() == null);
             witness.put("controllerPresentAfter", ProjectionWriter.controllerPresence(universe, frame) == ProjectionWriter.ControllerPresence.PRESENT);
             standAt(s, universe, frame, 4.5, 2, -4.5);
+            // 第 2～5 步以第 1 步寫好的投影為前提：第 1 步不成立時先以 witness 回報，不讓後面的步驟以別的錯因失敗（例如門格還不是 bulkhead）。
+            if (witness.containsValue(false)) {
+                hooks.release();
+                context.assertTrue(false, "投影的寫入與修復（第 1 步）：" + witness);
+                return;
+            }
             // 2. 修復：損壞兩格 shell、關門、interior 放玻璃；Q 在 interior。
             var holed = local(frame, 0, 3, 3); var stoned = local(frame, 6, 4, 2); var glass = local(frame, 2, 2, 2);
             damage(universe, frame, holed, stoned, true);
