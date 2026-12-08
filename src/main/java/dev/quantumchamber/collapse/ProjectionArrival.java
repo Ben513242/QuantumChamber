@@ -54,7 +54,7 @@ final class ProjectionArrival {
     static final double MARGIN = 1.0E-4;
     /** 粒子的中心在艙體每一面外側的距離，與在面內的標準差（D-37：出現的特效只寫在 {@link #effects}）。 */
     private static final double FACE_GAP = 0.2, SPREAD = 1.8;
-    /** {@link #savePlayers} 失敗時 WARN 的寫入種類（依原因去重，{@link DestinationPreparer.SessionProgress#warnings}）。 */
+    /** {@link #savePlayers} 失敗時 WARN 的寫入種類，後面接那位玩家（每人各自依原因去重，{@link DestinationPreparer.SessionProgress#warnings}）。 */
     private static final String PLAYER_DATA_SAVE = "投影艙第一次出現的死者 playerdata 存檔";
 
     private ProjectionArrival() {}
@@ -94,8 +94,8 @@ final class ProjectionArrival {
      * checkpoint 只存世界，不補存的話，下次 autosave 之前當機，死者會帶著全部物品活在外殼裡，艙內另有一份。
      * <ul>
      * <li>先取出名單並清空，再逐人以 UUID 找目前在線的玩家（重生過的就存新的那一個；離線的登出時已存過，略過）。</li>
-     * <li>每人經 {@link CollapseService#sideEffect}（比照 {@code PassageService.saveCrossedPlayerData}）：失敗只記 WARN、依原因去重，不重試、不往外丟。先清空才不會在存檔失敗時
-     *     每個 tick 再做一次全伺服器存檔。</li>
+     * <li>每人經 {@link CollapseService#sideEffect}（比照 {@code PassageService.saveCrossedPlayerData}）：失敗只記 WARN，不重試、不往外丟。去重鍵帶玩家，同一個原因讓好幾位
+     *     都存不下時每一位各記一則（鍵的數目以死者人數為上限，跟著 SessionProgress 丟棄）。先清空才不會在存檔失敗時每個 tick 再做一次全伺服器存檔。</li>
      * <li>不改世界。名單不持久化（session 終局或重啟時丟棄，交給原版的存檔）。單人與區網的主機玩家沒有效果（資料在 level.dat，R-5）。</li>
      * </ul>
      */
@@ -106,8 +106,8 @@ final class ProjectionArrival {
         for (var uuid : killed) {
             var player = server.getPlayerManager().getPlayer(uuid);
             if (player == null) continue;
-            CollapseService.sideEffect(session.warnings, () -> session.warnings, sid, PLAYER_DATA_SAVE,
-                    "不重試；原版的 autosave、登出與停服仍會存，crash 時以最後一次存下的 playerdata 為準（spec 修訂 R-1 重啟表）：玩家=" + uuid,
+            CollapseService.sideEffect(session.warnings, () -> session.warnings, sid, PLAYER_DATA_SAVE + "（玩家=" + uuid + "）",
+                    "不重試；原版的 autosave、登出與停服仍會存，crash 時以最後一次存下的 playerdata 為準（spec 修訂 R-1 重啟表）",
                     () -> ((PlayerManagerSaveInvoker) server.getPlayerManager()).quantumchamber$savePlayerData(player));
         }
     }
@@ -148,10 +148,9 @@ final class ProjectionArrival {
         return Math.max(min, Math.min(max, value));
     }
 
-    /** 投影的 7×7×7（整格）。 */
+    /** 投影的 7×7×7（整格），與寫入器同一個推導（{@link ProjectionWriter#box}）。 */
     private static Box box(ChamberFrame frame) {
-        var bounds = ChamberGeometry.bounds(frame);
-        return new Box(bounds.getMinX(), bounds.getMinY(), bounds.getMinZ(), bounds.getMaxX() + 1, bounds.getMaxY() + 1, bounds.getMaxZ() + 1);
+        return ProjectionWriter.box(ChamberGeometry.bounds(frame));
     }
 
     /** 範圍：7×7×7 每一面內縮 {@link #INSET}。 */
@@ -168,9 +167,13 @@ final class ProjectionArrival {
         return result;
     }
 
-    /** 移除範圍內的非玩家實體，不掉落、沒有死亡訊息，到沒有新的為止，最多 {@link #REMOVAL_ROUNDS} 輪；還有剩就記 WARN，留在原處。回傳移除的數目。 */
+    /**
+     * 移除範圍內的非玩家實體，不掉落、沒有死亡訊息，到沒有新的為止，最多 {@link #REMOVAL_ROUNDS} 輪；還有剩就記 WARN，留在原處。回傳確實已移除的數目：其他模組讓
+     * {@code discard} 不生效時，那個實體下一輪還會被找到，不重複計。移除時丟出例外的實體，每個只記一則 WARN。
+     */
     private static int remove(ServerWorld world, Box range, UUID sid) {
         int removed = 0;
+        var failed = new HashSet<Entity>();
         for (int round = 0; round < REMOVAL_ROUNDS; round++) {
             var found = entities(world, range);
             if (found.isEmpty()) return removed;
@@ -179,10 +182,10 @@ final class ProjectionArrival {
                     // 載具的內容也不掉落：DISCARDED 的 shouldDestroy 是 true，箱子礦車、箱子船移除時會把內容噴在中心那一格（可能在範圍外）。比照 ProjectionWriter 對容器的做法。
                     Clearable.clear(entity);
                     entity.discard();
-                    removed++;
                 } catch (RuntimeException failure) {
-                    LOGGER.warn(LOG_MARKER, "投影艙第一次出現時，移除範圍內的實體丟出例外，略過它：session={} 實體={}", sid, entity, failure);
+                    if (failed.add(entity)) LOGGER.warn(LOG_MARKER, "投影艙第一次出現時，移除範圍內的實體丟出例外，略過它（之後幾輪不再記）：session={} 實體={}", sid, entity, failure);
                 }
+                if (entity.isRemoved()) removed++;
             }
         }
         var left = entities(world, range);
@@ -195,7 +198,8 @@ final class ProjectionArrival {
 
     /**
      * 致死一位玩家（D-35）：傳送尚未確認的先解除那個狀態，再以 {@code generic_kill}、{@link Float#MAX_VALUE} 傷害，死亡訊息換成 {@link #DEATH_MESSAGE}。他已經死亡就加入
-     * {@code killed}（在 finally 裡）。死後才收起畫面：游標與合成格的物品因此走原版死者的分支，一律掉出（之後移進 interior）。
+     * {@code killed}（在 finally 裡）。死後才收起畫面：游標與合成格的物品因此走原版死者的分支，一律掉出（之後移進 interior）。收畫面的兩步與原版 {@code PlayerEntity.remove}
+     * 相同、都不送封包：送 CloseScreen 的話，client 會把帶死亡訊息的死亡畫面換成沒有訊息的那一個。
      */
     private static void kill(ServerPlayerEntity player, Collection<UUID> killed, List<UUID> dead, UUID sid) {
         try {
@@ -216,8 +220,9 @@ final class ProjectionArrival {
             return;
         }
         try {
-            // 第二步是背包的 2×2 合成格：另開畫面時，closeHandledScreen 只收目前的畫面。沒有東西時什麼都不做；之後屍體移除時原版那次收畫面也沒有東西可收。
-            player.closeHandledScreen();
+            // 第一步收目前的畫面、不送 CloseScreen 封包（closeHandledScreen 會送，排在死亡封包之後，client 的死亡畫面就沒有死亡訊息）。第二步是背包的 2×2 合成格：另開畫面時，
+            // 第一步只收目前的畫面。沒有東西時什麼都不做；之後屍體移除時原版那次收畫面也沒有東西可收。
+            player.onHandledScreenClosed();
             player.playerScreenHandler.onClosed(player);
         } catch (RuntimeException failure) {
             LOGGER.warn(LOG_MARKER, "投影艙第一次出現時收起死者的畫面丟出例外：session={} 玩家={}", sid, player.getUuid(), failure);

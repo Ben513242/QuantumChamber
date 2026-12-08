@@ -229,9 +229,10 @@ final class DestinationPreparer {
         }
         var mode = writeMode(pending.status());
         if (!segment.written) {
-            // M8 T12A（spec 修訂 R-1 第 1、3 點、D-34）：第一次寫入、而且寫入之前 Controller 不在，才可能是投影艙第一次出現。寫之前先等預載範圍的 entity storage：chunk 已 FULL、
-            // 實體還沒從磁碟讀回時移除會漏掉，之後它們才出現在外殼裡。跨邊界的實體存在中心所在的 chunk，所以看預載範圍，不只看 volume。重做（Controller 已在）與修復不等。
-            boolean arriving = mode == ProjectionWriter.Mode.FIRST_WRITE && ProjectionWriter.controllerPresence(world, frame) == ProjectionWriter.ControllerPresence.ABSENT;
+            // M8 T12A（spec 修訂 R-1 第 1、3 點、D-34）：第一次寫入、而且寫入之前 Controller 不在（ProjectionWriter.arriving，寫入器以同一個判定不檢查玩家），才可能是投影艙
+            // 第一次出現。寫之前先等預載範圍的 entity storage：chunk 已 FULL、實體還沒從磁碟讀回時移除會漏掉，之後它們才出現在外殼裡。跨邊界的實體存在中心所在的 chunk，
+            // 所以看預載範圍，不只看 volume。重做（Controller 已在）與修復不等（R-1 第 9 點）。
+            boolean arriving = ProjectionWriter.arriving(world, frame, mode);
             if (arriving && !ChunkSaveCheckpoint.ready(world, Set.copyOf(PassageTransferPolicy.preloadChunks(frame)))) {
                 return new Step.Waiting("目的世界的 entity storage 尚未完整載入（投影第一次出現之前）");
             }

@@ -54,7 +54,10 @@ public final class ProjectionWriter {
 
     /** 寫法（spec §9.2）。 */
     public enum Mode {
-        /** 第一次寫入（ledger 為 PENDING）：整個 7×7×7，interior 清成 AIR；玩家檢查涵蓋整個 volume。 */
+        /**
+         * 第一次寫入（ledger 為 PENDING）：整個 7×7×7，interior 清成 AIR；玩家檢查涵蓋整個 volume（Controller 還不在、也就是投影艙第一次出現時不檢查，見類別說明與
+         * {@link ProjectionWriter#arriving}）。
+         */
         FIRST_WRITE,
         /** 修復（ledger 為 COMPLETE）：只寫與目標不同的不變量 cell，不碰 interior；玩家檢查只看這次要寫的格。 */
         REPAIR
@@ -113,6 +116,15 @@ public final class ProjectionWriter {
     }
 
     /**
+     * 投影艙第一次出現（M8 T12A，spec 修訂 R-1、D-34）：第一次寫入，而且投影 Controller 的位置還沒有 Controller（{@link ControllerPresence#ABSENT}）。寫入器以它決定不檢查
+     * 玩家，{@code DestinationPreparer} 以它決定寫之前先等 entity storage、寫入之後交給 {@code ProjectionArrival}：兩處共用這一個判定，只改其中一處時才不會出現「寫入器把方塊
+     * 寫在人身上，卻沒有人處置他們」或反過來的情形。Controller 所在的 chunk 不是 FULL 時是 false（寫入器在確認 volume 都是 FULL 之後才判定）。只在 server thread 呼叫。
+     */
+    static boolean arriving(ServerWorld world, ChamberFrame frame, Mode mode) {
+        return mode == Mode.FIRST_WRITE && controllerPresence(world, frame) == ControllerPresence.ABSENT;
+    }
+
+    /**
      * 依 {@code mode} 寫入投影（見類別說明），回傳結果；不丟出例外（寫入時的例外轉成 {@link Status#WRITE_FAILED}）。只在 server thread 呼叫（否則丟
      * {@link IllegalStateException}，這是 caller 錯誤）。
      */
@@ -125,9 +137,8 @@ public final class ProjectionWriter {
         var pending = new LinkedHashMap<BlockPos, BlockState>();
         targets.forEach((pos, target) -> { if (needsWrite(world, frame, mode, pos, target)) pending.put(pos, target); });
         var reach = mode == Mode.FIRST_WRITE ? List.of(box(bounds)) : pending.keySet().stream().map(Box::new).toList();
-        // M8 T12A（spec 修訂 R-1）：第一次寫入而且 Controller 還不在，就是投影艙第一次出現，不等玩家（範圍內的人由 ProjectionArrival 處置）。重做與修復照舊等人。
-        boolean arriving = mode == Mode.FIRST_WRITE && !world.getBlockState(frame.controllerPos()).isOf(ModBlocks.CHAMBER_CONTROLLER);
-        var blocking = arriving ? List.<UUID>of() : blockingPlayers(world, reach);
+        // M8 T12A（spec 修訂 R-1）：投影艙第一次出現（arriving）不等玩家，範圍內的人由 ProjectionArrival 處置。重做與修復照舊等人。
+        var blocking = arriving(world, frame, mode) ? List.<UUID>of() : blockingPlayers(world, reach);
         if (!blocking.isEmpty()) return new Result(Status.BLOCKED_BY_PLAYER, 0, List.of(), blocking, Optional.empty());
         int[] written = {0};
         try {
@@ -221,7 +232,8 @@ public final class ProjectionWriter {
         return true;
     }
 
-    private static Box box(BlockBox bounds) {
+    /** 投影的 7×7×7（整格）。{@code ProjectionArrival} 的範圍也由它推導（PRODUCTION-04：同一個推導只有一份）。 */
+    static Box box(BlockBox bounds) {
         return new Box(bounds.getMinX(), bounds.getMinY(), bounds.getMinZ(), bounds.getMaxX() + 1, bounds.getMaxY() + 1, bounds.getMaxZ() + 1);
     }
 
