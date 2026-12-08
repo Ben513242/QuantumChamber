@@ -17,6 +17,7 @@ import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.chamber.ChamberSpaceCoordinates;
 import dev.quantumchamber.collapse.CollapseAuthorities;
 import dev.quantumchamber.collapse.CollapseBackoff;
+import dev.quantumchamber.collapse.CollapseService;
 import dev.quantumchamber.collapse.HomeClosure;
 import dev.quantumchamber.collapse.HomeEndpointAuthority;
 import dev.quantumchamber.corridor.DoorKey;
@@ -59,7 +60,7 @@ import net.minecraft.util.math.Vec3d;
 
 /**
  * M8 T9：已選一般門的列，不經走廊，由正式的 journal 入口與邊一步一步走到塌縮狀態：入場（ARMING）→ SUPERPOSITION → 追加候選 → 選一般門 → 逐位返還 → 清租約 → COLLAPSING → 開通道 → 跨越或封存。
- * 候選由正式的推導產生，選中的是 NEW。A、當站 B 與參與者（{@link HomeEntry} 的全部玩家）只讀使用。
+ * 候選由正式的推導產生，選中的預設是 NEW。A、當站 B 與參與者（{@link HomeEntry} 的全部玩家）只讀使用。
  * <p>HomePassage 依 testmod 既有的 opt-in 只推進登記過的 SID；這裡不登記，所以列只由回程終局 owner（{@link HomeClosure}）處理。
  * <p>M8 T10：讓 HomePassage 推進的旅程（走廊出發的，或登記過的 fixture 列）共用的等待與動作也在這裡。
  */
@@ -69,7 +70,10 @@ final class M7ExploreFixture {
     private M7ExploreFixture() {}
 
     /** 全員已返還、租約已清的 checked COLLAPSING，目的地是新的宇宙；選定與提交的時間都是 {@code at}。{@code slot} 在同一個案內不重複。 */
-    static HomeSessionRecord collapsing(HomeEntry e, int slot, long at) {
+    static HomeSessionRecord collapsing(HomeEntry e, int slot, long at) { return collapsing(e, slot, at, QuantumCandidate.New.class); }
+
+    /** 同上，選中的候選是 {@code kind}。EXISTING 的目的地來自當時的 discovery，裡面要有當站以外的宇宙。 */
+    static HomeSessionRecord collapsing(HomeEntry e, int slot, long at, Class<? extends QuantumCandidate> kind) {
         var sid = UUID.randomUUID();
         var gate = (SuperpositionSessionManager) ChamberSessions.gateway();
         var people = e.f.players.stream().map(connection -> connection.player())
@@ -77,7 +81,7 @@ final class M7ExploreFixture {
         int x = 670000 + slot * 1000;
         var lease = new SpaceLease(slot, new BlockBox(x, 64, 670000, x + 6, 70, 670006));
         var home = home(-1, -1, List.of());
-        var offers = offers(e, sid);
+        var offers = offers(e, sid, kind);
         var empty = new Explore(offers.context(), List.of(), new CandidateSelection.Selectable(), new Destination.None(), Optional.empty());
         var arming = new HomeSessionRecord(sid, e.chamber, e.root, e.entry, people, List.of(lease), SessionState.ARMING, home, Optional.of(empty));
         e.beforeClose(() -> abandon(e, sid));
@@ -156,7 +160,12 @@ final class M7ExploreFixture {
      */
     static Runnable unconfirm(HomeEntry e, CollapseAuthorities.Authority authority) {
         var authorities = CollapseAuthorities.get(e.server);
-        var slot = M4CandidateTestAccess.get(authorities, authority == CollapseAuthorities.Authority.DISCOVERY ? "discovery" : "projection");
+        var slot = M4CandidateTestAccess.get(authorities, switch (authority) {
+            case DISCOVERY -> "discovery";
+            case ALLOCATION_LEDGER -> "allocation";
+            case PROJECTION_LEDGER -> "projection";
+            case CATALOG -> throw new IllegalArgumentException("catalog 不是檔案權威");
+        });
         var backoff = (CollapseBackoff) M4CandidateTestAccess.get(slot, "backoff");
         e.hooks.add(() -> {
             if (!authorities.unconfirmed(authority)) return;
@@ -191,6 +200,16 @@ final class M7ExploreFixture {
         e.c.assertTrue(status == HomeEndpointAuthority.EntryStatus.ENTRY_AUTHORITY_INVALID, "M8_T11_FIXTURE：當站的投影紀錄錯配：" + status);
         return restore;
     }
+
+    /** 這個 SID 在 HomePassage 的退避（被拒的寫入、可重試的封存）。 */
+    static CollapseBackoff passageBackoff(HomeEntry e, UUID sid) {
+        var service = ((Map<?, ?>) M4CandidateTestAccess.get(CollapseService.class, "INSTANCES")).get(e.server);
+        var row = ((Map<?, ?>) M4CandidateTestAccess.get(M4CandidateTestAccess.get(service, "homePassage"), "rows")).get(sid);
+        return (CollapseBackoff) M4CandidateTestAccess.get(row, "backoff");
+    }
+
+    /** 讓 {@code backoff} 現在就期滿；延遲的長度不變，所以下一次失敗照樣加倍。 */
+    static void elapse(HomeEntry e, CollapseBackoff backoff) { M4CandidateTestAccess.set(backoff, "retryAtTick", (long) e.server.getTicks()); }
 
     static HomeSessionRecord withCrossed(HomeSessionRecord ready, List<UUID> crossed) {
         var h = ready.home();
@@ -313,8 +332,8 @@ final class M7ExploreFixture {
 
     private record Offers(CandidatePolicySnapshot context, List<CandidateLedgerEntry> doors) {}
 
-    /** 以當站為來源凍結的 context，以及推導出的前兩扇 NEW 門（選定時 ledger 才真的會縮小）。 */
-    private static Offers offers(HomeEntry e, UUID sid) {
+    /** 以當站為來源凍結的 context，以及推導出的前兩扇候選是 {@code kind} 的門（選定時 ledger 才真的會縮小）。 */
+    private static Offers offers(HomeEntry e, UUID sid, Class<? extends QuantumCandidate> kind) {
         try {
             var root = e.server.getSavePath(WorldSavePath.ROOT);
             var entropy = CandidateEntropyState.loadOrCreate(root, true);
@@ -328,7 +347,8 @@ final class M7ExploreFixture {
             var doors = new ArrayList<CandidateLedgerEntry>();
             for (int index = 2; doors.size() < 2; index++) {
                 var key = new DoorKey(sid, index, DoorKey.DoorWallSide.NEGATIVE_LATERAL);
-                if (resolver.resolve(key, context, pool, () -> settings) instanceof QuantumCandidate.New fresh) doors.add(new CandidateLedgerEntry(key, fresh));
+                var candidate = resolver.resolve(key, context, pool, () -> settings);
+                if (kind.isInstance(candidate)) doors.add(new CandidateLedgerEntry(key, candidate));
             }
             return new Offers(context, List.copyOf(doors));
         } catch (IOException failure) { throw new GameTestException(FIXTURE + "讀 entropy 或 discovery 失敗：" + failure); }

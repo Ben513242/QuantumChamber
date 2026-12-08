@@ -5,6 +5,9 @@ import static dev.quantumchamber.gametest.M7HomePassageSupport.power;
 
 import dev.quantumchamber.candidate.QuantumCandidate;
 import dev.quantumchamber.candidate.UniverseDiscoveryState;
+import dev.quantumchamber.chamber.ChamberActivationService;
+import dev.quantumchamber.chamber.ChamberControllerBlock;
+import dev.quantumchamber.chamber.ChamberControllerBlockEntity;
 import dev.quantumchamber.chamber.ChamberDoorService;
 import dev.quantumchamber.chamber.ChamberDoorService.DoorState;
 import dev.quantumchamber.chamber.ChamberFrame;
@@ -12,10 +15,13 @@ import dev.quantumchamber.chamber.ChamberGeometry;
 import dev.quantumchamber.chamber.ChamberLifecycleService;
 import dev.quantumchamber.chamber.ChamberProtectionService;
 import dev.quantumchamber.chamber.ChamberRegistryState;
+import dev.quantumchamber.chamber.ChamberSessionGateway.StartResult;
+import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.collapse.CollapseAuthorities;
 import dev.quantumchamber.collapse.CollapseBackoff;
 import dev.quantumchamber.collapse.HomeEndpointAuthority;
 import dev.quantumchamber.collapse.HomeEndpointAuthority.EntryStatus;
+import dev.quantumchamber.collapse.HomeRootFence;
 import dev.quantumchamber.collapse.ProjectionLedger;
 import dev.quantumchamber.collapse.ProjectionProtectionIndex;
 import dev.quantumchamber.collapse.ProjectionWriter;
@@ -27,8 +33,12 @@ import dev.quantumchamber.persistence.HomeSessionRecord.Close;
 import dev.quantumchamber.persistence.HomeSessionRecord.CloseReason;
 import dev.quantumchamber.persistence.HomeSessionRecord.DoorGoal;
 import dev.quantumchamber.persistence.HomeSessionRecord.Expired;
+import dev.quantumchamber.persistence.HomeSessionRecord.ExploreSeal;
 import dev.quantumchamber.persistence.HomeSessionRecord.ParticipantClosed;
 import dev.quantumchamber.persistence.HomeSessionRecord.Phase;
+import dev.quantumchamber.registry.ModEffects;
+import dev.quantumchamber.superposition.SessionState;
+import dev.quantumchamber.superposition.SuperpositionSessionManager;
 import dev.quantumchamber.universe.DimensionRole;
 import dev.quantumchamber.universe.UniverseId;
 import dev.quantumchamber.universe.UniverseKeys;
@@ -38,9 +48,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.entity.ChestBlockEntity;
+import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -51,11 +63,13 @@ import net.minecraft.test.GameTestException;
 import net.minecraft.test.TestContext;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
 
 /**
  * M8 T10：從投影艙 B 經一般門前往另一個宇宙 C 的完整旅程（M8 spec 5.3～5.5；V07、V08、V13）。出發、選門、返還、塌縮、準備、開通道、跨越都由真實的流程推進；測試只做玩家的動作，
  * 另外在 C 物化之後先同步生成預載範圍的地形，等待的上限才不受地形生成的快慢影響。
- * <p>最後一段驗投影 ledger 的寫入未確認時，由還在的一般門列收斂：它不是 PersistentState，沒有人收斂的話，每座投影艙都無法核對身分，這一趟也收不了尾。
+ * <p>M8 T11：同艙一次一趟（V12），旅程中原艙拆除（V14）。封存的案在 {@link M7ExploreSealGameTests}。
+ * <p>另有一段驗投影 ledger 的寫入未確認時，由還在的一般門列收斂：它不是 PersistentState，沒有人收斂的話，每座投影艙都無法核對身分，這一趟也收不了尾。
  */
 public final class M7ExploreTripGameTests implements FabricGameTest {
     private static final String COLLAPSED = "message.quantumchamber.m5.collapsed", PASSAGE_OPENED = "message.quantumchamber.m5.passage_opened", PASSAGE_CLOSED = "message.quantumchamber.m5.passage_closed",
@@ -338,23 +352,25 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
     // ---------------------------------------------------------------- 投影寫入未確認
 
     /**
-     * C 的投影 COMPLETE 寫入讀回失敗一次，ledger 未確認；當站接著斷電，列退回等待，沒有人進艙。未確認期間，投影艙都讀成 AUTHORITY_UNREADABLE；退避解除之後由這一列收斂，當站恢復 VALID，這一趟也收得了尾。
-     * 之後沒有再準備過 C，所以收斂的那一列也要登記保護索引，C 的外殼才受保護。
+     * C 的投影 COMPLETE 寫入讀回失敗一次，ledger 未確認，這一趟封存成 PROJECTION_FAILED。甲離開當站，所以沒有人會觸發重試。未確認期間，投影艙都讀成 AUTHORITY_UNREADABLE；退避解除之後由封存的
+     * 這一列收斂，當站恢復 VALID。之後沒有再準備過 C，所以收斂的那一列也要登記保護索引，C 的外殼才受保護。
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_ledger_waiting_windows", tickLimit = 2600)
-    public void general_projection_write_failure_converges_while_waiting(TestContext c) {
-        var label = "general_projection_write_failure_converges_while_waiting";
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_ledger_sealed_windows", tickLimit = 2400)
+    public void general_projection_write_failure_converges_while_sealed(TestContext c) {
+        var label = "general_projection_write_failure_converges_while_sealed";
         var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), false);
         e.guard(() -> {
             e.hooks.add(() -> M7HomePassageSupport.healLedger(e.server));
             var fault = new M5TestHooks.CheckedReadFault[1];
-            M7ExploreDoorGameTests.travel(e, 178, label, world -> fault[0] = M5GameTestSupport.installCheckedReadFault(c, ProjectionLedger.FILE_NAME, 1, 1, e.hooks),
-                    station -> M7HomeClosureGameTests.until(c, label + "/write_failed", 200, () -> fault[0].hits() == 1, e.step(() -> {
-                        c.assertTrue(!M7ExploreFixture.ledgerConfirmed(e) && HomeEndpointAuthority.inspectEntry(e.server, e.entry) == EntryStatus.AUTHORITY_UNREADABLE && station.row().equals(e.homeRow()),
-                                "M8_T10_PRECONDITION：投影寫入未確認，當站讀成 AUTHORITY_UNREADABLE：" + HomeEndpointAuthority.inspectEntry(e.server, e.entry) + " " + e.homeRow());
-                        power(e.b, e.frame, false);
-                        waitForLedger(e, station, label);
-                    }), e.step(() -> { throw new GameTestException("PROJECTION_NOT_WRITTEN（" + label + "）：沒有寫到 C 的投影紀錄：" + e.homeRow()); })));
+            M7ExploreDoorGameTests.travel(e, 178, label, world -> {
+                fault[0] = M5GameTestSupport.installCheckedReadFault(c, ProjectionLedger.FILE_NAME, 1, 1, e.hooks);
+                hud(e, 0, label + "（寫入之前）");
+            }, station -> M7ExploreSealGameTests.awaitSealed(e, station.row(), ExploreSeal.PROJECTION_FAILED, station.destination(), 400, label, sealed -> {
+                var unread = HomeEndpointAuthority.inspectEntry(e.server, e.entry);
+                c.assertTrue(fault[0].hits() == 1 && !M7ExploreFixture.ledgerConfirmed(e) && unread == EntryStatus.AUTHORITY_UNREADABLE, "M8_T10_PRECONDITION：投影寫入未確認，當站讀成 AUTHORITY_UNREADABLE：" + unread);
+                M7HomePassageSupport.moveLive(e, 0, e.a, M7HomePassageSupport.OUTSIDE_A, "甲離開當站");
+                waitForLedger(e, station, sealed, label);
+            }));
         });
     }
 
@@ -368,10 +384,10 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
                 "PROJECTION_UNPROTECTED（" + label + "）：收斂之後，C 的投影紀錄與保護索引都是 COMPLETE，外殼受保護：ledger=" + ledger + " index=" + indexed + " shell=" + shell);
     }
 
-    private static void waitForLedger(HomeEntry e, M7ExploreDoorGameTests.Station station, String label) {
+    private static void waitForLedger(HomeEntry e, M7ExploreDoorGameTests.Station station, HomeSessionRecord sealed, String label) {
         Runnable waiting = () -> {
-            if (!station.row().equals(e.homeRow()) || !M7HomePassageSupport.plainDoor(e.b, e.frame, true) || !M5GameTestSupport.destinationTickets(station.destination(), station.sid()).isEmpty())
-                throw new GameTestException("NOT_WAITING（" + label + "）：當站斷電，列退回等待：" + M7HomePassageSupport.door(e.b, e.frame) + " " + e.homeRow());
+            if (!sealed.equals(e.homeRow()) || !M5GameTestSupport.destinationTickets(station.destination(), station.sid()).isEmpty())
+                throw new GameTestException("SEALED_ROW_CHANGED（" + label + "）：沒有人進艙，封存不變：" + e.homeRow());
         };
         e.hold(5, waiting, () -> {
             e.c.assertTrue(!M7ExploreFixture.ledgerConfirmed(e), "M8_T10_PRECONDITION：退避期內還沒有收斂");
@@ -384,8 +400,8 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
                 var status = HomeEndpointAuthority.inspectEntry(e.server, e.entry);
                 e.c.assertTrue(status == EntryStatus.VALID, "STATION_NOT_RESTORED（" + label + "）：收斂之後當站恢復 VALID：" + status);
                 requireProtected(e, station, label);
-                M7ExploreFixture.finishTrip(e, 0, station.destination(), label, e::finish);
-            }), e.step(() -> { throw new GameTestException("LEDGER_NOT_CONVERGED（" + label + "）：列在等待期間也要收斂投影 ledger：" + e.homeRow()); }));
+                M7ExploreSealGameTests.discard(e, station.sid(), label);
+            }), e.step(() -> { throw new GameTestException("LEDGER_NOT_CONVERGED（" + label + "）：封存的列也要收斂投影 ledger：" + e.homeRow()); }));
         });
     }
 
@@ -425,5 +441,211 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
                         e.finish();
                     }));
         });
+    }
+
+    // ---------------------------------------------------------------- M8 T11：同艙一次一趟（V12）與旅程中的 Dead Chamber（V14）
+
+    private static SuperpositionSessionManager gate() { return (SuperpositionSessionManager) ChamberSessions.gateway(); }
+
+    /**
+     * V12：B→C 的每個狀態（ARMING、SUPERPOSITION、MEASURED、DORMANT、COLLAPSING、PASSAGE_READY、已凍結的 CLOSE），同一座艙的 A 與另一座投影 D 都不能出發（{@link #requireExclusive}）。A 與 D
+     * 都有電、門關著，艙內各有一位帶著藥效的外人，只差占用；列一移除，A 就載著那位外人出發。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_one_trip_windows", tickLimit = 5000)
+    public void one_trip_per_chamber_during_b_to_c(TestContext c) {
+        var label = "one_trip_per_chamber_during_b_to_c";
+        var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> {
+            e.beforeClose(() -> M7ExploreCorridorGameTests.abandonGeneral(e));
+            var id = UniverseId.of(UUID.randomUUID());
+            var other = M6ProfileProbePhases.fixtureSource(e.server, id, "normal");
+            e.hooks.add(M7HomeClosureGameTests.holdChunks(other, e.frame));
+            project(e, other, id);
+            ChamberControllerBlock.refreshState(other, e.frame.controllerPos());
+            c.assertTrue(new ChamberDoorService().applyTarget(other, e.frame, DoorState.CLOSED).succeeded()
+                            && gate().entryVerified(other, (ChamberControllerBlockEntity) other.getBlockEntity(e.frame.controllerPos())),
+                    "M8_T11_FIXTURE：D 是已核實的投影艙，門關著");
+            power(other, e.frame, true);
+            M7HomePassageSupport.holdBTicking(e.b, e.frame, e.hooks);
+            M7HomeClosureGameTests.until(c, label + "/b_ready", 400, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
+                e.requireStarted();
+                var inRoot = guest(e, e.a);
+                var inOther = guest(e, other);
+                Consumer<SessionState> exclusive = state -> requireExclusive(e, other, inRoot, inOther, state, label);
+                exclusive.accept(SessionState.ARMING);
+                e.awaitSuperposition(label, active -> {
+                    var sid = active.sessionUuid();
+                    exclusive.accept(SessionState.SUPERPOSITION);
+                    var door = M7ExploreCorridorGameTests.approach(e, sid, 0, QuantumCandidate.New.class);
+                    hud(e, 0, label + "（選門之前）");
+                    var selected = M7ExploreCorridorGameTests.select(e, sid, 0, door, label);
+                    exclusive.accept(SessionState.MEASURED);
+                    // HomePassage 還沒有登記這個 SID，所以選定之後停在 DORMANT：runtime 已釋放，占用只剩 journal 的列。
+                    M7ExploreCorridorGameTests.awaitSettled(e, sid, label, () -> {
+                        exclusive.accept(SessionState.MEASURED);
+                        M7HomePassageSupport.enableHomePassage(sid, e.hooks);
+                        M7ExploreSealGameTests.reenter(e, () -> { }, label, () -> M7ExploreFixture.awaitCommitted(e, selected, label, () -> { }, destination -> {
+                            exclusive.accept(SessionState.COLLAPSING);
+                            M7ExploreFixture.awaitDestination(e, destination, 100, label, () -> { }, world -> {
+                                M7ExploreFixture.generate(e, world);
+                                M7ExploreFixture.awaitReady(e, sid, label, () -> { }, ready -> {
+                                    exclusive.accept(SessionState.PASSAGE_READY);
+                                    freezeThenClose(e, world, exclusive, label);
+                                });
+                            });
+                        }));
+                    });
+                });
+            }), e.timeout(label + "/b_ready"));
+        });
+    }
+
+    /** 帶著藥效、站在 {@code world} 這座艙內的外人；案結束時斷線。 */
+    private static ConnectedGameTestPlayer guest(HomeEntry e, ServerWorld world) {
+        var guest = M7ExploreFixture.visitor(e);
+        guest.player().setNoGravity(true);
+        guest.player().addStatusEffect(new StatusEffectInstance(ModEffects.QUANTUM_STATE, 1_000_000));
+        M7ExploreFixture.place(e, guest, world, Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(e.frame, 3, 1, 3)));
+        return guest;
+    }
+
+    /**
+     * 這一刻 B 的列是 {@code state}，整座艙被占用。同艙的 A 與 D 除了占用都符合出發條件，直接要求出發都被拒、沒有副作用；兩端的比較器都是 11，A 不能拆；艙內的外人關門，都看到艙體使用中恰一則。
+     */
+    private static void requireExclusive(HomeEntry e, ServerWorld other, ConnectedGameTestPlayer inRoot, ConnectedGameTestPlayer inOther, SessionState state, String label) {
+        var c = e.c;
+        var pos = e.frame.controllerPos();
+        var row = e.homeRow();
+        var where = label + "/" + state + (row != null && row.home().closeIntent() instanceof Close ? "/CLOSE" : "") + (M7HomeCorridorGameTests.ownerType(e.chamber) == null ? "/沒有 runtime" : "");
+        c.assertTrue(row != null && row.state() == state, "M8_T11_PRECONDITION（" + where + "）：列的狀態：" + row);
+        c.assertTrue(gate().globalChamberBusy(e.server, e.chamber), "CHAMBER_NOT_BUSY（" + where + "）：旅程期間整座艙被占用；runtime 釋放之後靠 journal 的列");
+        var origin = e.f.controller();
+        var projection = (ChamberControllerBlockEntity) other.getBlockEntity(pos);
+        var activation = new ChamberActivationService();
+        c.assertTrue(activation.evaluateReadiness(e.a, origin).accepted() && e.a.isReceivingRedstonePower(pos) && !origin.rearmRequiresPlayerClose()
+                        && activation.evaluateEntryReadiness(other, projection).accepted() && ChamberActivationService.entryPowered(other, pos) && !projection.rearmRequiresPlayerClose(),
+                "M8_T11_PRECONDITION（" + where + "）：A 與 D 除了占用都符合出發條件");
+        var fromRoot = gate().start(e.a, origin, List.of(inRoot.player().getUuid()));
+        var fromOther = gate().start(other, projection, List.of(inOther.player().getUuid()));
+        c.assertTrue(fromRoot == StartResult.REJECTED && fromOther == StartResult.REJECTED && row.equals(e.homeRow()) && e.f.record() == null && M7HomeCorridorGameTests.provisionalSid(e.chamber) == null,
+                "SECOND_TRIP_STARTED（" + where + "）：同一座艙一次一趟：A=" + fromRoot + " D=" + fromOther + " row=" + e.homeRow() + " origin=" + e.f.record());
+        ChamberControllerBlock.refreshState(e.a, pos);
+        ChamberControllerBlock.refreshState(other, pos);
+        c.assertTrue(comparator(e.a, e.frame) == 11 && comparator(other, e.frame) == 11 && !ChamberProtectionService.get().mayMutate(e.a, pos),
+                "OTHER_END_NOT_BUSY（" + where + "）：A 與 D 都是 11，A 不能拆：" + comparator(e.a, e.frame) + " " + comparator(other, e.frame));
+        M7HomeEntryGameTests.requireCloseHint(c, e.a, e.frame, inRoot, BUSY, where + "/A");
+        M7HomeEntryGameTests.requireCloseHint(c, other, e.frame, inOther, BUSY, where + "/D");
+    }
+
+    /** 當站的側牆缺一格：結案凍結，修好之前列還在，仍是一次一趟。修好之後列移除，A 載著艙內的外人出發；再讓 A 斷電，等他回到 A。 */
+    private static void freezeThenClose(HomeEntry e, ServerWorld destination, Consumer<SessionState> exclusive, String label) {
+        var c = e.c;
+        var sid = e.homeRow().sessionUuid();
+        var wall = ChamberGeometry.localToWorld(e.frame, 0, 3, 3);
+        var brick = e.b.getBlockState(wall);
+        Runnable repair = () -> ChamberProtectionService.get().authorizedMutation(() -> e.b.setBlockState(wall, brick, 3));
+        e.hooks.add(repair);
+        ChamberProtectionService.get().authorizedMutation(() -> e.b.setBlockState(wall, Blocks.AIR.getDefaultState(), 3));
+        M7HomeClosureGameTests.until(c, label + "/frozen", 5, () -> e.homeRow().home().closeIntent() instanceof Close, e.step(() -> {
+            exclusive.accept(SessionState.PASSAGE_READY);
+            repair.run();
+            M7HomeClosureGameTests.until(c, label + "/origin_departed", 400, () -> e.homeRow() == null && e.f.record() != null, e.step(() -> {
+                c.assertTrue(!e.journal.allSessions().containsKey(sid) && M5GameTestSupport.destinationTickets(destination, sid).isEmpty(),
+                        "TRIP_NOT_CLOSED（" + label + "）：A 出發之前，這一趟已收完");
+                e.f.power();
+                M7HomeClosureGameTests.until(c, label + "/origin_returned", 600, () -> e.f.record() == null && !gate().globalChamberBusy(e.server, e.chamber), e.step(e::finish),
+                        e.timeout(label + "/origin_returned"));
+            }), e.step(() -> { throw new GameTestException("ORIGIN_STILL_BLOCKED（" + label + "）：列移除之後 A 可以出發：" + e.homeRow() + " origin=" + e.f.record()); }));
+        }), e.timeout(label + "/frozen"));
+    }
+
+    /** V14(a)：已選一般門、目的宇宙剛確認，A 的紀錄就不在了（開服掃描也跑過）。列不受影響，照常開通道、跨越、收尾。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_dead_selected_windows", tickLimit = 3200)
+    public void dead_root_selected_general_trip_completes(TestContext c) {
+        var label = "dead_root_selected_general_trip_completes";
+        var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> {
+            var root = new M7HomeEntryGameTests.RootFaults(e);
+            e.hooks.add(root::restoreAll);
+            M7ExploreDoorGameTests.travel(e, 186, label, world -> loseRoot(e, root, label), station -> M7ExploreFixture.awaitReady(e, station.sid(), label, () -> { }, ready -> {
+                hud(e, 0, label + "（跨越之前）");
+                crossAlone(e, ready, station.destination(), ARRIVED_NEW, label, e::finish);
+            }));
+        });
+    }
+
+    /** A 的紀錄移除，再跑一次原艙停用防線的開服掃描；一般門列不變。 */
+    private static void loseRoot(HomeEntry e, M7HomeEntryGameTests.RootFaults root, String label) {
+        var row = e.homeRow();
+        root.removeRecord();
+        HomeRootFence.bootstrap(e.server);
+        e.c.assertTrue(row.equals(e.homeRow()), "DEAD_ROOT_STOPPED_TRIP（" + label + "）：一般門旅程不因原艙拆除而停止：" + e.homeRow());
+    }
+
+    /** V14(b)：在走廊、還沒選門時，A 的紀錄不在了。一般門照樣可選，選了照常走完到 C 並收尾。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_dead_unselected_windows", tickLimit = 3800)
+    public void dead_root_unselected_general_trip_completes(TestContext c) {
+        var label = "dead_root_unselected_general_trip_completes";
+        var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> {
+            var root = new M7HomeEntryGameTests.RootFaults(e);
+            e.hooks.add(root::restoreAll);
+            departTo(e, 0, QuantumCandidate.New.class, label, (sid, door) -> {
+                loseRoot(e, root, label);
+                var selected = M7ExploreCorridorGameTests.select(e, sid, 0, door, label);
+                Runnable watch = () -> M7ExploreFixture.requireRootUntouched(e, label);
+                M7ExploreFixture.awaitCommitted(e, selected, label, watch, id -> M7ExploreFixture.awaitDestination(e, id, 800, label, watch, world -> {
+                    M7ExploreFixture.generate(e, world);
+                    M7ExploreFixture.awaitReady(e, sid, label, watch, ready -> {
+                        hud(e, 0, label + "（跨越之前）");
+                        crossAlone(e, ready, world, ARRIVED_NEW, label, e::finish);
+                    });
+                }));
+            });
+        });
+    }
+
+    /**
+     * V14(d)：通道開著時 A 拆除，這一趟照常走完。之後在 C 與 B，艙內有人、有藥效、有電、門關著，都不能出發：比較器 0，關門看到原艙已拆除。對照：A 的紀錄還原之後，B 同樣的條件就出發。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_dead_after_windows", tickLimit = 4000)
+    public void after_dead_trip_no_departure(TestContext c) {
+        var label = "after_dead_trip_no_departure";
+        var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> {
+            var root = new M7HomeEntryGameTests.RootFaults(e);
+            e.hooks.add(root::restoreAll);
+            M7ExploreDoorGameTests.openPassage(e, 191, label, station -> {
+                loseRoot(e, root, label);
+                crossAlone(e, station.row(), station.destination(), ARRIVED_NEW, label, () -> {
+                    var world = station.destination();
+                    e.hooks.add(M7HomeClosureGameTests.holdChunks(world, e.frame));
+                    requireDead(e, world, label + "/C");
+                    requireDead(e, e.b, label + "/B");
+                    root.restoreRecord();
+                    ChamberControllerBlock.refreshState(e.b, e.frame.controllerPos());
+                    var sid = e.requireArming("RESTORED_ROOT_NOT_DEPARTED（" + label + "）").sessionUuid();
+                    e.lowCancel(sid, label, e::finish);
+                });
+            });
+        });
+    }
+
+    /** 甲在 {@code world} 的投影艙內，除了原艙都符合出發條件：關門看到原艙已拆除恰一則，比較器 0，直接要求出發也被拒，沒有副作用。 */
+    private static void requireDead(HomeEntry e, ServerWorld world, String where) {
+        var c = e.c;
+        var pos = e.frame.controllerPos();
+        M7HomePassageSupport.moveLive(e, 0, world, M7HomePassageSupport.INSIDE_B, "甲在艙內（" + where + "）");
+        c.assertTrue(new ChamberDoorService().applyTarget(world, e.frame, DoorState.CLOSED).succeeded(), "M8_T11_FIXTURE（" + where + "）：門關著");
+        power(world, e.frame, true);
+        M7HomePassageSupport.enableEntry(world, e.frame, e.hooks);
+        M7HomeEntryGameTests.requireCloseHint(c, world, e.frame, e.f.players.getFirst(), M7HomeEntryGameTests.DEAD_CHAMBER, where);
+        var controller = (ChamberControllerBlockEntity) world.getBlockEntity(pos);
+        var ready = new ChamberActivationService().evaluateEntryReadiness(world, controller);
+        c.assertTrue(ready.accepted() && !controller.rearmRequiresPlayerClose(), "M8_T11_PRECONDITION（" + where + "）：除了原艙都符合出發條件：" + ready);
+        var started = gate().start(world, controller, e.ids());
+        ChamberControllerBlock.refreshState(world, pos);
+        c.assertTrue(started == StartResult.REJECTED && comparator(world, e.frame) == 0 && e.homeRow() == null && !gate().globalChamberBusy(e.server, e.chamber),
+                "DEAD_CHAMBER_DEPARTED（" + where + "）：原艙拆除之後不能出發，比較器 0：" + started + " " + comparator(world, e.frame) + " " + e.homeRow());
     }
 }

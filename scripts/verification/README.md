@@ -1166,7 +1166,7 @@ T6-3 結束時 `Passage` 有 18 案，依 CI 快慢 runner 外推，T6 全部做
 
 T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch）與端到端回歸，依 tickLimit 校準推算會讓任何一個既有段超過 450 秒回報線（T7 設計稿 9.3）。使用者選拆成兩段：短案放 `Entry`、端到端長案放 `EntryTrip`；類別名 `M7HomeEntryGameTests`（plan :370）與 `M7HomeEntryTripGameTests`（controller 定案）。本節只列和上一節不同的部分，其他規則（段名核對、同 JVM 選取、證據、Ubuntu 略過、SelfTest、450 秒回報線）照上一節。
 
-- 分配：`Entry`＝`M7HomeEntryGameTests`、`EntryTrip`＝`M7HomeEntryTripGameTests`，只跑 GameTest。T7-1 的 test commit 先把兩個類別暫放在 `Passage`，CI commit 才一次建兩段並從 `Passage` 移出（比照 T6-1、T6-4 的 commit A／B）。T7-2 的新案加進 `Entry`，T7-3 依設計稿 9.2 分配；之後不再改接線。
+- 分配：`Entry`＝`M7HomeEntryGameTests`、`EntryTrip`＝`M7HomeEntryTripGameTests`，只跑 GameTest。M8 T11 起 `EntryTrip` 另有 `M7ExploreSealGameTests`（一般門列的封存、重試與解除，8 案，batch 是 `m7_home_explore_seal_<案>_windows`）：這一段最短，放 `ExploreTrip` 會接近 450 秒。T7-1 的 test commit 先把兩個類別暫放在 `Passage`，CI commit 才一次建兩段並從 `Passage` 移出（比照 T6-1、T6-4 的 commit A／B）。T7-2 的新案加進 `Entry`，T7-3 依設計稿 9.2 分配；之後不再改接線。
 - batch：`Entry` 是 `m7_home_entry_<案>_windows`，`EntryTrip` 是 `m7_home_entrytrip_<案>_windows`（兩個前綴都以 `m7_home` 開頭）。案例全是 `_windows`，列在 `windows.gametest`；Ubuntu 在這兩段沒有案例，由最後一個 step 以 `M7_SEGMENT_PLATFORM_SKIP` 具名略過（規則已通用，`m7-ci-gametest.ps1` 的邏輯沒有改）。
 - 兩段的案以 testmod 的 opt-in 鉤子（`mixin/M7EntryCoordinatorMixin`）依 B 端點登記開放協調器的 B 分支（`M7HomeProbe.enableEntry`）；沒有登記的 B（其他段的既有案）啟動一律回 REJECTED、斷電取消一律回 false，行為與 T6 相同。
 - 預期數字（T7-4 之後；括號是 T7-1 之後）：
@@ -1218,7 +1218,7 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 
 從投影艙前往另一個宇宙的完整旅程，以及投影寫入未確認時的收斂（`M7ExploreTripGameTests`）自成一段；其他規則照上兩節。
 
-- 分配：T10 的 production commit 先把類別暫放在 `ExploreDoor`（20 案），CI commit 才建段並移入：`ExploreDoor` 15、`ExploreTrip` 5，十段合計 Windows 211、Ubuntu 54。之後的完整旅程案加進這一段。
+- 分配：T10 的 production commit 先把類別暫放在 `ExploreDoor`（20 案），CI commit 才建段並移入：`ExploreDoor` 15、`ExploreTrip` 5，十段合計 Windows 211、Ubuntu 54。之後的完整旅程案加進這一段：T11 加同艙一次一趟與旅程中原艙拆除 4 案（`ExploreTrip` 9），封存的 8 案放 `EntryTrip`（14），合計 Windows 223、Ubuntu 54；`Main` 的 JUnit 加 4。
 - 三個完整旅程案的出發、選門、返還、塌縮、準備、開通道與跨越都由真實的流程推進。`b_to_new_c_full_trip` 等通道自然到期（1200 tick）。另外兩案與 `ExploreDoor` 的當站門案一樣，從 fixture 的 COLLAPSING 開始。
 - CI（`m7-validation`）：在 ExploreDoor 段的兩個 step 之後加「執行 M7 ExploreTrip 段 GameTest」（`.superpowers/m7-exploretrip`，20 分）與「確認 M7 ExploreTrip 段精確集合與隔離」（10 分），artifact 是 `m7-exploretrip-<平台>`；兩處段名守門都加上 `ExploreTrip`。
 - `ci-rule-check.ps1` 的 `-M7Segment` 多 `ExploreTrip`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：ExploreTrip root 缺席` 拒絕。
@@ -1257,7 +1257,7 @@ CI（`.github/workflows/build.yml`）新增兩個 job，其他 job 不變：
 
 ```powershell
 pwsh -NoProfile -File scripts/verification/m8-accept-check.ps1 -RunRoot <RUN_ROOT> -Rows 65 -Phases 130 -NegCount 632 `
-    -M7Game 'Main:36,Corridor:36,Select:28,Passage:18,HomeDoor:23,Entry:22,EntryTrip:6,ExploreSelect:22,ExploreDoor:15,ExploreTrip:5' -RecoveryPhases 25 -CollapsePhases 69 -JUnit <JUnit 總數>
+    -M7Game 'Main:36,Corridor:36,Select:28,Passage:18,HomeDoor:23,Entry:22,EntryTrip:14,ExploreSelect:22,ExploreDoor:15,ExploreTrip:9' -RecoveryPhases 25 -CollapsePhases 69 -JUnit <JUnit 總數>
 ```
 
 - 只讀 `<RUN_ROOT>/console.log`，不重跑 gate、不改檔案。上面的值是 M8 T10 的預期；之後的 task 改列數、段或案例時，照該 task 的門檻給新值。`-JUnit` 可省略，省略時不核對 `junit=`。

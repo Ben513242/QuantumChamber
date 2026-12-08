@@ -85,11 +85,11 @@ abstract class M7HomeTransferWindowMixin {
      * 其他原因、ROLL_FORWARD_PENDING 不錄。
      */
     @Inject(method="sealCommitted(Ldev/quantumchamber/persistence/HomeSessionRecord;Ldev/quantumchamber/collapse/HomePassage$Row;"
-            +"Ldev/quantumchamber/persistence/HomeSessionRecord$Seal;Ljava/lang/RuntimeException;Ldev/quantumchamber/persistence/SessionRecoveryState$CommitResult;I)V",
+            +"Ldev/quantumchamber/persistence/HomeSessionRecord$SealCause;Ljava/lang/RuntimeException;Ldev/quantumchamber/persistence/SessionRecoveryState$CommitResult;I)V",
             at=@At("RETURN"),remap=false,require=1,allow=1)
-    private void quantumchamberTest$sealedUnreadable(HomeSessionRecord sealedRow,@Coerce Object state,HomeSessionRecord.Seal reason,RuntimeException cause,
+    private void quantumchamberTest$sealedUnreadable(HomeSessionRecord sealedRow,@Coerce Object state,HomeSessionRecord.SealCause reason,RuntimeException cause,
             SessionRecoveryState.CommitResult result,int now,CallbackInfo callback) {
-        if(reason==HomeSessionRecord.Seal.AUTHORITY_UNREADABLE && sealedRow.home().passageOpenedAtGameTime()>=0 && result.committed())
+        if(reason.unreadable() && sealedRow.home().passageOpenedAtGameTime()>=0 && result.committed())
             M7HomeProbe.transferReached("sealed-unreadable",sealedRow.sessionUuid(),sealedRow);
     }
 

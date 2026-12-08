@@ -83,7 +83,7 @@ public final class M7ExploreDoorGameTests implements FabricGameTest {
     private static List<String> shown(HomeEntry e, int index, String where) { return M7HomeEntryGameTests.hud(e.c, e.f.players.get(index), where).overlays(); }
 
     /** B 的區塊與 entity 都已載入（收尾的原生 checkpoint 要用）、世界時間至少是 {@code gameTime}，才執行 {@code then}。 */
-    private static void whenReady(HomeEntry e, String label, long gameTime, Runnable then) {
+    static void whenReady(HomeEntry e, String label, long gameTime, Runnable then) {
         M7HomePassageSupport.holdBTicking(e.b, e.frame, e.hooks);
         var chunks = M7HomeEntryTicketGameTests.homeChunks(e.frame);
         M7HomeClosureGameTests.until(e.c, label + "/b_ready", 1400, () -> now(e) >= gameTime && ChunkSaveCheckpoint.ready(e.b, chunks) && M7HomePassageSupport.entryTicking(e.b, e.frame),
@@ -460,7 +460,7 @@ public final class M7ExploreDoorGameTests implements FabricGameTest {
     }
 
     /** 停在 PREPARE：投影已寫入、checkpoint 被擋住，當站的門是 sealed 膜，目的世界的票已取，列沒有變。 */
-    private static void prepare(HomeEntry e, int slot, String label, Consumer<Station> then) {
+    static void prepare(HomeEntry e, int slot, String label, Consumer<Station> then) {
         var hold = new M5TestHooks.EntityStorageHold[1];
         travel(e, slot, label, world -> hold[0] = M5GameTestSupport.holdEntityStorage(e.c, world, M7HomeEntryTicketGameTests.homeChunks(e.frame), e.hooks), station -> {
             var held = new Station(station.row(), station.destination(), hold[0]);

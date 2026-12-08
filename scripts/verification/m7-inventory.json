@@ -453,9 +453,20 @@
       "quantumchamber:m1_empty|m7exploretripgametests.b_to_new_c_full_trip",
       "quantumchamber:m1_empty|m7exploretripgametests.existing_revisit_repairs_and_keeps_chest",
       "quantumchamber:m1_empty|m7exploretripgametests.root_off_general_trip_completes",
-      "quantumchamber:m1_empty|m7exploretripgametests.general_projection_write_failure_converges_while_waiting",
+      "quantumchamber:m1_empty|m7exploretripgametests.general_projection_write_failure_converges_while_sealed",
       "quantumchamber:m1_empty|m7exploretripgametests.general_close_waits_for_ledger_then_completes",
-      "quantumchamber:m1_empty|m7exploresealgametests.waiting_authority_invalid_seals_on_entry"
+      "quantumchamber:m1_empty|m7exploresealgametests.waiting_authority_invalid_seals_on_entry",
+      "quantumchamber:m1_empty|m7exploresealgametests.projection_conflict_seals_permanent",
+      "quantumchamber:m1_empty|m7exploresealgametests.existing_disabled_catalog_seals_ineligible",
+      "quantumchamber:m1_empty|m7exploresealgametests.prepare_entry_ledger_mismatch_seals_permanent",
+      "quantumchamber:m1_empty|m7exploresealgametests.permanent_general_seal_releases_root",
+      "quantumchamber:m1_empty|m7exploresealgametests.ready_authority_failure_seals_before_expiry",
+      "quantumchamber:m1_empty|m7exploresealgametests.writer_fault_seals_retryable_then_recovers",
+      "quantumchamber:m1_empty|m7exploresealgametests.unreadable_seal_then_invalid_becomes_permanent_after_restart",
+      "quantumchamber:m1_empty|m7exploretripgametests.one_trip_per_chamber_during_b_to_c",
+      "quantumchamber:m1_empty|m7exploretripgametests.dead_root_selected_general_trip_completes",
+      "quantumchamber:m1_empty|m7exploretripgametests.dead_root_unselected_general_trip_completes",
+      "quantumchamber:m1_empty|m7exploretripgametests.after_dead_trip_no_departure"
     ],
     "native": [
       "close-ordinary-before-close",

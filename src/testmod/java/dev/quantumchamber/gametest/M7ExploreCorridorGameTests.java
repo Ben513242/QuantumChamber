@@ -694,8 +694,16 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
     /** 已選一般門、還沒塌縮的列。 */
     private static boolean general(HomeSessionRecord row) { return row != null && row.state() == SessionState.MEASURED && !row.homeSelected(); }
 
-    /** 已選一般門的保留式返還完成：全員回 exact 當站，租約清空，走廊、runtime 與當站來源票都釋放。之後收掉這一列。 */
+    /** 已選一般門的保留式返還完成（{@link #awaitSettled}），再收掉這一列。 */
     private static void settleGeneral(HomeEntry e, UUID sid, String label, Runnable then) {
+        awaitSettled(e, sid, label, () -> {
+            removeGeneral(e, sid);
+            then.run();
+        });
+    }
+
+    /** 已選一般門的保留式返還完成：全員回 exact 當站，租約清空，走廊、runtime 與當站來源票都釋放。 */
+    static void awaitSettled(HomeEntry e, UUID sid, String label, Runnable then) {
         M7HomeClosureGameTests.until(e.c, label + "/settled", 600, () -> {
             var row = e.homeRow();
             return general(row) && row.spaceLeases().isEmpty() && row.participants().stream().allMatch(SessionRecoveryRecord.Participant::returned)
@@ -704,7 +712,6 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
             e.assertNoSourceTicket(sid);
             for (int i = 0; i < e.f.players.size(); i++) e.c.assertTrue(e.inB(e.player(i)),
                     "GENERAL_NOT_AT_STATION（" + label + "）：選定之後全員回 exact 當站：" + i + " " + e.player(i).getServerWorld().getRegistryKey().getValue());
-            removeGeneral(e, sid);
             then.run();
         }), e.step(() -> {
             throw new GameTestException("GENERAL_NOT_SETTLED（" + label + "）：選定之後的返還與清理沒有完成：row=" + e.homeRow() + " owner=" + M7HomeCorridorGameTests.ownerType(e.chamber)
@@ -724,7 +731,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
      * 以參與者關門結案（M8 T10）。成功路徑沒有這種列，不做事。
      */
     @SuppressWarnings("unchecked")
-    private static void abandonGeneral(HomeEntry e) {
+    static void abandonGeneral(HomeEntry e) {
         var row = e.homeRow();
         if (row == null || !row.selected() || row.homeSelected()) return;
         var sid = row.sessionUuid();

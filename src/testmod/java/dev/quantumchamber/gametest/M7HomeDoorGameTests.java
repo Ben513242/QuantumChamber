@@ -1860,7 +1860,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
     }
 
     /** 同步呼叫期間讓這個 SID 的 HOME 寫入一律被拒（journal 的已終局集合暫時含這個 SID；T6-5 D4 的造法）；呼叫前要求集合不含它（T6-5 品質 M-9），finally 移除。 */
-    private static void rejectingWrites(SessionRecoveryState journal, UUID sid, Runnable call) {
+    static void rejectingWrites(SessionRecoveryState journal, UUID sid, Runnable call) {
         @SuppressWarnings("unchecked") var terminated = (java.util.Set<UUID>) M4CandidateTestAccess.get(journal, "terminated");
         if (terminated.contains(sid)) throw new GameTestException("M7_T65_PRECONDITION：前提：journal 的已終局集合已含這個 SID，不能注入被拒：" + sid);
         terminated.add(sid);
