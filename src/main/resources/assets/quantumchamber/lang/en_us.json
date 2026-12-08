@@ -1,6 +1,7 @@
 {
   "block.quantumchamber.chamber_controller": "Chamber Controller",
   "block.quantumchamber.quantum_bulkhead": "Quantum Bulkhead",
+  "death.attack.quantumchamber.projection": "%1$s was crushed by a projection chamber that appeared out of nowhere",
   "effect.quantumchamber.quantum_state": "Quantum State",
   "item.minecraft.potion.effect.quantum_state": "Potion of Quantum State",
   "item.minecraft.splash_potion.effect.quantum_state": "Splash Potion of Quantum State",

@@ -459,7 +459,7 @@ public final class M7ExploreDoorGameTests implements FabricGameTest {
         });
     }
 
-    /** 停在 PREPARE：投影已寫入、checkpoint 被擋住，當站的門是 sealed 膜，目的世界的票已取，列沒有變。 */
+    /** 停在 PREPARE：投影還沒寫入，entity storage 被擋住（M8 T12A 起，投影艙第一次出現之前先等它），當站的門是 sealed 膜，目的世界的票已取，列沒有變。 */
     static void prepare(HomeEntry e, int slot, String label, Consumer<Station> then) {
         var hold = new M5TestHooks.EntityStorageHold[1];
         travel(e, slot, label, world -> hold[0] = M5GameTestSupport.holdEntityStorage(e.c, world, M7HomeEntryTicketGameTests.homeChunks(e.frame), e.hooks), station -> {

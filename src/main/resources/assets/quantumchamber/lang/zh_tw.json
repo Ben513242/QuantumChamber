@@ -1,6 +1,7 @@
 {
   "block.quantumchamber.chamber_controller": "腔室控制器",
   "block.quantumchamber.quantum_bulkhead": "量子艙門",
+  "death.attack.quantumchamber.projection": "%1$s 被憑空出現的投影艙壓死了",
   "effect.quantumchamber.quantum_state": "量子態",
   "item.minecraft.potion.effect.quantum_state": "量子態藥水",
   "item.minecraft.splash_potion.effect.quantum_state": "飛濺量子態藥水",

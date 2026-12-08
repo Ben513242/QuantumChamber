@@ -39,7 +39,8 @@ import net.minecraft.util.math.Box;
  *     鄰格不觸發物理與紅石）；全部在 {@link ChamberProtectionService#authorizedMutation} 之內（COMPLETE 投影的不變量 cell 受 §9.3 保護）。</li>
  * <li><b>既有 entity</b>：任何非旁觀玩家的 bbox 與這次要寫入的 cell 相交時，一個方塊都不寫（{@link Status#BLOCKED_BY_PLAYER}，呼叫端下一個 tick 再試）。
  *     第一次寫入的檢查範圍是整個 7×7×7；修復只看這次要寫的不變量 cell，所以留在投影艙 interior 的玩家不會擋住修復。非玩家 entity 不檢查、不移動、不移除，
- *     方塊照常寫入，後果交由原版處理（spec §2）。</li>
+ *     方塊照常寫入，後果交由原版處理（spec §2）。M8 T12A（spec 修訂 R-1）：第一次寫入、而且 Controller 的位置還沒有 Controller 時，就是投影艙第一次出現，不檢查玩家、照常
+ *     寫入；範圍內的玩家與非玩家 entity 由呼叫端（{@code DestinationPreparer} 交給 {@code ProjectionArrival}）處置。Controller 已在（重做）與修復照舊檢查。</li>
  * <li><b>前提</b>：目的 volume 涵蓋的 chunk 都已是 FULL（F4b-2 的預載）。有任何一個不是時不讀不寫任何一格、不載入 chunk，回 {@link Status#NOT_LOADED}。</li>
  * </ul>
  */
@@ -63,7 +64,7 @@ public final class ProjectionWriter {
     public enum Status {
         /** 寫入完成，而且這個模式的每一格都通過驗證。 */
         WRITTEN,
-        /** 有非旁觀玩家的 bbox 與這次要寫入的 cell 相交：沒有寫任何方塊（{@link Result#blockingPlayers()}）；下一個 tick 再試。 */
+        /** 有非旁觀玩家的 bbox 與這次要寫入的 cell 相交：沒有寫任何方塊（{@link Result#blockingPlayers()}）；下一個 tick 再試。投影艙第一次出現時不檢查（類別說明）。 */
         BLOCKED_BY_PLAYER,
         /** 目的 volume 涵蓋的 chunk 有一個不是 FULL：沒有讀寫任何一格，也沒有載入 chunk；預載完成之後再試。 */
         NOT_LOADED,
@@ -124,7 +125,9 @@ public final class ProjectionWriter {
         var pending = new LinkedHashMap<BlockPos, BlockState>();
         targets.forEach((pos, target) -> { if (needsWrite(world, frame, mode, pos, target)) pending.put(pos, target); });
         var reach = mode == Mode.FIRST_WRITE ? List.of(box(bounds)) : pending.keySet().stream().map(Box::new).toList();
-        var blocking = blockingPlayers(world, reach);
+        // M8 T12A（spec 修訂 R-1）：第一次寫入而且 Controller 還不在，就是投影艙第一次出現，不等玩家（範圍內的人由 ProjectionArrival 處置）。重做與修復照舊等人。
+        boolean arriving = mode == Mode.FIRST_WRITE && !world.getBlockState(frame.controllerPos()).isOf(ModBlocks.CHAMBER_CONTROLLER);
+        var blocking = arriving ? List.<UUID>of() : blockingPlayers(world, reach);
         if (!blocking.isEmpty()) return new Result(Status.BLOCKED_BY_PLAYER, 0, List.of(), blocking, Optional.empty());
         int[] written = {0};
         try {

@@ -96,6 +96,14 @@ final class DestinationPreparer {
          * 不持久化：重啟之前沒有存到的修復，重啟之後的修復會再寫一次（寫了方塊就做 checkpoint）。
          */
         boolean uncheckpointed;
+        /**
+         * M8 T12A（spec 修訂 R-1 第 4 點、D-36）：投影艙第一次出現時死亡、playerdata 還沒有存下的玩家。{@link ProjectionArrival#arrive} 每死一人立即加入；之後第一次成功的原生存檔
+         * checkpoint 之後，{@link ProjectionArrival#savePlayers} 取出並清空。放在這裡而不是 {@link SegmentProgress}：致死在判斷寫入結果之前，寫入或 checkpoint 失敗時呼叫端會丟掉
+         * 整段進度，人卻已經死了，重試成功的那一次 checkpoint 才存得到他。不持久化（session 終局或重啟時丟棄，交給原版的存檔）。
+         */
+        final Set<UUID> killed = new LinkedHashSet<>();
+        /** {@link ProjectionArrival#savePlayers} 的 WARN 去重（{@link CollapseService#sideEffect}；成功時清掉鍵）。 */
+        final Map<String, String> warnings = new HashMap<>();
     }
 
     /** 一段 PREPARE 的投影進度：進入 PREPARE 時建立、離開時丟棄。權威的狀態（projection ledger 的 PENDING／COMPLETE）不在這裡，每個 tick 重新查。 */
@@ -155,6 +163,9 @@ final class DestinationPreparer {
      * <li>PENDING：一律以 {@code writeProjection(PENDING)} 取得 site 驗證（plan Step 1 第 4 組；不直接拿查到的 COMPLETE 跳過驗證）：新 key 是 checked 寫入，
      *     既有 PENDING 是 {@code UNCHANGED}（照第一次寫入），既有 COMPLETE 是 {@code ALREADY_COMPLETE}（只修復）；site 不符是 {@code AUTHORITY_CORRUPT}。
      *     寫入沒有確認（含讀回失敗）就進 SEALED，不寫任何方塊（§6 收斂規則第 2 點）。確認之後以寫入結果登記到投影保護索引（只供辨識）。</li>
+     * <li>投影艙第一次出現（M8 T12A，spec 修訂 R-1、D-34）：第一次寫入、而且寫入之前 Controller 不在時，寫之前先等預載範圍的 entity storage（{@link ChunkSaveCheckpoint#ready}；
+     *     未就緒時下一個 tick 再試，併入 §9.1 的 600 ticks WARN），這時 {@link ProjectionWriter} 不檢查玩家。寫入之前不在、寫入之後在，就在判斷寫入結果之前交給
+     *     {@link ProjectionArrival#arrive}：範圍內的玩家死亡、非玩家實體移除、粒子。Controller 已在（重做）與修復都不等、不經這裡，照舊等人、不致死。</li>
      * <li>寫方塊（{@link ProjectionWriter}）：第一次寫入（PENDING）或修復（COMPLETE）。玩家擋住、volume 的 chunk 不是都 FULL：下一個 tick 再試；
      *     驗證或寫入失敗：{@code PROJECTION_FAILED}，以結果帶的 failure 當 root cause。修復一格都沒有寫，而且這個 session 之前寫過的方塊都已有 checkpoint，就是準備完成
      *     （方塊沒有改變，不寫 ledger、不做 checkpoint）；修復寫了任何一格時，與第一次寫入一樣要先做下面的 checkpoint 才算準備完成（F5-1，F4b-2 spec S-M2），只是不寫 COMPLETE
@@ -164,10 +175,11 @@ final class DestinationPreparer {
      * <li>checkpoint 之前，以修復模式再驗一次不變量 cell（F4b-1 交下的未保護窗口：PENDING 期間不變量 cell 不受保護，第一次寫入之後可能被改動）。修復了任何一格，
      *     或被擋住（玩家站在要修復的格上、chunk 不是 FULL）：不做 checkpoint，下一個 tick 再驗（F4b-2 fix round 1，quality Q-I1：不變量 cell 一直被改動時不會每個
      *     tick 都存檔；這是等待，併入 §9.1 的 600 ticks WARN，「已修復」的 INFO 每一段 PREPARE 只記一次）。</li>
-     * <li>再驗乾淨才做原生存檔 checkpoint（失敗 {@code PROJECTION_FAILED}）。</li>
+     * <li>再驗乾淨才做原生存檔 checkpoint（失敗 {@code PROJECTION_FAILED}）。checkpoint 只存世界；成功之後立刻存下第一次出現的死者的 playerdata
+     *     （{@link ProjectionArrival#savePlayers}，M8 T12A D-36：先世界、後玩家，之間當機只會多一份，不會遺失）。</li>
      * <li>checkpoint 之後、寫 COMPLETE 之前，以修復模式再驗一次：這次修復寫了任何一格，checkpoint 就沒有涵蓋它，不寫 COMPLETE，下一個 tick 從 checkpoint 之前的
-     *     再驗重來。同一個 tick 內，checkpoint、這次驗證與 COMPLETE 的寫入之間沒有任何遊戲邏輯執行，所以驗證通過時寫下的 COMPLETE 對應的就是 checkpoint 存下的
-     *     方塊；只有 checkpoint 本身改動方塊時這次驗證才會修復（GameTest 以 checkpoint 探針模擬）。</li>
+     *     再驗重來。同一個 tick 內，checkpoint、這次驗證與 COMPLETE 的寫入之間只存第一次出現的死者的 playerdata（{@link ProjectionArrival#savePlayers}），不改世界，
+     *     所以驗證通過時寫下的 COMPLETE 對應的就是 checkpoint 存下的方塊；只有 checkpoint 本身改動方塊時這次驗證才會修復（GameTest 以 checkpoint 探針模擬）。</li>
      * <li>第一次寫入：checked 寫入 COMPLETE（沒有確認就進 SEALED），確認之後登記到索引（不變量 cell 從這時起受保護）。之後（修復則直接）準備完成。</li>
      * </ol>
      * 這一段回過 {@link Step.Prepared} 之後，同一個 {@code segment} 不得再呼叫：這一段寫過方塊時 {@link SegmentProgress#written} 仍為真，每次呼叫都會再走到
@@ -217,7 +229,17 @@ final class DestinationPreparer {
         }
         var mode = writeMode(pending.status());
         if (!segment.written) {
+            // M8 T12A（spec 修訂 R-1 第 1、3 點、D-34）：第一次寫入、而且寫入之前 Controller 不在，才可能是投影艙第一次出現。寫之前先等預載範圍的 entity storage：chunk 已 FULL、
+            // 實體還沒從磁碟讀回時移除會漏掉，之後它們才出現在外殼裡。跨邊界的實體存在中心所在的 chunk，所以看預載範圍，不只看 volume。重做（Controller 已在）與修復不等。
+            boolean arriving = mode == ProjectionWriter.Mode.FIRST_WRITE && ProjectionWriter.controllerPresence(world, frame) == ProjectionWriter.ControllerPresence.ABSENT;
+            if (arriving && !ChunkSaveCheckpoint.ready(world, Set.copyOf(PassageTransferPolicy.preloadChunks(frame)))) {
+                return new Step.Waiting("目的世界的 entity storage 尚未完整載入（投影第一次出現之前）");
+            }
             var first = ProjectionWriter.write(world, frame, mode);
+            // 寫入之前不在、寫入之後在，就是第一次出現：在判斷寫入結果之前處置，所以「寫完才失敗」也只處置這一次（之後重試看到 Controller 已在，是重做）。不往外丟。
+            if (arriving && ProjectionWriter.controllerPresence(world, frame) == ProjectionWriter.ControllerPresence.PRESENT) {
+                ProjectionArrival.arrive(target, world, session.killed);
+            }
             var firstStop = stopped(first);
             if (firstStop != null) return firstStop;
             if (mode == ProjectionWriter.Mode.REPAIR && first.written() == 0) {
@@ -253,6 +275,9 @@ final class DestinationPreparer {
         } catch (RuntimeException failure) {
             return new Step.Sealed(SealedReason.PROJECTION_FAILED, failure);
         }
+        // M8 T12A（spec 修訂 R-1 第 4 點第 6 步、D-36）：checkpoint 只存世界，存下來之後才存第一次出現的死者的 playerdata。先取出名單並清空，失敗只記 WARN、不往外丟，
+        // 所以不會因為它每個 tick 再做一次全伺服器存檔。不改世界，下面的驗證結論不變。
+        ProjectionArrival.savePlayers(server, session, target.sessionUuid());
         var verify = ProjectionWriter.write(world, frame, ProjectionWriter.Mode.REPAIR);
         var verifyStop = stopped(verify);
         if (verifyStop != null) return verifyStop;
