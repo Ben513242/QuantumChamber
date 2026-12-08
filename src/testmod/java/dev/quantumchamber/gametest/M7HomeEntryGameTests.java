@@ -57,7 +57,6 @@ import net.minecraft.text.TranslatableTextContent;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.dimension.DimensionType;
@@ -104,7 +103,7 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
                 throw new GameTestException("UNVERIFIED_IDENTITY_WRITTEN：不得 registerOrigin 或寫 B 的 chamber UUID：controller=" + controller + " origins=" + M7HomePassageSupport.origins(u.server));
         };
         // T7-4 fix2c：這座 B 從頭到尾沒有會期（沒有來源票），三個窗口的 B ticking 由測試票保持到本案收尾（hooks 釋放），不靠玩家移入 B 才非同步套上的原版 PLAYER ticket。
-        holdBTicking(u.b, u.frame, hooks);
+        u.step(() -> holdBTicking(u.b, u.frame, hooks)).run();
         var connection = u.f.players.getFirst();
         u.until(label + "/b_ticking", 200, () -> M7HomePassageSupport.entryTicking(u.b, u.frame), () -> {
             M7HomePassageSupport.enableEntry(u.b, u.frame, hooks);
@@ -469,7 +468,7 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
             // T7-4 fix2c：各次出發之間沒有會期（沒有來源票），B ticking 由測試票保持到本案收尾。
             holdBTicking(e.b, e.frame, hooks);
             // 各次出發靠上電的 neighbor update，所以也要等 Controller 完成 load-sync（之前的 neighbor update 不刷新）。
-            M7HomeClosureGameTests.until(c, label + "/b_ticking", 200, () -> M7HomePassageSupport.entryTicking(e.b, e.frame) && e.bController.powerInitialized(), e.step(() -> {
+            M7HomeClosureGameTests.until(c, label + "/b_ticking", 200, () -> M7HomePassageSupport.entryTicking(e.b, e.frame) && M7HomePassageSupport.loadSynced(e.bController), e.step(() -> {
                 power(e.b, e.frame, false);
                 M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
                 c.assertTrue(!e.a.isReceivingRedstonePower(e.frame.controllerPos()), "M7_T72_PRECONDITION：A 起初沒有供電");
@@ -689,9 +688,6 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
             var pos = e.frame.controllerPos();
             // T7-4 fix2c：開頭沒有會期（沒有來源票），等 B ticking 只能靠原版 PLAYER ticket；改由測試票保持到本案收尾。
             holdBTicking(e.b, e.frame, hooks);
-            // M8 T9（CI 47944314962）：本案是 Entry 段第一案，B 是剛載入的宇宙，下面的 200 tick 還要現場生成鄰近區塊。先把測試票涵蓋的範圍同步生成到 FULL，之後只等票的升級。
-            var pregen = M7HomeEntryTicketGameTests.pregenerate(e.b, Set.of(new ChunkPos(pos)));
-            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("M8_T9_ENTRY_PREGEN case={} chunks={} wallMillis={}", label, pregen.regionChunks(), pregen.wallMillis());
             M7HomeClosureGameTests.until(c, label + "/b_ticking", 200, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
                 var other = UUID.randomUUID();
                 c.assertTrue(gate().claimProvisional(e.server, e.chamber, other), "同艙另一端暫占");

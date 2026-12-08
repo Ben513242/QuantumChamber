@@ -534,6 +534,8 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
         var hooks = new M2CorridorGameTests.TestHooks();
         var e = new M7HomeCorridorGameTests.HomeEntry(c, 2, hooks, true);
         e.guard(() -> {
+            // M8 T9 fix2：本案是 Select 段第一案，建好 B 就出發；先生成 B 的鄰近區塊，走廊才不必和地形生成搶 CPU。
+            M7HomePassageSupport.generateB(e.b, e.frame);
             e.requireStarted();
             var label = "select_during_new_instance_build_is_refused";
             e.awaitSuperposition(label, row -> {

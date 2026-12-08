@@ -164,6 +164,8 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                         // T7-3（carryover 第 1 節，CI 46595652974 ENTRY_NOT_EVALUATED，B Controller chunk ticking=false；controller 決定）：參與者剛進 B 的下一個 tick 就提交
                         // COLLAPSING，窗口緊接著開始時 B 的 Controller chunk 可能還沒有 block ticking（鄰居 chunk 仍在非同步產生），排程刷新不會執行。比照 formal 案的
                         // b_ticking：窗口開始前先等它 block ticking（等待期間每 tick 照樣核 kept），窗口本身（至少 21 tick、至少再評估 1 次、上限 100）不變。
+                        // M8 T9 fix2：先生成 B 的鄰近區塊；這裡仍不取測試票。
+                        M7HomePassageSupport.generateB(t.b, t.frame);
                         M7HomeClosureGameTests.until(c, label + "/b_ticking", 200, () -> { kept.run(); return M7HomePassageSupport.entryTicking(t.b, t.frame); }, t.step(() ->
                         M7HomePassageSupport.entryWindow(c, t.b, t.frame, 21, 1, 100, "選定之後 B 斷電", t::nextTick, kept, () -> {
                             c.assertTrue(comparator(t.b, t.frame) == 11, "選定之後 B 斷電的刷新窗口：B 11");
@@ -204,12 +206,15 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
             var crosser = e.player(0);
             var lifecycle = new ChamberLifecycleService(ChamberRegistryState.get(e.server).registry());
             hooks.add(() -> lifecycle.setEnabled(e.chamber, true));
+            // M8 T9 fix2：第一次出發之前沒有會期，B ticking 由測試票保持到 SUPERPOSITION（之後由來源票接手）。
+            var releaseBTicking = holdBTicking(e.b, e.frame, hooks);
             M7HomeClosureGameTests.until(c, label + "/b_ticking", 400, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
                 M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
                 ChamberControllerBlock.refreshState(e.b, pos);
                 var sid = e.requireArming("DEPARTURE_NOT_ADMITTED（真實協調器）").sessionUuid();
                 c.assertTrue(comparator(e.b, e.frame) == 7, "DEPARTURE_NOT_ADMITTED：出發之後 B 7：" + comparator(e.b, e.frame));
                 e.awaitSuperposition(label, row -> {
+                    releaseBTicking.run();
                     c.assertTrue(row.sessionUuid().equals(sid) && row.participants().size() == 2, "M7_T73_PRECONDITION：兩位參與者以這個 SID 入場：" + row);
                     selectAndReturn(c, e, sid, 0, label, () -> awaitReady(c, e, sid, label, () -> {
                         e.f.power();

@@ -79,7 +79,7 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
      */
     private static void ready(HomeEntry e, String label, Runnable then) {
         holdBTicking(e.b, e.frame, e.hooks);
-        M7HomeClosureGameTests.until(e.c, label + "/b_ready", 200, () -> M7HomePassageSupport.entryTicking(e.b, e.frame) && e.bController.powerInitialized(), e.step(() -> {
+        M7HomeClosureGameTests.until(e.c, label + "/b_ready", 200, () -> M7HomePassageSupport.entryTicking(e.b, e.frame) && M7HomePassageSupport.loadSynced(e.bController), e.step(() -> {
             power(e.b, e.frame, false);
             M7HomePassageSupport.enableEntry(e.b, e.frame, e.hooks);
             then.run();
@@ -164,7 +164,7 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
         c.assertTrue(new SessionTransferService().move(connection.player(), b, Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(frame, 1, 1, 3)), Vec3d.ZERO, 0, 0), "參與者移到第二座 B 艙內");
         M7HomeSelectGameTests.ack(connection);
         holdBTicking(b, frame, e.hooks);
-        M7HomeClosureGameTests.until(c, label + "/" + step + "/b_ready", 200, () -> M7HomePassageSupport.entryTicking(b, frame) && controller.powerInitialized(),
+        M7HomeClosureGameTests.until(c, label + "/" + step + "/b_ready", 200, () -> M7HomePassageSupport.entryTicking(b, frame) && M7HomePassageSupport.loadSynced(controller),
                 e.step(() -> departsFromUnloaded(c, e, label + "/" + step, a, b, controller, frame, chamber, sample, tickets)), e.timeout(label + "/" + step + "/b_ready"));
     }
 
@@ -237,6 +237,8 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
         e.guard(() -> {
             var label = "projection_departure_checked_arming_before_return";
             var pos = e.frame.controllerPos();
+            // M8 T9 fix2：本案不等 B 就緒就出發；先生成 B 的鄰近區塊，取消之後的收尾才不必等地形。
+            M7HomePassageSupport.generateB(e.b, e.frame);
             var result = gate().start(e.b, e.bController, e.ids());
             c.assertTrue(result == StartResult.STAGING, "DEPARTURE_REJECTED：合法的 B 必須受理：" + result);
             var row = e.requireArming("NO_CHECKED_ARMING_AT_RETURN");

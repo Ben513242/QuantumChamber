@@ -711,7 +711,7 @@ public final class M7HomeEntryTicketGameTests implements FabricGameTest {
     /**
      * 先生成 B 地形：同步（不消耗 tick）把 B 各 home chunk 周圍半徑 {@value #ENTITY_TICKING_RADIUS} 的聯集載入到 FULL（{@link #loadEntityTickingRegion}；
      * 1.21 正式票 level 31 要等這個範圍全部 FULL 才開始讀 entity），再自檢全部 FULL，否則以 {@code PREGEN_REGION_NOT_FULL} 失敗。
-     * M8 T9：{@code M7HomeEntryGameTests} 的段內首案也用它，{@code home} 是 B 的 Controller chunk。
+     * M8 T9：{@link M7HomePassageSupport#generateB} 也用它，{@code home} 是 B 的 Controller chunk。
      */
     static Pregen pregenerate(ServerWorld world, Set<ChunkPos> home) {
         long start = System.nanoTime();

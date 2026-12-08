@@ -633,6 +633,7 @@ final class M7HomePassageSupport {
      * level 31，與 production 的來源票同級）保持 B ticking，排程刷新才會執行、窗口的推進見證才拿得到。只是前提：不碰 production 的票，判定、窗口參數、等待上限與 tickLimit
      * 都不變。回傳冪等的 release，同時登記到 {@code hooks}（本案收尾或失敗時釋放）；要讓 B 卸載的步驟（load-sync）先自行呼叫、重新載入之後再取。
      * T7-4 fix2b：EntryTrip 段 formal、reload 案；T7-4 fix2c：由 {@code M7HomeEntryTripGameTests} 搬來，Entry 段同型的案也用（controller 決定）。
+     * M8 T9 fix2：取票之後先生成票的範圍（{@link #generateB}），之後等 B ticking 只等票的升級。
      */
     static Runnable holdBTicking(ServerWorld b, ChamberFrame frame, M2CorridorGameTests.TestHooks hooks) {
         var chunk = new ChunkPos(frame.controllerPos());
@@ -644,7 +645,27 @@ final class M7HomePassageSupport {
             b.getChunkManager().removeTicket(B_TICKING, chunk, 2, chunk);
         };
         hooks.add(release);
+        generateB(b, frame);
         return release;
+    }
+
+    /**
+     * M8 T9 fix2（CI 47944314962、47984443632）：等 B ticking 之前，同步把 B 的 Controller chunk 四周 5×5 生成（已生成過就載入）到 FULL 並自檢，不消耗 tick，不加持久票。
+     * 1.21 的 block ticking 要 3×3 都是 FULL，B 又多半是剛載入的宇宙；不先生成，等待的上限就有一大段花在地形上，慢機會逾時。5×5 是 {@link #holdBTicking} 那張票的範圍。
+     * 只是前提。刻意驗 B 沒有載入、卸載或票期的案不呼叫。
+     */
+    static void generateB(ServerWorld b, ChamberFrame frame) {
+        var pregen = M7HomeEntryTicketGameTests.pregenerate(b, java.util.Set.of(new ChunkPos(frame.controllerPos())));
+        org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("M8_T9_B_PREGEN chunks={} wallMillis={} world={}", pregen.regionChunks(), pregen.wallMillis(), b.getRegistryKey().getValue());
+    }
+
+    /**
+     * M8 T9 fix2：B 的 Controller 已完成載入同步（production 的 {@code ChamberControllerLoadSyncQueue}，在載入之後的第二個 END tick 才處理）。之前上電的 neighbor update
+     * 不刷新，所以靠上電出發的案要等它。{@code powerInitialized} 不夠：B 門關上時的直接刷新就會設它。欄位是 package-private，比照 M6 probe 以反射讀取。
+     * 以前等 B ticking 一定要好幾個 tick，順便等到了；先生成之後等待可能在 0 tick 就成立。
+     */
+    static boolean loadSynced(dev.quantumchamber.chamber.ChamberControllerBlockEntity controller) {
+        return controller.powerInitialized() && !(Boolean) M4CandidateTestAccess.get(controller, "loadSyncPending");
     }
 
     /** Controller 的比較器輸出（原版讀取路徑）。 */
