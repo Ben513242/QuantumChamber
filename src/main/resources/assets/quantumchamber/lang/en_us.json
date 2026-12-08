@@ -28,6 +28,7 @@
   "message.quantumchamber.m7.root_unpowered": "The origin chamber has no power, so you cannot return home.",
   "message.quantumchamber.m7.select_failed": "Your choice to go home did not complete; please click the door again later.",
   "message.quantumchamber.m7.transfer_failed": "The transfer failed; you are still in the projection chamber.",
+  "message.quantumchamber.m8.controller_passage": "The chamber's quantum passage is open; this chamber stays locked.",
   "message.quantumchamber.m8.dead_chamber": "The origin chamber has been dismantled, so you can no longer depart from this projection chamber.",
   "message.quantumchamber.m8.home_selecting": "Someone is already choosing the door home",
   "message.quantumchamber.m8.select_failed": "Your door choice did not complete; please click the door again later.",

@@ -1208,8 +1208,8 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 
 一般門列的當站門與收尾（`M7ExploreDoorGameTests`）自成一段；其他規則照上一節。
 
-- 分配：T9 的 production commit 先把類別暫放在 `ExploreSelect`（29 案），CI commit 才建段並移入：`ExploreSelect` 22、`ExploreDoor` 7，九段合計 Windows 198、Ubuntu 54。T10 的當站門案直接加進這一段；T12 的 SOURCE 案放 `Passage`。
-- 一般門列由 `M7ExploreFixture` 以正式的 journal 入口與邊造出，不經走廊，HomePassage 也不推進；只有 `home_selected_row_dead_root_closes_root_destroyed` 真的出發並點 HOME 門。
+- 分配：T9 的 production commit 先把類別暫放在 `ExploreSelect`（29 案），CI commit 才建段並移入：`ExploreSelect` 22、`ExploreDoor` 7，九段合計 Windows 198、Ubuntu 54。T10 的當站門案（8 案）直接加進這一段，完整旅程與投影寫入未確認（`M7ExploreTripGameTests` 5 案）先暫放在這一段（20），九段合計 Windows 211、Ubuntu 54；`Main` 的 JUnit 加 `M7ExplorePassageDecisionTest` 5 案。T12 的 SOURCE 案放 `Passage`。
+- 一般門列由 `M7ExploreFixture` 以正式的 journal 入口與邊造出，不經走廊。T9 的收尾案，HomePassage 不推進；T10 的當站門案登記 SID 讓 HomePassage 推進，所以每案都物化一個目的宇宙，物化之後由測試先同步生成預載範圍的地形。只有 `home_selected_row_dead_root_closes_root_destroyed` 真的出發並點 HOME 門。
 - CI（`m7-validation`）：在 ExploreSelect 段的兩個 step 之後加「執行 M7 ExploreDoor 段 GameTest」（`.superpowers/m7-exploredoor`，20 分）與「確認 M7 ExploreDoor 段精確集合與隔離」（10 分），artifact 是 `m7-exploredoor-<平台>`；兩處段名守門都加上 `ExploreDoor`。
 - `ci-rule-check.ps1` 的 `-M7Segment` 多 `ExploreDoor`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：ExploreDoor root 缺席` 拒絕。
 - 450 秒回報線改為九段各自計算。
@@ -1247,10 +1247,10 @@ CI（`.github/workflows/build.yml`）新增兩個 job，其他 job 不變：
 
 ```powershell
 pwsh -NoProfile -File scripts/verification/m8-accept-check.ps1 -RunRoot <RUN_ROOT> -Rows 65 -Phases 130 -NegCount 632 `
-    -M7Game 'Main:36,Corridor:36,Select:28,Passage:18,HomeDoor:23,Entry:22,EntryTrip:6,ExploreSelect:22,ExploreDoor:7' -RecoveryPhases 25 -CollapsePhases 69 -JUnit <JUnit 總數>
+    -M7Game 'Main:36,Corridor:36,Select:28,Passage:18,HomeDoor:23,Entry:22,EntryTrip:6,ExploreSelect:22,ExploreDoor:20' -RecoveryPhases 25 -CollapsePhases 69 -JUnit <JUnit 總數>
 ```
 
-- 只讀 `<RUN_ROOT>/console.log`，不重跑 gate、不改檔案。上面的值是 M8 T9 的預期；之後的 task 改列數、段或案例時，照該 task 的門檻給新值。`-JUnit` 可省略，省略時不核對 `junit=`。
+- 只讀 `<RUN_ROOT>/console.log`，不重跑 gate、不改檔案。上面的值是 M8 T10 的預期（建 `ExploreTrip` 段之前）；之後的 task 改列數、段或案例時，照該 task 的門檻給新值。`-JUnit` 可省略，省略時不核對 `junit=`。
 - `-ExpectedHead <完整 SHA>` 可省略（M8 T2）；給了就要求 START、`END ALL` 與原生驗證行的 HEAD 都等於它，誤給別的 pin 的 root 時以 `start.head`、`endAll.line`、`native.head` 失敗。
 - 核對的項目：
   - `console`：`console.log` 存在而且不是空的；

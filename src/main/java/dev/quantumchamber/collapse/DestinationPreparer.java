@@ -2,12 +2,15 @@ package dev.quantumchamber.collapse;
 
 import static dev.quantumchamber.collapse.CollapseService.LOG_MARKER;
 
+import dev.quantumchamber.candidate.QuantumCandidate;
+import dev.quantumchamber.candidate.UniverseDiscoveryRecord;
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberGeometry;
 import dev.quantumchamber.collapse.CollapseService.WriteStep;
 import dev.quantumchamber.persistence.ChunkSaveCheckpoint;
 import dev.quantumchamber.universe.DimensionRole;
 import dev.quantumchamber.universe.UniverseId;
+import dev.quantumchamber.universe.UniverseKeys;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -64,6 +67,22 @@ final class DestinationPreparer {
 
         /** 進 SEALED 的原因與 root cause；journal 由呼叫端寫入。 */
         record Sealed(SealedReason reason, RuntimeException cause) implements Step {
+            public Sealed { Objects.requireNonNull(reason, "reason"); Objects.requireNonNull(cause, "cause"); }
+        }
+    }
+
+    /** {@link #readiness} 這個 tick 的結果。 */
+    sealed interface Readiness {
+        /** 目的端的前置條件都成立，可以提交 PASSAGE_READY。 */
+        record Ready() implements Readiness { }
+
+        /** 下一個 tick 再試；{@code what} 是正在等的事。 */
+        record Waiting(String what) implements Readiness {
+            public Waiting { Objects.requireNonNull(what, "what"); }
+        }
+
+        /** 進 SEALED 的原因與 root cause；journal 由呼叫端寫入。 */
+        record Sealed(SealedReason reason, RuntimeException cause) implements Readiness {
             public Sealed { Objects.requireNonNull(reason, "reason"); Objects.requireNonNull(cause, "cause"); }
         }
     }
@@ -155,6 +174,7 @@ final class DestinationPreparer {
      * {@link ChunkSaveCheckpoint#save}，也就是每個 tick 做一次全伺服器存檔。準備完成之後只重試提交 PASSAGE_READY。
      */
     Step project(CollapseTarget target, SessionProgress session, SegmentProgress segment, ServerWorld world, ProjectionProtectionIndex index) {
+        requireDestination(target, world.getRegistryKey());
         var frame = target.frame();
         var id = target.destination().id();
         var authorities = CollapseAuthorities.get(server);
@@ -252,8 +272,61 @@ final class DestinationPreparer {
         return new Step.Prepared(mode, segment.writtenCells);
     }
 
+    /**
+     * 準備完成之後、提交 PASSAGE_READY 之前，目的端的前置條件（M5 spec §10.2；M8 T10 由 {@link CollapseService} 的 {@code ready} 搬移，順序、條件與字句不變）：
+     * <ol>
+     * <li>預載的 chunk 仍全部 FULL。</li>
+     * <li>相關權威（{@link CollapseService#readyAuthorities}）先收斂，仍有尚未確認的寫入時等待（M5 spec §6 收斂共通第 2 點）。</li>
+     * <li>投影是 COMPLETE；不在時是已確認的寫入不見了（{@code AUTHORITY_CORRUPT}）。</li>
+     * <li>NEW：discovery record 仍在而且 gameplay-eligible。EXISTING：再次通過 §8.1 的重驗（{@link DestinationResolver} 的 EXISTING 分支只讀不寫）。</li>
+     * </ol>
+     */
+    Readiness readiness(CollapseTarget target, ServerWorld world) {
+        if (!preload(target.sessionUuid(), world, target.frame())) {
+            return new Readiness.Waiting("PASSAGE_READY 的前置條件：預載目的世界（chunk 還沒全部 FULL）");
+        }
+        var id = target.destination().id();
+        var authorities = CollapseAuthorities.get(server);
+        boolean created = target.candidate() instanceof QuantumCandidate.New;
+        for (var authority : CollapseService.readyAuthorities(created)) {
+            authorities.convergeIfNeeded(authority);
+            if (authorities.unconfirmed(authority)) {
+                return new Readiness.Waiting("PASSAGE_READY 的前置條件：" + authority + " 有尚未確認的寫入（收斂之前不提交）");
+            }
+        }
+        var projection = authorities.projection(target.chamberUuid(), id);
+        if (!projection.succeeded()) {
+            return new Readiness.Sealed(projection.sealedReason().orElseThrow(), projection.failure().orElseThrow());
+        }
+        if (projection.value().filter(entry -> entry.status() == ProjectionLedger.Entry.Status.COMPLETE).isEmpty()) {
+            return new Readiness.Sealed(SealedReason.AUTHORITY_CORRUPT, new IllegalStateException("準備完成之後，projection ledger 沒有這座艙在這個宇宙的 COMPLETE entry"
+                    + "（已確認的寫入不見了，spec §6）：" + projection.status()));
+        }
+        if (!created) {
+            return switch (DestinationResolver.forServer(server).resolve(target)) {
+                case ResolveResult.Wait wait -> new Readiness.Waiting("PASSAGE_READY 之前 EXISTING 的重驗：" + wait.reason());
+                case ResolveResult.Sealed sealed -> new Readiness.Sealed(sealed.reason(), sealed.failure());
+                case ResolveResult.Resolved ignored -> new Readiness.Ready();
+            };
+        }
+        var discovered = authorities.discovery(id);
+        if (discovered.status() == CollapseAuthorities.Lookup.Status.WAIT) {
+            return new Readiness.Waiting("PASSAGE_READY 的前置條件：discovery 有尚未確認的寫入（收斂之前不提交）");
+        }
+        if (!discovered.succeeded()) {
+            return new Readiness.Sealed(discovered.sealedReason().orElseThrow(), discovered.failure().orElseThrow());
+        }
+        if (discovered.value().filter(UniverseDiscoveryRecord::gameplayEligible).isEmpty()) {
+            return new Readiness.Sealed(SealedReason.AUTHORITY_CORRUPT, new IllegalStateException("NEW 的 discovery record 在 RESOLVE 已確認，PASSAGE_READY 之前卻不在或不是"
+                    + " gameplay-eligible（spec §6.4、§10.2）：" + discovered.status()));
+        }
+        return new Readiness.Ready();
+    }
+
     /** 投影只寫進目標宇宙的主世界（M8 T10：原艙、當站與目的地三個世界有同座標的艙）。不符是呼叫端的錯誤，什麼都還沒寫。 */
     static void requireDestination(CollapseTarget target, RegistryKey<World> world) {
+        var expected = UniverseKeys.world(target.destination().id(), DimensionRole.OVERWORLD);
+        if (!expected.equals(world)) throw new IllegalArgumentException("投影的目的世界不符：應為 " + expected.getValue() + "，實得 " + world.getValue());
     }
 
     /**

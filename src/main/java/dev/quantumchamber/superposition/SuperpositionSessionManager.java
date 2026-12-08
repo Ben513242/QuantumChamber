@@ -426,6 +426,13 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             return endpoint!=null && exactEntry(endpoint)==world;
         } catch(RuntimeException unreadable) { return false; }
     }
+    @Override public boolean exploreTrip(ServerWorld world,net.minecraft.util.math.BlockPos pos) {
+        if(world.getServer()!=server || !world.getServer().isOnThread()) return false;
+        try {
+            return journal.allFlushedSessions().values().stream().anyMatch(row->row instanceof HomeSessionRecord h && h.selected() && !h.homeSelected()
+                    && h.entryEndpoint().worldKey().equals(world.getRegistryKey().getValue()) && h.entryEndpoint().controllerPos().equals(pos));
+        } catch(RuntimeException unreadable) { return false; }
+    }
     /** 互動仍綁定入場時的runtime與來源Controller；重啟return-only record沒有選擇權。 */
     public boolean candidateSourceAuthorized(MinecraftServer owner,SessionRecoveryRecord record) {
         requireServer(owner);

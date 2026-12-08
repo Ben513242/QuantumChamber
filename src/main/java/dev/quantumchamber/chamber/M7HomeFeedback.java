@@ -58,7 +58,9 @@ public final class M7HomeFeedback {
         /** HOME 占住期間，點門者以外的人點門（M8 spec 3.3、D-10）。 */
         HOME_SELECTING,
         /** 選一般門的 checked 寫入沒有成立，列保持未選定（M8 spec D-21）。 */
-        DOOR_SELECT_FAILED
+        DOOR_SELECT_FAILED,
+        /** 投影艙 Controller 在一般門的通道開啟時的字句（M8 spec 第 10 節、D-16）。 */
+        EXPLORE_CONTROLLER_PASSAGE
     }
 
     /** {@code reason} 的 translatable key（純函式）。 */
@@ -82,6 +84,7 @@ public final class M7HomeFeedback {
             case SELECT_FAILED -> "message.quantumchamber.m7.select_failed";
             case HOME_SELECTING -> "message.quantumchamber.m8.home_selecting";
             case DOOR_SELECT_FAILED -> "message.quantumchamber.m8.select_failed";
+            case EXPLORE_CONTROLLER_PASSAGE -> "message.quantumchamber.m8.controller_passage";
         };
     }
 
@@ -97,7 +100,7 @@ public final class M7HomeFeedback {
 
     /** 同上；{@code explore} 是這座投影艙正開著一般門的通道（M8 spec 第 10 節、D-16）。 */
     public static String controllerPassageKey(ChamberInstanceKind kind, boolean explore) {
-        return controllerPassageKey(kind);
+        return explore && kind == ChamberInstanceKind.PROJECTION ? key(Reason.EXPLORE_CONTROLLER_PASSAGE) : controllerPassageKey(kind);
     }
 
     /** 對 {@code player} 送一則 actionbar。玩家是 null 或送出丟出時不做事（只記 DEBUG）：提示不影響流程。 */

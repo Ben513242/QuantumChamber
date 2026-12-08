@@ -1,7 +1,6 @@
 package dev.quantumchamber.collapse;
 
 import dev.quantumchamber.candidate.QuantumCandidate;
-import dev.quantumchamber.candidate.UniverseDiscoveryRecord;
 import dev.quantumchamber.chamber.ChamberCollapsePort;
 import dev.quantumchamber.chamber.ChamberControllerBlock;
 import dev.quantumchamber.chamber.ChamberControllerBlockEntity;
@@ -635,7 +634,7 @@ public final class CollapseService {
 
     /**
      * spec §10.2：準備完成之後，前置條件全部成立時 checked 提交 PASSAGE_READY（restore 類，§6；opened＝現在的 game time，expires＝opened＋1200）。每個 PREPARE 的 tick
-     * （準備完成之後）重新判斷，不成立時依原因：
+     * （準備完成之後）重新判斷目的端的前置條件（M8 T10 起在 {@link DestinationPreparer#readiness}，與一般門列共用），不成立時依原因：
      * <ul>
      * <li><b>等待</b>（不進 SEALED、不退回 WAITING，併入 §9.1 的 600 ticks WARN）：預載的 chunk 不是都 FULL；相關權威（{@link #readyAuthorities}）有尚未確認的寫入
      *     （spec §6 收斂共通第 2 點：收斂之前不做新決策；先 {@code convergeIfNeeded}）；EXISTING 的重驗回 WAIT（catalog 或 discovery 未確認、lifecycle 沒有 ready 的
@@ -655,57 +654,16 @@ public final class CollapseService {
     private void ready(SessionRecoveryRecord view, Track track, Prepare progress, ServerWorld world, UniverseId id) {
         var sid = view.sessionUuid();
         if (!track.backoff.ready(now)) return;
-        var frame = new ChamberFrame(view.origin().controllerPos(), view.origin().facing());
-        if (!preload(sid, world, frame)) {
-            prepareWait(view, progress, "PASSAGE_READY 的前置條件：預載目的世界（chunk 還沒全部 FULL）");
-            return;
-        }
-        var authorities = CollapseAuthorities.get(server);
-        boolean created = view.selectedCandidate().orElseThrow() instanceof QuantumCandidate.New;
-        for (var authority : readyAuthorities(created)) {
-            authorities.convergeIfNeeded(authority);
-            if (authorities.unconfirmed(authority)) {
-                prepareWait(view, progress, "PASSAGE_READY 的前置條件：" + authority + " 有尚未確認的寫入（收斂之前不提交）");
+        switch (preparer.readiness(CollapseTarget.of(view), world)) {
+            case DestinationPreparer.Readiness.Waiting waiting -> {
+                prepareWait(view, progress, waiting.what());
                 return;
             }
-        }
-        var projection = authorities.projection(view.chamberUuid(), id);
-        if (!projection.succeeded()) {
-            seal(view, track, projection.sealedReason().orElseThrow(), projection.failure().orElseThrow());
-            return;
-        }
-        if (projection.value().filter(entry -> entry.status() == ProjectionLedger.Entry.Status.COMPLETE).isEmpty()) {
-            seal(view, track, SealedReason.AUTHORITY_CORRUPT, new IllegalStateException("準備完成之後，projection ledger 沒有這座艙在這個宇宙的 COMPLETE entry"
-                    + "（已確認的寫入不見了，spec §6）：" + projection.status()));
-            return;
-        }
-        if (created) {
-            var discovered = authorities.discovery(id);
-            if (discovered.status() == CollapseAuthorities.Lookup.Status.WAIT) {
-                prepareWait(view, progress, "PASSAGE_READY 的前置條件：discovery 有尚未確認的寫入（收斂之前不提交）");
+            case DestinationPreparer.Readiness.Sealed sealed -> {
+                seal(view, track, sealed.reason(), sealed.cause());
                 return;
             }
-            if (!discovered.succeeded()) {
-                seal(view, track, discovered.sealedReason().orElseThrow(), discovered.failure().orElseThrow());
-                return;
-            }
-            if (discovered.value().filter(UniverseDiscoveryRecord::gameplayEligible).isEmpty()) {
-                seal(view, track, SealedReason.AUTHORITY_CORRUPT, new IllegalStateException("NEW 的 discovery record 在 RESOLVE 已確認，PASSAGE_READY 之前卻不在或不是"
-                        + " gameplay-eligible（spec §6.4、§10.2）：" + discovered.status()));
-                return;
-            }
-        } else {
-            switch (DestinationResolver.forServer(server).resolve(view)) {
-                case ResolveResult.Wait wait -> {
-                    prepareWait(view, progress, "PASSAGE_READY 之前 EXISTING 的重驗：" + wait.reason());
-                    return;
-                }
-                case ResolveResult.Sealed sealed -> {
-                    seal(view, track, sealed.reason(), sealed.failure());
-                    return;
-                }
-                case ResolveResult.Resolved resolved -> { }
-            }
+            case DestinationPreparer.Readiness.Ready ignored -> { }
         }
         var next = view.withCollapse(SessionState.PASSAGE_READY, view.collapse().withPassage(server.getOverworld().getTime()));
         var result = journal.commitRestore(server, view, next);

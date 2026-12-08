@@ -56,6 +56,20 @@ record CollapseTarget(UUID sessionUuid, UUID chamberUuid, ChamberFrame frame, Co
      * 不符時丟 {@link IllegalArgumentException}。
      */
     static CollapseTarget ofExplore(HomeSessionRecord row) {
-        return null;
+        Objects.requireNonNull(row, "row");
+        var explore = row.explore().orElseThrow(() -> new IllegalArgumentException("只有一般門列有目的宇宙：" + row.state()));
+        if (!(explore.destination() instanceof HomeSessionRecord.Destination.Universe universe)) {
+            throw new IllegalArgumentException("只有 Destination=UNIVERSE 的一般門列有目的端：" + row.state() + " " + explore.destination());
+        }
+        if (!row.spaceLeases().isEmpty() || !row.participants().stream().allMatch(SessionRecoveryRecord.Participant::returned)) {
+            throw new IllegalArgumentException("RESOLVE 在全員返還、lease 清空之後才開始（M5 spec §7.3）");
+        }
+        if (!(explore.candidateSelection() instanceof CandidateSelection.Selected selected)) {
+            throw new IllegalArgumentException("塌縮狀態必須是 SELECTED");
+        }
+        var entry = row.entryEndpoint();
+        // 選定之後 ledger 只剩被選中的那一筆（HomeSessionRecord.Explore 的驗證）。
+        return new CollapseTarget(row.sessionUuid(), row.chamberUuid(), new ChamberFrame(entry.controllerPos(), entry.facing()), new CollapseDestination.Universe(universe.id()),
+                explore.candidateLedger().getFirst().candidate(), selected.selectedBy(), explore.candidateContext().sourceFamilyRef().role());
     }
 }

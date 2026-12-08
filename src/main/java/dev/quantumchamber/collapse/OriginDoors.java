@@ -467,7 +467,8 @@ final class OriginDoors {
     }
 
     /**
-     * 回程 B 門的攔截（{@link #door} 在舊列找不到所屬 session 時；設計稿第 4 節）。查 flushed HOME 列中 Entry 的 world key、Controller 位置與朝向都和這扇門相符、這個 world
+     * 回程 B 門的攔截（{@link #door} 在舊列找不到所屬 session 時；設計稿第 4 節）。M8 T10 起也包含前往另一個宇宙的一般門列（M8 spec D-15），規則相同，擁有期間一樣由
+     * {@link HomePassage#owns(HomeSessionRecord)} 判斷。查 flushed HOME 列中 Entry 的 world key、Controller 位置與朝向都和這扇門相符、這個 world
      * 就是 exact live B 的列（{@link #homeSessionAt}），依 {@link #homeDoorAction} 處置。不包進同 SID 的 session operation guard（v1.6 B :468；參與者關門由
      * {@link HomeClosure#onParticipantClose} 自己取 guard）。找到列之後的例外一律拒絕、不改門，依（SID、處置、原因）去重記 WARN（{@link HomePassage#doorUseFailed}）。
      * PASS 而且列是 SEALED 時，取消本 SID 還沒套用的關門（{@link HomePassage#cancelSealedClose}）。

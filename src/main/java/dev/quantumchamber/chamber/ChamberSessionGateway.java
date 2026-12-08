@@ -36,6 +36,11 @@ public interface ChamberSessionGateway {
     default boolean entryVerified(ServerWorld world, ChamberControllerBlockEntity controller) { return false; }
 
     /**
+     * M8 T10（M8 spec 第 10 節、D-16）：{@code pos} 的投影 Controller 目前的旅程是一般門的（不是回程）。只看列的種類，不看通道是否還開著；只用來選提示的字句。讀不到或不確定時一律回 false。
+     */
+    default boolean exploreTrip(ServerWorld world, net.minecraft.util.math.BlockPos pos) { return false; }
+
+    /**
      * M7 T7-1（設計稿 2.2、8.2 M-4）：玩家親手把整面門由開切成關之後（門交易已提交、延後刷新之前）的通知；{@code controllerPos} 是這座艙的 Controller。
      * 實作不得影響門交易：呼叫端另以 catch 包住。
      */

@@ -78,7 +78,12 @@ public final class ChamberControllerBlock extends BlockWithEntity implements Blo
         if (!new ChamberDetector().validate(view, frame).valid()) return ActionResult.FAIL;
         // M5 塌縮流程的攔截在 toggle 裡、門切換之前（spec §7.3）：處理了（INTERCEPTED）視同已切換，照常顯示門切換的訊息；被拒（REFUSED）時門不變、不顯示訊息。
         var toggled = WorldChamberDoorAdapter.toggle(serverWorld, view, frame, player);
-        if (toggled == WorldChamberDoorAdapter.Result.REFUSED) return ActionResult.FAIL;
+        if (toggled == WorldChamberDoorAdapter.Result.REFUSED) {
+            // M8 spec 第 10 節：一般門的通道開著時，門由 session 管、這次不切換；他按的是 Controller，所以告訴他艙體的狀態。
+            if (ChamberSessions.localPresence(serverWorld, pos) == ChamberSessionGateway.Presence.PASSAGE && ChamberSessions.gateway().exploreTrip(serverWorld, pos))
+                player.sendMessage(Text.translatable(M7HomeFeedback.controllerPassageKey(ChamberInstanceKind.PROJECTION, true)), true);
+            return ActionResult.FAIL;
+        }
         if (toggled != WorldChamberDoorAdapter.Result.TOGGLED && toggled != WorldChamberDoorAdapter.Result.INTERCEPTED) {
             if (world.getBlockEntity(pos) instanceof ChamberControllerBlockEntity controller && controller.activationBlocked()) {
                 player.sendMessage(Text.literal("艙門交易故障，已禁止新啟動；請完成一次成功開／關門以修復。斷電仍可安全返還。"), true);
@@ -95,7 +100,8 @@ public final class ChamberControllerBlock extends BlockWithEntity implements Blo
                         // M5 spec §10.7：比較器 15（PASSAGE_READY、已供電、enabled）。spec 沒有定字句：依上面各狀態的寫法描述艙體的狀態，「量子通道已開啟」同 §10.8；
                         // 新的 M5 訊息一律是 translatable（plan Global Constraints）。
                         // M7 T7-2（設計稿 8.1，報告 D5）：投影 B 的 Controller 在回程的 PASSAGE 另給一個 key（M5 的「原艙維持封鎖」對 B 不正確）；原艙照舊。
-                        case PASSAGE -> Text.translatable(M7HomeFeedback.controllerPassageKey(controller.instanceKind()));
+                        // M8 T10：一般門開的通道另有字句。剛凍結結案、門還沒改的時候也會走到這裡，所以只看旅程的種類。
+                        case PASSAGE -> Text.translatable(M7HomeFeedback.controllerPassageKey(controller.instanceKind(), ChamberSessions.gateway().exploreTrip(serverWorld, pos)));
                     };
             player.sendMessage(message, true);
         }
