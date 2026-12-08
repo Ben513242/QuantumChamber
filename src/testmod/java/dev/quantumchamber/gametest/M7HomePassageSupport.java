@@ -661,7 +661,7 @@ final class M7HomePassageSupport {
 
     /**
      * M8 T9 fix2：B 的 Controller 已完成載入同步（production 的 {@code ChamberControllerLoadSyncQueue}，在載入之後的第二個 END tick 才處理）。之前上電的 neighbor update
-     * 不刷新，所以靠上電出發的案要等它。{@code powerInitialized} 不夠：B 門關上時的直接刷新就會設它。欄位是 package-private，比照 M6 probe 以反射讀取。
+     * 不刷新，所以靠上電出發的案要等它。{@code powerInitialized} 不夠：B 門關上時的直接刷新就會設它。欄位是 private（存取方法是 package-private），比照 M6ProfileProbePhases 以反射讀取。
      * 以前等 B ticking 一定要好幾個 tick，順便等到了；先生成之後等待可能在 0 tick 就成立。
      */
     static boolean loadSynced(dev.quantumchamber.chamber.ChamberControllerBlockEntity controller) {

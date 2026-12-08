@@ -91,6 +91,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
     /** 當站斷電、開門、復電（門開著不出發），再由玩家親手關門：真實協調器在同一次互動同步出發。SUPERPOSITION 就緒之後把 SID 交給 {@code then}。 */
     private static void depart(HomeEntry e, String label, Consumer<UUID> then) {
         M7HomePassageSupport.holdBTicking(e.b, e.frame, e.hooks);
+        // 等 load-sync：下面「門開著時復電不出發」的復電是一次 neighbor update，載入同步之前會被略過，那個負向斷言就恆真。
         M7HomeClosureGameTests.until(e.c, label + "/b_ready", 400, () -> M7HomePassageSupport.entryTicking(e.b, e.frame) && M7HomePassageSupport.loadSynced(e.bController), e.step(() -> {
             var player = e.player(0);
             power(e.b, e.frame, false);

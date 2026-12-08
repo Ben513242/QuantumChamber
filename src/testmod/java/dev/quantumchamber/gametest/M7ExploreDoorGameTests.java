@@ -448,7 +448,6 @@ public final class M7ExploreDoorGameTests implements FabricGameTest {
 
     /** 造出全員已返還的 COLLAPSING，交給 HomePassage：目的宇宙物化之後先執行 {@code first}，再生成地形。 */
     static void travel(HomeEntry e, int slot, String label, Consumer<ServerWorld> first, Consumer<Station> then) {
-        M7ExploreFixture.generateStation(e);
         whenReady(e, label, 0, () -> {
             var row = M7ExploreFixture.collapsing(e, slot, now(e));
             M7HomePassageSupport.enableHomePassage(row.sessionUuid(), e.hooks);

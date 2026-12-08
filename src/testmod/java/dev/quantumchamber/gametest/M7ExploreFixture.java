@@ -44,7 +44,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import net.minecraft.nbt.NbtCompound;
@@ -53,7 +52,6 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTestException;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockBox;
-import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Vec3d;
 
 /**
@@ -133,9 +131,6 @@ final class M7ExploreFixture {
     }
 
     // ---------------------------------------------------------------- M8 T10：HomePassage 推進的旅程
-
-    /** 先同步生成當站 Controller 四周的 5×5 區塊：之後等當站就緒，只等票的升級，不等地形。段內第一案的當站是剛物化的宇宙，慢機會等不到。 */
-    static void generateStation(HomeEntry e) { M7HomeEntryTicketGameTests.pregenerate(e.b, Set.of(new ChunkPos(e.frame.controllerPos()))); }
 
     /** 已寫入的目的宇宙。 */
     static UniverseId destination(HomeSessionRecord row) {

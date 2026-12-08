@@ -70,7 +70,6 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
 
     /** 出發到走廊，第 {@code index} 位走到最近一扇候選是 {@code kind} 的門前，把 SID 與門交給 {@code then}。 */
     private static void departTo(HomeEntry e, int index, Class<? extends QuantumCandidate> kind, String label, BiConsumer<UUID, DoorKey> then) {
-        M7ExploreFixture.generateStation(e);
         M7ExploreCorridorGameTests.corridor(e, label, sid -> then.accept(sid, M7ExploreCorridorGameTests.approach(e, sid, index, kind)));
     }
 
