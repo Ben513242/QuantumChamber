@@ -73,14 +73,18 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.network.packet.c2s.play.ClientStatusC2SPacket;
+import net.minecraft.network.packet.s2c.play.CloseScreenS2CPacket;
 import net.minecraft.network.packet.s2c.play.DeathMessageS2CPacket;
 import net.minecraft.network.packet.s2c.play.ParticleS2CPacket;
 import net.minecraft.particle.ParticleTypes;
+import net.minecraft.screen.GenericContainerScreenHandler;
+import net.minecraft.screen.SimpleNamedScreenHandlerFactory;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.GameTestException;
 import net.minecraft.test.TestContext;
+import net.minecraft.text.Text;
 import net.minecraft.text.TranslatableTextContent;
 import net.minecraft.util.Clearable;
 import net.minecraft.util.Hand;
@@ -688,19 +692,21 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
      * <li>C 的預載範圍 entity storage 被保留時擺人與實體，守 25 tick：218 個不變量 cell 都還不是投影的方塊、人都活著、實體都在、丁沒有收到粒子（{@code ARRIVED_BEFORE_ENTITIES}）。</li>
      * <li>放開之後的第一個 callback：
      *     <ul>
-     *     <li>甲（生存：抗性 V、副手不死圖騰、肩上鸚鵡、5 級經驗、跨世界傳送尚未確認、站在側牆那一格、背包全滿、游標上地獄之星）、乙（創造、坐船）、丙（旁觀、游標上終界珍珠）
-     *         都死亡，死亡訊息是投影艙的 key（{@code NOT_KILLED}）；</li>
+     *     <li>甲（生存：抗性 V、副手不死圖騰、肩上鸚鵡、5 級經驗、跨世界傳送尚未確認、站在側牆那一格、背包全滿、游標上地獄之星、合成格裡木棒）、乙（創造、坐船）、丙（旁觀、
+     *         另開著容器畫面、游標上終界珍珠、合成格裡羽毛）都死亡，死亡訊息是投影艙的 key，之後沒有收到關閉畫面的封包（client 的死亡畫面才留著這則訊息；{@code NOT_KILLED}）；</li>
      *     <li>門外 2 格的丁與 bbox 剛好貼著外殼外側面的戊活著、沒有移動，只貼著邊界的盔甲座還在（{@code OUTSIDER_HIT}）；</li>
      *     <li>範圍內的豬、船、箱子礦車（中心在範圍外）、煤炭、死亡中的大史萊姆與它的分裂體、跨邊界的盔甲座都消失，整個預載範圍內沒有礦車的鐵錠（{@code ENTITY_LEFT}）；</li>
-     *     <li>丁收到 dust transition 與 {@code END_ROD}（{@code NO_PARTICLES}）；INFO 恰一則，帶 session、艙與三名死者，不含丁、戊（{@code NO_RECORD}）；</li>
-     *     <li>死者的物品、鸚鵡、經驗球都完整在 interior，物品的水平速度是 0，旁觀者背包裡的綠寶石沒有掉落（{@code DROPS_LOST}）；</li>
-     *     <li>那次 checkpoint 開頭磁碟上三人都還不是死亡狀態，這時都是（{@code DEATH_NOT_SAVED}）。第一次出現與 checkpoint 在同一個 END_SERVER_TICK，autosave 排在它之前，
-     *         中間插不進一次 autosave。</li>
+     *     <li>丁收到數量大於 0 的 dust transition 與 {@code END_ROD}（{@code NO_PARTICLES}）；INFO 恰一則，帶 session、艙、目的地 C、選門者、三名死者與移除數（至少 6），
+     *         不含丁、戊（{@code NO_RECORD}）；</li>
+     *     <li>死者的物品（含游標與合成格的）、鸚鵡、經驗球都完整在 interior，物品的水平速度是 0，旁觀者背包裡的綠寶石沒有掉落（{@code DROPS_LOST}）；</li>
+     *     <li>C 的 checkpoint 恰一次，開頭磁碟上三人都還不是死亡狀態，這時都是（{@code DEATH_NOT_SAVED}）。第一次出現與 checkpoint 在同一個 END_SERVER_TICK，autosave 排在它
+     *         之前，中間插不進一次 autosave。</li>
      *     </ul></li>
      * <li>通道照常開啟（{@code NOT_READY}）。60 tick 後只核物品：仍在 interior、確實有在 tick、已可拾取，丁進去撿得到（{@code DROPS_LOST}）。乙、丙以真重生封包重生，模式不變，
      *     丙的綠寶石在身上、終界珍珠不在（{@code MODE_CHANGED}）。最後由參與者關門結束這一趟（CLOSE 的 Phase 是 PASSAGE）。</li>
      * </ol>
-     * 全案只有一條 tick 鏈（丁的 {@code playerTick()} 也接在上面）；同一條連線的封包一次讀完再分類。
+     * 全案只有一條 tick 鏈（丁的 {@code playerTick()} 也接在上面）；同一條連線的封包一次讀完再分類。C 是 normal 地形、艙體在熔岩水位以下：清空的範圍外面包一層石頭，擺設之前
+     * 核清空的範圍與那一層都沒有流體（{@code M8_T12A_FIXTURE}）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_trip_arrival_windows", tickLimit = 3400)
     public void first_arrival_kills_everyone_inside_and_keeps_their_items(TestContext c) {
@@ -727,7 +733,7 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
                     M7ExploreFixture.awaitCommitted(e, selected, label, () -> { }, target -> {
                         c.assertTrue(target.equals(id), "DESTINATION_WRONG（" + label + "）：目的地是候選指定的 C：" + target);
                         M7HomeClosureGameTests.until(c, label + "/held", 800, () -> hold.hits() > 0 && M7HomePassageSupport.doorIs(e.b, e.frame, DoorState.sealed(e.frame.outwardFacing())),
-                                e.step(() -> new Arrival(e, world, sid, hold, probe, capture, victims, label).place()), e.timeout(label + "/held"));
+                                e.step(() -> new Arrival(e, world, id, sid, hold, probe, capture, victims, label).place()), e.timeout(label + "/held"));
                     });
                 });
             }), e.step(() -> { throw new GameTestException("C_NOT_TICKING（" + label + "）：C 的艙體 chunk 在 100 tick 內沒有開始 tick 實體：" + volume); }));
@@ -736,12 +742,17 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
 
     /** V23 的人、實體與各階段的觀察。甲 {@code survivor}、乙 {@code rider}、丙 {@code spectator}、丁 {@code watcher}、戊 {@code neighbor}。 */
     private static final class Arrival {
-        /** {@code DROPS_LOST} 核的掉落物種類與總數：甲的鑽石 5、不死圖騰 1、泥土 35、游標上的地獄之星 1；乙的金錠 3；丙游標上的終界珍珠 1。 */
+        /**
+         * {@code DROPS_LOST} 核的掉落物種類與總數：甲的鑽石 5、不死圖騰 1、泥土 35、游標上的地獄之星 1、合成格的木棒 1；乙的金錠 3；丙游標上的終界珍珠 1、合成格的羽毛 1
+         * （丙另開著容器畫面：只收目前的畫面會漏掉他的合成格）。
+         */
         private static final Map<Item, Integer> DROPS = Map.of(Items.DIAMOND, 5, Items.TOTEM_OF_UNDYING, 1, Items.DIRT, 35, Items.NETHER_STAR, 1, Items.GOLD_INGOT, 3,
-                Items.ENDER_PEARL, 1);
+                Items.ENDER_PEARL, 1, Items.STICK, 1, Items.FEATHER, 1);
         private final HomeEntry e;
         private final TestContext c;
         private final ServerWorld world;
+        /** C。 */
+        private final UniverseId id;
         private final UUID sid;
         private final M5TestHooks.EntityStorageHold hold;
         private final M5TestHooks.ChunkCheckpointProbe probe;
@@ -754,15 +765,17 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
         private Entity pig, boat, minecart, coal, crossing, touching;
         private Vec3d watcherAt, neighborAt;
 
-        Arrival(HomeEntry e, ServerWorld world, UUID sid, M5TestHooks.EntityStorageHold hold, M5TestHooks.ChunkCheckpointProbe probe, LogCapture capture, List<UUID> victims,
-                String label) {
-            this.e = e; this.c = e.c; this.world = world; this.sid = sid; this.hold = hold; this.probe = probe; this.capture = capture; this.victims = victims; this.label = label;
+        Arrival(HomeEntry e, ServerWorld world, UniverseId id, UUID sid, M5TestHooks.EntityStorageHold hold, M5TestHooks.ChunkCheckpointProbe probe, LogCapture capture,
+                List<UUID> victims, String label) {
+            this.e = e; this.c = e.c; this.world = world; this.id = id; this.sid = sid; this.hold = hold; this.probe = probe; this.capture = capture; this.victims = victims;
+            this.label = label;
             this.volume = box(e.frame);
         }
 
         /** C 的 entity storage 被保留、B 門是 sealed 膜：擺人與實體，之後守 25 tick 再放開。 */
         void place() {
             var frame = e.frame;
+            requireNoFluid(c, world, frame);
             // 甲：以 visitor 建在 A，直接跨世界送到 C（同一世界內的 teleport 不會進入傳送中狀態），不確認、之前也不經過 place。站在側牆（local x＝0）那一格的外側那一半，面朝外。
             survivor = M7ExploreFixture.visitor(e);
             var a = survivor.player();
@@ -776,6 +789,7 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
             a.getInventory().setStack(0, new ItemStack(Items.DIAMOND, 5));
             for (int slot = 1; slot < a.getInventory().main.size(); slot++) a.getInventory().setStack(slot, new ItemStack(Items.DIRT));
             a.currentScreenHandler.setCursorStack(new ItemStack(Items.NETHER_STAR));
+            a.playerScreenHandler.getCraftingInput().setStack(0, new ItemStack(Items.STICK));
             // 原版只放下上肩超過 20 tick 的鸚鵡；setShoulderEntityLeft 是 protected，以 addShoulderEntity 放（要在地上）。
             a.setOnGround(true);
             var parrot = new NbtCompound();
@@ -790,13 +804,16 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
             M7ExploreFixture.place(e, rider, world, boatAt);
             boat = spawn(EntityType.BOAT.create(world), boatAt);
             c.assertTrue(b.startRiding(boat, true) && b.getVehicle() == boat, "M8_T12A_FIXTURE：乙坐在船上");
-            // 丙：先移動，再改成旁觀；背包 3 個綠寶石，游標上 1 顆終界珍珠。
+            // 丙：先移動，再改成旁觀；背包 3 個綠寶石。另開一個容器畫面，游標上 1 顆終界珍珠，背包的合成格裡 1 根羽毛：收畫面時只收目前的畫面，會漏掉合成格。
             spectator = M7ExploreFixture.visitor(e);
             var s = spectator.player();
             M7ExploreFixture.place(e, spectator, world, local(frame, 4.5, 1, 2.5));
             s.changeGameMode(GameMode.SPECTATOR);
             s.getInventory().setStack(0, new ItemStack(Items.EMERALD, 3));
+            s.openHandledScreen(new SimpleNamedScreenHandlerFactory((sync, inventory, viewer) -> GenericContainerScreenHandler.createGeneric9x3(sync, inventory), Text.empty()));
             s.currentScreenHandler.setCursorStack(new ItemStack(Items.ENDER_PEARL));
+            s.playerScreenHandler.getCraftingInput().setStack(0, new ItemStack(Items.FEATHER));
+            c.assertTrue(s.currentScreenHandler instanceof GenericContainerScreenHandler, "M8_T12A_FIXTURE：丙另開著容器畫面");
             // 丁：生存，門外 2 格（看粒子、之後進去撿東西）。戊：生存，另一側牆外 local x＝7.3：玩家半寬是 float 的 0.3f，bbox 越過外殼外側面約 1.2E-8。
             watcher = M7ExploreFixture.visitor(e);
             watcher.player().changeGameMode(GameMode.SURVIVAL);
@@ -868,8 +885,8 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
             var sparks = particles(watcher);
             neighbor.drainOutbound(Object.class);
             boolean allDead = survivor.player().isDead() && rider.player().isDead() && spectator.player().isDead();
-            c.assertTrue(allDead && deaths.values().stream().allMatch(DEATH_KEY::equals), "NOT_KILLED（" + label + "）：範圍內的甲、乙、丙都死亡，死亡訊息是投影艙的 key：dead="
-                    + allDead + " " + deaths);
+            c.assertTrue(allDead && deaths.values().stream().allMatch(DEATH_KEY::equals), "NOT_KILLED（" + label + "）：範圍內的甲、乙、丙都死亡，死亡訊息是投影艙的 key，之後沒有收到"
+                    + "關閉畫面的封包（它會把 client 帶著死亡訊息的死亡畫面換成沒有訊息的那一個）：dead=" + allDead + " " + deaths);
             var w = watcher.player();
             var n = neighbor.player();
             c.assertTrue(w.isAlive() && n.isAlive() && w.getPos().equals(watcherAt) && n.getPos().equals(neighborAt) && !touching.isRemoved(),
@@ -887,18 +904,22 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
             c.assertTrue(sparks.equals(Set.of("dust_color_transition", "end_rod")), "NO_PARTICLES（" + label + "）：門外的丁收到艙體的兩種粒子：" + sparks);
             var infos = capture.marked(Level.INFO, CollapseService.LOG_MARKER.getName(), "投影艙第一次出現", sid.toString());
             var record = infos.size() == 1 ? infos.getFirst().message() : "";
+            // 選門者是 B 的參與者 0（select 已核）；移除數至少是豬、船、礦車、煤炭、跨邊界的盔甲座、史萊姆這 6 個（分裂體另計）。
+            var selector = e.player(0).getUuid();
             c.assertTrue(infos.size() == 1 && record.contains(e.chamber.toString()) && victims.stream().allMatch(victim -> record.contains(victim.toString()))
+                            && record.contains("目的地=UNIVERSE " + id.value()) && record.contains("選門者=" + selector) && removedCount(record) >= 6
                             && !record.contains(w.getUuid().toString()) && !record.contains(n.getUuid().toString()),
-                    "NO_RECORD（" + label + "）：伺服器 INFO 恰一則，帶這個 session、艙與三名死者，不含丁、戊：" + infos);
+                    "NO_RECORD（" + label + "）：伺服器 INFO 恰一則，帶這個 session、艙、目的地 C、選門者、三名死者與移除數（至少 6），不含丁、戊：選門者=" + selector + " " + infos);
             requireDropsInside();
             var calls = probe.calls();
             var atCheckpoint = calls.isEmpty() ? "沒有 checkpoint" : calls.getFirst().observed();
             var now = savedStates(e, victims);
             var survivorSave = saved(e, survivor.player().getUuid());
-            c.assertTrue(!calls.isEmpty() && !atCheckpoint.contains("DEAD") && !atCheckpoint.contains("觀察失敗") && now.equals("DEAD,DEAD,DEAD")
-                            && survivorSave != null && !survivorSave.items().containsKey("minecraft:diamond"),
-                    "DEATH_NOT_SAVED（" + label + "）：第一次出現那次 checkpoint 的開頭三人的 playerdata 都還不是死亡狀態，之後才存下死亡狀態、甲沒有鑽石：checkpoint 開頭=" + atCheckpoint
-                            + " 現在=" + now + " 甲=" + survivorSave);
+            // C 的 checkpoint 恰一次（保留擋在寫入之前，所以就是第一次出現那一次），而且看到三人：之前若多一次 checkpoint，那次的名單是空的，「不是死亡狀態」會恆真。
+            c.assertTrue(calls.size() == 1 && atCheckpoint.split(",", -1).length == 3 && !atCheckpoint.contains("DEAD") && !atCheckpoint.contains("觀察失敗")
+                            && now.equals("DEAD,DEAD,DEAD") && survivorSave != null && !survivorSave.items().containsKey("minecraft:diamond"),
+                    "DEATH_NOT_SAVED（" + label + "）：C 的 checkpoint 恰一次，開頭三人的 playerdata 都還不是死亡狀態，之後才存下死亡狀態、甲沒有鑽石：checkpoint " + calls.size()
+                            + " 次，開頭=" + atCheckpoint + " 現在=" + now + " 甲=" + survivorSave);
             int arrived = e.server.getTicks();
             M7ExploreFixture.awaitReady(e, sid, label + "/NOT_READY", () -> { }, ready -> aged(arrived));
         }
@@ -1036,20 +1057,41 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
     }
 
     /**
-     * C 的艙體附近（local x −3～9、z −4～9、y 0～8）清成空氣、鋪石頭地板（local y＝0），並移除附近原有的非玩家實體。以 {@link ProjectionWriter#FLAGS} 寫：不送鄰格更新、不掉落，
-     * 清掉的容器先清空。之後 218 個不變量 cell 都還不是投影的方塊（地板是石頭，不是 bedrock）。
+     * C 的艙體附近（local x −3～9、z −4～9、y 0～8）清成空氣、鋪石頭地板（local y＝0），外面再包一層石頭（x −4 與 10、z −5 與 10、y −1 與 9），並移除附近原有的非玩家
+     * 實體。以 {@link ProjectionWriter#FLAGS} 寫：不送鄰格更新、不掉落，清掉的容器先清空。C 是 normal 地形、艙體在熔岩水位以下：外面那一層擋住 C 原有的流體（pregenerate
+     * 排下的流體 tick 可能在清空之後才執行），清出來的空間不會被熔岩或水流進來（擺設之前由 {@link #requireNoFluid} 核）。之後 218 個不變量 cell 都還不是投影的方塊（地板是
+     * 石頭，不是 bedrock）。
      */
     private static void clearSite(ServerWorld world, ChamberFrame frame) {
         var air = Blocks.AIR.getDefaultState();
         var stone = Blocks.STONE.getDefaultState();
         ChamberProtectionService.get().authorizedMutation(() -> {
-            for (int x = -3; x <= 9; x++) for (int z = -4; z <= 9; z++) for (int y = 0; y <= 8; y++) {
+            for (int x = -4; x <= 10; x++) for (int z = -5; z <= 10; z++) for (int y = -1; y <= 9; y++) {
                 var pos = ChamberSpaceCoordinates.block(frame, x, y, z);
+                boolean shell = x == -4 || x == 10 || z == -5 || z == 10 || y == -1 || y == 9;
                 Clearable.clear(world.getBlockEntity(pos));
-                world.setBlockState(pos, y == 0 ? stone : air, ProjectionWriter.FLAGS);
+                world.setBlockState(pos, shell || y == 0 ? stone : air, ProjectionWriter.FLAGS);
             }
         });
         for (var entity : world.getEntitiesByClass(Entity.class, box(frame).expand(8), other -> !(other instanceof PlayerEntity))) entity.discard();
+    }
+
+    /** {@code M8_T12A_FIXTURE}：{@link #clearSite} 的範圍（含外面那一層石頭）沒有任何流體。 */
+    private static void requireNoFluid(TestContext c, ServerWorld world, ChamberFrame frame) {
+        var wet = new ArrayList<BlockPos>();
+        for (int x = -4; x <= 10; x++) for (int z = -5; z <= 10; z++) for (int y = -1; y <= 9; y++) {
+            var pos = ChamberSpaceCoordinates.block(frame, x, y, z);
+            if (!world.getFluidState(pos).isEmpty()) wet.add(pos);
+        }
+        c.assertTrue(wet.isEmpty(), "M8_T12A_FIXTURE：清空的範圍與外面那一層石頭沒有流體：" + wet.size() + " 格，例如 " + wet.subList(0, Math.min(8, wet.size())));
+    }
+
+    /** INFO 的「移除的實體=」後面的數；沒有時是 -1。 */
+    private static int removedCount(String record) {
+        int at = record.lastIndexOf("移除的實體="), from = at + "移除的實體=".length(), to = from;
+        if (at < 0) return -1;
+        while (to < record.length() && Character.isDigit(record.charAt(to))) to++;
+        return to == from ? -1 : Integer.parseInt(record.substring(from, to));
     }
 
     /** 磁碟上每一位的 playerdata（依名單順序，以逗號分隔）：檔案不存在是 ABSENT，生命值大於 0 是 ALIVE，否則 DEAD。 */
@@ -1067,10 +1109,14 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
         catch (IOException failure) { throw new GameTestException("playerdata 讀取失敗：" + failure); }
     }
 
-    /** 一次讀完這條連線的封包（{@code drainOutbound} 會丟掉其他型別），回傳其中艙體粒子的種類（只認 dust transition 與 {@code END_ROD}）。 */
+    /**
+     * 一次讀完這條連線的封包（{@code drainOutbound} 會丟掉其他型別），回傳其中出現特效粒子的種類：只認 dust transition 與 {@code END_ROD}，而且數量大於 0。艙體輝光
+     * （{@code ChamberGlowEmitter}，目前只有 ORIGIN 艙發光）也用這兩種，但數量是 0，所以以數量區分；出現的特效是 40 與 12 顆。
+     */
     private static Set<String> particles(ConnectedGameTestPlayer connection) {
         var seen = new TreeSet<String>();
         for (var packet : connection.drainOutbound(ParticleS2CPacket.class)) {
+            if (packet.getCount() <= 0) continue;
             var type = packet.getParameters().getType();
             if (type == ParticleTypes.DUST_COLOR_TRANSITION) seen.add("dust_color_transition");
             else if (type == ParticleTypes.END_ROD) seen.add("end_rod");
@@ -1078,11 +1124,19 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
         return seen;
     }
 
-    /** 一次讀完這條連線的封包，回傳死亡封包訊息的翻譯 key；不是恰一則時寫明收到的。 */
+    /**
+     * 一次讀完這條連線的封包，回傳死亡封包訊息的翻譯 key；不是恰一則時寫明收到的。另收到關閉畫面的封包時接上「+CloseScreen×次數」：它會讓 client 把帶死亡訊息的死亡畫面
+     * 換成沒有訊息的那一個（T12A 審查 PRODUCTION-01）。
+     */
     private static String deathKey(ConnectedGameTestPlayer connection) {
         var keys = new ArrayList<String>();
-        for (var packet : connection.drainOutbound(DeathMessageS2CPacket.class))
-            keys.add(packet.message().getContent() instanceof TranslatableTextContent translatable ? translatable.getKey() : packet.message().getString());
-        return keys.size() == 1 ? keys.getFirst() : "NOT_ONE" + keys;
+        int closed = 0;
+        for (var packet : connection.drainOutbound(Object.class)) {
+            if (packet instanceof DeathMessageS2CPacket death)
+                keys.add(death.message().getContent() instanceof TranslatableTextContent translatable ? translatable.getKey() : death.message().getString());
+            else if (packet instanceof CloseScreenS2CPacket) closed++;
+        }
+        var key = keys.size() == 1 ? keys.getFirst() : "NOT_ONE" + keys;
+        return closed == 0 ? key : key + "+CloseScreen×" + closed;
     }
 }
