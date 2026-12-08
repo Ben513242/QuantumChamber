@@ -49,6 +49,11 @@
   - T9～T12 的新補充標在各 task 的「補充（2026-12-08，T8 結案時）」。
   - 第 6.1 節的分配表依備稿更新，不加段、不減驗收：T10 多 2 案（投影 ledger 的收斂）；T11 多 1 案，封存的 8 案另成 `M7ExploreSealGameTests`，放既有的 `EntryTrip`；T12 的 `M7ExploreSourceGameTests` 6 案改放既有的 `Passage`。理由是全放新段時，以 10 次 CI 的實測單價外推，慢的機器會超過約 450 秒。使用者 Q2 的選項說明原寫封存案在 `ExploreTrip`、SOURCE 案在 `ExploreDoor`；前者 2026-12-08 約 01:10 已告知使用者，後者同日約 02:25 已告知使用者；使用者都還沒有回覆。
 - T9 結案時的調整（2026-12-08；controller 的決定，不是使用者裁示；不改 spec、不縮小驗收）：T9 的審查 Minor 在 T9 內以一筆只改註解與 README 的 commit 收掉，不留給 T10 的 Step 0，因為其中一處在 T4 檔 `HomeClosure.java`，使用者只同意 T9 改；focused、mutation、建段定向在 `333b564`，完整回歸在 `24bfd1f`，兩者差異只有註解與 README。`24bfd1f` 的 CI 卡在 M7 既有案的測試準備，另加一筆只改 testmod 的 `4cc78ba`（Entry 段首案先生成區塊再等，上限不變），同 SHA CI 採計這一筆；細節見 note。
+- T10 結案時的調整（2026-12-08；controller 的決定，不是使用者裁示；不改 spec、不縮小驗收、不改 T4 檔）：
+  - 建段之後多兩筆：`99c136d` 修測試（兩位玩家要在同一個 tick 跨越），`3a5dbdf` 收審查意見，其中一項改程式：投影紀錄寫入失敗、之後補寫成功時，`HomePassage` 另外補登記投影保護索引。
+  - 補登記的 RED 取在 `general_projection_write_failure_converges_while_waiting`，讀回故障移到 COMPLETE 那一次寫入；原本想用的 `general_close_waits_for_ledger_then_completes` 從 PASSAGE_READY 開始，索引早已登記，取不到 RED。兩案都加了斷言。
+  - 當站資料永久失效、但旅程已先決定收尾的列：T11 只讓「通道剛好到期」那一種改成先封存，其餘照 M7 保留占用，列已知限制，不改 `HomeClosure`。
+- 使用者裁示（2026-12-08，原文見 M8 note「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節）：T12 之後加一片 T12A（投影艙第一次出現時的粒子與佔位致死）；T12 的 4 處 spec 字句都同意。T12A 的 spec 修訂與任務內容經獨立審查後才寫進 spec 與本計畫。
 
 ---
 
@@ -676,14 +681,14 @@ T3 規格席 M-1 讀碼後重寫（2026-12-07；行號是 `efef17c`）。列的�
 - JUnit：`M7ExplorePassageDecisionTest#gateIgnoresAuthority`、`#technicalWaitBlocksDestinationAndReady`。
 
 **步驟**
-- [ ] S0：讀 spec 5.1、5.3、5.4、D-4、D-15、D-30、D-32；Step 0 Minor。
-- [ ] S1：寫 JUnit、V07 與改寫後的守門案 RED，記 RED root。
-- [ ] S2：一般門支的 commit、RESOLVE、WAITING（每段一步，跑 JUnit）。
-- [ ] S3：PREPARE 與目的端（呼叫 T1 元件）、膜。
-- [ ] S4：READY、跨越、Crossed、到達提示；V07、守門案 GREEN。
-- [ ] S5：V08、V13 走完；門的擁有與攔截（`OriginDoors`）；V21 各案（每案一步）。
-- [ ] S6：mutation（新類別暫放 `ExploreDoor`；focused 與完整回歸移到 S7 建段之後）。
-- [ ] S7：Q2 同意後，建 `ExploreTrip` 段的 CI commit：正例、`-Mutation drop`、`Final` 正例與缺 `ExploreTrip` 的負例；一席審查。之後在這個 pin 跑 focused 與完整回歸。
+- [x] S0：讀 spec 5.1、5.3、5.4、D-4、D-15、D-30、D-32；Step 0 Minor。（T9 的 Minor 已在 T9 收完，沒有 Step 0 commit。）
+- [x] S1：寫 JUnit、V07 與改寫後的守門案 RED，記 RED root。
+- [ ] S2：一般門支的 commit、RESOLVE、WAITING（每段一步，跑 JUnit）。（不勾：成果已完成，但三段在同一步寫完、只跑一次，JUnit 1 案轉綠、GameTest 前進到下一個失敗點，不是每段一步。）
+- [x] S3：PREPARE 與目的端（呼叫 T1 元件）、膜。
+- [ ] S4：READY、跨越、Crossed、到達提示；V07、守門案 GREEN。（不勾：成果已完成，守門案在這一步轉綠；V07 要等門的擁有期間生效、外人按 Controller 才會被拒，所以在 S5 才轉綠。）
+- [ ] S5：V08、V13 走完；門的擁有與攔截（`OriginDoors`）；V21 各案（每案一步）。（不勾：成果已完成；V08、V13 在 S4 就轉綠，V21 各案在 PREPARE、READY、門的擁有三步分批轉綠，不是每案一步。）
+- [x] S6：mutation（新類別暫放 `ExploreDoor`；focused 與完整回歸移到 S7 建段之後）。（34 項在建段後的 `9874eff` 跑；審查修正另加 4 項、重跑 2 項。）
+- [x] S7：Q2 同意後，建 `ExploreTrip` 段的 CI commit：正例、`-Mutation drop`、`Final` 正例與缺 `ExploreTrip` 的負例；一席審查。之後在這個 pin 跑 focused 與完整回歸。（建段之後另有兩筆修正，focused、建段定向、完整回歸與同 SHA CI 都在最終 pin `3a5dbdf`。）
 
 **mutation**
 
@@ -754,7 +759,7 @@ T3 規格席 M-1 讀碼後重寫（2026-12-07；行號是 `efef17c`）。列的�
 
 **補充（2026-12-08，T8 結案時）**（controller 的決定）
 - `M7ExploreSourceGameTests` 放 `Passage` 段；focused 加 `Passage`。
-- 實作前要有使用者對 4 處 spec 字句的答覆（2026-12-08 約 04:25 已在對話中提問）：
+- 4 處 spec 字句勘誤：使用者 2026-12-08 選「4 處都同意（建議）」，原文見 M8 note「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節第 4 題。還沒寫進 spec；和 T12A 的 spec 修訂同一份草稿，審查清零後寫入，T12 照這 4 點實作：
   - (a) V15（SOURCE）(1) 的時點：原寫「全員回 B 之前」，正式旅程走不到，擬改成「全員已返還、閘門還沒成立時」；
   - (b) 3.2 與 :807 補「還沒返還的參與者被凍結，看不到『候選已鎖定。』」；
   - (c) 5.6 的比較器 11 補「當站權威失效而封存時依第 10 節為 0」；
