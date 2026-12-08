@@ -729,9 +729,7 @@ public final class M7ExploreDoorGameTests implements FabricGameTest {
         var first = e.player(0).getUuid();
         var writes = M7HomePassageSupport.watchWrites(c, e.pages, station.sid(), 0, e.hooks);
         writes.failCrossed = 1;
-        // 兩人的步驟在同一個 tick 各自排程，所以同時在內側、同時越過中線。
-        M7ExploreFixture.stepAcross(e, 1, 0, 0, () -> { });
-        M7ExploreFixture.stepAcross(e, 0, 0, 0, () -> {
+        M7ExploreFixture.stepAcross(e, List.of(0, 1), 0, 0, () -> {
             var seen = M7HomeEntryGameTests.hud(c, e.f.players.getFirst(), label + "（兩人一起走）");
             c.assertTrue(M7ExploreFixture.arrived(e, 0, station.destination()) && seen.titles().equals(M5GameTestSupport.arrivalTitle(ARRIVED_NEW)), "ROLLBACK_NOT_RETRIED：甲再走一次就到目的宇宙："
                     + e.player(0).getServerWorld().getRegistryKey().getValue() + " " + seen);

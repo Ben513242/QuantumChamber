@@ -228,11 +228,16 @@ final class M7ExploreFixture {
     }
 
     /** 第 {@code index} 位參與者走過當站門的中線：這個 tick 在內側，下一個 tick 在外側，再下一個 tick 執行 {@code then}。 */
-    static void stepAcross(HomeEntry e, int index, float yaw, float pitch, Runnable then) {
-        double x = M7HomePassageSupport.column(index);
-        M5GameTestSupport.standInDoorway(e.player(index), e.frame, x, 1, M7HomePassageSupport.INSIDE_MIDLINE, yaw, pitch, Vec3d.ZERO);
+    static void stepAcross(HomeEntry e, int index, float yaw, float pitch, Runnable then) { stepAcross(e, List.of(index), yaw, pitch, then); }
+
+    /** 同上，{@code indices} 各位在同一個 tick 一起走。每一步只排一筆 callback：分開各排一筆時，他們可能差一個 tick。 */
+    static void stepAcross(HomeEntry e, List<Integer> indices, float yaw, float pitch, Runnable then) {
+        Consumer<Double> stand = z -> {
+            for (int index : indices) M5GameTestSupport.standInDoorway(e.player(index), e.frame, M7HomePassageSupport.column(index), 1, z, yaw, pitch, Vec3d.ZERO);
+        };
+        stand.accept(M7HomePassageSupport.INSIDE_MIDLINE);
         e.nextTick(() -> {
-            M5GameTestSupport.standInDoorway(e.player(index), e.frame, x, 1, M7HomePassageSupport.OUTSIDE_MIDLINE, yaw, pitch, Vec3d.ZERO);
+            stand.accept(M7HomePassageSupport.OUTSIDE_MIDLINE);
             e.nextTick(then);
         });
     }
