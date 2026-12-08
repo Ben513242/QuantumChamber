@@ -1803,6 +1803,29 @@ public final class HomePassage {
         state.wait.end();
     }
 
+    /**
+     * 「留在這裡」的列的一次性移除權威（M8 spec 5.2，比照 {@link CorridorPageManager.HomeReturnProof}）：當站的門已是一般開門、原生存檔已在同一個 server tick 成功、存檔之後門與列都沒有變，
+     * 才由本類建立，交給 {@link SessionRecoveryState#finishHomeSource}。只在同一個 tick、對同一列有效，用過就失效。
+     */
+    public static final class HomeSourceProof {
+        private final MinecraftServer server;
+        private final int tick;
+        private final HomeSessionRecord row;
+        private boolean used;
+
+        private HomeSourceProof(MinecraftServer server, int tick, HomeSessionRecord row) {
+            this.server = server;
+            this.tick = tick;
+            this.row = row;
+        }
+
+        public boolean consume(MinecraftServer owner, int now, HomeSessionRecord expected) {
+            if (used || owner != server || now != tick || !row.equals(expected)) return false;
+            used = true;
+            return true;
+        }
+    }
+
     // ---- T6-3：B 權威的等待（設計稿 2.4） ----
 
     /** 技術等待（{@code check.technicalWait()}）：同一段連續等待超過 {@link CollapseService#WAIT_WARN_TICKS} ticks 記一次 WARN；不是技術等待時結束這一段。 */

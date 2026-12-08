@@ -57,7 +57,7 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
     private static M7HomeEntryGameTests.Hud hud(HomeEntry e, int index, String where) { return M7HomeEntryGameTests.hud(e.c, e.f.players.get(index), where); }
 
     /** 從這裡開始收 production 的 log；案結束時移除。 */
-    private static LogCapture capture(HomeEntry e) {
+    static LogCapture capture(HomeEntry e) {
         var capture = new LogCapture("quantumchamber");
         e.hooks.add(capture::close);
         return capture;
@@ -94,7 +94,7 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
     }
 
     /** 這個 SID 的管理員 ERROR 恰一則，寫明原因、解除佔地的做法與 {@code fragments}。 */
-    private static void requireOneError(HomeEntry e, LogCapture capture, HomeSessionRecord sealed, String label, String... fragments) {
+    static void requireOneError(HomeEntry e, LogCapture capture, HomeSessionRecord sealed, String label, String... fragments) {
         var errors = capture.matching(Level.ERROR, sealed.sessionUuid().toString());
         var reason = "SEALED(" + sealed.sealCause().orElseThrow() + ")";
         e.c.assertTrue(errors.size() == 1 && errors.getFirst().message().contains(reason) && errors.getFirst().message().contains("解除佔地")
@@ -105,7 +105,7 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
     /**
      * 永久封存的最小解除路徑（M7 v1.6 D）。runtime 與當站來源票釋放之後，A 仍被占用、不能拆；管理員停用 A、A 沒有供電，A 就是 OFF、比較器 0、可以拆。封存的列不變，艙仍被占用。
      */
-    private static void releaseRoot(HomeEntry e, HomeSessionRecord sealed, String label, Runnable then) {
+    static void releaseRoot(HomeEntry e, HomeSessionRecord sealed, String label, Runnable then) {
         var c = e.c;
         var pos = e.frame.controllerPos();
         M7HomeClosureGameTests.until(c, label + "/owner_released", 20, () -> M7HomeCorridorGameTests.ownerType(e.chamber) == null, e.step(() -> {
@@ -126,7 +126,7 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
     }
 
     /** 封存之後重新算一次當站的比較器，是 {@code expected}：當站的權威正常時是 11（COLLAPSE），自己的權威失效時是 0（未核實）。 */
-    private static void requireStation(HomeEntry e, int expected, String label) {
+    static void requireStation(HomeEntry e, int expected, String label) {
         ChamberControllerBlock.refreshState(e.b, e.frame.controllerPos());
         e.c.assertTrue(comparator(e.b, e.frame) == expected, "SEALED_COMPARATOR（" + label + "）：封存之後當站是 " + expected + "：" + comparator(e.b, e.frame));
     }

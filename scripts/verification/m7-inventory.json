@@ -23,7 +23,8 @@
     },
     "Passage": {
       "classes": [
-        "M7HomePassageGameTests"
+        "M7HomePassageGameTests",
+        "M7ExploreSourceGameTests"
       ]
     },
     "HomeDoor": {
@@ -237,7 +238,10 @@
       "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.persistentFailureSeals",
       "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.restartRetryCommitsOnPersistentFailure",
       "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.retryFollowsReasonClass",
-      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.expiryKeepsJudgedPermanentSeal"
+      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.expiryKeepsJudgedPermanentSeal",
+      "dev.quantumchamber.persistence.M7ExploreSourceFinishTest.staleOrWrongTickProofRejected",
+      "dev.quantumchamber.persistence.M7ExploreSourceFinishTest.legacyEntriesRejectSourceRow",
+      "dev.quantumchamber.persistence.M7ExploreSourceFinishTest.conditionsRequireCloseIntentNoneAndSettled"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
@@ -467,7 +471,8 @@
       "quantumchamber:m1_empty|m7exploretripgametests.one_trip_per_chamber_during_b_to_c",
       "quantumchamber:m1_empty|m7exploretripgametests.dead_root_selected_general_trip_completes",
       "quantumchamber:m1_empty|m7exploretripgametests.dead_root_unselected_general_trip_completes",
-      "quantumchamber:m1_empty|m7exploretripgametests.after_dead_trip_no_departure"
+      "quantumchamber:m1_empty|m7exploretripgametests.after_dead_trip_no_departure",
+      "quantumchamber:m1_empty|m7exploresourcegametests.source_removal_rejected_backs_off"
     ],
     "native": [
       "close-ordinary-before-close",

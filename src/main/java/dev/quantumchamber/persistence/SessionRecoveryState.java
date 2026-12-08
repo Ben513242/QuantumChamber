@@ -847,6 +847,14 @@ public final class SessionRecoveryState extends PersistentState {
         catch(IOException failure) { return TerminalResult.of(TerminalResult.Status.REJECTED,new UncheckedIOException(failure)); }
         return terminateHome(store,() -> flush(server),expected);
     }
+    public TerminalResult finishHomeSource(MinecraftServer server, HomeSessionRecord expected, dev.quantumchamber.collapse.HomePassage.HomeSourceProof proof) {
+        requireServerThread(server);
+        return finishHomeSource(() -> flush(server),expected,proof,server,server.getTicks());
+    }
+    TerminalResult finishHomeSource(Runnable flush, HomeSessionRecord expected, dev.quantumchamber.collapse.HomePassage.HomeSourceProof proof,
+            MinecraftServer owner, int tick) {
+        return TerminalResult.of(TerminalResult.Status.REJECTED,new IllegalStateException("還沒有「留在這裡」的移除入口"));
+    }
     /**
      * HOME 列 checked 移除的共用本體（package-private）。外部 caller 不能自宣 HOME 列已完成：未選定的 RETURNING 只經 {@link #finishHomeReturn}（要求 HOME checkpoint 的 proof），
      * 已結案列只經 {@link #finishHomeClose}。T5-2 收窄成一律拒絕的 public overload 已在 T5-4 Step 0 移除（T5-2 規格 M-3、品質 M-6）。
