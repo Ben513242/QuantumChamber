@@ -495,22 +495,22 @@ public final class HomePassage {
             }
             enterPrepare(row, state);
         }
-        var seen = new EntryCheck[1];
-        switch (prepareStep(entrySignal(row), state.backoff.ready(now), () -> {
+        var step = prepareStep(entrySignal(row), state.backoff.ready(now), () -> {
             if (state.readyPaused) {
                 state.readyPaused = false;
                 LOGGER.info(LOG_MARKER, "一般門旅程 PREPARE：退避期已過，恢復：當站的門依套用量子膜的條件判斷，並重試：session={} chamber={}", row.sessionUuid(), row.chamberUuid());
             }
             prepareDoor(row, state, now);
         }, () -> {
-            seen[0] = entryCheck(row);
-            technicalWait(row, state, now, seen[0], "PREPARE");
-            return seen[0];
-        })) {
+            var check = entryCheck(row);
+            technicalWait(row, state, now, check, "PREPARE");
+            return check;
+        });
+        switch (step.step()) {
             case LEAVE -> leavePrepare(row, state, now);
             case PAUSED -> releaseDoor(row, state, now);
             case WAIT -> { }
-            case SEAL -> seal(row, state, sealReason(seen[0], true).orElseThrow(), seen[0].status(), now);
+            case SEAL -> seal(row, state, step.seal().orElseThrow(), step.check().status(), now);
             case DESTINATION -> destination(row, state, journal, pages, now);
         }
     }
@@ -612,13 +612,19 @@ public final class HomePassage {
      * 一般門列 PREPARE 的次序（純函式；{@code membrane}、{@code authority} 只在走到那一步時執行）：當站的物理訊號 → 退避 → 當站的膜 → 當站權威 → 目的端。
      * 閘門只看物理訊號（D-32）：權威是技術等待時留在 PREPARE、膜規則照常，只是不碰目的端，也就不提交 PASSAGE_READY；持續失效時封存（{@link #sealReason}）。
      */
-    static PrepareStep prepareStep(SourceSignal signal, boolean backoffReady, Runnable membrane, Supplier<EntryCheck> authority) {
-        if (signal != SourceSignal.OK) return PrepareStep.LEAVE;
-        if (!backoffReady) return PrepareStep.PAUSED;
+    static Prepare prepareStep(SourceSignal signal, boolean backoffReady, Runnable membrane, Supplier<EntryCheck> authority) {
+        if (signal != SourceSignal.OK) return Prepare.of(PrepareStep.LEAVE);
+        if (!backoffReady) return Prepare.of(PrepareStep.PAUSED);
         membrane.run();
         var check = authority.get();
-        if (sealReason(check, true).isPresent()) return PrepareStep.SEAL;
-        return check.status() == EntryStatus.VALID ? PrepareStep.DESTINATION : PrepareStep.WAIT;
+        var seal = sealReason(check, true);
+        if (seal.isPresent()) return new Prepare(PrepareStep.SEAL, check, seal);
+        return new Prepare(check.status() == EntryStatus.VALID ? PrepareStep.DESTINATION : PrepareStep.WAIT, check, seal);
+    }
+
+    /** {@link #prepareStep} 的結果：走到權威那一步時帶著那次的判定與封存原因；沒走到時 {@code check} 是 null、{@code seal} 是空的。 */
+    record Prepare(PrepareStep step, EntryCheck check, Optional<SealCause> seal) {
+        static Prepare of(PrepareStep step) { return new Prepare(step, null, Optional.empty()); }
     }
 
     /** 進入 PREPARE（閘門剛成立）：開始這一段準備的簿記，B 門由 PREPARE 擁有。 */
@@ -861,18 +867,56 @@ public final class HomePassage {
     }
 
     /**
-     * 一般門列到期的那個 tick（M8 T11）：當站的物理訊號 OK、權威已永久失效時先封存，不等退避。終局 owner 排在同一個 END tick 的後面，看到的已是 SEALED。若讓它先凍結 EXPIRED，要等當站恢復
-     * VALID 才收得完，又不能再改封存，整座艙會一直被占用、沒有解除的路。讀不到的不在這裡封存：開過通道的要等下次開服，EXPIRED 在當站恢復時就收得完。傳送無法回滾的寫入還在重試時照舊放棄
-     * （{@link #abandonPending}，與 HOME 列相同）。回傳是否由封存處理：寫入被拒時留著待重試，終局 owner 若接著凍結 EXPIRED，交接時才放棄並記一則 ERROR。
+     * 一般門列到期的那個 tick 起（M8 T11；T12 Step 0 依 T11 審查 PRODUCTION-01、02）：當站權威已永久失效時先封存，不讓 EXPIRED 先凍結。終局 owner 排在同一個 END tick 的後面，看到的已是
+     * SEALED。若讓它先凍結 EXPIRED，要等當站恢復 VALID 才收得完，又不能再改封存，整座艙會一直被占用、沒有解除的路。次序見 {@link #expiryStep}：
+     * <ul>
+     * <li>已判出、寫入被拒而待重試的永久原因（{@link Row#pendingSeal}）：沿用它，不重判（設計稿原則 5），當站這時只是無法判斷也一樣。到期之後第一次寫不等退避，之後再被拒才依退避；
+     *     退避期內不重寫，也不放棄。</li>
+     * <li>否則重判：物理訊號 OK、權威是永久原因時封存。讀不到的不在這裡封存：開過通道的要等下次開服，EXPIRED 在當站恢復時就收得完。</li>
+     * <li>傳送無法回滾的寫入還在重試時照舊放棄（{@link #abandonPending}，與 HOME 列相同）。</li>
+     * </ul>
+     * 到期時永久失效優先於全員已跨越（PRODUCTION-01，controller 決定不改次序，列入 T15 的限制表）：全跨、到期、當站紀錄永久失效同時成立時也先封存，已跨越的人也會收到「量子通道無法開啟，
+     * 已封存。」。改走 ALL_CROSSED 的話，收尾核對要當站 VALID，會卡住、沒有原艙解除的路；封存之後有 v1.6 D 的解除路徑。
+     * 回傳是否由封存處理：寫入被拒時留著待重試，終局 owner 若接著凍結 EXPIRED，交接時才放棄並記一則 ERROR。
      */
     private boolean sealInsteadOfExpiry(HomeSessionRecord row, Row state, int now) {
-        if (state.pendingRecovery != null || entrySignal(row) != SourceSignal.OK) return false;
+        switch (expiryStep(state.pendingRecovery != null, Optional.ofNullable(state.pendingSeal).map(PendingSeal::reason), state.expirySealTried, state.backoff.ready(now),
+                entrySignal(row))) {
+            case EXPIRE -> {
+                return false;
+            }
+            case WAIT -> {
+                releaseDoor(row, state, now);
+                return true;
+            }
+            case RETRY -> {
+                state.stage = Stage.PASSAGE;
+                state.expirySealTried = true;
+                seal(row, state, state.pendingSeal, now);
+                return true;
+            }
+            case JUDGE -> { }
+        }
         var check = entryCheck(row);
         var reason = sealReason(check, true).filter(SealCause::permanent);
         if (reason.isEmpty()) return false;
         state.stage = Stage.PASSAGE;
+        state.expirySealTried = true;
         seal(row, state, reason.get(), check.status(), now);
         return true;
+    }
+
+    /** 一般門列到期之後這個 tick 的處置（{@link #expiryStep}）。 */
+    enum ExpiryStep { EXPIRE, RETRY, WAIT, JUDGE }
+
+    /**
+     * 一般門列到期之後的分流，純函式（{@link #sealInsteadOfExpiry}）。{@code recovering}：傳送無法回滾的寫入待重試；{@code pending}：被拒而待重試的封存原因；{@code tried}：本 instance 在到期之後
+     * 寫過封存；{@code backoffReady}：退避期外；{@code signal}：當站的物理訊號。
+     */
+    static ExpiryStep expiryStep(boolean recovering, Optional<SealCause> pending, boolean tried, boolean backoffReady, SourceSignal signal) {
+        if (recovering) return ExpiryStep.EXPIRE;
+        if (pending.filter(SealCause::permanent).isPresent()) return !tried || backoffReady ? ExpiryStep.RETRY : ExpiryStep.WAIT;
+        return signal == SourceSignal.OK ? ExpiryStep.JUDGE : ExpiryStep.EXPIRE;
     }
 
     // ---- T6-5：跨越（設計稿 6.2；spec §8 :209–220） ----
@@ -1201,7 +1245,8 @@ public final class HomePassage {
      * <ul>
      * <li>COMMITTED 與 ROLL_FORWARD_PENDING：交 {@link #sealCommitted}（同一步進入 SEALED：B 門關門、A 準備票或目的世界的票釋放、ERROR／WARN）。</li>
      * <li>被拒（7.3；journal 沒有改變）：記 {@link Row#pendingSeal}，依 per-SID 退避只重試這筆（{@link #retrySeal}，保留這次判定的原因）；期間暫停：票釋放、B 門交還一般開門、
-     *     不擁有門。待重試期間若根事件或到期先由回程終局 owner 收尾，這筆放棄並記 ERROR（{@link #abandonPending}；已知限制，使用者 2026-11-30 裁示，不改 T4 檔）。</li>
+     *     不擁有門。待重試期間若根事件或到期先由回程終局 owner 收尾，這筆放棄並記 ERROR（{@link #abandonPending}；已知限制，使用者 2026-11-30 裁示，不改 T4 檔）。一般門列到期時先經
+     *     {@link #sealInsteadOfExpiry}：永久原因沿用這筆再寫，不放棄。</li>
      * <li>guard 被占或列已改變（回 null）：不動作，下一個 tick 重新判斷。</li>
      * </ul>
      */
@@ -1252,10 +1297,11 @@ public final class HomePassage {
      * <ol>
      * <li>清掉待重試的寫入與退避；PENDING 時記 WARN（寫出由 recovery 帶退避重試，確認之前只收斂）。一般門列的退避比照 M5：每次可以重試的封存都延長，RESOLVE 成功才重設。</li>
      * <li>只在重啟之後重試的原因：本 instance 自己封存的不重試（2.5，{@link Row#restartRetryConsumed}）。重試的進入觀察重新開始：封存時已在 B 艙內的人不算觸發（比照 M5）。</li>
-     * <li>T6-4 規格 M-3：同一步進入 SEALED（{@link #sealed}：A 準備票釋放、B 門改為關門、門口有 entity 時一般開門，套上之前每 tick 重試），不留到下一個 tick：封存之後那一個 tick
+     * <li>T6-4 規格 M-3：同一步進入 SEALED（{@link #sealed}：A 準備票或目的世界的票釋放、B 門改為關門、門口有 entity 時一般開門，套上之前每 tick 重試），不留到下一個 tick：封存之後那一個 tick
      *     玩家照一般方式打開的門不會被關回去。B 來源票由 SSM 在列進入 SEALED 之後的 tick 釋放（2.6 第 2 點）。</li>
-     * <li>每 instance 依原因一則 log（{@link #sealedLog}）：永久原因是管理員 ERROR，帶 {@link CollapseService#PERMANENT_RELEASE_HINT}（v1.6 D 的解除路徑與「封存紀錄保留」）；
-     *     AUTHORITY_UNREADABLE 是 WARN（可重試，只在重啟之後）。</li>
+     * <li>log：HOME 列每 instance 依原因一則（{@link #sealedLog}）：永久原因是管理員 ERROR，帶 {@link CollapseService#PERMANENT_RELEASE_HINT}（v1.6 D 的解除路徑與「封存紀錄保留」）；
+     *     AUTHORITY_UNREADABLE 是 WARN（可重試，只在重啟之後）。一般門列（{@link #exploreSealedLog}）的永久原因每 instance 一則 ERROR；其他是 WARN，依原因與 root cause 去重，
+     *     RESOLVE 成功時清除。</li>
      * <li>一般門列另對在線的參與者顯示「量子通道無法開啟，已封存。」（M8 spec 5.6）。</li>
      * </ol>
      */
@@ -1267,13 +1313,18 @@ public final class HomePassage {
         if (state.general) {
             if (!reason.permanent()) state.backoff.failed(now);
             state.resolved = false;
-        } else state.backoff.reset();
+        } else {
+            state.backoff.reset();
+        }
         if (result.committed()) state.warnings.remove(what);
         else warn(sid, state, what, result.failure().orElseThrow(), result.status().name(), "SEALED 已依 current 生效（B 門照 SEALED 處理）；寫出由 recovery 帶退避重試，確認之前只收斂");
         if (restartOnly(reason)) state.restartRetryConsumed = true;
         state.retryEntry = new EntryWatch(false);
         // log 先記（它設 sealedReported），sealed() 的開服提醒才不會以「開服時的提醒」的字句取代進入時的 ERROR。
-        if (reason instanceof ExploreSeal seal) exploreSealedLog(sealedRow, state, seal, cause); else sealedLog(sealedRow, state, (Seal) reason, cause);
+        switch (reason) {
+            case ExploreSeal seal -> exploreSealedLog(sealedRow, state, seal, cause);
+            case Seal seal -> sealedLog(sealedRow, state, seal, cause);
+        }
         sealed(sealedRow, state, now);
         if (state.general) tell(sealedRow.participants().stream().map(SessionRecoveryRecord.Participant::playerUuid).toList(), CollapseService.MESSAGE_SEALED);
     }
@@ -1635,8 +1686,8 @@ public final class HomePassage {
     /**
      * 列已是 SEALED（T6-4 第 3 節「HomePassage 自己封存（任何原因）」、7.1；T6-6 的 2.3 SEALED 列、2.5）。
      * <ul>
-     * <li>上一次推進時本 SID 在 PREPARE 或 PASSAGE（HomePassage 自己封存時由 {@link #sealCommitted} 在寫入的同一步呼叫；fixture 等其他來源的 SEALED 在下一次推進）：進入 SEALED，
-     *     釋放 A 準備票，B 門改為關門（門口有 entity 時一般開門，{@code OriginDoors.sealedDoor}），套上之前每 tick 重試；玩家照一般方式用門就取消（{@link #cancelSealedClose}）。</li>
+     * <li>上一次推進時本 SID 在 PREPARE 或 PASSAGE，或是一般門列在 WAITING（{@link #sealedDoor}；HomePassage 自己封存時由 {@link #sealCommitted} 在寫入的同一步呼叫，fixture 等其他來源的
+     *     SEALED 在下一次推進）：進入 SEALED，釋放 A 準備票或目的世界的票，B 門改為關門（門口有 entity 時一般開門，{@code OriginDoors.sealedDoor}），套上之前每 tick 重試；玩家照一般方式用門就取消（{@link #cancelSealedClose}）。</li>
      * <li>開服當下就在 journal、永久原因、本 instance 沒有自己封存過：每 instance 一則開服時的提醒 ERROR（帶解除路徑，2.5；比照 M5 {@code remindAtStartup}）。</li>
      * <li>開服之後第一次觀察到 B 載入（第 3 節）：B 門帶著量子膜時改套進入 SEALED 的關門（一次）。</li>
      * <li>不是永久原因的依類別重試（{@link #retrySealed}）：HOME 列只有 AUTHORITY_UNREADABLE，每 instance 一次。永久原因不重試、不結案（spec §9.2 :263、:269）。</li>
@@ -1950,10 +2001,13 @@ public final class HomePassage {
         /** T6-6（2.5）：永久原因的管理員 ERROR（進入時或開服時的提醒）已在本 instance 記過；開服時的提醒只在它為假時記。 */
         boolean sealedReported;
         /**
-         * T6-6（2.3 AU_RETRY、2.5）：只在重啟之後重試的封存（M8 T11 起含一般門列的 MATERIALIZE_FAILED）在本 instance 已重試過（含 fix1 規格 M-2：重試時 B 權威非 VALID、非技術等待也算），或本 instance 自己封存了它
-         * （每 instance 只驗一次；新 instance 沒有這個簿記）。
+         * T6-6（2.3 AU_RETRY、2.5）：只在重啟之後重試的封存在本 instance 已重試過，或本 instance 自己封存了它（每 instance 只驗一次；新 instance 沒有這個簿記）。HOME 列是 AUTHORITY_UNREADABLE；
+         * 一般門列是 {@link ExploreSeal#restartOnly()} 的兩種（MATERIALIZE_FAILED、AUTHORITY_UNREADABLE）。重試時 B 權威非 VALID、非技術等待也算用掉（fix1 規格 M-2）只限 HOME 列；一般門列這時照樣
+         * 提交（D-33）。
          */
         boolean restartRetryConsumed;
+        /** T12 Step 0：一般門列到期之後，本 instance 寫過封存（{@link HomePassage#expiryStep}）。 */
+        boolean expirySealTried;
         /** T6-6 fix1（品質 M-1）：這個 SID 的 chamber（每次 {@link HomePassage#tick} 從 journal 列記下），列已由終局 owner 移除之後放棄 ERROR 仍能帶 chamber。 */
         UUID chamber;
         /** T6-6：封存重試的進入觀察（開服集合內第一次觀察到在艙內也算；封存時另開一份不算已在艙內的人）。 */

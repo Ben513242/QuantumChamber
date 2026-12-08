@@ -236,7 +236,8 @@
       "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.technicalWaitDoesNotSeal",
       "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.persistentFailureSeals",
       "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.restartRetryCommitsOnPersistentFailure",
-      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.retryFollowsReasonClass"
+      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.retryFollowsReasonClass",
+      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.expiryKeepsJudgedPermanentSeal"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",

@@ -189,6 +189,8 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
     /**
      * V15：C 的同一個位置偏三格，已有另一座艙的 COMPLETE 投影。準備時封存成 PROJECTION_CONFLICT：不寫這座艙的投影紀錄，也不寫任何投影方塊；ERROR 恰一則，寫明那座艙。甲在艙內、乙在原艙的世界，
      * 兩人都看到已封存。當站的權威是好的，所以比較器是 11。
+     * <p>刻意保留這筆另一座艙的 COMPLETE 紀錄（T11 審查 TESTS-4，controller 決定）：production 沒有刪除紀錄的入口，以反射改正式權威資料的風險高於這筆殘留；同一 JVM 的後續 batch 帶著它，
+     * T11 的完整回歸（run-all-5b46ebf5…）仍全部通過。它在本案新建的宇宙 C，別的案不讀 C。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_conflict_windows", tickLimit = 2200)
     public void projection_conflict_seals_permanent(TestContext c) {
@@ -369,8 +371,13 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
     }
 
     /**
-     * 通道開著時當站權威持續失效。第一趟讀不到：當場封存成 AUTHORITY_UNREADABLE，保留通道時間；讀得到、也重啟過（開服集合），甲在艙內，仍不重開，連寫入都不嘗試。第二趟在到期的那個 tick
-     * 才變成錯配：先封存成永久原因，不讓 EXPIRED 先凍結，所以 A 還有解除的路。
+     * 通道開著時當站權威持續失效。
+     * <ol>
+     * <li>第一趟讀不到：當場封存成 AUTHORITY_UNREADABLE，保留通道時間。之後讀得到，再以開服集合模擬重啟，甲在艙內：HomePassage 仍不重開，連寫入都不嘗試。這裡只模擬 HomePassage 的開服集合；
+     *     回程終局 owner 開服之後以 RESTART_CLOSED 收尾，由 ExploreDoor 的 {@code general_ready_restart_closed} 驗（T11 審查 TESTS-1）。</li>
+     * <li>第二趟（T12 Step 0，T11 審查 PRODUCTION-02）：通道開著時判出錯配，寫入被拒；到期之前退避期內不重寫。到期的 tick 當站只是無法判斷，仍以當初判定的原因封存，不放棄、不交 EXPIRED。</li>
+     * <li>第三趟在到期的 tick 才變成錯配：先封存成永久原因，不讓 EXPIRED 先凍結，所以 A 還有解除的路。</li>
+     * </ol>
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_ready_windows", tickLimit = 2200)
     public void ready_authority_failure_seals_before_expiry(TestContext c) {
@@ -395,7 +402,7 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
                         M7HomePassageSupport.requireAdvanced(c, sid, before, label + "/重啟之後");
                         c.assertTrue(capture.matching(Level.ERROR, sid.toString()).isEmpty(), "SEAL_ERROR（" + label + "）：讀不到不是永久原因，沒有 ERROR");
                         M4CandidateTestAccess.removeMeasuredForTeardown(e.server, sid);
-                        e.nextTick(() -> expireInvalid(e, capture, label + "/到期"));
+                        e.nextTick(() -> keepPendingAtExpiry(e, capture, label + "/待重試", () -> expireInvalid(e, capture, label + "/到期")));
                     });
                 });
             });
@@ -408,6 +415,27 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
         hud(e, 0, label + "（通道開啟）");
         M7HomePassageSupport.enableHomePassage(ready.sessionUuid(), e.hooks);
         return ready;
+    }
+
+    /** 上面第二趟：判出永久失效、寫入被拒，到期之前不重寫；到期的 tick 當站無法判斷，仍以當初的原因封存。 */
+    private static void keepPendingAtExpiry(HomeEntry e, LogCapture capture, String label, Runnable then) {
+        var c = e.c;
+        var ready = openedFixture(e, 197, 1190, label);
+        var sid = ready.sessionUuid();
+        EntryAuthorityFault.arm(c, e.entry, EntryStatus.ENTRY_AUTHORITY_INVALID, e.hooks);
+        M7HomeDoorGameTests.rejectingWrites(e.journal, sid, () -> HomePassage.tick(e.server, ready));
+        int warned = capture.matching(Level.WARN, sid.toString(), "SEALED(ENTRY_AUTHORITY_INVALID) 沒有落盤").size();
+        c.assertTrue(ready.equals(e.homeRow()) && warned == 1, "M8_T12_PRECONDITION（" + label + "）：通道開著時判出錯配，寫入被拒：warned=" + warned + " " + e.homeRow());
+        EntryAuthorityFault.arm(c, e.entry, EntryStatus.UNKNOWN, e.hooks);
+        M7HomeClosureGameTests.until(c, label + "/expiry", 15, () -> {
+            if (!ready.equals(e.homeRow())) throw new GameTestException("REJECTED_SEAL_REWRITTEN（" + label + "）：到期之前、退避期內不重寫：" + e.homeRow());
+            return now(e) >= ready.home().passageExpiresAtGameTime();
+        }, e.step(() -> awaitSealed(e, ready, ExploreSeal.ENTRY_AUTHORITY_INVALID, null, 1, label, sealed -> {
+            requireOneError(e, capture, sealed, label);
+            EntryAuthorityFault.disarm(e.entry);
+            M4CandidateTestAccess.removeMeasuredForTeardown(e.server, sid);
+            e.nextTick(then);
+        })), e.timeout(label + "/expiry"));
     }
 
     private static void expireInvalid(HomeEntry e, LogCapture capture, String label) {
@@ -460,7 +488,7 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
         e.c.assertTrue(backoff.delayTicks() == 200, "BACKOFF_NOT_STARTED（" + label + "）：第一次可重試的封存退避 200 tick：" + backoff.delayTicks());
         M7ExploreFixture.elapse(e, backoff);
         var writes = M7HomePassageSupport.watchWrites(e.c, e.pages, sid, 0, e.hooks);
-        reenter(e, () -> { }, label + "/再失敗", () -> M7HomeClosureGameTests.until(e.c, label + "/failed_again", 20, () -> writes.kinds().size() == 2, e.step(() -> {
+        reenter(e, () -> { }, label + "/再失敗", () -> M7HomeClosureGameTests.until(e.c, label + "/failed_again", 20, () -> writes.kinds().size() >= 2, e.step(() -> {
             M7HomePassageSupport.unwatch(writes);
             e.c.assertTrue(writes.kinds().equals(List.of("state:COLLAPSING guard=true", "state:SEALED guard=true")) && sealed.equals(e.homeRow()),
                     "SECOND_FAILURE_WRONG（" + label + "）：重試之後以同一個原因再封存：" + writes.kinds() + " " + e.homeRow());

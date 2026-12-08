@@ -18,6 +18,7 @@ import dev.quantumchamber.chamber.ChamberOriginAuthority;
 import dev.quantumchamber.chamber.M7HomeFeedback;
 import dev.quantumchamber.collapse.HomeEndpointAuthority.EntryStatus;
 import dev.quantumchamber.collapse.HomePassage.EntryCheck;
+import dev.quantumchamber.collapse.HomePassage.ExpiryStep;
 import dev.quantumchamber.collapse.HomePassage.PrepareStep;
 import dev.quantumchamber.collapse.HomePassage.RetryEntry;
 import dev.quantumchamber.corridor.DoorKey;
@@ -30,6 +31,7 @@ import dev.quantumchamber.persistence.HomeSessionRecord.ExploreSeal;
 import dev.quantumchamber.persistence.HomeSessionRecord.Home;
 import dev.quantumchamber.persistence.HomeSessionRecord.None;
 import dev.quantumchamber.persistence.HomeSessionRecord.Seal;
+import dev.quantumchamber.persistence.HomeSessionRecord.SealCause;
 import dev.quantumchamber.persistence.HomeSessionRecord.Selected;
 import dev.quantumchamber.persistence.HomeSessionRecord.Unselected;
 import dev.quantumchamber.persistence.SessionRecoveryRecord.Participant;
@@ -149,6 +151,23 @@ class M7ExplorePassageDecisionTest {
         }
     }
 
+    /**
+     * T12 Step 0（T11 審查 PRODUCTION-02）：到期之後，已判出、寫入被拒的永久原因沿用，不重判，當站這時是什麼訊號都一樣；到期之後第一次寫不等退避，之後依退避。傳送無法回滾待重試時照舊交給
+     * EXPIRED；沒有待寫的永久原因時照 T11：物理訊號 OK 才重判。
+     */
+    @Test void expiryKeepsJudgedPermanentSeal() {
+        for (var signal : SourceSignal.values()) for (boolean tried : new boolean[]{true, false}) for (boolean ready : new boolean[]{true, false}) {
+            var where = " signal=" + signal + " tried=" + tried + " ready=" + ready;
+            for (var pending : List.<Optional<SealCause>>of(Optional.empty(), Optional.of(ExploreSeal.ENTRY_AUTHORITY_INVALID), Optional.of(ExploreSeal.AUTHORITY_UNREADABLE)))
+                assertEquals(ExpiryStep.EXPIRE, HomePassage.expiryStep(true, pending, tried, ready, signal), "傳送無法回滾待重試：" + pending + where);
+            for (var reason : List.of(ExploreSeal.ENTRY_AUTHORITY_INVALID, ExploreSeal.AUTHORITY_CORRUPT))
+                assertEquals(!tried || ready ? ExpiryStep.RETRY : ExpiryStep.WAIT, HomePassage.expiryStep(false, Optional.of(reason), tried, ready, signal), "沿用 " + reason + where);
+            var judge = signal == SourceSignal.OK ? ExpiryStep.JUDGE : ExpiryStep.EXPIRE;
+            assertEquals(judge, HomePassage.expiryStep(false, Optional.empty(), tried, ready, signal), "沒有待寫的封存" + where);
+            assertEquals(judge, HomePassage.expiryStep(false, Optional.of(ExploreSeal.AUTHORITY_UNREADABLE), tried, ready, signal), "讀不到的不沿用" + where);
+        }
+    }
+
     /** 原艙、當站與目的地三個世界在同座標各有一座艙：投影只接受目的宇宙的主世界。 */
     @Test void projectionOnlyIntoDestinationOverworld() {
         var target = target();
@@ -181,7 +200,7 @@ class M7ExplorePassageDecisionTest {
         return HomePassage.prepareStep(signal, backoffReady, () -> ran.add(MEMBRANE), () -> {
             ran.add(AUTHORITY);
             return check;
-        });
+        }).step();
     }
 
     /** 技術等待：無法判斷，或有未確認的寫入。 */

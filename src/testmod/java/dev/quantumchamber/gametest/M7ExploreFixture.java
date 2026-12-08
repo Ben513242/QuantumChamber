@@ -346,6 +346,7 @@ final class M7ExploreFixture {
             var pool = discovery.eligibleSnapshot(context.discoveryWatermark(), source);
             var doors = new ArrayList<CandidateLedgerEntry>();
             for (int index = 2; doors.size() < 2; index++) {
+                if (index >= 2 + 512) throw new GameTestException(FIXTURE + "推不出兩扇 " + kind.getSimpleName() + " 的門（試了 512 個 key）");
                 var key = new DoorKey(sid, index, DoorKey.DoorWallSide.NEGATIVE_LATERAL);
                 var candidate = resolver.resolve(key, context, pool, () -> settings);
                 if (kind.isInstance(candidate)) doors.add(new CandidateLedgerEntry(key, candidate));
