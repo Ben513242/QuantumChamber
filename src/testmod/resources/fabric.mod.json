@@ -55,7 +55,8 @@
       "dev.quantumchamber.gametest.M7HomeEntryGameTests",
       "dev.quantumchamber.gametest.M7ExploreDepartureGameTests",
       "dev.quantumchamber.gametest.M7ExploreCorridorGameTests",
-      "dev.quantumchamber.gametest.M7ExploreDoorGameTests"
+      "dev.quantumchamber.gametest.M7ExploreDoorGameTests",
+      "dev.quantumchamber.gametest.M7ExploreTripGameTests"
     ]
   },
   "depends": {

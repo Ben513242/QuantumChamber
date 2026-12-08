@@ -3,6 +3,7 @@ package dev.quantumchamber.collapse;
 import dev.quantumchamber.candidate.CandidateSelection;
 import dev.quantumchamber.candidate.QuantumCandidate;
 import dev.quantumchamber.chamber.ChamberFrame;
+import dev.quantumchamber.persistence.HomeSessionRecord;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.universe.DimensionRole;
 import java.util.Objects;
@@ -48,5 +49,13 @@ record CollapseTarget(UUID sessionUuid, UUID chamberUuid, ChamberFrame frame, Co
         }
         return new CollapseTarget(view.sessionUuid(), view.chamberUuid(), new ChamberFrame(view.origin().controllerPos(), view.origin().facing()), universe,
                 view.selectedCandidate().orElseThrow(), selected.selectedBy(), view.candidateContext().orElseThrow().sourceFamilyRef().role());
+    }
+
+    /**
+     * M8 一般門列的目標（M8 spec D-4）：目的投影與當站同 XYZ、同朝向（當站本身就是原艙的投影）。{@code row} 必須已寫入 {@code Destination=UNIVERSE}、全員已返還、沒有 lease；
+     * 不符時丟 {@link IllegalArgumentException}。
+     */
+    static CollapseTarget ofExplore(HomeSessionRecord row) {
+        return null;
     }
 }

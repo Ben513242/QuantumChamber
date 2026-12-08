@@ -46,6 +46,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.MinecraftServer;
@@ -400,6 +401,19 @@ public final class HomePassage {
     /** 全員已返還、租約已清（2.3；與 {@code HomeRootTickets} 授權 PREPARE 的條件相同）。 */
     private static boolean cleaned(HomeSessionRecord row) {
         return row.spaceLeases().isEmpty() && row.participants().stream().allMatch(SessionRecoveryRecord.Participant::returned);
+    }
+
+    // ---- M8 T10：前往另一個宇宙的一般門列（M8 spec 5.4、D-4、D-32） ----
+
+    /** 一般門列 PREPARE 這個 tick 的下一步（{@link #prepareStep}）。 */
+    enum PrepareStep { LEAVE, PAUSED, WAIT, DESTINATION }
+
+    /**
+     * 一般門列 PREPARE 的次序（純函式；{@code membrane}、{@code authority} 只在走到那一步時執行）：當站的物理訊號 → 退避 → 當站的膜 → 當站權威 → 目的端。
+     * 閘門只看物理訊號（D-32）：權威不是 VALID 時留在 PREPARE、膜規則照常，只是不碰目的端，也就不提交 PASSAGE_READY。
+     */
+    static PrepareStep prepareStep(SourceSignal signal, boolean backoffReady, Runnable membrane, Supplier<EntryCheck> authority) {
+        return PrepareStep.WAIT;
     }
 
     /** 進入 PREPARE（閘門剛成立）：開始這一段準備的簿記，B 門由 PREPARE 擁有。 */

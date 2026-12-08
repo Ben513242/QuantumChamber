@@ -44,6 +44,7 @@ import dev.quantumchamber.universe.UniverseRegistryState;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -153,7 +154,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
     private static Path root(MinecraftServer server) { return server.getSavePath(WorldSavePath.ROOT); }
 
     /** 這個案期間的 discovery 恰為 {@code ids}（依序、都由別人發現）；收尾還原成原本的內容，不影響同一個 server 的其他案。要在出發之前呼叫。 */
-    private static void discovery(HomeEntry e, List<UniverseId> ids) {
+    static void discovery(HomeEntry e, List<UniverseId> ids) {
         try {
             var original = UniverseDiscoveryState.load(root(e.server));
             e.hooks.add(() -> {
@@ -587,7 +588,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
     private static DoorKey nextDoor(UUID sid) { return new DoorKey(sid, 3, DoorKey.DoorWallSide.NEGATIVE_LATERAL); }
 
     /** 出發到走廊、候選都已發佈，參與者各就定位，HUD 清空，再把 SID 交給 {@code then}。失敗時先收掉已選一般門的列（{@link #abandonGeneral}）。 */
-    private static void corridor(HomeEntry e, String label, Consumer<UUID> then) {
+    static void corridor(HomeEntry e, String label, Consumer<UUID> then) {
         e.beforeClose(() -> abandonGeneral(e));
         depart(e, label, sid -> awaitPublished(e, sid, e.candidateKeys(sid), label, () -> {
             for (int i = 0; i < e.f.players.size(); i++) {
@@ -596,6 +597,15 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
             }
             then.accept(sid);
         }));
+    }
+
+    /** 第 {@code index} 位走到最近一扇候選是 {@code kind} 的門前，回傳那扇門。走廊一開始就有 357 扇一般門，三種候選都會有。 */
+    static DoorKey approach(HomeEntry e, UUID sid, int index, Class<? extends QuantumCandidate> kind) {
+        var door = e.ledger(sid).stream().filter(entry -> kind.isInstance(entry.candidate())).map(CandidateLedgerEntry::doorKey)
+                .min(Comparator.comparingLong(key -> Math.abs(key.logicalStationIndex() - 1)))
+                .orElseThrow(() -> new GameTestException("ENV_NO_SUCH_DOOR：走廊裡沒有 " + kind.getSimpleName() + " 的門：" + e.ledger(sid).size()));
+        e.walkHome(sid, e.player(index), door.logicalStationIndex() * 8 + 3.5);
+        return door;
     }
 
     /** 讀掉第 {@code index} 位參與者目前收到的 actionbar。 */
@@ -649,7 +659,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
      * 提示恰一則，之前沒有收過別人的提示。
      * 回傳選定的列。
      */
-    private static HomeSessionRecord select(HomeEntry e, UUID sid, int index, DoorKey key, String label) {
+    static HomeSessionRecord select(HomeEntry e, UUID sid, int index, DoorKey key, String label) {
         var before = e.homeRow();
         var explore = before.explore().orElseThrow();
         var entry = explore.candidateLedger().stream().filter(candidate -> candidate.doorKey().equals(key)).findFirst().orElseThrow();
@@ -717,19 +727,20 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
     }
 
     /**
-     * 失敗收尾（{@code HomeEntry.close} 最先執行）：測試裡已選一般門的列沒有正式的結束路徑。還有走廊時改回未選定，讓後面的正式返還收掉；已清理時直接移除。
-     * 成功路徑沒有這種列，不做事。
+     * 失敗收尾（{@code HomeEntry.close} 最先執行）：還有走廊或還沒全員返還的列改回未選定，讓後面的正式返還收掉；已清理的 MEASURED 沒有正式的結束路徑，直接移除；已清理的塌縮列經正式入口
+     * 以參與者關門結案（M8 T10）。成功路徑沒有這種列，不做事。
      */
     @SuppressWarnings("unchecked")
     private static void abandonGeneral(HomeEntry e) {
         var row = e.homeRow();
-        if (!general(row)) return;
+        if (row == null || !row.selected() || row.homeSelected()) return;
         var sid = row.sessionUuid();
         if (row.spaceLeases().isEmpty()) {
-            M4CandidateTestAccess.removeMeasuredForTeardown(e.server, sid);
+            if (general(row)) M4CandidateTestAccess.removeMeasuredForTeardown(e.server, sid); else M7ExploreFixture.abandon(e, sid);
             return;
         }
-        var reset = row.withExplore(SessionState.SUPERPOSITION, row.home(), row.explore().orElseThrow().withSelection(new CandidateSelection.Selectable()));
+        var reset = row.withExplore(SessionState.SUPERPOSITION, M7ExploreFixture.home(-1, -1, List.of()),
+                row.explore().orElseThrow().withSelection(new CandidateSelection.Selectable()).withDestination(new HomeSessionRecord.Destination.None()));
         for (var field : List.of("records", "authorityHistory")) ((Map<UUID, JournalSession>) M4CandidateTestAccess.get(e.journal, field)).put(sid, reset);
         e.journal.markDirty();
         e.journal.flush(e.server);
@@ -1032,36 +1043,34 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
     }
 
     /**
-     * M8 T8 的守門（plan [P-6]）：已選一般門的列，在一般門的旅程完成之前停在 MEASURED。全員回 exact 當站，租約清空，runtime 與當站來源票釋放；HomePassage 照常走到這一列，
-     * 卻不提交、不套膜：整段沒有取過 A 的票，當站門一直是普通的關門，也沒有它對這個 SID 的任何 WARN。
+     * M8 T8 的守門，T10 改寫：已選一般門的列走自己的流程，不走 HOME 的。提交 COLLAPSING 時寫入目的地；從選門到跨越，每個 tick 都核對沒有取過原艙的票、沒有人到 A，開通道之前當站的門
+     * 不能穿過；跨越的人到目的宇宙，不是 A。整段沒有 HomePassage 對這個 SID 的 WARN，runtime 也不當成走廊失敗。
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_general_waits_windows", tickLimit = 2400)
-    public void general_selected_row_waits_until_branch(TestContext c) {
-        var label = "general_selected_row_waits_until_branch";
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_general_branch_windows", tickLimit = 3600)
+    public void general_selected_row_never_takes_home_path(TestContext c) {
+        var label = "general_selected_row_never_takes_home_path";
         var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), true);
         e.guard(() -> {
             var capture = new LogCapture("quantumchamber");
             e.hooks.add(capture::close);
-            corridor(e, label, sid -> {
-                var row = select(e, sid, 1, door(sid), label);
-                int advanced = M7HomeProbe.homePassageAdvanced(sid);
-                Runnable waiting = () -> {
-                    var now = e.homeRow();
-                    if (now == null || now.state() != SessionState.MEASURED || !now.home().equals(row.home()) || !now.explore().equals(row.explore()) || !plainDoor(e.b, e.frame, false)
-                            || e.homeRootTickets() != 0 || M7HomeProbe.rootAcquires(e.chamber) != 0)
-                        throw new GameTestException("HOME_PATH_TAKEN：已選一般門的列不得走 HOME 的流程：row=" + now + " door=" + M7HomePassageSupport.door(e.b, e.frame) + " tickets=" + e.homeRootTickets()
-                                + " acquires=" + M7HomeProbe.rootAcquires(e.chamber));
-                };
-                awaitSettled(e, sid, label, waiting, () -> e.hold(40, waiting, () -> {
-                    c.assertTrue(M7HomeProbe.homePassageAdvanced(sid) >= advanced + 40, "M8_T8_PRECONDITION：HomePassage 每 tick 都走到這一列：" + advanced + "→" + M7HomeProbe.homePassageAdvanced(sid));
-                    var passage = capture.marked(Level.WARN, CollapseService.LOG_MARKER.getName(), sid.toString());
-                    c.assertTrue(passage.isEmpty(), "HOME_PATH_TAKEN：HomePassage 對這個 SID 沒有 WARN（提交沒有完成、推進丟出例外都算）：" + passage.stream().map(LogCapture.Entry::message).limit(2).toList());
-                    var runtime = capture.matching(Level.WARN, "HOME 入場交易保留 RETURNING", sid.toString());
-                    c.assertTrue(runtime.isEmpty(), "GENERAL_RUNTIME_FAILED：選定之後 runtime 跟隨列的狀態，不當成走廊失敗：" + runtime.size());
-                    removeGeneral(e, sid);
-                    e.finish();
+            // 開通道時換 A 準備票的條件是「取票之後滿 200 tick」；沒有取過票的列從 0 起算。等伺服器過了 200 tick，誤借 A 的票才一定看得到。
+            M7HomeClosureGameTests.until(c, label + "/lease_boundary", 200, () -> e.server.getTicks() >= 200, e.step(() -> corridor(e, label, sid -> {
+                var selected = select(e, sid, 1, approach(e, sid, 1, QuantumCandidate.New.class), label);
+                Runnable watch = () -> M7ExploreFixture.requireRootUntouched(e, label);
+                M7ExploreFixture.awaitCommitted(e, selected, label, watch, id -> M7ExploreFixture.awaitDestination(e, id, 800, label, watch, world -> {
+                    M7ExploreFixture.generate(e, world);
+                    M7ExploreFixture.awaitReady(e, sid, label, watch, ready -> M7ExploreFixture.stepAcross(e, 0, 0, 0, () -> {
+                        watch.run();
+                        c.assertTrue(M7ExploreFixture.arrived(e, 0, world) && M7ExploreFixture.withCrossed(ready, List.of(e.player(0).getUuid())).equals(e.homeRow()),
+                                "GENERAL_CROSSING_WRONG：跨越的人到目的宇宙的同座標，Crossed 恰加他一位：" + e.player(0).getServerWorld().getRegistryKey().getValue() + " " + e.homeRow());
+                        var passage = capture.marked(Level.WARN, CollapseService.LOG_MARKER.getName(), sid.toString());
+                        c.assertTrue(passage.isEmpty(), "GENERAL_PASSAGE_WARNED：HomePassage 對這個 SID 沒有 WARN：" + passage.stream().map(LogCapture.Entry::message).limit(2).toList());
+                        var runtime = capture.matching(Level.WARN, "HOME 入場交易保留 RETURNING", sid.toString());
+                        c.assertTrue(runtime.isEmpty(), "GENERAL_RUNTIME_FAILED：選定之後 runtime 跟隨列的狀態，不當成走廊失敗：" + runtime.size());
+                        M7ExploreFixture.finishTrip(e, 1, world, label, e::finish);
+                    }));
                 }));
-            });
+            })), e.timeout(label + "/lease_boundary"));
         });
     }
 

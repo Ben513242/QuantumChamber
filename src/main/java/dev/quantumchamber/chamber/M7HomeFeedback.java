@@ -95,6 +95,11 @@ public final class M7HomeFeedback {
         return kind == ChamberInstanceKind.PROJECTION ? key(Reason.CONTROLLER_PASSAGE) : "message.quantumchamber.m5.controller_passage";
     }
 
+    /** 同上；{@code explore} 是這座投影艙正開著一般門的通道（M8 spec 第 10 節、D-16）。 */
+    public static String controllerPassageKey(ChamberInstanceKind kind, boolean explore) {
+        return controllerPassageKey(kind);
+    }
+
     /** 對 {@code player} 送一則 actionbar。玩家是 null 或送出丟出時不做事（只記 DEBUG）：提示不影響流程。 */
     public static void actionbar(PlayerEntity player, Reason reason) {
         if (player == null) return;

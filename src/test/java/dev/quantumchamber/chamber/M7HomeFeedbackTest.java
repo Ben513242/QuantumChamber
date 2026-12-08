@@ -102,7 +102,8 @@ class M7HomeFeedbackTest {
         var zh = lang("zh_tw");
         var en = lang("en_us");
         var checks = new ArrayList<Executable>();
-        for (var pair : List.of(List.of("message.quantumchamber.m8.home_selecting", "已有人在選回家門"), List.of("message.quantumchamber.m8.select_failed", "選門沒有完成，請稍後再點一次門。"))) {
+        for (var pair : List.of(List.of("message.quantumchamber.m8.home_selecting", "已有人在選回家門"), List.of("message.quantumchamber.m8.select_failed", "選門沒有完成，請稍後再點一次門。"),
+                List.of("message.quantumchamber.m8.controller_passage", "艙體的量子通道已開啟，這座艙維持封鎖。"))) {
             var key = pair.get(0);
             checks.add(() -> assertTrue(zh.has(key) && pair.get(1).equals(zh.get(key).getAsString()), "M8_FEEDBACK_SPEC_TEXT：zh_tw 的 " + key + " 必須逐字是「" + pair.get(1) + "」"));
             checks.add(() -> assertTrue(en.has(key) && !en.get(key).getAsString().isBlank(), "M8_FEEDBACK_KEY_MISSING：en_us 缺少 " + key));

@@ -11,7 +11,12 @@ import dev.quantumchamber.candidate.SourceFamilyRef;
 import dev.quantumchamber.candidate.SourceGenerationSnapshot;
 import dev.quantumchamber.candidate.UniverseDiscoveryState;
 import dev.quantumchamber.chamber.ChamberCollapsePort;
+import dev.quantumchamber.chamber.ChamberDoorService.DoorState;
+import dev.quantumchamber.chamber.ChamberGeometry;
 import dev.quantumchamber.chamber.ChamberSessions;
+import dev.quantumchamber.chamber.ChamberSpaceCoordinates;
+import dev.quantumchamber.collapse.CollapseAuthorities;
+import dev.quantumchamber.collapse.CollapseBackoff;
 import dev.quantumchamber.collapse.HomeClosure;
 import dev.quantumchamber.corridor.DoorKey;
 import dev.quantumchamber.gametest.M7HomeCorridorGameTests.HomeEntry;
@@ -27,27 +32,35 @@ import dev.quantumchamber.persistence.SessionRecoveryRecord.SpaceLease;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.superposition.SessionState;
 import dev.quantumchamber.superposition.SuperpositionSessionManager;
+import dev.quantumchamber.transfer.SessionTransferService;
 import dev.quantumchamber.universe.DimensionRole;
 import dev.quantumchamber.universe.GenerationSettingsSnapshot;
 import dev.quantumchamber.universe.Minecraft121SettingsLifecycle;
+import dev.quantumchamber.universe.UniverseId;
+import dev.quantumchamber.universe.UniverseKeys;
 import dev.quantumchamber.universe.UniverseRegistryState;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTestException;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockBox;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Vec3d;
 
 /**
  * M8 T9：已選一般門的列，不經走廊，由正式的 journal 入口與邊一步一步走到塌縮狀態：入場（ARMING）→ SUPERPOSITION → 追加候選 → 選一般門 → 逐位返還 → 清租約 → COLLAPSING → 開通道 → 跨越或封存。
  * 候選由正式的推導產生，選中的是 NEW。A、當站 B 與參與者（{@link HomeEntry} 的全部玩家）只讀使用。
  * <p>HomePassage 依 testmod 既有的 opt-in 只推進登記過的 SID；這裡不登記，所以列只由回程終局 owner（{@link HomeClosure}）處理。
+ * <p>M8 T10：讓 HomePassage 推進的旅程（走廊出發的，或登記過的 fixture 列）共用的等待與動作也在這裡。
  */
 final class M7ExploreFixture {
     private static final String FIXTURE = "M8_T9_FIXTURE：";
@@ -115,9 +128,156 @@ final class M7ExploreFixture {
     }
 
     /** 塌縮之前的時間都是 -1；{@code openedAt} 是 -1 表示還沒開通道。 */
-    private static Home home(long committedAt, long openedAt, List<UUID> crossed) {
+    static Home home(long committedAt, long openedAt, List<UUID> crossed) {
         return new Home(new Unselected(), committedAt, openedAt, openedAt < 0 ? -1 : openedAt + 1200, crossed, List.of(), Optional.empty(), -1, new None(), Optional.empty());
     }
+
+    // ---------------------------------------------------------------- M8 T10：HomePassage 推進的旅程
+
+    /** 先同步生成當站 Controller 四周的 5×5 區塊：之後等當站就緒，只等票的升級，不等地形。段內第一案的當站是剛物化的宇宙，慢機會等不到。 */
+    static void generateStation(HomeEntry e) { M7HomeEntryTicketGameTests.pregenerate(e.b, Set.of(new ChunkPos(e.frame.controllerPos()))); }
+
+    /** 已寫入的目的宇宙。 */
+    static UniverseId destination(HomeSessionRecord row) {
+        if (row.explore().orElseThrow().destination() instanceof Destination.Universe universe) return universe.id();
+        throw new GameTestException("DESTINATION_NOT_WRITTEN：列沒有目的宇宙：" + row);
+    }
+
+    /** 目的宇宙的主世界；還沒物化時是 null。 */
+    static ServerWorld world(HomeEntry e, UniverseId id) { return e.server.getWorld(UniverseKeys.world(id, DimensionRole.OVERWORLD)); }
+
+    /** 這座艙在 {@code id} 的投影紀錄狀態；沒有時是 {@code ABSENT}。 */
+    static String projection(HomeEntry e, UniverseId id) {
+        return CollapseAuthorities.get(e.server).projection(e.chamber, id).value().map(entry -> entry.status().name()).orElse("ABSENT");
+    }
+
+    static boolean ledgerConfirmed(HomeEntry e) { return !CollapseAuthorities.get(e.server).unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER); }
+
+    /**
+     * 讓一個檔案權威像寫出之後讀回失敗那樣處於未確認：內容不變，收斂要等退避。回傳解除退避的動作；之後的收斂由 production 自己做。案結束時仍未確認，就在這裡收斂，不留給後面的案。
+     */
+    static Runnable unconfirm(HomeEntry e, CollapseAuthorities.Authority authority) {
+        var authorities = CollapseAuthorities.get(e.server);
+        var slot = M4CandidateTestAccess.get(authorities, authority == CollapseAuthorities.Authority.DISCOVERY ? "discovery" : "projection");
+        var backoff = (CollapseBackoff) M4CandidateTestAccess.get(slot, "backoff");
+        e.hooks.add(() -> {
+            if (!authorities.unconfirmed(authority)) return;
+            backoff.reset();
+            authorities.convergeIfNeeded(authority);
+        });
+        M4CandidateTestAccess.set(slot, "unconfirmed", true);
+        backoff.failed(e.server.getTicks());
+        e.c.assertTrue(authorities.unconfirmed(authority), "M8_T10_FIXTURE：" + authority + " 未確認");
+        return backoff::reset;
+    }
+
+    static HomeSessionRecord withCrossed(HomeSessionRecord ready, List<UUID> crossed) {
+        var h = ready.home();
+        return ready.withHome(SessionState.PASSAGE_READY, home(h.committedAtGameTime(), h.passageOpenedAtGameTime(), crossed));
+    }
+
+    /** 一般門旅程不碰原艙：沒有借過、也沒有持有原艙的票，沒有參與者到過 A 的世界。 */
+    static void requireRootUntouched(HomeEntry e, String label) {
+        int tickets = e.homeRootTickets(), acquires = M7HomeProbe.rootAcquires(e.chamber);
+        boolean visited = e.f.players.stream().anyMatch(connection -> connection.player().getServerWorld() == e.a);
+        if (tickets != 0 || acquires != 0 || visited)
+            throw new GameTestException("HOME_PATH_TAKEN（" + label + "）：一般門旅程不得走 HOME 的流程：tickets=" + tickets + " acquires=" + acquires + " visitedA=" + visited + " row=" + e.homeRow());
+    }
+
+    /** 選定之後提交 COLLAPSING：同一筆寫入由候選推導的目的地，候選與選擇不變。{@code each} 每 tick 執行一次。 */
+    static void awaitCommitted(HomeEntry e, HomeSessionRecord selected, String label, Runnable each, Consumer<UniverseId> then) {
+        var explore = selected.explore().orElseThrow();
+        var expected = explore.withDestination(Destination.of(explore.candidateLedger().getFirst().candidate()));
+        M7HomeClosureGameTests.until(e.c, label + "/committed", 60, () -> {
+            each.run();
+            return M7HomePassageSupport.collapsing(e.homeRow(), e.journal, selected.sessionUuid());
+        }, e.step(() -> {
+            var row = e.homeRow();
+            e.c.assertTrue(row.explore().equals(Optional.of(expected)) && row.home().equals(home(row.home().committedAtGameTime(), -1, List.of()))
+                    && row.home().committedAtGameTime() >= selected.selectedAtGameTime(), "COMMIT_WRONG（" + label + "）：提交只改狀態、時間與目的地：" + row);
+            then.accept(destination(row));
+        }), e.step(() -> { throw new GameTestException("GENERAL_NOT_COMMITTED（" + label + "）：選定一般門之後沒有提交 COLLAPSING：" + e.homeRow()); }));
+    }
+
+    /** 等目的宇宙物化（RESOLVE）；{@code bound} 要涵蓋還沒完成的返還與清理。 */
+    static void awaitDestination(HomeEntry e, UniverseId id, int bound, String label, Runnable each, Consumer<ServerWorld> then) {
+        M7HomeClosureGameTests.until(e.c, label + "/materialized", bound, () -> {
+            each.run();
+            return world(e, id) != null;
+        }, e.step(() -> then.accept(world(e, id))), e.step(() -> {
+            throw new GameTestException("DESTINATION_NOT_MATERIALIZED（" + label + "）：目的宇宙沒有物化：row=" + e.homeRow() + " " + (e.homeRow() == null ? "" : e.spaceDiagnostics(e.homeRow().sessionUuid())));
+        }));
+    }
+
+    /** 同步生成目的世界的預載範圍（由測試自己算出的範圍）。只生成地形，不加票。 */
+    static void generate(HomeEntry e, ServerWorld world) {
+        for (var chunk : M5GameTestSupport.preloadArea(e.frame)) world.getChunk(chunk.x, chunk.z);
+    }
+
+    /** 等 checked PASSAGE_READY，而且當站的門已是 passable 膜；把開通道的列交給 {@code then}。 */
+    static void awaitReady(HomeEntry e, UUID sid, String label, Runnable each, Consumer<HomeSessionRecord> then) {
+        var passable = DoorState.passable(e.frame.outwardFacing());
+        M7HomeClosureGameTests.until(e.c, label + "/ready", 800, () -> {
+            each.run();
+            boolean open = M7HomePassageSupport.doorIs(e.b, e.frame, passable), ready = M7HomePassageSupport.ready(e.homeRow(), e.journal, sid);
+            if (open && !ready) throw new GameTestException("PASSABLE_BEFORE_READY（" + label + "）：還沒開通道，當站的門卻能穿過：" + e.homeRow());
+            return ready && open;
+        }, e.step(() -> then.accept(e.homeRow())), e.step(() -> {
+            throw new GameTestException("READY_NOT_REACHED（" + label + "）：沒有開通道：row=" + e.homeRow() + " door=" + M7HomePassageSupport.door(e.b, e.frame));
+        }));
+    }
+
+    /** 第 {@code index} 位參與者走過當站門的中線：這個 tick 在內側，下一個 tick 在外側，再下一個 tick 執行 {@code then}。 */
+    static void stepAcross(HomeEntry e, int index, float yaw, float pitch, Runnable then) {
+        double x = M7HomePassageSupport.column(index);
+        M5GameTestSupport.standInDoorway(e.player(index), e.frame, x, 1, M7HomePassageSupport.INSIDE_MIDLINE, yaw, pitch, Vec3d.ZERO);
+        e.nextTick(() -> {
+            M5GameTestSupport.standInDoorway(e.player(index), e.frame, x, 1, M7HomePassageSupport.OUTSIDE_MIDLINE, yaw, pitch, Vec3d.ZERO);
+            e.nextTick(then);
+        });
+    }
+
+    /** {@link #stepAcross} 的那一位在 {@code world} 的同一個 XYZ。 */
+    static boolean arrived(HomeEntry e, int index, ServerWorld world) {
+        var landing = ChamberSpaceCoordinates.position(e.frame, M7HomePassageSupport.column(index), 1, M7HomePassageSupport.OUTSIDE_MIDLINE);
+        return M7HomePassageSupport.inWorld(e.player(index), world) && e.player(index).getPos().squaredDistanceTo(landing) < 1e-9;
+    }
+
+    /** 等這一趟的列移除、艙解除占用；下一個 tick 目的世界的票也已釋放。 */
+    static void awaitGone(HomeEntry e, UUID sid, ServerWorld destination, String label, Runnable then) {
+        M7HomeClosureGameTests.until(e.c, label + "/gone", 300, () -> e.homeRow() == null && !e.journal.allSessions().containsKey(sid)
+                && !((SuperpositionSessionManager) ChamberSessions.gateway()).globalChamberBusy(e.server, e.chamber), e.step(() -> e.nextTick(() -> {
+            var left = M5GameTestSupport.destinationTickets(destination, sid);
+            e.c.assertTrue(left.isEmpty(), "DESTINATION_TICKET_LEAKED（" + label + "）：這一趟結束之後，目的世界的票要釋放：" + left);
+            then.run();
+        })), e.step(() -> { throw new GameTestException("TRIP_NOT_CLOSED（" + label + "）：這一趟沒有收尾：" + e.homeRow()); }));
+    }
+
+    /** 第 {@code index} 位參與者經終局 owner 的正式入口結束這一趟（不經門），再等 {@link #awaitGone}。 */
+    static void finishTrip(HomeEntry e, int index, ServerWorld destination, String label, Runnable then) {
+        var row = e.homeRow();
+        var phase = row.state() == SessionState.PASSAGE_READY ? HomeClosure.DoorPhase.PASSAGE : HomeClosure.DoorPhase.PREPARE;
+        var used = HomeClosure.onParticipantClose(e.server, row, e.player(index), phase, e.server.getOverworld().getTime());
+        e.c.assertTrue(used == ChamberCollapsePort.DoorUse.HANDLED, "M8_T10_FIXTURE（" + label + "）：參與者結束這一趟：" + used + " " + row.state());
+        awaitGone(e, row.sessionUuid(), destination, label, then);
+    }
+
+    /** 不是參與者的玩家；案結束時斷線。 */
+    static ConnectedGameTestPlayer visitor(HomeEntry e) {
+        var visitor = new ConnectedGameTestPlayer(e.a);
+        e.hooks.add(visitor::close);
+        return visitor;
+    }
+
+    static void place(HomeEntry e, ConnectedGameTestPlayer visitor, ServerWorld world, Vec3d spot) {
+        e.c.assertTrue(new SessionTransferService().move(visitor.player(), world, spot, Vec3d.ZERO, 0, 0) && visitor.player().getServerWorld() == world, "M8_T10_FIXTURE：移動非參與者：" + spot);
+        visitor.player().setVelocity(Vec3d.ZERO);
+        try { visitor.confirmTeleport(); }
+        catch (IllegalStateException none) { /* 沒有待確認的原生傳送封包 */ }
+    }
+
+    /** 門外兩格：不在門口，也不在艙內。 */
+    static Vec3d front(HomeEntry e) { return Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(e.frame, 3, 1, 0).offset(e.frame.outwardFacing(), 2)); }
 
     private record Offers(CandidatePolicySnapshot context, List<CandidateLedgerEntry> doors) {}
 
@@ -158,7 +318,7 @@ final class M7ExploreFixture {
      * 失敗收尾（{@code HomeEntry.close} 最先執行；成功路徑沒有殘留的列，不做事）。還沒結案的 COLLAPSING、PASSAGE_READY 經正式入口以參與者關門結案，之後由終局 owner 收完；
      * 結不了案的直接從 journal 移除。已凍結的結案留給終局 owner，{@code HomeEntry} 會等它收完才斷開玩家。
      */
-    private static void abandon(HomeEntry e, UUID sid) {
+    static void abandon(HomeEntry e, UUID sid) {
         if (!(e.journal.allFlushedSessions().get(sid) instanceof HomeSessionRecord row) || !(row.home().closeIntent() instanceof None)) return;
         var phase = row.state() == SessionState.PASSAGE_READY ? HomeClosure.DoorPhase.PASSAGE : HomeClosure.DoorPhase.PREPARE;
         for (var connection : e.f.players)

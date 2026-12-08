@@ -17,10 +17,12 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.registry.RegistryKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ChunkTicketType;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.ChunkPos;
+import net.minecraft.world.World;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -248,6 +250,10 @@ final class DestinationPreparer {
             segment.registered = complete.entry().orElseThrow();
         }
         return new Step.Prepared(mode, segment.writtenCells);
+    }
+
+    /** 投影只寫進目標宇宙的主世界（M8 T10：原艙、當站與目的地三個世界有同座標的艙）。不符是呼叫端的錯誤，什麼都還沒寫。 */
+    static void requireDestination(CollapseTarget target, RegistryKey<World> world) {
     }
 
     /**

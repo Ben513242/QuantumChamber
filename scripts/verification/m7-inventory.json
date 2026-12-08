@@ -49,7 +49,8 @@
     },
     "ExploreDoor": {
       "classes": [
-        "M7ExploreDoorGameTests"
+        "M7ExploreDoorGameTests",
+        "M7ExploreTripGameTests"
       ]
     }
   },
@@ -221,7 +222,12 @@
       "dev.quantumchamber.collapse.M7ExploreCloseDecisionTest.generalReadyAllCrossedDecidesAllCrossed",
       "dev.quantumchamber.collapse.M7ExploreCloseDecisionTest.generalRowNeverRootStop",
       "dev.quantumchamber.collapse.M7ExploreCloseDecisionTest.sourceRowNeverCloses",
-      "dev.quantumchamber.collapse.M7ExploreCloseDecisionTest.generalUnreadableAfterReadyRestartCloses"
+      "dev.quantumchamber.collapse.M7ExploreCloseDecisionTest.generalUnreadableAfterReadyRestartCloses",
+      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.gateIgnoresAuthority",
+      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.technicalWaitBlocksDestinationAndReady",
+      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.projectionOnlyIntoDestinationOverworld",
+      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.generalRowTargetsSelectedUniverse",
+      "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.controllerPassageKeyFollowsTrip"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
@@ -415,7 +421,7 @@
       "quantumchamber:m1_empty|m7explorecorridorgametests.home_hold_reload_releases",
       "quantumchamber:m1_empty|m7explorecorridorgametests.home_select_write_failure_releases_hold",
       "quantumchamber:m1_empty|m7explorecorridorgametests.general_select_write_failure_keeps_unselected",
-      "quantumchamber:m1_empty|m7explorecorridorgametests.general_selected_row_waits_until_branch",
+      "quantumchamber:m1_empty|m7explorecorridorgametests.general_selected_row_never_takes_home_path",
       "quantumchamber:m1_empty|m7explorecorridorgametests.dead_root_unselected_home_locked_general_selectable",
       "quantumchamber:m1_empty|m7explorecorridorgametests.locked_message_only_in_explore_space",
       "quantumchamber:m1_empty|m7explorecorridorgametests.root_off_locks_home_only",
@@ -426,7 +432,20 @@
       "quantumchamber:m1_empty|m7exploredoorgametests.general_close_latch_set_before_door_change",
       "quantumchamber:m1_empty|m7exploredoorgametests.general_close_prompts_use_passage_closed_key",
       "quantumchamber:m1_empty|m7exploredoorgametests.general_participant_close_and_entry_stopped_entries",
-      "quantumchamber:m1_empty|m7exploredoorgametests.home_selected_row_dead_root_closes_root_destroyed"
+      "quantumchamber:m1_empty|m7exploredoorgametests.home_selected_row_dead_root_closes_root_destroyed",
+      "quantumchamber:m1_empty|m7exploredoorgametests.general_prepare_participant_close_via_door",
+      "quantumchamber:m1_empty|m7exploredoorgametests.general_ready_participant_close_via_door",
+      "quantumchamber:m1_empty|m7exploredoorgametests.general_ready_power_loss_entry_stopped",
+      "quantumchamber:m1_empty|m7exploredoorgametests.general_ready_structure_invalid_entry_stopped",
+      "quantumchamber:m1_empty|m7exploredoorgametests.general_owned_door_refuses_outsiders",
+      "quantumchamber:m1_empty|m7exploredoorgametests.general_membrane_yields_to_doorway_entity",
+      "quantumchamber:m1_empty|m7exploredoorgametests.general_prepare_power_loss_waits_then_resumes",
+      "quantumchamber:m1_empty|m7exploredoorgametests.general_transfer_rollback_sends_transfer_failed",
+      "quantumchamber:m1_empty|m7exploretripgametests.b_to_new_c_full_trip",
+      "quantumchamber:m1_empty|m7exploretripgametests.existing_revisit_repairs_and_keeps_chest",
+      "quantumchamber:m1_empty|m7exploretripgametests.root_off_general_trip_completes",
+      "quantumchamber:m1_empty|m7exploretripgametests.general_projection_write_failure_converges_while_waiting",
+      "quantumchamber:m1_empty|m7exploretripgametests.general_close_waits_for_ledger_then_completes"
     ],
     "native": [
       "close-ordinary-before-close",

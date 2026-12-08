@@ -960,6 +960,14 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                             c.assertTrue(t.b.spawnEntity(stand), "M7_T65_FIXTURE：fixture：B 門口放一個 armor stand");
                             t.hooks.add(stand::discard);
                             move(c, outsider.player(), outsider, t.b, dev.quantumchamber.chamber.ChamberSpaceCoordinates.position(t.frame, 4.5, 1, 3.5), "非參與者原生移動進 B 艙內");
+                            // M8 T10：回程的通道開著時，外人按 B 的 Controller 照舊只看到這座艙已有旅程；一般門的字句不用在回程。
+                            var opened = t.row();
+                            overlayKeys(outsider);
+                            var pressed = M5GameTestSupport.interact(t.b, t.frame.controllerPos(), outsider.player());
+                            var told = overlayKeys(outsider);
+                            c.assertTrue(!pressed.isAccepted() && told.equals(List.of(BUSY)) && opened.equals(t.row())
+                                            && M7HomePassageSupport.doorIs(t.b, t.frame, ChamberDoorService.DoorState.passable(t.frame.outwardFacing())),
+                                    "HOME_CONTROLLER_PROMPT：回程的通道期間，外人按 B 的 Controller 被拒、門與列不變，只有 chamber_busy：" + pressed + " " + told);
                             t.stand(1, 1, IN, Vec3d.ZERO);
                             M5GameTestSupport.standInDoorway(outsider.player(), t.frame, 4.5, 1, IN, 0, 0, Vec3d.ZERO);
                             var riding = t.counts();
