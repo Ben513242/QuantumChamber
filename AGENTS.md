@@ -133,7 +133,17 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-12-08 最新：M8 T10 已結案（code pin `3a5dbdf`）；接著先做一筆只改測試的修正，再做 T11；T12 的草稿已審查、等實作。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：T10 結案（2026-12-08）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄最後四段）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
+**2026-12-08 最新：M8 T11 已結案（code pin `71e6075`）；下一步：先提交 T12A 的 spec 與 plan 修訂（含 T12 的 4 處勘誤），再做 T12，然後 T12A。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：T11 結案（2026-12-08）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄從「T7、T8 結案與 T9～T12 備稿時的調整」到最後）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
+- T7 之後的次序是 controller 依 plan 續做，不是新的裁示；使用者關於次序的原話見下方「（歷史）2026-12-08：M8 T7（`caeda57`）、T8（`a18d2a4`）已結案」那一段。T12 之後加 T12A 是使用者 2026-12-08 的裁示。
+- 完整回歸之後以 `scripts/verification/m8-accept-check.ps1` 核對數字，加 `-ExpectedHead <pin>`；T11 這次是 `-JUnit 1331`，`-M7Game` 的 `EntryTrip` 變 14、`ExploreTrip` 變 9；實際時長 3 時 05 分。
+- push 與重跑 CI 都避開本機 06:45～08:00（`m7-validation` 目前約 61 分；CI 的 M7 GameTest 段跨過 UTC 午夜會誤判；段數再增加要再提早；controller 的執行規則）；跑測試之前先看下方 AccessDenied 規則段的「2026-12-07 調查與 T7 的額度」。
+- T12 的 Step 0 先收 T11 審查的 Minor，清單在 M8 SDD `t12/step0-from-t11.md`；其中 `PRODUCTION-01` 由 (a) 更正為 (b)（保留到期時先封存，代價列 M8 note 的已知限制表），是 controller 的決定。T12 的備稿、草稿審查與開工指示在 SDD `t12/`（gitignored；開工指示是 `phase2-instructions.md` 的 B 節）；逐項進度與 controller 的決定看 SDD `progress.md`。
+- T12 動工前的 4 處 spec 字句勘誤（使用者 2026-12-08 選「4 處都同意（建議）」），和 T12A 的 spec 修訂、plan 任務放在同一份草稿（M8 SDD `t12a/`）。草稿已經定稿，本筆之後另一筆提交，寫入的 diff 先經文件席審查（controller 的安排）。
+- 使用者 2026-12-08 新增一片，排在 T12 之後（T12A）：投影艙第一次在某個世界出現時有粒子特效，佔到的玩家死亡（所有模式，含創造與旁觀；物品照一般死亡掉落、可撿回），原本在範圍內的物品與生物消失，沒有預警；這次只做粒子，音效保留給以後。原文見 M8 note「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節；spec 修訂與 plan 任務和上一點同一筆寫入。
+- T4 檔的同意範圍見下方「（歷史）2026-12-08：M8 T9 已結案」那一段（`HomeClosure.java` 只到 T9）。
+- 中間版本不作試玩版：選了「留在當站」的門，整座艙會一直忙碌，要到 T12 才走得完（plan [P-6]）。main 合併、tag `m8`、人工代操作的開始、工作樹退役各自另問。
+
+**（歷史）2026-12-08：M8 T10 已結案（code pin `3a5dbdf`）；接著先做一筆只改測試的修正，再做 T11；T12 的草稿已審查、等實作。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「T10 結案（2026-12-08）」節，再讀 [plan](docs/superpowers/plans/2026-12-06-m8-continuous-travel.md)（含變更紀錄到使用者 2026-12-08 裁示那一段為止）與 [binding spec](docs/superpowers/specs/2026-12-06-m8-continuous-travel-design.md)（含文末已生效的勘誤節）。
 - T7 之後的次序是 controller 依 plan 續做，不是新的裁示；使用者關於次序的原話見下方「（歷史）2026-12-08：M8 T7（`caeda57`）、T8（`a18d2a4`）已結案」那一段；2026-12-08 11:29 當機之後的原話是「繼續剛剛不明原因關機重啟」。
 - 完整回歸之後以 `scripts/verification/m8-accept-check.ps1` 核對數字，加 `-ExpectedHead <pin>`；T10 這次是 `-JUnit 1327`，`-M7Game` 的 `ExploreDoor` 變 15、最後多 `ExploreTrip:5`；實際時長 2 時 26 分。
 - push 與重跑 CI 都避開本機 06:45～08:00（`m7-validation` 目前約 60 分；CI 的 M7 GameTest 段跨過 UTC 午夜會誤判；段數再增加要再提早；controller 的執行規則）；跑測試之前先看下方 AccessDenied 規則段的「2026-12-07 調查與 T7 的額度」。
@@ -495,7 +505,8 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 - T8 文件的使用（紀錄）：CI 47320260196（`f2b2c1c`，程式同 `c1bcd9b`）的 `m7-validation (windows-latest, Windows)` 1 次（attempt 1 Passage 段 `LIVE_FAILURE_BACKOFF_SKIPPED`，attempt 2 success）。上面原文的「pin」若指 code pin，這是 `c1bcd9b` 程式的第二次，應停下而沒有停；兩種讀法見 M7 note「最新：M7 整合與工作樹退役（2026-12-05）」節。（已裁示：使用者 2026-12-05 選「每個 commit 各一次（建議）」，這次合規；見上方「M7 結案事後裁示（2026-12-05）」。）
 - 「pin」的計法（使用者 2026-12-05 裁示）：每個 commit 各一次，只改文件的 commit 也有自己的一次。依 M8 範圍第 5 題「全部沿用（建議）」，本規則適用於 M8。
 - M8 T9 的使用（紀錄）：CI 47944314962（`24bfd1f`）的 `m7-validation (windows-latest, Windows)` 1 次；attempt 1 是 Entry 段跨 UTC 午夜的 `M7_RUNTIME_MODS`，attempt 2 是另一個原因的失敗。之後沒有再重跑，改以只改測試的 `4cc78ba` 的 CI 判定；見 M8 note「T9 結案（2026-12-08）」節。
-- M8 T10 的使用（紀錄）：CI 47984443632（`3a5dbdf`）的 `m7-validation (windows-latest, Windows)` 1 次（attempt 1 是 Entry 段兩個既有案等投影艙區塊 200 tick 逾時，attempt 2 success）；見 M8 note「最新：T10 結案（2026-12-08）」節。
+- M8 T10 的使用（紀錄）：CI 47984443632（`3a5dbdf`）的 `m7-validation (windows-latest, Windows)` 1 次（attempt 1 是 Entry 段兩個既有案等投影艙區塊 200 tick 逾時，attempt 2 success）；見 M8 note「T10 結案（2026-12-08）」節。
+- M8 T11 的使用（紀錄）：沒有使用；`12ec798` 的 CI 48025702314、`71e6075` 的 CI 48054719500 都是 attempt 1 全 success。
 - 「環境證據」的範圍（使用者 2026-12-07 裁示，題目與選項說明原文見 M8 note「plan 採用與使用者裁示（2026-12-07）」節第 6 題）：使用者選「算，可以重跑（建議）」。選項說明原文：「這次重跑記為合規。以後同類情況（程式與已通過的 commit 相同，卡在原版程式或隨機內容）也可以用掉該 commit 的一次重跑；第二次，或追不到原因，仍然停下。」M8 Step0 CI 47662929796 的重跑因此合規。
 
 **M8 完整回歸變慢逾時的單次重跑規則（使用者 2026-12-07）：** 題目「之後的完整回歸如果又因為電腦變慢而讓限時測試逾時，要不要也訂成固定規則，不用每次問你？」，使用者選「每個版本可重跑 1 次（建議）」。選項說明原文：「條件：失敗的只有限時逾時，log 能證明伺服器當時跑得明顯比通過的那輪慢，而且失敗的測試不經過這一片改的程式。保留失敗紀錄，換新 root 重跑 1 次，額度和 AccessDenied 分開算。同一版本第 2 次，或有一項條件不符，就停下問你。」原文檔：M8 SDD `user-m8-slow-rerun-ruling-20261207.md`，題目與選項由 controller 撰寫。

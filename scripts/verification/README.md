@@ -1167,7 +1167,7 @@ T6-3 結束時 `Passage` 有 18 案，依 CI 快慢 runner 外推，T6 全部做
 T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch）與端到端回歸，依 tickLimit 校準推算會讓任何一個既有段超過 450 秒回報線（T7 設計稿 9.3）。使用者選拆成兩段：短案放 `Entry`、端到端長案放 `EntryTrip`；類別名 `M7HomeEntryGameTests`（plan :370）與 `M7HomeEntryTripGameTests`（controller 定案）。本節只列和上一節不同的部分，其他規則（段名核對、同 JVM 選取、證據、Ubuntu 略過、SelfTest、450 秒回報線）照上一節。
 
 - 分配：`Entry`＝`M7HomeEntryGameTests`、`EntryTrip`＝`M7HomeEntryTripGameTests`，只跑 GameTest。M8 T11 起 `EntryTrip` 另有 `M7ExploreSealGameTests`（一般門列的封存、重試與解除，8 案，batch 是 `m7_home_explore_seal_<案>_windows`）：這一段最短，放 `ExploreTrip` 會接近 450 秒。T7-1 的 test commit 先把兩個類別暫放在 `Passage`，CI commit 才一次建兩段並從 `Passage` 移出（比照 T6-1、T6-4 的 commit A／B）。T7-2 的新案加進 `Entry`，T7-3 依設計稿 9.2 分配；之後不再改接線。
-- batch：`Entry` 是 `m7_home_entry_<案>_windows`，`EntryTrip` 是 `m7_home_entrytrip_<案>_windows`（兩個前綴都以 `m7_home` 開頭）。案例全是 `_windows`，列在 `windows.gametest`；Ubuntu 在這兩段沒有案例，由最後一個 step 以 `M7_SEGMENT_PLATFORM_SKIP` 具名略過（規則已通用，`m7-ci-gametest.ps1` 的邏輯沒有改）。
+- batch：`Entry` 是 `m7_home_entry_<案>_windows`，`EntryTrip` 是 `m7_home_entrytrip_<案>_windows`；M8 T11 起 `EntryTrip` 另有 `m7_home_explore_seal_<案>_windows`（`M7ExploreSealGameTests`）。這些前綴都以 `m7_home` 開頭。案例全是 `_windows`，列在 `windows.gametest`；Ubuntu 在這兩段沒有案例，由最後一個 step 以 `M7_SEGMENT_PLATFORM_SKIP` 具名略過（規則已通用，`m7-ci-gametest.ps1` 的邏輯沒有改）。
 - 兩段的案以 testmod 的 opt-in 鉤子（`mixin/M7EntryCoordinatorMixin`）依 B 端點登記開放協調器的 B 分支（`M7HomeProbe.enableEntry`）；沒有登記的 B（其他段的既有案）啟動一律回 REJECTED、斷電取消一律回 false，行為與 T6 相同。
 - 預期數字（T7-4 之後；括號是 T7-1 之後）：
 
@@ -1260,7 +1260,7 @@ pwsh -NoProfile -File scripts/verification/m8-accept-check.ps1 -RunRoot <RUN_ROO
     -M7Game 'Main:36,Corridor:36,Select:28,Passage:18,HomeDoor:23,Entry:22,EntryTrip:14,ExploreSelect:22,ExploreDoor:15,ExploreTrip:9' -RecoveryPhases 25 -CollapsePhases 69 -JUnit <JUnit 總數>
 ```
 
-- 只讀 `<RUN_ROOT>/console.log`，不重跑 gate、不改檔案。上面的值是 M8 T10 的預期；之後的 task 改列數、段或案例時，照該 task 的門檻給新值。`-JUnit` 可省略，省略時不核對 `junit=`。
+- 只讀 `<RUN_ROOT>/console.log`，不重跑 gate、不改檔案。上面的值是 M8 T11 的預期；之後的 task 改列數、段或案例時，照該 task 的門檻給新值。`-JUnit` 可省略，省略時不核對 `junit=`。
 - `-ExpectedHead <完整 SHA>` 可省略（M8 T2）；給了就要求 START、`END ALL` 與原生驗證行的 HEAD 都等於它，誤給別的 pin 的 root 時以 `start.head`、`endAll.line`、`native.head` 失敗。
 - 核對的項目：
   - `console`：`console.log` 存在而且不是空的；

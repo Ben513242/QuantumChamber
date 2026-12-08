@@ -54,6 +54,14 @@
   - 補登記的 RED 取在 `general_projection_write_failure_converges_while_waiting`，讀回故障移到 COMPLETE 那一次寫入；原本想用的 `general_close_waits_for_ledger_then_completes` 從 PASSAGE_READY 開始，索引早已登記，取不到 RED。兩案都加了斷言。
   - 當站資料永久失效、但旅程已先決定收尾的列：T11 只讓「通道剛好到期」那一種改成先封存，其餘照 M7 保留占用，列已知限制，不改 `HomeClosure`。
 - 使用者裁示（2026-12-08，原文見 M8 note「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節）：T12 之後加一片 T12A（投影艙第一次出現時的粒子與佔位致死）；T12 的 4 處 spec 字句都同意。T12A 的 spec 修訂與任務內容經獨立審查後才寫進 spec 與本計畫。
+- T11 結案時的調整（2026-12-08；除註明者外是 controller 的決定，不是使用者裁示；不改 spec、不縮小驗收、不改 T4 檔）：
+  - 開工前先做一筆只改測試的修正 `12ec798`（等投影艙區塊之前先生成，等投影艙的案改等載入同步）；T11 的 Step 0 `816cb20` 收它的審查 Minor，並刪掉因此重複的 `generateStation`。
+  - 不改 `ChamberPowerCoordinator`：封存期間當站是 11；因當站自己的紀錄失效而封存時，當站是未核實的投影，比較器 0。修改清單的「封存時比較器 11」只對當站紀錄正常的封存成立。（這一句是使用者裁示）使用者 2026-12-08 同意把「失效時是 0」補進 spec（M8 note「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節第 4 題第 (3) 點）；「恢復之後是 11」是 controller 的讀法。兩者都還沒寫入，和 T12A 的修訂一起寫進 spec 勘誤 E-5。
+  - 修改清單以外的檔：`G/M7ExploreSealGameTests.java` 與註冊它的 testmod `fabric.mod.json`；`G/mixin/M7HomeTransferWindowMixin.java`（以完整簽章綁 `sealCommitted`，參數型別跟著改）；`G/M7ExploreFixture.java`；`G/M7ExploreDoorGameTests.java`、`G/M7ExploreCorridorGameTests.java`、`G/M7HomeDoorGameTests.java` 只放寬 helper 的可見性（`settleGeneral` 另拆出 `awaitSettled`，內容不變）；`S/README.md`。
+  - 具名案之外另加 GameTest `ready_authority_failure_seals_before_expiry`（通道開著時當站紀錄失效，以及到期那一刻先封存）與 JUnit `retryFollowsReasonClass`；T10 的 `general_projection_write_failure_converges_while_waiting` 改寫成 `general_projection_write_failure_converges_while_sealed`。
+  - 可重試的封存在技術等待時也不提交（spec 只對重啟限定寫了這條）；封存寫入被拒時釋放目的世界的票（照 M7，M5 是繼續持有）；退避照 M5，確認目的地成功才重算。
+  - T11 審查的 12 項 Minor：`TESTS-6` 由 CI 實測結案；`SPEC-01`、`TESTS-5`（驗證 README 的兩處）在 T11 結案文件一起改；其餘移到 T12 的 Step 0，清單在 M8 SDD `t12/step0-from-t11.md`。`PRODUCTION-01`（到期時的封存排在「全員已跨越」之前）原先選 (a)，T11 文件審查指出 (a) 會讓這個窗口停在收尾、沒有原艙的解除路徑，更正為 (b)：保留現行行為，代價列 M8 note 的已知限制表。
+  - 交接 T13：封存的旅程真正重啟之後的原生列，Task 13 現在只有 `explore-ready-unreadable`（曾開通道的讀不到）。T11 建議再加兩列：D-33 的「讀不到而封存、重啟之後錯配，回到準備再改封永久」，以及「SEALED 已寫、門還沒關就崩潰」；還沒寫進本計畫，T13 備稿時決定。Task 14 沒有封存列。
 
 ---
 
@@ -724,13 +732,13 @@ T3 規格席 M-1 讀碼後重寫（2026-12-07；行號是 `efef17c`）。列的�
 - JUnit：`M7ExplorePassageDecisionTest#technicalWaitDoesNotSeal`、`#persistentFailureSeals`、`#restartRetryCommitsOnPersistentFailure`。
 
 **步驟**
-- [ ] S0：讀 spec 5.6、D-14、D-32、D-33、M7 v1.6 D；Step 0 Minor。
-- [ ] S1：寫 JUnit 與 `waiting_authority_invalid_seals_on_entry` RED（T10 的暫時狀態只等待），記 RED root。
-- [ ] S2：`HomePassage` 封存簽章依版本分派（每個方法一步）。
-- [ ] S3：PREPARE／READY 的持續失效封存；目的端封存原因。
-- [ ] S4：重試（可重試、重啟限定、D-33）；V15 其餘案。
-- [ ] S5：V12、V14。
-- [ ] S6：mutation、focused、凍結 pin、完整回歸。
+- [x] S0：讀 spec 5.6、D-14、D-32、D-33、M7 v1.6 D；Step 0 Minor。（Step 0 是 `816cb20`，只改測試：fix2b 審查的兩個 Minor，並刪掉重複的 `generateStation`；T10 的 Minor 已在 T10 收完。）
+- [x] S1：寫 JUnit 與 `waiting_authority_invalid_seals_on_entry` RED（T10 的暫時狀態只等待），記 RED root。（`gate-m8-t11-s1a-M7ExplorePassageDecisionTest-47590d75…` 新 4 案與 `gateIgnoresAuthority` 以斷言失敗；`gate-m8-t11-s1a-red-13a0ab69…` 停在 NOT_SEALED；commit `b27df41`。）
+- [ ] S2：`HomePassage` 封存簽章依版本分派（每個方法一步）。（不勾：成果已完成，但各方法在同一步改完、只跑一次 JUnit（`gate-m8-t11-s2a-M7ExplorePassageDecisionTest-66d002f0…`，`persistentFailureSeals` 改在 PREPARE 那一行失敗），不是每個方法一步。）
+- [x] S3：PREPARE／READY 的持續失效封存；目的端封存原因。（先只套測試：`gate-m8-t11-s3t-red-5f213e28…`、`gate-m8-t11-s3t-red-trip-2e7f7723…` 各案依預測的原因失敗；整步之後 `gate-m8-t11-s3a-3fd01b7c…`、`gate-m8-t11-s3a-trip-3bf85474…` 通過。）
+- [x] S4：重試（可重試、重啟限定、D-33）；V15 其餘案。（`gate-m8-t11-s4t-red-e4ae0e7f…` 依預測失敗，`gate-m8-t11-s4a-cb70a948…` 通過；JUnit 9／9，`gate-m8-t11-s4a-M7ExplorePassageDecisionTest-00cd9ca6…`。）
+- [x] S5：V12、V14。（4 案是既有行為的守門，一開始就通過（`gate-m8-t11-s5a-d8e4af88…`），沒有 RED；鑑別力由 mutation b4、a18、a19 證明。）
+- [x] S6：mutation、focused、凍結 pin、完整回歸。（都在 `71e6075`：mutation 34 項 41 次全部以指定原因殺掉，SDD `t11/muts.out`（`gate-m8-t11-mut-*` 41 個）；focused：`m8-t11-f-71e6075c` 與 `gate-m8-t11-f-*`；完整回歸見 M8 note 的 T11 結案節。）
 
 **mutation**
 
