@@ -49,7 +49,11 @@
     },
     "ExploreDoor": {
       "classes": [
-        "M7ExploreDoorGameTests",
+        "M7ExploreDoorGameTests"
+      ]
+    },
+    "ExploreTrip": {
+      "classes": [
         "M7ExploreTripGameTests"
       ]
     }
