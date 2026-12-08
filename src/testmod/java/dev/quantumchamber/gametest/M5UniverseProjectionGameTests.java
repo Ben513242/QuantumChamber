@@ -76,6 +76,7 @@ import net.minecraft.block.entity.ChestBlockEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.ItemEntity;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -111,7 +112,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
      * 一隻（不受傷的）豬與一位旁觀玩家；volume 外放兩個偵測器：看著一格 shell 的觀察者（抓形狀更新，即沒有 {@code FORCE_STATE}），以及懸空在另一格 shell
      * 旁邊的紅石線（抓鄰格的方塊更新，即 {@code NOTIFY_NEIGHBORS}：它一收到就會因為沒有支撐而掉落）。寫完：WRITTEN；343 格逐格是 spec 的目標（test 自己依
      * spec 寫出）；Controller 有預設的 block entity（沒有 chamber UUID）；沒有任何掉落物；觀察者沒有排程、沒有輸出；紅石線還在；豬沒有被移動或移除；旁觀
-     * 玩家不擋寫入。catalog 增量 1（U）。
+     * 玩家不擋寫入。catalog 增量 1（U）。M8 T12A：第一次出現（Controller 還不在的第一次寫入）不檢查玩家，這一案裡的旁觀玩家因此不再有辨識力；「旁觀者不擋」改由
+     * {@link #projection_writer_waits_for_players_and_repairs_only_the_invariant_cells} 重做時的旁觀者 S 守住。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_projection_first_write", tickLimit = 400)
     public void projection_first_write_overwrites_the_volume_without_drops_or_neighbor_updates(TestContext context) {
@@ -262,10 +264,10 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
     /**
      * F4b-1（spec §9.2 的既有 entity 與兩種寫法；plan Step 1 第 2 組的「修復只動不變量 cell、保留 interior」與第 6 組的玩家）：在宇宙 U 的投影位置，
      * <ol>
-     * <li>第一次寫入時，一位（創造模式、不受傷的）玩家 Q 站在 volume 內——他所在的兩格事先已清成 AIR，本來就不需要寫——仍然擋住寫入：
-     *     BLOCKED_BY_PLAYER（帶 Q）、343 格一格都沒有改變（第一次寫入的檢查範圍是整個 7×7×7）；Q 移到 volume 外、Controller 的位置先放一座方塊狀態與目標
-     *     相同但帶 chamber UUID 的 Controller 之後 WRITTEN：那座 Controller 仍被重寫，block entity 換成預設值（沒有 chamber UUID，不沿用既有身分）；
-     *     Controller 的位置由 ABSENT 變成 PRESENT（§6.5 實體交叉檢查用的查詢）。</li>
+     * <li>重做（M8 T12A：第一次出現不再等玩家，擋住的那一步改在 Controller 已在時做，spec 修訂 R-4 第 13 節補列）：先核 Controller 的位置是 ABSENT，再放一座方塊狀態與
+     *     目標相同但帶 chamber UUID 的 Controller。一位（創造模式、不受傷的）玩家 Q 站在 volume 內——他所在的兩格事先已清成 AIR，本來就不需要寫——另有一位旁觀者 S 也在
+     *     volume 內：第一次寫入被擋，BLOCKED_BY_PLAYER 恰是 Q（旁觀者不擋）、343 格一格都沒有改變（檢查範圍是整個 7×7×7）。Q 移到 volume 外、S 仍在 volume 內時 WRITTEN：
+     *     那座 Controller 仍被重寫，block entity 換成預設值（沒有 chamber UUID，不沿用既有身分）；Controller 的位置是 PRESENT（§6.5 實體交叉檢查用的查詢）。之後 S 離開。</li>
      * <li>修復：兩格 shell 損壞（AIR、石頭）、25 格門關閉、interior 放一塊玻璃，Q 站在 interior → WRITTEN、恰好改了 27 格；不變量 cell 全部回到目標（門回到
      *     開啟），interior 的玻璃保留，Q 沒有被移動（interior 的玩家不擋修復）。</li>
      * <li>修復被擋：Q 站在一格要寫的損壞 shell 裡 → BLOCKED_BY_PLAYER，兩格損壞都沒有寫；Q 改站在已開啟的門口（門已是目標，不需要寫）→ WRITTEN（修復只看
@@ -292,16 +294,10 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             var q = connection.player();
             q.changeGameMode(GameMode.CREATIVE); q.setNoGravity(true);
             var air = Blocks.AIR.getDefaultState();
-            // 1. 第一次寫入：Q 在 volume 內、站在已是目標（AIR）的兩格。
+            // 1. 重做（M8 T12A：第一次出現不檢查玩家，擋住的那一步在 Controller 已在時做）：Q 在 volume 內、站在已是目標（AIR）的兩格；先核 Controller 的位置還沒有 Controller。
             universe.setBlockState(local(frame, 3, 1, 3), air); universe.setBlockState(local(frame, 3, 2, 3), air);
             standAt(q, universe, frame, 3.5, 1, 3.5);
             witness.put("controllerAbsentBefore", ProjectionWriter.controllerPresence(universe, frame) == ProjectionWriter.ControllerPresence.ABSENT);
-            var before = cells(universe, frame);
-            var blocked = ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.FIRST_WRITE);
-            witness.put("firstWriteBlockedByQ", blocked.status() == ProjectionWriter.Status.BLOCKED_BY_PLAYER && blocked.blockingPlayers().equals(List.of(q.getUuid()))
-                    && blocked.written() == 0);
-            witness.put("nothingWrittenWhileBlocked", before.equals(cells(universe, frame)));
-            standAt(q, universe, frame, 3.5, 1, -4.5);
             // Controller 的位置上已有一座方塊狀態與目標相同、帶 chamber UUID 的 Controller：第一次寫入仍要重寫它，換成預設的 block entity。
             var stale = ModBlocks.CHAMBER_CONTROLLER.getDefaultState()
                     .with(ChamberControllerBlock.FACING, frame.outwardFacing());
@@ -310,12 +306,25 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             staleController.setChamberUuid(UUID.randomUUID());
             witness.put("staleControllerHasAnIdentity", staleController.chamberUuid() != null
                     && universe.getBlockState(frame.controllerPos()).equals(M5GameTestSupport.projectionTarget(frame, 3, 6, 0)));
+            // 旁觀者 S 也在 volume 內：重做時旁觀者不擋（第一次寫入的案在 T12A 之後看不出這一點，改由這裡守住）。
+            var watching = new ConnectedGameTestPlayer(context.getWorld());
+            hooks.add(watching::close);
+            var s = watching.player();
+            s.changeGameMode(GameMode.SPECTATOR);
+            standAt(s, universe, frame, 4.5, 2, 2.5);
+            var before = cells(universe, frame);
+            var blocked = ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.FIRST_WRITE);
+            witness.put("firstWriteBlockedByQ", blocked.status() == ProjectionWriter.Status.BLOCKED_BY_PLAYER && blocked.blockingPlayers().equals(List.of(q.getUuid()))
+                    && blocked.written() == 0);
+            witness.put("nothingWrittenWhileBlocked", before.equals(cells(universe, frame)));
+            standAt(q, universe, frame, 3.5, 1, -4.5);
             var first = ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.FIRST_WRITE);
             witness.put("firstWriteAfterQLeft", first.status() == ProjectionWriter.Status.WRITTEN && M5GameTestSupport.projectionMismatches(universe, frame, false).isEmpty());
             var rewritten = M5GameTestSupport.controller(universe, frame);
             witness.put("existingControllerRewrittenWithADefaultBlockEntity", rewritten != null && rewritten != staleController && staleController.isRemoved()
                     && rewritten.chamberUuid() == null);
             witness.put("controllerPresentAfter", ProjectionWriter.controllerPresence(universe, frame) == ProjectionWriter.ControllerPresence.PRESENT);
+            standAt(s, universe, frame, 4.5, 2, -4.5);
             // 2. 修復：損壞兩格 shell、關門、interior 放玻璃；Q 在 interior。
             var holed = local(frame, 0, 3, 3); var stoned = local(frame, 6, 4, 2); var glass = local(frame, 2, 2, 2);
             damage(universe, frame, holed, stoned, true);
@@ -945,10 +954,11 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
     }
 
     /**
-     * F4b-2（spec §9.2 的既有 entity、§9.1；plan Step 1 第 6 組的流程）：RESOLVE 之後、進入 PREPARE 之前，一位（創造模式、不受重力的）玩家 Q 站進宇宙 U 的投影
-     * volume。第一次寫入每個 tick 都被 Q 擋住：一格都不寫（Controller 位置一直沒有 Controller），也不移動 Q；PENDING 已確認。從進入 PREPARE 起超過 600 ticks 時
-     * 記一則 WARN（帶 session，寫明玩家擋住寫入與 Q），之前沒有；Q 再擋 5 個 tick 也不再記（去重）。Q 離開 volume 之後寫入、checkpoint、COMPLETE，準備完成，
-     * WARN 仍只有一則。catalog 增量 1。
+     * F4b-2（spec §9.2 的既有 entity、§9.1；plan Step 1 第 6 組的流程）：RESOLVE 之後、進入 PREPARE 之前，fixture 先造「上次出現過、還沒完成」：這座艙在宇宙 U 的
+     * PENDING 已確認並登記，投影 Controller 已在（M8 T12A：第一次出現不再等玩家，等人只剩重做與修復，spec 修訂 R-1 第 9 點）。一位（創造模式、不受重力的）玩家 Q 站進
+     * 投影 volume。重做的第一次寫入每個 tick 都被 Q 擋住：一格都不寫（Controller 的 block entity 一直是 fixture 放的那一個；重做一定會換掉它），也不移動 Q；PENDING 已確認。
+     * 從進入 PREPARE 起超過 600 ticks 時記一則 WARN（帶 session，寫明玩家擋住寫入與 Q），之前沒有；Q 再擋 5 個 tick 也不再記（去重）。Q 離開 volume 之後寫入、checkpoint、
+     * COMPLETE，準備完成，WARN 仍只有一則。Q 從頭到尾活著（重做不致死）。catalog 增量 1。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_prepare_blocked", tickLimit = 1500)
     public void prepare_waits_for_a_player_in_the_destination_volume_and_warns_once_after_six_hundred_ticks(TestContext context) {
@@ -959,6 +969,16 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         var frame = origin.frame; var capture = origin.capture;
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
+            // M8 T12A：上次出現過、還沒完成——PENDING 已確認並登記，再放好 Controller，記下它的 block entity。這一次是重做：不致死，有人就等。強制載入讓 Controller 不會卸載重讀。
+            M5GameTestSupport.forceProjectionChunks(universe, frame, hooks);
+            var pending = CollapseAuthorities.get(server).writeProjection(new ProjectionLedger.Entry(chamber, id, DimensionRole.OVERWORLD, frame.controllerPos(),
+                    frame.outwardFacing(), ProjectionLedger.Entry.Status.PENDING));
+            ProjectionProtectionIndex.get(server).confirmed(pending);
+            universe.setBlockState(frame.controllerPos(), ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, frame.outwardFacing()));
+            var placed = M5GameTestSupport.controller(universe, frame);
+            if (!pending.succeeded() || placed == null) {
+                hooks.release(); context.assertTrue(false, "M5_T12A_FIXTURE：PENDING 已確認、Controller 已在：" + pending.status() + " " + placed); return;
+            }
             var connection = new ConnectedGameTestPlayer(context.getWorld());
             hooks.add(connection::close);
             var q = connection.player();
@@ -971,19 +991,21 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                 whenTicks(context, enteredAt + 595, 30, () -> prepareWaitWarnings(capture, sid).size() == 1, warned -> {
                     var warning = prepareWaitWarnings(capture, sid).getFirst().message();
                     witness.put("warnNamesTheBlockingPlayer", warning.contains("玩家") && warning.contains(q.getUuid().toString()));
-                    witness.put("nothingWrittenWhileBlocked", ProjectionWriter.controllerPresence(universe, frame) == ProjectionWriter.ControllerPresence.ABSENT);
+                    witness.put("nothingWrittenWhileBlocked", M5GameTestSupport.controller(universe, frame) == placed);
                     witness.put("pendingConfirmed", CollapseAuthorities.get(server).projection(chamber, id).value()
                             .filter(entry -> entry.status() == ProjectionLedger.Entry.Status.PENDING).isPresent());
                     witness.put("playerNotMoved", q.getServerWorld() == universe && q.getPos().equals(qAt));
+                    witness.put("neverKilledOnRedo", q.isAlive());
                     // Q 再擋 5 個 tick：WARN 仍只有一則（去重），之後才離開 volume。
                     at(context, warned + 5, hooks, () -> {
                         witness.put("stillOneWarnWhileBlocked", prepareWaitWarnings(capture, sid).size() == 1 && prepared(capture, sid).isEmpty()
-                                && ProjectionWriter.controllerPresence(universe, frame) == ProjectionWriter.ControllerPresence.ABSENT);
+                                && M5GameTestSupport.controller(universe, frame) == placed);
                         standAt(q, universe, frame, 3.5, 1, -4.5);
                     });
                     whenTicks(context, warned + 6, 300, () -> !prepared(capture, sid).isEmpty(), ready -> {
                         witness.put("writtenAfterQLeft", M5GameTestSupport.projectionMismatches(universe, frame, false).isEmpty());
                         witness.put("warnedOnlyOnce", prepareWaitWarnings(capture, sid).size() == 1);
+                        witness.merge("neverKilledOnRedo", q.isAlive(), Boolean::logicalAnd);
                         LOGGER.info("M5_PREPARE_BLOCKED warned={} ready={} warning={}", warned - enteredAt, ready - enteredAt, warning);
                         releaseThenComplete(context, hooks, witness, "玩家擋住投影寫入：" + witness, 20, () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
                     }, () -> "Q 離開之後沒有準備完成：record=" + M5GameTestSupport.state(journal, sid) + " witness=" + witness, hooks);
@@ -1283,6 +1305,15 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
      * SEALED(PROJECTION_FAILED)（可重試的 WARN 一則，cause 是注入的例外）。ledger 留著 PENDING，目的地已有投影的 Controller；兩種 ticket 都已釋放。退避期內 P 再次
      * 由艙外進入不重試；per-session 退避（200 tick）之後再進入 → SEALED→COLLAPSING → RESOLVE（idempotent：allocation entry 仍是一筆）→ PREPARE：已有 PENDING，不做
      * §6.5 的交叉檢查（自己寫了一部分的 Controller 不是衝突），照第一次寫入重寫 → checkpoint → COMPLETE → 準備完成。catalog 增量 1（沒有第二個宇宙）。
+     * <p>M8 T12A（spec 修訂 V24「先致死、再失敗、再重試」）：範圍以強制票保持載入（封存會釋放目的票）。兩位創造模式、不受重力的玩家：
+     * <ul>
+     * <li>Q 帶 5 顆鑽石，第一次寫入時站在範圍內：第一次出現在判斷寫入結果之前，所以封存當下 Q 已死、鑽石都在 interior。重試之前以 {@code playerTick()} 把 Q 推進到移出
+     *     世界（測試玩家不經網路輪詢，不會自己走完 20 tick 的死亡；屍體會一直擋住重做）。</li>
+     * <li>Q2 在封存之後走進範圍：重試是重做（Controller 已在），進入 PREPARE 之後 10 tick，Q2 活著、沒有移動，Controller 的 block entity 沒有換，還沒準備完成。Q2 離開之後才
+     *     完成，仍活著。</li>
+     * <li>checkpoint 探針記下每次 checkpoint 開頭的牆鐘時間（第一次寫入之後就封存，所以最後一次就是重試成功的那一次）。準備完成的下一個 callback：磁碟上 Q 的 playerdata 生命值
+     *     是 0、沒有鑽石，修改時間不早於那一刻；interior 仍有 5 顆。autosave 排在 END_SERVER_TICK 之前，從那次 checkpoint 到這個 callback 之間插不進來。</li>
+     * </ul>
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_prepare_write_fault", tickLimit = 1200)
     public void projection_write_failure_seals_then_retries_after_the_backoff_over_its_own_pending(TestContext context) {
@@ -1295,7 +1326,23 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             var authorities = CollapseAuthorities.get(server);
+            M5GameTestSupport.forceProjectionChunks(universe, frame, hooks);
             var fault = M5GameTestSupport.installProjectionWriteFault(context, universe.getRegistryKey(), ProjectionWriter.Mode.FIRST_WRITE, 1, hooks);
+            long[] checkpointAt = {-1};
+            M5GameTestSupport.installChunkCheckpointProbe(context, universe.getRegistryKey(), 0, call -> {
+                checkpointAt[0] = System.currentTimeMillis();
+                return "checkpoint " + call;
+            }, hooks);
+            var first = new ConnectedGameTestPlayer(context.getWorld());
+            hooks.add(first::close);
+            var q = first.player();
+            q.changeGameMode(GameMode.CREATIVE); q.setNoGravity(true);
+            q.getInventory().setStack(0, new ItemStack(Items.DIAMOND, 5));
+            standAt(q, universe, frame, 3.5, 1, 3.5);
+            var second = new ConnectedGameTestPlayer(context.getWorld());
+            hooks.add(second::close);
+            var q2 = second.player();
+            q2.changeGameMode(GameMode.CREATIVE); q2.setNoGravity(true);
             whenTicks(context, resolved + 1, 400, () -> sealedWith(journal, sid, SealedReason.PROJECTION_FAILED), sealed -> {
                 witness.put("writeFaultedOnce", fault.hits() == 1);
                 witness.put("pendingKept", authorities.projection(chamber, id).value().filter(entry -> entry.status() == ProjectionLedger.Entry.Status.PENDING).isPresent());
@@ -1303,6 +1350,12 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                 witness.put("oneRetryableWarnWithTheInjectedCause", capture.marked(Level.WARN, CollapseService.LOG_MARKER.getName(), "SEALED(PROJECTION_FAILED)",
                         "受控：投影寫入失敗", sid.toString()).size() == 1 && capture.matching(Level.ERROR, sid.toString()).isEmpty());
                 witness.put("ticketsReleased", M5GameTestSupport.destinationTickets(universe, sid).isEmpty() && !M4CandidateTestAccess.sourceTicketHeld(sid));
+                // T12A：第一次出現在判斷寫入結果之前，封存當下 Q 已死、鑽石都在 interior。
+                witness.put("killedBeforeSealing", q.isDead() && dropsInside(universe, frame, Items.DIAMOND) == 5);
+                var controllerAtSeal = M5GameTestSupport.controller(universe, frame);
+                // Q2 在封存之後走進範圍：之後的重試是重做，不致死，有人就等。
+                standAt(q2, universe, frame, 2.5, 1, 4.5);
+                var q2At = q2.getPos();
                 moveOutside(p, frame);
                 // 退避期內的邊緣觸發：不重試。
                 at(context, sealed + 2, hooks, () -> moveInside(p, frame));
@@ -1310,18 +1363,30 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                     witness.put("noRetryWithinTheBackoff", sealedWith(journal, sid, SealedReason.PROJECTION_FAILED)
                             && capture.matching(Level.INFO, "SEALED 重試", sid.toString()).isEmpty());
                     moveOutside(p, frame);
+                    // 測試玩家不經網路輪詢，不會自己走完 20 tick 的死亡，屍體會一直擋住重做：重試之前把 Q 推進到移出世界（實際遊戲裡 20 tick 就移除，production 不改）。
+                    for (int tick = 0; tick < 40 && !q.isRemoved(); tick++) q.playerTick();
                 });
                 // 封存在 sealed-1 的 END_SERVER_TICK；per-session 退避 200 tick 之後再由艙外進入，留 5 tick 餘裕。
                 at(context, sealed + 205, hooks, () -> moveInside(p, frame));
-                whenTicks(context, sealed + 206, 400, () -> !prepared(capture, sid).isEmpty(), ready -> {
-                    witness.put("retriedOnce", capture.matching(Level.INFO, "SEALED 重試", sid.toString()).size() == 1);
-                    witness.put("rewroteOverItsOwnPending", M5GameTestSupport.projectionMismatches(universe, frame, false).isEmpty()
-                            && authorities.projection(chamber, id).value().filter(entry -> entry.status() == ProjectionLedger.Entry.Status.COMPLETE).isPresent()
-                            && capture.matching(Level.ERROR, sid.toString()).isEmpty());
-                    witness.put("oneUniverse", allocationEntries(server, id) == 1 && capture.matching(Level.INFO, "目的地已確定", sid.toString()).size() == 2);
-                    witness.put("faultNotHitAgain", fault.hits() == 1);
-                    releaseThenComplete(context, hooks, witness, "投影寫入失敗之後的重試：" + witness, 20, () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
-                }, () -> "退避之後的重試沒有準備完成：record=" + M5GameTestSupport.state(journal, sid) + " witness=" + witness, hooks);
+                whenTicks(context, sealed + 206, 400, () -> entered(capture, sid) == 2, reentered -> at(context, reentered + 10, hooks, () -> {
+                    witness.put("redoWaitsWithoutKilling", q.isRemoved() && q2.isAlive() && q2.getPos().equals(q2At) && M5GameTestSupport.controller(universe, frame) == controllerAtSeal
+                            && prepared(capture, sid).isEmpty());
+                    standAt(q2, universe, frame, 3.5, 1, -4.5);
+                    whenTicks(context, reentered + 11, 100, () -> !prepared(capture, sid).isEmpty(), ready -> {
+                        witness.put("retriedOnce", capture.matching(Level.INFO, "SEALED 重試", sid.toString()).size() == 1);
+                        witness.put("rewroteOverItsOwnPending", M5GameTestSupport.projectionMismatches(universe, frame, false).isEmpty()
+                                && authorities.projection(chamber, id).value().filter(entry -> entry.status() == ProjectionLedger.Entry.Status.COMPLETE).isPresent()
+                                && capture.matching(Level.ERROR, sid.toString()).isEmpty());
+                        witness.put("oneUniverse", allocationEntries(server, id) == 1 && capture.matching(Level.INFO, "目的地已確定", sid.toString()).size() == 2);
+                        witness.put("faultNotHitAgain", fault.hits() == 1);
+                        witness.merge("redoWaitsWithoutKilling", q2.isAlive(), Boolean::logicalAnd);
+                        var saved = playerSave(universe, q.getUuid());
+                        witness.put("deathSavedAfterRetry", saved != null && saved.health() <= 0 && !saved.items().containsKey("minecraft:diamond") && checkpointAt[0] > 0
+                                && saved.modifiedMillis() >= checkpointAt[0] && dropsInside(universe, frame, Items.DIAMOND) == 5);
+                        releaseThenComplete(context, hooks, witness, "投影寫入失敗之後的重試：" + witness + " saved=" + saved + " checkpointAt=" + checkpointAt[0], 20,
+                                () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
+                    }, () -> "Q2 離開之後沒有準備完成：record=" + M5GameTestSupport.state(journal, sid) + " witness=" + witness, hooks);
+                }), () -> "退避之後的重試沒有進入 PREPARE：record=" + M5GameTestSupport.state(journal, sid) + " q=" + q.isDead() + "/" + q.isRemoved() + " witness=" + witness, hooks);
             }, () -> "沒有進 SEALED(PROJECTION_FAILED)：record=" + M5GameTestSupport.state(journal, sid) + " hits=" + fault.hits(), hooks);
         });
     }
@@ -1407,11 +1472,12 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
 
     /**
      * F4b-2 fix round 1（quality Q-M1，controller 裁定；spec §6 收斂規則第 2 點：未確認期間只重試收斂、不做新決策）：projection ledger 有另一座艙尚未確認的寫入時，
-     * PREPARE 等待、不進 SEALED。（創造模式、不受重力的）玩家 Q 站在宇宙 U 的投影 volume 裡，擋住第一次寫入；本艙的 PENDING 確認之後，test 以 checked 寫入替另一座
-     * （不存在的）艙在 U 的遠處寫一筆 PENDING，讀回受控失敗一次（testmod 的 {@code CheckedNbtFileReadFaultMixin}）→ WRITE_FAILED、權威未確認（以權威為單位退避
-     * 200 tick）。這段期間本 session 的 projection 查詢回 UNCONFIRMED：不進 SEALED（沒有 SEALED 的 WARN／ERROR，record 仍是 COLLAPSING），不寫方塊。權威由塌縮
-     * 流程自己的收斂（{@code convergeIfNeeded}）確認之後，Q 離開，寫入、checkpoint、COMPLETE，準備完成；另一座艙的 PENDING 留在 ledger（收斂帶著它）。只有本
-     * session 自己的 checked 寫入失敗才進 SEALED（T-PF）。catalog 增量 1。
+     * PREPARE 等待、不進 SEALED。宇宙 U 預載範圍的 entity storage 以 {@code holdEntityStorage} 保留，擋住第一次寫入（M8 T12A：第一次出現不再等玩家，改在寫入之前等
+     * entity storage）；（創造模式、不受重力的）玩家 Q 帶 5 顆鑽石站在 U 的投影 volume 裡，留在原地。本艙的 PENDING 確認之後，test 以 checked 寫入替另一座（不存在的）艙
+     * 在 U 的遠處寫一筆 PENDING，讀回受控失敗一次（testmod 的 {@code CheckedNbtFileReadFaultMixin}）→ WRITE_FAILED、權威未確認（以權威為單位退避 200 tick）。這段期間本
+     * session 的 projection 查詢回 UNCONFIRMED：不進 SEALED（沒有 SEALED 的 WARN／ERROR，record 仍是 COLLAPSING），不寫方塊，Q 活著。權威由塌縮流程自己的收斂
+     * （{@code convergeIfNeeded}）確認之後放開保留：第一次出現，Q 死亡、5 顆鑽石都在 interior；寫入、checkpoint、COMPLETE，準備完成；另一座艙的 PENDING 留在 ledger
+     * （收斂帶著它）。只有本 session 自己的 checked 寫入失敗才進 SEALED（T-PF）。catalog 增量 1。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_prepare_unconfirmed", tickLimit = 1200)
     public void prepare_waits_while_another_projection_write_is_unconfirmed(TestContext context) {
@@ -1423,10 +1489,13 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             var authorities = CollapseAuthorities.get(server);
+            // M8 T12A：擋住第一次寫入的改成預載範圍的 entity storage 保留；Q 留在原地，身上 5 顆鑽石。
+            var hold = M5GameTestSupport.holdEntityStorage(context, universe, M5GameTestSupport.preloadArea(frame), hooks);
             var connection = new ConnectedGameTestPlayer(context.getWorld());
             hooks.add(connection::close);
             var q = connection.player();
             q.changeGameMode(GameMode.CREATIVE); q.setNoGravity(true);
+            q.getInventory().setStack(0, new ItemStack(Items.DIAMOND, 5));
             standAt(q, universe, frame, 3.5, 1, 3.5);
             // F5-1 起準備完成的同一個 tick 就提交 PASSAGE_READY：「沒有封存」是不是 SEALED、沒有封存的 WARN／ERROR。
             BooleanSupplier noSeal = () -> !M5GameTestSupport.state(journal, sid).equals("SEALED")
@@ -1458,19 +1527,41 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                     witness.put("nothingWrittenWhileUnconfirmed", ProjectionWriter.controllerPresence(universe, frame) == ProjectionWriter.ControllerPresence.ABSENT);
                     witness.put("convergedAfterTheAuthorityBackoff", !authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER)
                             && converged - pendingAt >= 190 && fault.hits() == 1);
+                    witness.put("aliveWhileWaiting", q.isAlive() && hold.hits() > 0);
                     context.assertTrue(!witness.containsValue(false), "另一座艙的寫入未確認期間：" + witness + " record=" + M5GameTestSupport.state(journal, sid));
-                    standAt(q, universe, frame, 3.5, 1, -4.5);
+                    hold.release();
                     whenTicks(context, converged + 1, 100, () -> !prepared(capture, sid).isEmpty(), ready -> {
                         witness.put("preparedAfterTheConvergence", M5GameTestSupport.projectionMismatches(universe, frame, false).isEmpty()
                                 && authorities.projection(chamber, id).value().filter(entry -> entry.status() == ProjectionLedger.Entry.Status.COMPLETE).isPresent());
                         witness.put("otherPendingKept", authorities.projection(other.chamberUuid(), id).value().filter(other::equals).isPresent());
                         witness.put("stillNoSealAndReady", noSeal.getAsBoolean() && M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"));
+                        witness.put("killedAtFirstArrival", q.isDead());
+                        witness.put("dropsInside", dropsInside(universe, frame, Items.DIAMOND) == 5);
                         LOGGER.info("M5_PREPARE_UNCONFIRMED converged={} ready={}", converged - pendingAt, ready - pendingAt);
                         releaseThenComplete(context, hooks, witness, "另一座艙的寫入未確認時：" + witness, 20, () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
-                    }, () -> "Q 離開之後沒有準備完成：record=" + M5GameTestSupport.state(journal, sid) + " witness=" + witness, hooks);
+                    }, () -> "放開保留之後沒有準備完成：record=" + M5GameTestSupport.state(journal, sid) + " q=" + q.isDead() + " witness=" + witness, hooks);
                 }, () -> "projection ledger 沒有收斂：record=" + M5GameTestSupport.state(journal, sid) + " witness=" + witness, hooks);
             }, () -> "TEST_BUDGET deadline=750 本艙的 PENDING 沒有確認：record=" + M5GameTestSupport.state(journal, sid), hooks);
         });
+    }
+
+    /** 投影 7×7×7 外擴 4 格內 {@code item} 的掉落物總數；有任何一個的 bbox 不完整在 interior 內時回 -1（M8 T12A：第一次出現的死者的東西移進 interior）。 */
+    private static int dropsInside(ServerWorld world, ChamberFrame frame, Item item) {
+        var interior = ChamberGeometry.interiorBox(frame);
+        int count = 0;
+        for (var drop : world.getEntitiesByClass(ItemEntity.class, box(frame).expand(4), entity -> entity.getStack().isOf(item))) {
+            var b = drop.getBoundingBox();
+            if (b.minX < interior.minX || b.maxX > interior.maxX || b.minY < interior.minY || b.maxY > interior.maxY || b.minZ < interior.minZ || b.maxZ > interior.maxZ) return -1;
+            count += drop.getStack().getCount();
+        }
+        return count;
+    }
+
+    /** 磁碟上這位玩家的 playerdata（{@link M5CollapseDiskEvidence#playerSave}）；讀不到時丟出，由 callback 轉成 test 失敗。 */
+    private static M5CollapseDiskEvidence.PlayerSave playerSave(ServerWorld world, UUID player) {
+        try {
+            return M5CollapseDiskEvidence.playerSave(world.getServer().getSavePath(WorldSavePath.ROOT), player);
+        } catch (IOException failure) { throw new IllegalStateException("playerdata 讀取失敗：" + player, failure); }
     }
 
     /** 這個 session「已修復 N 格」的 INFO 數（帶 LOG_MARKER）。 */

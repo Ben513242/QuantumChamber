@@ -17,8 +17,10 @@ import dev.quantumchamber.chamber.ChamberProtectionService;
 import dev.quantumchamber.chamber.ChamberRegistryState;
 import dev.quantumchamber.chamber.ChamberSessionGateway.StartResult;
 import dev.quantumchamber.chamber.ChamberSessions;
+import dev.quantumchamber.chamber.ChamberSpaceCoordinates;
 import dev.quantumchamber.collapse.CollapseAuthorities;
 import dev.quantumchamber.collapse.CollapseBackoff;
+import dev.quantumchamber.collapse.CollapseService;
 import dev.quantumchamber.collapse.HomeEndpointAuthority;
 import dev.quantumchamber.collapse.HomeEndpointAuthority.EntryStatus;
 import dev.quantumchamber.collapse.HomeRootFence;
@@ -43,32 +45,58 @@ import dev.quantumchamber.universe.DimensionRole;
 import dev.quantumchamber.universe.UniverseId;
 import dev.quantumchamber.universe.UniverseKeys;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.entity.ChestBlockEntity;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.ExperienceOrbEntity;
+import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.entity.mob.SlimeEntity;
+import net.minecraft.entity.passive.ParrotEntity;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.network.packet.c2s.play.ClientStatusC2SPacket;
+import net.minecraft.network.packet.s2c.play.DeathMessageS2CPacket;
+import net.minecraft.network.packet.s2c.play.ParticleS2CPacket;
+import net.minecraft.particle.ParticleTypes;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.GameTestException;
 import net.minecraft.test.TestContext;
+import net.minecraft.text.TranslatableTextContent;
+import net.minecraft.util.Clearable;
+import net.minecraft.util.Hand;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.GameMode;
+import org.apache.logging.log4j.Level;
 
 /**
  * M8 T10：從投影艙 B 經一般門前往另一個宇宙 C 的完整旅程（M8 spec 5.3～5.5；V07、V08、V13）。出發、選門、返還、塌縮、準備、開通道、跨越都由真實的流程推進；測試只做玩家的動作，
  * 另外在 C 物化之後先同步生成預載範圍的地形，等待的上限才不受地形生成的快慢影響。
  * <p>M8 T11：同艙一次一趟（V12），旅程中原艙拆除（V14）。封存的案在 {@link M7ExploreSealGameTests}。
+ * <p>M8 T12A：投影艙第一次出現（V23）。
  * <p>另有一段驗投影 ledger 的寫入未確認時，由還在的一般門列收斂：它不是 PersistentState，沒有人收斂的話，每座投影艙都無法核對身分，這一趟也收不了尾。
  */
 public final class M7ExploreTripGameTests implements FabricGameTest {
@@ -647,5 +675,414 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
         ChamberControllerBlock.refreshState(world, pos);
         c.assertTrue(started == StartResult.REJECTED && comparator(world, e.frame) == 0 && e.homeRow() == null && !gate().globalChamberBusy(e.server, e.chamber),
                 "DEAD_CHAMBER_DEPARTED（" + where + "）：原艙拆除之後不能出發，比較器 0：" + started + " " + comparator(world, e.frame) + " " + e.homeRow());
+    }
+
+    // ---------------------------------------------------------------- M8 T12A：投影艙第一次出現（V23）
+
+    /** 死亡訊息的 key（spec 修訂 R-1 第 5 點；以字面值斷言，不讀 production 的常數）。 */
+    private static final String DEATH_KEY = "death.attack.quantumchamber.projection";
+
+    /**
+     * V23（spec 修訂 R-1、R-3）：從 B 出發選 EXISTING，C 是別座艙發現、本艙沒有投影的宇宙，C 的實體在 tick。
+     * <ol>
+     * <li>C 的預載範圍 entity storage 被保留時擺人與實體，守 25 tick：218 個不變量 cell 都還不是投影的方塊、人都活著、實體都在、丁沒有收到粒子（{@code ARRIVED_BEFORE_ENTITIES}）。</li>
+     * <li>放開之後的第一個 callback：
+     *     <ul>
+     *     <li>甲（生存：抗性 V、副手不死圖騰、肩上鸚鵡、5 級經驗、跨世界傳送尚未確認、站在側牆那一格、背包全滿、游標上地獄之星）、乙（創造、坐船）、丙（旁觀、游標上終界珍珠）
+     *         都死亡，死亡訊息是投影艙的 key（{@code NOT_KILLED}）；</li>
+     *     <li>門外 2 格的丁與 bbox 剛好貼著外殼外側面的戊活著、沒有移動，只貼著邊界的盔甲座還在（{@code OUTSIDER_HIT}）；</li>
+     *     <li>範圍內的豬、船、箱子礦車（中心在範圍外）、煤炭、死亡中的大史萊姆與它的分裂體、跨邊界的盔甲座都消失，整個預載範圍內沒有礦車的鐵錠（{@code ENTITY_LEFT}）；</li>
+     *     <li>丁收到 dust transition 與 {@code END_ROD}（{@code NO_PARTICLES}）；INFO 恰一則，帶 session、艙與三名死者，不含丁、戊（{@code NO_RECORD}）；</li>
+     *     <li>死者的物品、鸚鵡、經驗球都完整在 interior，物品的水平速度是 0，旁觀者背包裡的綠寶石沒有掉落（{@code DROPS_LOST}）；</li>
+     *     <li>那次 checkpoint 開頭磁碟上三人都還不是死亡狀態，這時都是（{@code DEATH_NOT_SAVED}）。第一次出現與 checkpoint 在同一個 END_SERVER_TICK，autosave 排在它之前，
+     *         中間插不進一次 autosave。</li>
+     *     </ul></li>
+     * <li>通道照常開啟（{@code NOT_READY}）。60 tick 後只核物品：仍在 interior、確實有在 tick、已可拾取，丁進去撿得到（{@code DROPS_LOST}）。乙、丙以真重生封包重生，模式不變，
+     *     丙的綠寶石在身上、終界珍珠不在（{@code MODE_CHANGED}）。最後由參與者關門結束這一趟（CLOSE 的 Phase 是 PASSAGE）。</li>
+     * </ol>
+     * 全案只有一條 tick 鏈（丁的 {@code playerTick()} 也接在上面）；同一條連線的封包一次讀完再分類。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_trip_arrival_windows", tickLimit = 3400)
+    public void first_arrival_kills_everyone_inside_and_keeps_their_items(TestContext c) {
+        var label = "first_arrival_kills_everyone_inside_and_keeps_their_items";
+        var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> {
+            var capture = M5GameTestSupport.captureLogs(e.hooks);
+            var id = UniverseId.of(UUID.randomUUID());
+            var world = M6ProfileProbePhases.fixtureSource(e.server, id, "normal");
+            // 當站不在候選池，所以 EXISTING 的門一定是 C；C 沒有這座艙的投影紀錄，這一趟是第一次出現。
+            M7ExploreCorridorGameTests.discovery(e, List.of(e.entry.universeId(), id));
+            c.assertTrue(M7ExploreFixture.projection(e, id).equals("ABSENT"), "M8_T12A_PRECONDITION：C 沒有這座艙的投影紀錄");
+            var volume = volumeChunks(e.frame);
+            M7HomeEntryTicketGameTests.pregenerate(world, volume);
+            // 目的票與 holdChunks 都只到 FULL，C 的實體不會 tick；強制票是 entity ticking（hooks 收尾時解除）。holdBTicking 只涵蓋 Controller 那一個 chunk，艙體可能跨 chunk。
+            M5GameTestSupport.forceProjectionChunks(world, e.frame, e.hooks);
+            M7HomeClosureGameTests.until(c, label + "/c_ticking", 100, () -> volume.stream().allMatch(chunk -> world.shouldTickEntity(chunk.getStartPos())), e.step(() -> {
+                clearSite(world, e.frame);
+                var hold = M5GameTestSupport.holdEntityStorage(c, world, M5GameTestSupport.preloadArea(e.frame), e.hooks);
+                var victims = new ArrayList<UUID>();
+                var probe = M5GameTestSupport.installChunkCheckpointProbe(c, world.getRegistryKey(), 0, call -> savedStates(e, victims), e.hooks);
+                departTo(e, 0, QuantumCandidate.Existing.class, label, (sid, door) -> {
+                    var selected = M7ExploreCorridorGameTests.select(e, sid, 0, door, label);
+                    M7ExploreFixture.awaitCommitted(e, selected, label, () -> { }, target -> {
+                        c.assertTrue(target.equals(id), "DESTINATION_WRONG（" + label + "）：目的地是候選指定的 C：" + target);
+                        M7HomeClosureGameTests.until(c, label + "/held", 800, () -> hold.hits() > 0 && M7HomePassageSupport.doorIs(e.b, e.frame, DoorState.sealed(e.frame.outwardFacing())),
+                                e.step(() -> new Arrival(e, world, sid, hold, probe, capture, victims, label).place()), e.timeout(label + "/held"));
+                    });
+                });
+            }), e.step(() -> { throw new GameTestException("C_NOT_TICKING（" + label + "）：C 的艙體 chunk 在 100 tick 內沒有開始 tick 實體：" + volume); }));
+        });
+    }
+
+    /** V23 的人、實體與各階段的觀察。甲 {@code survivor}、乙 {@code rider}、丙 {@code spectator}、丁 {@code watcher}、戊 {@code neighbor}。 */
+    private static final class Arrival {
+        /** {@code DROPS_LOST} 核的掉落物種類與總數：甲的鑽石 5、不死圖騰 1、泥土 35、游標上的地獄之星 1；乙的金錠 3；丙游標上的終界珍珠 1。 */
+        private static final Map<Item, Integer> DROPS = Map.of(Items.DIAMOND, 5, Items.TOTEM_OF_UNDYING, 1, Items.DIRT, 35, Items.NETHER_STAR, 1, Items.GOLD_INGOT, 3,
+                Items.ENDER_PEARL, 1);
+        private final HomeEntry e;
+        private final TestContext c;
+        private final ServerWorld world;
+        private final UUID sid;
+        private final M5TestHooks.EntityStorageHold hold;
+        private final M5TestHooks.ChunkCheckpointProbe probe;
+        private final LogCapture capture;
+        private final List<UUID> victims;
+        private final String label;
+        /** 投影的 7×7×7（整格）。 */
+        private final Box volume;
+        private ConnectedGameTestPlayer survivor, rider, spectator, watcher, neighbor;
+        private Entity pig, boat, minecart, coal, crossing, touching;
+        private Vec3d watcherAt, neighborAt;
+
+        Arrival(HomeEntry e, ServerWorld world, UUID sid, M5TestHooks.EntityStorageHold hold, M5TestHooks.ChunkCheckpointProbe probe, LogCapture capture, List<UUID> victims,
+                String label) {
+            this.e = e; this.c = e.c; this.world = world; this.sid = sid; this.hold = hold; this.probe = probe; this.capture = capture; this.victims = victims; this.label = label;
+            this.volume = box(e.frame);
+        }
+
+        /** C 的 entity storage 被保留、B 門是 sealed 膜：擺人與實體，之後守 25 tick 再放開。 */
+        void place() {
+            var frame = e.frame;
+            // 甲：以 visitor 建在 A，直接跨世界送到 C（同一世界內的 teleport 不會進入傳送中狀態），不確認、之前也不經過 place。站在側牆（local x＝0）那一格的外側那一半，面朝外。
+            survivor = M7ExploreFixture.visitor(e);
+            var a = survivor.player();
+            a.changeGameMode(GameMode.SURVIVAL);
+            var at = local(frame, 0.35, 1, 3.5);
+            a.teleport(world, at.x, at.y, at.z, frame.outwardFacing().rotateYClockwise().asRotation(), 0);
+            c.assertTrue(a.getServerWorld() == world, "M8_T12A_FIXTURE：甲跨世界到 C");
+            a.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 1_000_000, 4));
+            a.setStackInHand(Hand.OFF_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+            a.addExperienceLevels(5);
+            a.getInventory().setStack(0, new ItemStack(Items.DIAMOND, 5));
+            for (int slot = 1; slot < a.getInventory().main.size(); slot++) a.getInventory().setStack(slot, new ItemStack(Items.DIRT));
+            a.currentScreenHandler.setCursorStack(new ItemStack(Items.NETHER_STAR));
+            // 原版只放下上肩超過 20 tick 的鸚鵡；setShoulderEntityLeft 是 protected，以 addShoulderEntity 放（要在地上）。
+            a.setOnGround(true);
+            var parrot = new NbtCompound();
+            parrot.putString("id", "minecraft:parrot");
+            c.assertTrue(a.addShoulderEntity(parrot) && a.getInventory().getEmptySlot() == -1 && a.experienceLevel == 5, "M8_T12A_FIXTURE：甲肩上有鸚鵡、背包全滿、5 級經驗");
+            // 乙：創造，坐在範圍內的船上，帶 3 個金錠。先移動，再上船。
+            rider = M7ExploreFixture.visitor(e);
+            var b = rider.player();
+            b.changeGameMode(GameMode.CREATIVE);
+            b.getInventory().setStack(0, new ItemStack(Items.GOLD_INGOT, 3));
+            var boatAt = local(frame, 2.5, 1, 2.5);
+            M7ExploreFixture.place(e, rider, world, boatAt);
+            boat = spawn(EntityType.BOAT.create(world), boatAt);
+            c.assertTrue(b.startRiding(boat, true) && b.getVehicle() == boat, "M8_T12A_FIXTURE：乙坐在船上");
+            // 丙：先移動，再改成旁觀；背包 3 個綠寶石，游標上 1 顆終界珍珠。
+            spectator = M7ExploreFixture.visitor(e);
+            var s = spectator.player();
+            M7ExploreFixture.place(e, spectator, world, local(frame, 4.5, 1, 2.5));
+            s.changeGameMode(GameMode.SPECTATOR);
+            s.getInventory().setStack(0, new ItemStack(Items.EMERALD, 3));
+            s.currentScreenHandler.setCursorStack(new ItemStack(Items.ENDER_PEARL));
+            // 丁：生存，門外 2 格（看粒子、之後進去撿東西）。戊：生存，另一側牆外 local x＝7.3：玩家半寬是 float 的 0.3f，bbox 越過外殼外側面約 1.2E-8。
+            watcher = M7ExploreFixture.visitor(e);
+            watcher.player().changeGameMode(GameMode.SURVIVAL);
+            M7ExploreFixture.place(e, watcher, world, M7ExploreFixture.front(e));
+            watcherAt = watcher.player().getPos();
+            neighbor = M7ExploreFixture.visitor(e);
+            neighbor.player().changeGameMode(GameMode.SURVIVAL);
+            M7ExploreFixture.place(e, neighbor, world, local(frame, 7.3, 1, 3.5));
+            neighborAt = neighbor.player().getPos();
+            // 實體：豬（不動、不受重力，離邊界 1 格以上）、地上的煤炭、裝鐵錠的箱子礦車（中心在後牆外 0.4 格、bbox 跨進範圍）、跨邊界與只貼著邊界的盔甲座（都不受重力）。
+            var animal = EntityType.PIG.create(world);
+            animal.setAiDisabled(true);
+            animal.setNoGravity(true);
+            pig = spawn(animal, local(frame, 4.5, 1, 4.5));
+            var coalAt = local(frame, 2.5, 1, 4.5);
+            coal = spawn(new ItemEntity(world, coalAt.x, coalAt.y, coalAt.z, new ItemStack(Items.COAL)), coalAt);
+            var cart = EntityType.CHEST_MINECART.create(world);
+            cart.setStack(0, new ItemStack(Items.IRON_INGOT, 5));
+            cart.setNoGravity(true);
+            minecart = spawn(cart, local(frame, 3.5, 1, 7.4));
+            var across = EntityType.ARMOR_STAND.create(world);
+            across.setNoGravity(true);
+            crossing = spawn(across, local(frame, 7.0, 1, 1.5));
+            var edge = EntityType.ARMOR_STAND.create(world);
+            edge.setNoGravity(true);
+            touching = spawn(edge, local(frame, 7.25, 1, 5.5));
+            var inset = volume.contract(1.0E-5);
+            c.assertTrue(neighbor.player().getBoundingBox().intersects(volume) && !neighbor.player().getBoundingBox().intersects(inset)
+                            && crossing.getBoundingBox().intersects(inset) && !touching.getBoundingBox().intersects(volume)
+                            && !volume.contains(minecart.getPos()) && minecart.getBoundingBox().intersects(inset),
+                    "M8_T12A_FIXTURE：戊的 bbox 剛好越過外側面、盔甲座一座跨邊界一座只貼著、礦車中心在範圍外：戊=" + neighbor.player().getBoundingBox() + " volume=" + volume);
+            victims.addAll(List.of(a.getUuid(), b.getUuid(), s.getUuid()));
+            for (var connection : people()) connection.drainOutbound(Object.class);
+            e.hold(25, this::requireNotArrived, this::release);
+        }
+
+        private List<ConnectedGameTestPlayer> people() { return List.of(survivor, rider, spectator, watcher, neighbor); }
+
+        /** {@code ARRIVED_BEFORE_ENTITIES}：entity storage 還沒載入時，不寫方塊、不致死、不移除，也沒有粒子。 */
+        private void requireNotArrived() {
+            int written = projected(world, e.frame);
+            var dead = people().stream().filter(connection -> !connection.player().isAlive()).map(connection -> connection.player().getUuid()).toList();
+            boolean pigIn = !pig.isRemoved() && pig.getBoundingBox().intersects(volume);
+            boolean cartAcross = !minecart.isRemoved() && !volume.contains(minecart.getPos()) && minecart.getBoundingBox().intersects(volume);
+            boolean othersStay = !boat.isRemoved() && !coal.isRemoved() && !crossing.isRemoved() && !touching.isRemoved();
+            var sparks = particles(watcher);
+            if (written > 0 || !dead.isEmpty() || !pigIn || !cartAcross || !othersStay || !sparks.isEmpty())
+                throw new GameTestException("ARRIVED_BEFORE_ENTITIES（" + label + "）：entity storage 載入之前不寫方塊、不致死、不移除、沒有粒子：已是投影方塊的不變量 cell=" + written
+                        + " 死者=" + dead + " 豬=" + pigIn + " 礦車=" + cartAcross + " 其他實體=" + othersStay + " 粒子=" + sparks + " hold=" + hold.hits());
+        }
+
+        /** 守滿 25 tick：甲的跨世界傳送仍未確認；同一個 callback 放一隻生命值 0、大小 4 的史萊姆，再放開保留（它還沒 tick 就遇到第一次出現）。 */
+        private void release() {
+            c.assertTrue(survivor.player().isInTeleportationState(), "TELEPORT_CONFIRMED（" + label + "）：放開之前甲的跨世界傳送仍未確認（前提不成立）");
+            var slime = EntityType.SLIME.create(world);
+            slime.setSize(4, true);
+            slime.setHealth(0);
+            spawn(slime, local(e.frame, 3.5, 2, 4.5));
+            hold.release();
+            e.nextTick(this::afterArrival);
+        }
+
+        /** 放開之後的第一個 callback（T+1）。 */
+        private void afterArrival() {
+            var deaths = new LinkedHashMap<String, String>();
+            deaths.put("甲", deathKey(survivor));
+            deaths.put("乙", deathKey(rider));
+            deaths.put("丙", deathKey(spectator));
+            var sparks = particles(watcher);
+            neighbor.drainOutbound(Object.class);
+            boolean allDead = survivor.player().isDead() && rider.player().isDead() && spectator.player().isDead();
+            c.assertTrue(allDead && deaths.values().stream().allMatch(DEATH_KEY::equals), "NOT_KILLED（" + label + "）：範圍內的甲、乙、丙都死亡，死亡訊息是投影艙的 key：dead="
+                    + allDead + " " + deaths);
+            var w = watcher.player();
+            var n = neighbor.player();
+            c.assertTrue(w.isAlive() && n.isAlive() && w.getPos().equals(watcherAt) && n.getPos().equals(neighborAt) && !touching.isRemoved(),
+                    "OUTSIDER_HIT（" + label + "）：範圍外的丁、戊活著、沒有移動，只貼著邊界的盔甲座還在：丁=" + w.isAlive() + "@" + w.getPos() + " 戊=" + n.isAlive() + "@" + n.getPos()
+                            + " 盔甲座=" + !touching.isRemoved());
+            var area = volume.expand(4);
+            var slimes = world.getEntitiesByClass(SlimeEntity.class, area, slime -> true);
+            var iron = new ArrayList<String>();
+            var preload = M5GameTestSupport.preloadArea(e.frame);
+            for (var entity : world.iterateEntities())
+                if (entity instanceof ItemEntity item && item.getStack().isOf(Items.IRON_INGOT) && preload.contains(new ChunkPos(item.getBlockPos()))) iron.add(item.getStack() + "@" + item.getPos());
+            c.assertTrue(pig.isRemoved() && boat.isRemoved() && minecart.isRemoved() && coal.isRemoved() && crossing.isRemoved() && slimes.isEmpty() && iron.isEmpty(),
+                    "ENTITY_LEFT（" + label + "）：範圍內的實體都消失，整個預載範圍內沒有礦車的鐵錠：豬=" + pig.isRemoved() + " 船=" + boat.isRemoved() + " 礦車=" + minecart.isRemoved()
+                            + " 煤炭=" + coal.isRemoved() + " 跨邊界的盔甲座=" + crossing.isRemoved() + " 史萊姆=" + slimes + " 鐵錠=" + iron);
+            c.assertTrue(sparks.equals(Set.of("dust_color_transition", "end_rod")), "NO_PARTICLES（" + label + "）：門外的丁收到艙體的兩種粒子：" + sparks);
+            var infos = capture.marked(Level.INFO, CollapseService.LOG_MARKER.getName(), "投影艙第一次出現", sid.toString());
+            var record = infos.size() == 1 ? infos.getFirst().message() : "";
+            c.assertTrue(infos.size() == 1 && record.contains(e.chamber.toString()) && victims.stream().allMatch(victim -> record.contains(victim.toString()))
+                            && !record.contains(w.getUuid().toString()) && !record.contains(n.getUuid().toString()),
+                    "NO_RECORD（" + label + "）：伺服器 INFO 恰一則，帶這個 session、艙與三名死者，不含丁、戊：" + infos);
+            requireDropsInside();
+            var calls = probe.calls();
+            var atCheckpoint = calls.isEmpty() ? "沒有 checkpoint" : calls.getFirst().observed();
+            var now = savedStates(e, victims);
+            var survivorSave = saved(e, survivor.player().getUuid());
+            c.assertTrue(!calls.isEmpty() && !atCheckpoint.contains("DEAD") && !atCheckpoint.contains("觀察失敗") && now.equals("DEAD,DEAD,DEAD")
+                            && survivorSave != null && !survivorSave.items().containsKey("minecraft:diamond"),
+                    "DEATH_NOT_SAVED（" + label + "）：第一次出現那次 checkpoint 的開頭三人的 playerdata 都還不是死亡狀態，之後才存下死亡狀態、甲沒有鑽石：checkpoint 開頭=" + atCheckpoint
+                            + " 現在=" + now + " 甲=" + survivorSave);
+            int arrived = e.server.getTicks();
+            M7ExploreFixture.awaitReady(e, sid, label + "/NOT_READY", () -> { }, ready -> aged(arrived));
+        }
+
+        /** T+1 的 {@code DROPS_LOST}：物品依種類加總（物品會合併），都完整在 interior、水平速度是 0；沒有綠寶石；鸚鵡活著、在 interior（核完立即關 AI）；經驗球都在 interior，總經驗值 35。 */
+        private void requireDropsInside() {
+            var interior = ChamberGeometry.interiorBox(e.frame);
+            var area = volume.expand(4);
+            var counts = new HashMap<Item, Integer>();
+            var stray = new ArrayList<String>();
+            for (var item : world.getEntitiesByClass(ItemEntity.class, area, drop -> DROPS.containsKey(drop.getStack().getItem()) || drop.getStack().isOf(Items.EMERALD))) {
+                counts.merge(item.getStack().getItem(), item.getStack().getCount(), Integer::sum);
+                var velocity = item.getVelocity();
+                if (!within(interior, item.getBoundingBox()) || velocity.x != 0 || velocity.z != 0) stray.add(item.getStack() + "@" + item.getPos() + " v=" + velocity);
+            }
+            var parrots = world.getEntitiesByClass(ParrotEntity.class, area, parrot -> true);
+            boolean parrotInside = parrots.size() == 1 && parrots.getFirst().isAlive() && within(interior, parrots.getFirst().getBoundingBox());
+            // 鸚鵡的 FlyOntoTreeGoal 會讓它飛出開著的門：核完立即關 AI，之後不再核它的位置。
+            parrots.forEach(parrot -> parrot.setAiDisabled(true));
+            var orbs = world.getEntitiesByClass(ExperienceOrbEntity.class, area, orb -> true);
+            int experience = 0;
+            boolean orbsInside = true;
+            for (var orb : orbs) {
+                // 原版把同值的球併成一顆、只加計數：每顆以 NBT 的 Value×Count 計。
+                var nbt = orb.writeNbt(new NbtCompound());
+                experience += nbt.getShort("Value") * nbt.getInt("Count");
+                orbsInside &= within(interior, orb.getBoundingBox());
+            }
+            c.assertTrue(counts.equals(DROPS) && stray.isEmpty() && parrotInside && orbsInside && experience == 35,
+                    "DROPS_LOST（" + label + "）：死者的物品、鸚鵡與經驗球都完整在 interior，物品的水平速度是 0，旁觀者背包裡的綠寶石沒有掉落：counts=" + counts + " stray=" + stray
+                            + " parrots=" + parrots + " parrotInside=" + parrotInside + " xp=" + experience + " orbsInside=" + orbsInside);
+        }
+
+        /** T+1 之後 60 tick：只核物品（鸚鵡與經驗球只在 T+1 核）。之後丁進去撿。 */
+        private void aged(int arrived) {
+            M7HomeClosureGameTests.until(c, label + "/aged", 80, () -> e.server.getTicks() >= arrived + 60, e.step(() -> {
+                var interior = ChamberGeometry.interiorBox(e.frame);
+                var counts = new HashMap<Item, Integer>();
+                var stale = new ArrayList<String>();
+                for (var item : world.getEntitiesByClass(ItemEntity.class, volume.expand(4), drop -> DROPS.containsKey(drop.getStack().getItem()))) {
+                    counts.merge(item.getStack().getItem(), item.getStack().getCount(), Integer::sum);
+                    if (!within(interior, item.getBoundingBox()) || item.getItemAge() < 60 || item.cannotPickup()) stale.add(item.getStack() + "@" + item.getPos() + " age=" + item.getItemAge());
+                }
+                c.assertTrue(counts.equals(DROPS) && stale.isEmpty(), "DROPS_LOST（" + label + "，60 tick 後）：物品仍完整在 interior、確實有在 tick、已可拾取：" + counts + " " + stale);
+                pickUp();
+            }), e.timeout(label + "/aged"));
+        }
+
+        /**
+         * 丁移到甲的掉落物上，每 tick {@code playerTick()} 一次（測試玩家不會自己撿），最多 20 tick，要撿到鑽石與地獄之星。站的位置是掉落物的位置夾進 interior（丁的 bbox 也完整在
+         * interior 內、腳在地板上），否則靠牆的物品會讓他卡在外殼裡窒息；這樣仍在撿取的範圍內（bbox 水平外擴 1 格）。
+         */
+        private void pickUp() {
+            var w = watcher.player();
+            var interior = ChamberGeometry.interiorBox(e.frame);
+            M7HomeClosureGameTests.until(c, label + "/pickup", 20, () -> {
+                var wanted = w.getInventory().count(Items.DIAMOND) < 5 ? Items.DIAMOND : Items.NETHER_STAR;
+                var drops = world.getEntitiesByClass(ItemEntity.class, volume.expand(4), item -> item.getStack().isOf(wanted));
+                if (!drops.isEmpty()) {
+                    var at = drops.getFirst().getPos();
+                    double half = 0.31;
+                    M7ExploreFixture.place(e, watcher, world, new Vec3d(Math.max(interior.minX + half, Math.min(interior.maxX - half, at.x)), interior.minY,
+                            Math.max(interior.minZ + half, Math.min(interior.maxZ - half, at.z))));
+                }
+                w.playerTick();
+                return w.getInventory().count(Items.DIAMOND) == 5 && w.getInventory().count(Items.NETHER_STAR) == 1;
+            }, e.step(this::respawn), e.step(() -> {
+                throw new GameTestException("DROPS_LOST（" + label + "）：丁進去撿不到甲的鑽石與地獄之星：鑽石=" + w.getInventory().count(Items.DIAMOND) + " 地獄之星="
+                        + w.getInventory().count(Items.NETHER_STAR));
+            }));
+        }
+
+        /** {@code MODE_CHANGED}：乙、丙重生之後模式不變，丙的綠寶石在身上、終界珍珠不在。最後由參與者關門結束這一趟。 */
+        private void respawn() {
+            var creative = reborn(rider);
+            var watching = reborn(spectator);
+            c.assertTrue(creative.interactionManager.getGameMode() == GameMode.CREATIVE && watching.interactionManager.getGameMode() == GameMode.SPECTATOR
+                            && watching.getInventory().count(Items.EMERALD) == 3 && watching.getInventory().count(Items.ENDER_PEARL) == 0,
+                    "MODE_CHANGED（" + label + "）：重生之後創造、旁觀的模式不變，旁觀者背包裡的綠寶石都在、終界珍珠不在：乙=" + creative.interactionManager.getGameMode() + " 丙="
+                            + watching.interactionManager.getGameMode() + " 綠寶石=" + watching.getInventory().count(Items.EMERALD) + " 珍珠=" + watching.getInventory().count(Items.ENDER_PEARL));
+            var row = e.homeRow();
+            c.assertTrue(row != null && row.state() == SessionState.PASSAGE_READY, "M8_T12A_PRECONDITION：參與者關門時通道還開著：" + row);
+            M7ExploreFixture.finishTrip(e, 0, world, label, e::finish);
+        }
+
+        /** 真重生（比照 {@code M7ExploreDepartureGameTests} 的走廊死亡案）：取新的玩家實體，登記收尾時移除。 */
+        private ServerPlayerEntity reborn(ConnectedGameTestPlayer connection) {
+            var old = connection.player();
+            var uuid = old.getUuid();
+            old.networkHandler.onClientStatus(new ClientStatusC2SPacket(ClientStatusC2SPacket.Mode.PERFORM_RESPAWN));
+            var respawned = e.server.getPlayerManager().getPlayer(uuid);
+            c.assertTrue(respawned != null && respawned != old && respawned.isAlive() && respawned.networkHandler.player == respawned, "M8_T12A_FIXTURE：真重生之後是新的、活著的玩家實體");
+            e.hooks.add(() -> { if (e.server.getPlayerManager().getPlayer(uuid) == respawned) e.server.getPlayerManager().remove(respawned); });
+            return respawned;
+        }
+
+        /** 放到 {@code at}、速度歸零，加進世界；收尾時還在就移除。 */
+        private <T extends Entity> T spawn(T entity, Vec3d at) {
+            entity.refreshPositionAndAngles(at.x, at.y, at.z, 0, 0);
+            entity.setVelocity(Vec3d.ZERO);
+            c.assertTrue(world.spawnEntity(entity), "M8_T12A_FIXTURE：放進 C：" + entity);
+            e.hooks.add(() -> { if (!entity.isRemoved()) entity.discard(); });
+            return entity;
+        }
+    }
+
+    /** 艙體 local 連續座標（各軸 0～7）的位置。 */
+    private static Vec3d local(ChamberFrame frame, double x, double y, double z) { return ChamberSpaceCoordinates.position(frame, x, y, z); }
+
+    /** 投影的 7×7×7（整格）。 */
+    private static Box box(ChamberFrame frame) {
+        var bounds = ChamberGeometry.bounds(frame);
+        return new Box(bounds.getMinX(), bounds.getMinY(), bounds.getMinZ(), bounds.getMaxX() + 1, bounds.getMaxY() + 1, bounds.getMaxZ() + 1);
+    }
+
+    /** 投影的 7×7×7 涵蓋的 chunk（測試自己算）。 */
+    private static Set<ChunkPos> volumeChunks(ChamberFrame frame) {
+        var bounds = ChamberGeometry.bounds(frame);
+        var chunks = new TreeSet<ChunkPos>(java.util.Comparator.comparingInt((ChunkPos chunk) -> chunk.x).thenComparingInt(chunk -> chunk.z));
+        for (int x = bounds.getMinX() >> 4; x <= bounds.getMaxX() >> 4; x++)
+            for (int z = bounds.getMinZ() >> 4; z <= bounds.getMaxZ() >> 4; z++) chunks.add(new ChunkPos(x, z));
+        return chunks;
+    }
+
+    private static boolean within(Box outer, Box inner) {
+        return outer.minX <= inner.minX && inner.maxX <= outer.maxX && outer.minY <= inner.minY && inner.maxY <= outer.maxY && outer.minZ <= inner.minZ && inner.maxZ <= outer.maxZ;
+    }
+
+    /** 218 個不變量 cell 中，已是投影目標方塊的格數。 */
+    private static int projected(ServerWorld world, ChamberFrame frame) {
+        int written = 0;
+        for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++)
+            if (ChamberGeometry.isShellCell(x, y, z) && world.getBlockState(ChamberGeometry.localToWorld(frame, x, y, z)).equals(M5GameTestSupport.projectionTarget(frame, x, y, z))) written++;
+        return written;
+    }
+
+    /**
+     * C 的艙體附近（local x −3～9、z −4～9、y 0～8）清成空氣、鋪石頭地板（local y＝0），並移除附近原有的非玩家實體。以 {@link ProjectionWriter#FLAGS} 寫：不送鄰格更新、不掉落，
+     * 清掉的容器先清空。之後 218 個不變量 cell 都還不是投影的方塊（地板是石頭，不是 bedrock）。
+     */
+    private static void clearSite(ServerWorld world, ChamberFrame frame) {
+        var air = Blocks.AIR.getDefaultState();
+        var stone = Blocks.STONE.getDefaultState();
+        ChamberProtectionService.get().authorizedMutation(() -> {
+            for (int x = -3; x <= 9; x++) for (int z = -4; z <= 9; z++) for (int y = 0; y <= 8; y++) {
+                var pos = ChamberSpaceCoordinates.block(frame, x, y, z);
+                Clearable.clear(world.getBlockEntity(pos));
+                world.setBlockState(pos, y == 0 ? stone : air, ProjectionWriter.FLAGS);
+            }
+        });
+        for (var entity : world.getEntitiesByClass(Entity.class, box(frame).expand(8), other -> !(other instanceof PlayerEntity))) entity.discard();
+    }
+
+    /** 磁碟上每一位的 playerdata（依名單順序，以逗號分隔）：檔案不存在是 ABSENT，生命值大於 0 是 ALIVE，否則 DEAD。 */
+    private static String savedStates(HomeEntry e, List<UUID> players) {
+        var out = new ArrayList<String>();
+        for (var player : List.copyOf(players)) {
+            var save = saved(e, player);
+            out.add(save == null ? "ABSENT" : save.health() > 0 ? "ALIVE" : "DEAD");
+        }
+        return String.join(",", out);
+    }
+
+    private static M5CollapseDiskEvidence.PlayerSave saved(HomeEntry e, UUID player) {
+        try { return M5CollapseDiskEvidence.playerSave(e.server.getSavePath(WorldSavePath.ROOT), player); }
+        catch (IOException failure) { throw new GameTestException("playerdata 讀取失敗：" + failure); }
+    }
+
+    /** 一次讀完這條連線的封包（{@code drainOutbound} 會丟掉其他型別），回傳其中艙體粒子的種類（只認 dust transition 與 {@code END_ROD}）。 */
+    private static Set<String> particles(ConnectedGameTestPlayer connection) {
+        var seen = new TreeSet<String>();
+        for (var packet : connection.drainOutbound(ParticleS2CPacket.class)) {
+            var type = packet.getParameters().getType();
+            if (type == ParticleTypes.DUST_COLOR_TRANSITION) seen.add("dust_color_transition");
+            else if (type == ParticleTypes.END_ROD) seen.add("end_rod");
+        }
+        return seen;
+    }
+
+    /** 一次讀完這條連線的封包，回傳死亡封包訊息的翻譯 key；不是恰一則時寫明收到的。 */
+    private static String deathKey(ConnectedGameTestPlayer connection) {
+        var keys = new ArrayList<String>();
+        for (var packet : connection.drainOutbound(DeathMessageS2CPacket.class))
+            keys.add(packet.message().getContent() instanceof TranslatableTextContent translatable ? translatable.getKey() : packet.message().getString());
+        return keys.size() == 1 ? keys.getFirst() : "NOT_ONE" + keys;
     }
 }

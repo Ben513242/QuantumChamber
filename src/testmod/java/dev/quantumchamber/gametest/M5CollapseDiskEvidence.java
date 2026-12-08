@@ -354,6 +354,23 @@ final class M5CollapseDiskEvidence {
         return NbtIo.readCompressed(file, NbtSizeTracker.ofUnlimitedBytes()).getString("Dimension");
     }
 
+    /** 磁碟上一位玩家的 playerdata（M8 T12A）：生命值（{@code Health}）、背包各物品 id 的數量加總（{@code Inventory}），與檔案的修改時間（毫秒）。 */
+    record PlayerSave(float health, Map<String, Integer> items, long modifiedMillis) { }
+
+    /** 同 {@link #playerDimension} 的檔案（比照它的讀法），讀生命值、物品與修改時間；檔案不存在時回 null。修改時間在讀內容之前取。 */
+    static PlayerSave playerSave(Path saveRoot, UUID player) throws IOException {
+        var file = saveRoot.resolve("playerdata").resolve(player + ".dat");
+        if (!Files.exists(file)) return null;
+        long modified = Files.getLastModifiedTime(file).toMillis();
+        var nbt = NbtIo.readCompressed(file, NbtSizeTracker.ofUnlimitedBytes());
+        var items = new LinkedHashMap<String, Integer>();
+        for (var element : nbt.getList("Inventory", NbtElement.COMPOUND_TYPE)) {
+            var stack = (NbtCompound) element;
+            items.merge(stack.getString("id"), stack.getInt("count"), Integer::sum);
+        }
+        return new PlayerSave(nbt.getFloat("Health"), Map.copyOf(items), modified);
+    }
+
     private static Optional<NbtCompound> chunk(Path region, ChunkPos pos) throws IOException {
         var file = region.resolve("r." + (pos.x >> 5) + "." + (pos.z >> 5) + ".mca");
         if (!Files.exists(file)) return Optional.empty();

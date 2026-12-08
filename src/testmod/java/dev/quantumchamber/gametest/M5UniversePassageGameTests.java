@@ -1354,7 +1354,9 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var counts = new java.util.HashMap<UUID, Integer>();
         var reasons = List.of("預載目的世界（chunk 還沒全部 FULL）", "投影 Controller 位置的 chunk 不是 FULL",
                 "目的 chunks 的原生存檔 checkpoint 未就緒（chunk 或 entity storage 尚未完整載入）",
-                "PASSAGE_READY 的前置條件：預載目的世界（chunk 還沒全部 FULL）", "投影 volume 的 chunk 不是都 FULL");
+                "PASSAGE_READY 的前置條件：預載目的世界（chunk 還沒全部 FULL）", "投影 volume 的 chunk 不是都 FULL",
+                // M8 T12A：第一次出現改成在寫入之前等預載範圍的 entity storage，checkpoint 之前的同類等待在第一次出現時就不再發生；仍是有界的載入等待。
+                "目的世界的 entity storage 尚未完整載入（投影第一次出現之前）");
         for (var entry : entries) {
             if (entry.level() != Level.WARN && entry.level() != Level.ERROR) continue;
             boolean loader = entry.message().startsWith("PREPARE 持續等待超過 ");

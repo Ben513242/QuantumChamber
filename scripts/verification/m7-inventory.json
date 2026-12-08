@@ -241,7 +241,9 @@
       "dev.quantumchamber.collapse.M7ExplorePassageDecisionTest.expiryKeepsJudgedPermanentSeal",
       "dev.quantumchamber.persistence.M7ExploreSourceFinishTest.staleOrWrongTickProofRejected",
       "dev.quantumchamber.persistence.M7ExploreSourceFinishTest.legacyEntriesRejectSourceRow",
-      "dev.quantumchamber.persistence.M7ExploreSourceFinishTest.conditionsRequireCloseIntentNoneAndSettled"
+      "dev.quantumchamber.persistence.M7ExploreSourceFinishTest.conditionsRequireCloseIntentNoneAndSettled",
+      "dev.quantumchamber.collapse.M7ExploreArrivalTest.dropsMoveInsideForEveryFacing",
+      "dev.quantumchamber.collapse.M7ExploreArrivalTest.deathMessageInBothLocales"
     ],
     "gametest": [
       "quantumchamber:m1_empty|m7homespikegametests.m7_scope_keeps_testmod_and_pacing",
@@ -477,7 +479,8 @@
       "quantumchamber:m1_empty|m7exploresourcegametests.source_redo_without_power_and_participants",
       "quantumchamber:m1_empty|m7exploresourcegametests.source_authority_invalid_seals_permanent",
       "quantumchamber:m1_empty|m7exploresourcegametests.source_technical_wait_neither_seals_nor_closes",
-      "quantumchamber:m1_empty|m7exploresourcegametests.source_unreadable_retry_without_participants"
+      "quantumchamber:m1_empty|m7exploresourcegametests.source_unreadable_retry_without_participants",
+      "quantumchamber:m1_empty|m7exploretripgametests.first_arrival_kills_everyone_inside_and_keeps_their_items"
     ],
     "native": [
       "close-ordinary-before-close",
