@@ -312,8 +312,9 @@ public final class M7ExploreSourceGameTests implements FabricGameTest {
     }
 
     /**
-     * B 的側牆缺一格、退避期滿：不重做，等待開始計時（{@code sourceWait}，記憶體的簿記），還沒有 WARN；修好之後把那份計時交給 {@code then}。超過 600 tick 才記的 WARN 在這裡等不到：測試
-     * server 這時的 tick 數常常還不到 600（`TechnicalWait` 以負數表示沒有在等），那一段由 {@code M7HomePassageDecisionTest} 對 {@code TechnicalWait} 的測試驗。
+     * B 的側牆缺一格、退避期滿：不重做，等待開始計時（{@code sourceWait}，記憶體的簿記），還沒有 WARN；修好之後把那份計時交給 {@code then}。超過 600 tick 才記的 WARN 在這裡等不到：
+     * 能不能把起點挪到 600 tick 之前，依同一個 server 先跑過的 batch 而定（單跑時 server 約在 55 tick），不能靠挪起點觸發（{@code TechnicalWait} 以負數表示沒有在等，挪成負數只會重新計時）。
+     * {@code TechnicalWait} 的 600 tick 門檻與同一段只記一次由 {@code M7HomePassageDecisionTest} 驗；SOURCE 重做分支在 {@code waiting} 回 true 時發出 WARN，以及 WARN 的字句，都只讀碼。
      */
     private static void breakStation(HomeEntry e, LogCapture capture, UUID sid, Runnable idle, Runnable elapse, String label, Consumer<Object> then) {
         var wall = ChamberGeometry.localToWorld(e.frame, 0, 3, 3);

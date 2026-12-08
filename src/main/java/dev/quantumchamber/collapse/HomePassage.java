@@ -1512,7 +1512,8 @@ public final class HomePassage {
             return;
         }
         state.warnings.remove(what);
-        // 一般門列的退避由 RESOLVE 成功重設（比照 M5），目的端連續失敗才會加倍。
+        // 回程列在這裡重設退避。一般門列的退避由 RESOLVE 成功重設（比照 M5），目的端連續失敗才會加倍；「留在這裡」的列沒有 RESOLVE，重試被拒時加倍的退避會延續到收尾
+        // （仍受 200→12000 的上限），在列移除、簿記丟棄時才清除。
         if (!state.general) state.backoff.reset();
         if (restartOnly(reason)) state.restartRetryConsumed = true;
         state.retryEntry = null;
@@ -1946,6 +1947,11 @@ public final class HomePassage {
     /**
      * 「留在這裡」的列的一次性移除權威（M8 spec 5.2，比照 {@link CorridorPageManager.HomeReturnProof}）：當站的門已是一般開門、原生存檔已在同一個 server tick 成功、存檔之後門與列都沒有變，
      * 才由本類建立，交給 {@link SessionRecoveryState#finishHomeSource}。只在同一個 tick、對同一列有效，用過就失效。
+     * <p>和 {@link CorridorPageManager.HomeReturnProof} 有兩處不同，都不影響 production：
+     * <ul>
+     * <li>{@link #consume} 不另外拒絕 owner 為 null：owner 與 tick 由呼叫端傳入，是為了讓 JUnit 以 null server 驗；production 的 proof 一律由本類以非 null 的 server 建立。</li>
+     * <li>{@link SessionRecoveryState#finishHomeSource} 先核列的 CAS、才消耗 proof：CAS 不符時不消耗。proof 每次嘗試都新建，所以沒有可以重用的空窗。</li>
+     * </ul>
      */
     public static final class HomeSourceProof {
         private final MinecraftServer server;

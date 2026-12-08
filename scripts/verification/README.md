@@ -1101,8 +1101,8 @@ T5-4 品質審查 M-12、拆段 fix1 複審新 M1、拆段審查 M2／M5 的整�
 
 T6 的 HOME 準備、B 膜與 canonical 原生傳送的 GameTest 都放在 `M7HomePassageGameTests`，獨立成第五段 `Passage`（第四段是 JUnit 的 `Scale`）。本節補充前面三節：段名核對、同 JVM 選取、證據、執行方式與 450 秒回報線的規則照舊，以下只列改變的部分。
 
-- 分配：`Passage`＝`M7HomePassageGameTests`，只跑 GameTest。M8 T12 起另有 `M7ExploreSourceGameTests`（「留在這裡」的收尾、退避、重做、封存與重試，6 案，batch 是 `m7_home_explore_source_<案>_windows`）：既有各段中，加了它之後離 450 秒最遠的是這一段。T6-1 commit A 先把它暫放在 `Select`，commit B 才建 `Passage` 段並從 `Select` 移出。
-- 案例全是 `_windows` batch（`m7_home_passage_<案>_windows`），列在 `windows.gametest`；Ubuntu 在這一段沒有案例。
+- 分配：`Passage`＝`M7HomePassageGameTests`，只跑 GameTest。T6-1 commit A 先把它暫放在 `Select`，commit B 才建 `Passage` 段並從 `Select` 移出。M8 T12 起另有 `M7ExploreSourceGameTests`（「留在這裡」的收尾、退避、重做、封存與重試，6 案）：既有各段中，加了它之後離 450 秒最遠的是這一段。
+- 案例全是 `_windows` batch（`m7_home_passage_<案>_windows`；M8 T12 起另有 `m7_home_explore_source_<案>_windows`），列在 `windows.gametest`；Ubuntu 在這一段沒有案例。
 - 預期數字（T6-1 之後）：
 
   | 段 | Windows JUnit | Windows GameTest | Ubuntu JUnit | Ubuntu GameTest |
@@ -1125,7 +1125,7 @@ T6 的 HOME 準備、B 膜與 canonical 原生傳送的 GameTest 都放在 `M7Ho
   - 最後一個 step「確認 M7 各 GameTest 段都已執行」：段的 root 缺席時，先以 `-PlatformSkipOnly` 判定。輸出恰一行 `M7_SEGMENT_PLATFORM_SKIP` 時印出這一行並略過該段；否則照舊以 `M7_CI_SEGMENT_FINAL_PROOF：<段> root 缺席` 失敗。root 在的段照原本的方式重驗。
   - 所以 Ubuntu 略過 `Passage` 並留一行具名紀錄；Windows 上 `Passage` 的 root 缺席（刪掉它的 step）仍然失敗。
 - SelfTest（`-VerifyOnly -SelfTest`）：
-  - `segment-class-missing` 的改法：由「刪掉本段最後一個類別」改成「把它換成不存在的 `M7SelfTestPhantomGameTests`」。只有一個類別的 `Passage` 這樣才不會先變成空段，而以 `M7_GAME_SEGMENT_FORM` 拒絕。預期錯因 `M7_GAME_SEGMENT_CLASS_UNLISTED：<原最後一個類別>` 不變，多類別段的錯因也不變。
+  - `segment-class-missing` 的改法：由「刪掉本段最後一個類別」改成「把它換成不存在的 `M7SelfTestPhantomGameTests`」。T6-1 當時只有一個類別的 `Passage` 這樣才不會先變成空段（M8 T12 起它的最後一個類別是 `M7ExploreSourceGameTests`），而以 `M7_GAME_SEGMENT_FORM` 拒絕。預期錯因 `M7_GAME_SEGMENT_CLASS_UNLISTED：<原最後一個類別>` 不變，多類別段的錯因也不變。
   - 每個 GameTest 段另加 5 例平台略過的負控：
     - `platform-skip-ubuntu-empty`：Ubuntu、本平台沒有本段案例，必須略過；
     - `platform-skip-windows-empty`：Windows 同樣情況，必須 `M7_GAME_SEGMENT_EMPTY`；
