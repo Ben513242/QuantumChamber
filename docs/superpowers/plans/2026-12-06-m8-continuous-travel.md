@@ -48,6 +48,7 @@
   - T8：修改清單另加 `S/README.md`、`J/collapse/CollapseLogCapture.java`（測試工具改 public）；Step 0 處理 T7 的 Minor，另改 `G/M7ExploreDepartureGameTests.java`、`J/candidate/M7ExploreCandidateTest.java`。mutation 表「選 HOME 的邊保留 Explore」拆成兩項：SSM 的提交由 `locked_message_only_in_explore_space` 殺，`HomeSessionRecord` 的選擇邊由指定的 JUnit 殺；原列的 `general_first_then_home_locked` 從不選 HOME，觀察不到。
   - T9～T12 的新補充標在各 task 的「補充（2026-12-08，T8 結案時）」。
   - 第 6.1 節的分配表依備稿更新，不加段、不減驗收：T10 多 2 案（投影 ledger 的收斂）；T11 多 1 案，封存的 8 案另成 `M7ExploreSealGameTests`，放既有的 `EntryTrip`；T12 的 `M7ExploreSourceGameTests` 6 案改放既有的 `Passage`。理由是全放新段時，以 10 次 CI 的實測單價外推，慢的機器會超過約 450 秒。使用者 Q2 的選項說明原寫封存案在 `ExploreTrip`、SOURCE 案在 `ExploreDoor`；前者 2026-12-08 約 01:10 已告知使用者，後者同日約 02:25 已告知使用者；使用者都還沒有回覆。
+- T9 結案時的調整（2026-12-08；controller 的決定，不是使用者裁示；不改 spec、不縮小驗收）：T9 的審查 Minor 在 T9 內以一筆只改註解與 README 的 commit 收掉，不留給 T10 的 Step 0，因為其中一處在 T4 檔 `HomeClosure.java`，使用者只同意 T9 改；focused、mutation、建段定向在 `333b564`，完整回歸在 `24bfd1f`，兩者差異只有註解與 README。`24bfd1f` 的 CI 卡在 M7 既有案的測試準備，另加一筆只改 testmod 的 `4cc78ba`（Entry 段首案先生成區塊再等，上限不變），同 SHA CI 採計這一筆；細節見 note。
 
 ---
 
@@ -618,12 +619,12 @@ T3 規格席 M-1 讀碼後重寫（2026-12-07；行號是 `efef17c`）。列的�
 - V14(c)（守門：M7 既有行為，沒有收尾類的 `ROOT_DESTROYED` 案）：`home_selected_row_dead_root_closes_root_destroyed`（M8 列選 HOME → 移除 A 的紀錄 → `ROOT_DESTROYED` CLOSE、收據 exact；A 修復也不復活）。
 
 **步驟**
-- [ ] S0：確認 Q1 已同意；讀 spec 5.5、D-5、M7 spec §5.3、§9.2；Step 0 Minor。
-- [ ] S1：寫 `M7ExploreFixture` 與 JUnit RED（現行 `decide` 對一般門列回 empty），記 RED root。
-- [ ] S2：`HomeClosure` 的謂詞與封存讀取，JUnit GREEN。
-- [ ] S3：寫 GameTest RED；提示 key 與結案路徑，GREEN；V14(c) 守門案。
-- [ ] S4：mutation（新類別暫放 `ExploreSelect`；focused 與完整回歸移到 S5 建段之後）。這筆 production commit 先不 push。
-- [ ] S5：Q2 同意後，建 `ExploreDoor` 段的 CI commit：正例、`-Mutation drop`、`Final` 正例與缺 `ExploreDoor` 的負例；一席審查。之後在這個 pin 跑 focused 與完整回歸，兩筆一起 push，結案採計 CI commit 的同 SHA CI（它包含 production pin 的程式；理由見 6.1）。
+- [x] S0：確認 Q1 已同意；讀 spec 5.5、D-5、M7 spec §5.3、§9.2；Step 0 Minor。
+- [x] S1：寫 `M7ExploreFixture` 與 JUnit RED（現行 `decide` 對一般門列回 empty），記 RED root。（5 案中 4 案失敗；`sourceRowNeverCloses` 一開始就通過，是守門，由 mutation a10 證明有用。）
+- [x] S2：`HomeClosure` 的謂詞與封存讀取，JUnit GREEN。
+- [x] S3：寫 GameTest RED；提示 key 與結案路徑，GREEN；V14(c) 守門案。（GameTest 的 RED 和 S1 同一步取得，7 案中 5 案失敗；`general_participant_close_and_entry_stopped_entries` 與 V14(c) 一開始就通過，是守門，由 mutation 證明有用。提示沿用 M7 T7-2 的 `notifyClosed`，程式沒有改，這裡補案例與 mutation。）
+- [x] S4：mutation（新類別暫放 `ExploreSelect`；focused 與完整回歸移到 S5 建段之後）。這筆 production commit 先不 push。（mutation 也在建段後的 `333b564` 跑，類別已在 `ExploreDoor`。）
+- [x] S5：Q2 同意後，建 `ExploreDoor` 段的 CI commit：正例、`-Mutation drop`、`Final` 正例與缺 `ExploreDoor` 的負例；一席審查。之後在這個 pin 跑 focused 與完整回歸，兩筆一起 push，結案採計 CI commit 的同 SHA CI（它包含 production pin 的程式；理由見 6.1）。（focused 在建段的 `333b564`；完整回歸在 `24bfd1f`；同 SHA CI 採計只改測試的後一筆 `4cc78ba`，理由見變更紀錄。）
 
 **mutation**
 
