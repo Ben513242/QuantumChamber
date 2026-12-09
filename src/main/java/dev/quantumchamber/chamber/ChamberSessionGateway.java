@@ -46,6 +46,12 @@ public interface ChamberSessionGateway {
      */
     default void onPlayerClosedDoor(ServerWorld world, net.minecraft.util.math.BlockPos controllerPos, net.minecraft.entity.player.PlayerEntity player) { }
 
+    /**
+     * M8 T15（人工 smoke H05）：{@code player} 在這個 server tick 親手關門時，{@link #onPlayerClosedDoor} 是否已對他送出在地提示（chamber_busy、dead_chamber、
+     * entry_unverified）。{@code ChamberControllerBlock.onUse} 在自己的門切換之後立刻問一次，成立就不再送艙體狀態的字句，提示才不會被蓋掉。讀一次就清掉。
+     */
+    default boolean consumeClosedDoorNotice(ServerWorld world, net.minecraft.entity.player.PlayerEntity player) { return false; }
+
     /** 正常返回代表exact原艙已設未知preset專用旗標；非正式adapter不得假ack。 */
     default void onUnknownSourcePreset(MinecraftServer server, dev.quantumchamber.persistence.SessionRecoveryRecord checked) {
         throw new UnsupportedOperationException("session gateway 未接未知來源preset拒絕通知");

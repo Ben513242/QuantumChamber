@@ -90,6 +90,9 @@ public final class ChamberControllerBlock extends BlockWithEntity implements Blo
             }
             return ActionResult.FAIL;
         }
+        // M8 T15（人工 smoke H05）：這次親手關門時 session manager 已送出在地提示（chamber_busy；M8 spec D-26 的 dead_chamber、entry_unverified），就不再送艙體狀態的
+        // 字句，否則提示會被蓋掉。只有同一位玩家、同一個 tick 剛送出的提示才成立；開門與沒有提示的關門，下面的字句不變。
+        if (ChamberSessions.gateway().consumeClosedDoorNotice(serverWorld, player)) return ActionResult.SUCCESS;
         if (world.getBlockEntity(pos) instanceof ChamberControllerBlockEntity controller) {
             Text message = !controller.wasPowered() ? Text.literal("艙門已切換；目前未供電。")
                     : switch (controller.chamberState()) {

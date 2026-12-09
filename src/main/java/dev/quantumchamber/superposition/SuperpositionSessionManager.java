@@ -390,7 +390,11 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             var owner=world.getServer();
             if(owner==null || owner!=server || !owner.isOnThread() || player==null || player.isSpectator()) return;
             var refused=localPresence(world,controllerPos)==Presence.BUSY ? M7HomeFeedback.Reason.CHAMBER_BUSY : refusedEntryAttempt(world,controllerPos);
-            if(refused!=null) M7HomeFeedback.actionbar(player,refused);
+            if(refused!=null) {
+                M7HomeFeedback.actionbar(player,refused);
+                closedDoorNoticePlayer=player.getUuid();
+                closedDoorNoticeTick=owner.getTicks();
+            }
             doorNoticeFailure=null;
         } catch(RuntimeException failure) {
             var key=FailureText.dedupeKey(failure);
@@ -401,6 +405,22 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
     }
     /** {@link #onPlayerClosedDoor} 的 WARN 去重（最近一次的原因；成功一次就清）。 */
     private String doorNoticeFailure;
+    /** M8 T15（H05）：{@link #onPlayerClosedDoor} 最近一次送出在地提示的對象與 server tick（{@link #consumeClosedDoorNotice}）。 */
+    private java.util.UUID closedDoorNoticePlayer;
+    private int closedDoorNoticeTick=-1;
+    /**
+     * M8 T15（人工 smoke H05）：同一位玩家、同一個 server tick 內，{@link #onPlayerClosedDoor} 已對他送出在地提示時回 true；不論結果都清掉記錄。
+     * {@code ChamberControllerBlock.onUse} 在自己的門切換（同一個呼叫裡觸發了 onPlayerClosedDoor）之後立刻問，所以成立時就是這一次互動的提示；開門、沒有提示的關門、
+     * 其他 tick 留下的記錄都不成立（記錄只在送出提示時寫，而且比對 tick）。只在原 server thread 讀寫。
+     */
+    @Override public boolean consumeClosedDoorNotice(ServerWorld world,net.minecraft.entity.player.PlayerEntity player) {
+        var owner=world.getServer();
+        boolean sent=owner!=null && owner==server && owner.isOnThread() && player!=null && player.getUuid().equals(closedDoorNoticePlayer)
+                && owner.getTicks()==closedDoorNoticeTick;
+        closedDoorNoticePlayer=null;
+        closedDoorNoticeTick=-1;
+        return sent;
+    }
     /**
      * 這次關門構成投影艙的出發嘗試、卻因身分而不能出發時的原因（M7 T7-2 報告 D4；M8 spec 第 6 節、D-26），否則 null。出發嘗試是：動態世界、投影索引認得這個 Controller、
      * 它是 PROJECTION、有電，而且資格預覽通過（{@link ChamberActivationService#evaluateEntryReadiness}：結構完整、封艙、艙內全員有藥效）。門開著或艙內沒有人時的關門都不算。
