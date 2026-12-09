@@ -2,7 +2,79 @@
 
 本檔記錄 M8（連續穿越）的範圍裁示、Step0 與之後各 task 的實際狀態。本檔的「範圍裁示（2026-12-06）」節與「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節是 M8 範圍的使用者決策來源，binding spec 據此定義技術契約；M7 沿用的規則見「沿用 M7 的常駐規則」節與 AGENTS。
 
-## 最新：T11 結案（2026-12-08）
+## 最新：T12A 結案（2026-12-09）
+
+狀態：T12A（投影艙第一次出現的粒子與佔位致死）以 code pin `b10f596e661ce91ea9d81e2fbcfec8c359d63022` 結案。T12（留在當站）以 code pin `379d976bcca20a0ddc63d4ab4dca4ee148f13939` 一起結案：它的完整回歸偶發失敗，使用者 2026-12-09 09:16 選 (b)（併入 T12A 的完整回歸）；controller 以含 T12 程式的 `bb4634a`、`b10f596` 的完整回歸代替（見下方「T12：留在當站」與「使用者裁示」）。
+
+玩家看到的改變（T12 的見下方小節）：
+- 投影艙第一次在某個宇宙出現的那一刻（從原艙出發與從投影艙出發都一樣）：
+  - 7×7×7 範圍內的玩家都死亡，不分模式（含創造與旁觀）；不死圖騰與抗性擋不住，跨世界傳送還沒確認的也一樣。死亡訊息是「%1$s 被憑空出現的投影艙壓死了」（GameTest 驗死亡封包的 key，以及死後沒有送出會換掉死亡畫面的關閉畫面封包；死亡畫面本身要人工試玩看）。只貼著外殼外側的人不受影響（GameTest）。
+  - 死者的物品照原版掉落：旁觀者背包裡的不掉，游標上與合成格裡的會掉，另開著容器畫面時也一樣。掉落物、經驗球與肩上的鸚鵡都移進艙內、停住；門開著，可以進去撿（GameTest）。
+  - 範圍內原有的非玩家實體一律消失、不掉落（GameTest：豬、地上的煤炭、船、箱子礦車與裡面的鐵錠、跨邊界的盔甲座、正在死亡的大史萊姆與分裂體）。
+  - 艙體六面外側冒出藍白色粒子（dust transition 與 `END_ROD`），附近的玩家看得到；沒有音效，留給以後（GameTest 只驗收到兩種粒子）。
+  - 有人死、或有實體被移除時，伺服器記一則 INFO，帶 session、艙、目的地、選門者、死者與移除數（GameTest、M5 GameTest）。
+- 出現之前先等目的地的實體從存檔讀回，之後才寫方塊，所以不會有實體事後出現在外殼裡（GameTest）。
+- 只有第一次出現會致死。已出現過、存檔失敗要重寫，以及再次造訪要補外殼時，照舊等人離開，不致死；旁觀者照舊不擋（M5 GameTest）。
+- 死者的 playerdata 在那次存檔之後立即存下：之後當機，死者不會帶著物品活在外殼裡（M5 GameTest 與 GameTest；專用伺服器。單人或區網的主機玩家見「T12A 待使用者知悉（controller）」節第 9 點）。
+
+還沒做完的：
+- T13 的 Step 0（T12A 窄審只改 testmod 的三項，M8 SDD `t13/step0-from-t12a.md`）已提交為 `41446d7`；接著是跨 JVM 的 explore 族與舊資料（T13，依使用者 2026-12-09 的裁示是 12 列）、正式端到端（T14）、收尾（T15）。窄審只改 production Javadoc 的三項延到 T15，在最終 code pin 之前做（M8 SDD `t15/from-t12a.md`）。
+- 試玩版：plan [P-6] 只限制 T12A 結案之前不作；之後要不要作，與 main 合併、tag `m8`、人工代操作、工作樹退役一樣，各自另問使用者。
+
+- 內容：`379d976..b10f596` 六筆：Step 0 `81f887b`（`docs(m8)`，T12 審查的 Minor，只改註解、Javadoc 與驗證 README）、RED `62ff25e`、feat `1e93b72`、只改測試的 `bb4634a`、審查修正的 RED `1eb75a9` 與 `b10f596`。production 新增 `ProjectionArrival.java`，修改 `DestinationPreparer.java`、`ProjectionWriter.java` 與兩份 lang；`HomePassage.java` 只在 Step 0 改註解。沒有改 T4 檔，沒有加 mixin、相依、存檔欄位、damage_type 或設定。
+- 測試：GameTest V23 1 案（`first_arrival_kills_everyone_inside_and_keeps_their_items`，放 `ExploreTrip`，該段 10 案）；M5 改寫 4 案，另在 `prepare_new_runs_the_destination_side_then_opens_the_passage` 加一個 witness（M5 的案名、batch、tickLimit 都不變，仍是 60 案）；JUnit 2（`M7ExploreArrivalTest`）。十段合計 Windows 230、Ubuntu 54。
+- RED：每一步的失敗都和備稿預測相同，只有一處例外：unconfirmed 案在舊行為下預測逾時，實際在收斂當下以 `aliveWhileWaiting=false` 失敗；這個 witness 一併核保留確實擋在寫入之前，而舊行為在寫入器裡就被玩家擋住、保留沒有生效。仍是舊行為造成的失敗，斷言沒有改。審查修正的 RED 是 V23 的 `NOT_KILLED`：三名死者都收到關閉畫面的封包。
+- mutation：30 項全部以指定原因殺掉：第一輪 24 項中，23 項在 `1e93b72` 殺掉（SDD `t12a/impl/muts.out`）；m04 在補測試的 `bb4634a` 上重跑殺掉（`t12a/impl/muts-m04-rerun.out`，`gate-m8-t12a-mut-m04-m5-3-8f199d54…`、`…-m5-4-b77c19c9…`）。fix1 改寫的 m02、m03、m14、m15 與新增的 m25～m30 共 10 項在 `b10f596` 殺掉（`t12a/impl/muts-f1.out`），其餘 20 項沿用第一輪的結果。m04 第一次失敗在別的地方，原 root 保留。已知沒有殺手 7 項，只靠程式審查（plan Task 12A 表中的 5 項，加審查修正的 2 項）。
+- focused：`bb4634a` 一次：JUnit 6 類、`ExploreTrip` 10、`ExploreDoor` 15、`EntryTrip` 14（各段再以 `-VerifyOnly -SelfTest` 驗過）、M5 GameTest 60、`m5-collapse-probe` 的 w4、w4b、w6、w6x；`b10f596` 一次：同樣的 JUnit 與三段、M5 GameTest 60，依 fix1 的指示沒有重跑 collapse probe。都 PASS。fix1 之後（上限 150），RED、GREEN、m02 的寫入失敗殺手與 `b10f596` 的 focused 四次實測，寫入失敗案退避之後回到準備的等待都是 2／150 tick。
+- 審查：正式三席 規格 Approved with minor（Minor 4）、品質 production Changes required（Important 1、Minor 4）、品質測試 Approved with minor（Minor 7）。Important 是死後收畫面送出的關閉畫面封包會把 client 帶死亡訊息的死亡畫面換掉（`PRODUCTION-01`，反駁驗證後成立）；審查修正（fix1）改用不送封包的 `onHandledScreenClosed()`，Minor 也在同一輪處理。fix1 窄審三席（closure、production、測試）都是 Approved with minor，沒有 Critical 與 Important；Minor 5＋2＋2（`F1-TESTS-02`＝closure `F2`）。都不在 T12A 改程式，因為改 production（即使只有 Javadoc）會讓 `b10f596` 的完整回歸作廢。去處：只改 testmod 的三項（`F1-TESTS-01`、`F1-TESTS-02`＝closure `F2`、closure `F5` 的 M5 部分）移到 T13 的 Step 0（M8 SDD `t13/step0-from-t12a.md`），T13 照 plan 的門檻（一席審查＋定向＋同 SHA CI），不碰 `src/main`；只改 production Javadoc 的三項（closure `F1`、`PRODUCTION-F1-01` 的 Javadoc、`PRODUCTION-F1-02`＝closure `F5` 的 `ProjectionWriter` 部分）延到 T15，在最終 code pin 之前做，由 T15 的完整回歸與整分支兩席審查涵蓋（M8 SDD `t15/from-t12a.md`）；只在 SDD 的 closure `F3`、`F4` 與 `t12a/design.md` 的順序句（closure `F1` 的 SDD 部分）已在 T12A 內改好；`PRODUCTION-F1-01` 的行為面（寫入失敗、Controller 沒有寫成時，已寫的格可能在人身上）不改程式，列 M8 note 的已知限制表。這些是 controller 的決定。各項處置見 plan Task 12A 的「結案」。
+- 與 plan 字面的偏離（controller 的決定或核可，不是使用者裁示）：plan Task 12A「`ProjectionArrival` 的內容」第 4 步（`b10f596` 的 :857）寫死後 `closeHandledScreen()`，實作改用 `onHandledScreenClosed()`；預期值以實際為準（`portable.junit` 180 → 182、JUnit 1335 → 1337，plan 接 T12 草稿寫 179 → 181、1334 → 1336）；mutation 由 24 項增為 30 項、已知沒有殺手由 5 項增為 7 項，m15、m21、m23 以等價的單處取代表示；focused 的 JUnit 多兩類，`b10f596` 那次沒有重跑 collapse probe；測試多了幾項前提自核與 witness（plan Task 12A 的「結案」列出）。
+- 完整回歸：`run-all-b062fbe2d4474c67ae23380dc45a1bfa`（`b10f596`，2026-12-09 06:50:03～10:39:04，3 時 49 分，沒有跨午夜）自然 `END ALL exit=0 HEAD=b10f596…`、`OUTER_EXIT=0`；`summary.json` SHA-256 `82A4F2CA8C0865055B45160014DD0D874A0A1CA0916FE9949D526BE5E8AA9ED0`；`m7native=COMPLETE:65`、`m7game=Main:36,Corridor:36,Select:28,Passage:24,HomeDoor:23,Entry:22,EntryTrip:14,ExploreSelect:22,ExploreDoor:15,ExploreTrip:10`（和 T11 那次比，`Passage` 由 18 增為 24、`ExploreTrip` 由 9 增為 10，其他段不變）、`m7scale=PASS:15`、`m6=35/35`、`junit=1337`。`m8-accept-check` 正例 `ACCEPT_FAILS=0`（`-JUnit 1337`、`ExploreTrip:10`，`-ExpectedHead b10f596…`），舊值負控 `ACCEPT_FAILS=4`、exit 1。比 `bb4634a` 那次慢 83 分，主要是 `m7-home-native` 108 分（上一輪約 42 分），全部通過、沒有逾時。
+- 先前的 pin `bb4634a` 的完整回歸：`run-all-98284c41a1a04db48669ace3d71c6324`（`bb4634a`，2026-12-09 03:46:55～06:12:59，2 時 26 分，沒有跨午夜）自然 `END ALL exit=0`、`OUTER_EXIT=0`；`summary.json` SHA-256 `DDE674AF5631C2C96BEC4A588F8524B640E74EC3D3C0E94368832D0331DC0A25`；`m8-accept-check` 正例 `ACCEPT_FAILS=0`（`-JUnit 1337`、`Passage:24`、`EntryTrip:14`、`ExploreTrip:10`，`-ExpectedHead bb4634a…`），舊值負控 `ACCEPT_FAILS=4`、exit 1；本機額度都沒有動用。它含 T12 的程式（`379d976` 之後），是 T12 的完整回歸依使用者裁示 (b) 併入時採計的兩次之一；`bb4634a` 已被 `b10f596` 取代，不採計為 T12A 結案。
+- 同 SHA CI：run 48192038626（`b10f596`，push）attempt 1，12 個 job 全 success；windows-native 的原生 1104 秒；M7 Main 381、Corridor 345、Select 369、Passage 287、HomeDoor 357、Entry 331、EntryTrip 269、ExploreSelect 430、ExploreDoor 300、ExploreTrip 315、Scale 195 秒（都低於 450 秒回報線，`ExploreSelect` 最接近）；`m7-validation` Windows 約 65 分；corridor 原生分片約 21 分。
+- `bb4634a` 的 CI：run 48146091922（push）attempt 1，12 個 job 全 success；`ExploreTrip` 333 秒（當次機器偏慢，低於 450 秒回報線）、`Passage` 302 秒。
+- 額度：`bb4634a` 的 AccessDenied、變慢逾時、M5 熔岩與 CI 單一 job 重跑都沒有動用；`b10f596` 的 AccessDenied（2 次）、變慢逾時（1 次）、M5 熔岩（1 次）與 CI 單一 job 重跑（1 次）都沒有動用。
+- plan：Task 12A 的 6 個核取框依證據勾；「`ProjectionArrival` 的內容」第 4 步的 `closeHandledScreen()` 原句保留，句末標註已核可的偏離。Task 12 的 6 個核取框全勾（S5 依使用者裁示 (b)），見下方小節。Task 13～15 的列數與常數依使用者 2026-12-09 的裁示改（見下方「使用者裁示」），變更紀錄另加一點。
+- 驗證 README（`scripts/verification/README.md`）本筆補一處：`holdEntityStorage` 那一條加上審查修正後的 600 ticks 案。T12A 的段數、案數與完整回歸預期值已在 `1e93b72` 寫入。
+- 本節文件審查：第一版兩席審查（證據、一致性）都是「修正後可提交」：Important 2（`EVID-I1`、`EVID-I2`＝`CON-01`）經反駁驗證成立、Minor 26（M8 SDD `docs-t12a/review-workflow.json`），第二、三版改完；第四版（補數字、T12 併入、使用者 2026-12-09 的裁示）一席審查「修正後可提交」，Important 4、Minor 8（M8 SDD `docs-t12a/review-v4.md`），第五版改完；同一席窄審第四版各項都關閉，另提出 Important 1（Step 0 已提交、入口仍寫成下一步）與 Minor 1，controller 改完，同一席確認關閉。
+
+### T12：留在當站（結案；完整回歸依使用者裁示併入 T12A）
+
+- 玩家看到的改變：選了「留在這裡」的門，全員回到當站之後，原參與者在當站艙內、當站有電，就收尾：當站的門改成一般開門、存檔、這一趟的紀錄移除，整座艙解除忙碌；參與者看到「量子態塌縮。」，提交塌縮時與收尾時各一次（spec 修訂 E-6）。收尾的紀錄寫不出去時退避重做（200 tick 起，上限 12000 tick）；嘗試過改門之後，重做不再要求有人、有電。當站紀錄錯配或損壞時永久封存（門關上，門口有東西時開著；「量子通道無法開啟，已封存。」；一則給管理員的 ERROR）；讀不到時封存，重啟之後重試一次；只是有寫入還沒確認、一時判斷不了時只等（GameTest 6 案、JUnit 3 案）。
+- 內容：`030bca1..379d976` 三筆：Step 0 `c459da3`（T11 審查的 Minor；其中 `PRODUCTION-02` 改行為：到期時若有被拒而待重試的永久原因，就沿用、不重判；到期後第一次寫入不等退避，之後依退避，退避期內不重寫、不放棄）、RED `35b6a84`、feat `379d976`。production 改 `HomePassage`、`SessionRecoveryState`（新的 SOURCE 移除入口 `finishHomeSource`）；`CorridorPageManager`、`SuperpositionSessionManager` 只改 log 字句與註解。沒有改 T4 檔。
+- 測試：GameTest 6 案（`M7ExploreSourceGameTests`，放 `Passage`，該段 24 案）；JUnit 3 案（`M7ExploreSourceFinishTest`），另有 Step 0 的 1 案。mutation 40 個、44 次全部以指定原因殺掉；focused 在 `379d976` 全 PASS（JUnit 10 類，`Passage` 24、`EntryTrip` 14、`ExploreTrip` 9、`ExploreDoor` 15、`HomeDoor` 23，M5 GameTest 60）。
+- 審查：正式三席（規格、品質 production、品質測試）都是 Approved with minor（Minor 1＋2＋3），沒有 Critical 與 Important。Minor 由 T12A 的 Step 0 `81f887b` 收掉；其中兩項的文件部分寫在這裡（`SPEC-01`＝`TESTS-01` 的 Javadoc 已在 `81f887b` 改；`TESTS-02` 不改程式）：
+  - 規格席 `SPEC-01`＝測試席 `TESTS-01`：重做時等當站恢復超過 600 tick 的那則 WARN 沒有 GameTest 殺手。`TechnicalWait` 的 600 tick 門檻與同一段只記一次由 `M7HomePassageDecisionTest` 驗；SOURCE 重做分支在等待時發出 WARN，以及 WARN 的字句，都只讀碼。列 T15 的讀碼清單（見已知限制表）。
+  - 測試席 `TESTS-02`：plan 的具名 RED `source_technical_wait_neither_seals_nor_closes` 在只套測試時就通過：它守的分支是和收尾案一起加入的，從 git 歷史重現不出它的 RED。鑑別力由 mutation a11～a14 證明，controller 接受以 mutation 代替這一案的 RED。
+- 同 SHA CI：run 48111645225（`379d976`，push）attempt 1，12 個 job 全 success；Windows 原生建置與 GameTest（含 default GameTest，本機失敗的經驗球案在內）1084 秒；M7 Main 305、Corridor 263、Select 253、Passage 239、HomeDoor 264、Entry 258、EntryTrip 201、ExploreSelect 280、ExploreDoor 256、ExploreTrip 199 秒。
+- 完整回歸：`run-all-ebeec401365e4fefac4ce1f7c1e6b20d`（`379d976`，2026-12-09 00:53:59 啟動，01:06 停在 full）FAIL，原判保留：default GameTest 166 案 1 失敗，M2 既有案 `m2corridorgametests.native_experience_orb_crosses_seam_and_returns_before_cleanup_windows`（`orbPageTriggeredRemap=false`；log `M2_ORB_WALL_TIMEOUT elapsedMs=30001 testTick=2382`）。controller 依 log 判斷 tick 速度不慢，是第二頁一直沒有建完；不符變慢逾時重跑規則的條件（log 證明伺服器明顯變慢），所以沒有重跑。同一 pin 以 onlyBatches 單跑兩次都通過（14、11 秒，`gate-diag-t12-orb-1-7b3408f7…`、`gate-diag-t12-orb-2-cdbd221a…`；這是診斷，不是回歸重跑）；同案在 T10、T11 的回歸各 13、8 秒通過，`379d976` 的 CI 也通過。推論是整套一起跑時偶發，不是確定性的破壞；原因沒有查明。之後含 T12 程式的 `bb4634a` 完整回歸通過（經驗球案 03:54 通過），`b10f596` 見上。
+- 額度：`379d976` 的 AccessDenied、M5 熔岩與 CI 單一 job 重跑都沒有動用；變慢逾時重跑因條件不符沒有使用（見上）。
+- 使用者裁示（2026-12-09 09:16）：題目是下方「使用者裁示」小節第 1 點，使用者選 (b)。`379d976` 的原判保留；T12 以 `379d976` 結案，完整回歸以含 T12 程式的 `bb4634a`（`run-all-98284c41…`）與 `b10f596`（`run-all-b062fbe2…`）的 PASS 代替，比照 T2 併入 T3、T4 的前例（controller 的讀法）。plan Task 12 的 S5 勾起來。
+
+### 使用者裁示（2026-12-09 09:16）與告知
+
+使用者 2026-12-09 00:05：「繼續，進入無人職守可以接下去做」。controller 的讀法：依既有規則連續做 T12 → T12A → T13 → T14 → T15，不等回覆；需要使用者裁示的事記下來、跳過那條路，其他能做的照做。
+
+無人值守期間累積、交使用者的三件事（題目由 controller 整理）：
+1. T12 完整回歸的處置：(a) 以 `379d976` 換新 root 重跑一次；(b) 併入 T12A 的完整回歸（比照 T2 併入 T3、T4 的前例）；(c) 先深入調查。controller 建議 (b)：含 T12 程式的 `bb4634a` 完整回歸已 PASS（`b10f596` 的完整回歸當時進行中，之後 10:39 PASS）。
+2. T13 是否加 D-33 的真重啟列（`explore-unreadable-invalid`）。加列要改 plan 中 T13～T15 的驗收常數，以及使用者在 Q1、Q3 看過的 19 列。controller 建議只加這一列（T11 建議的兩列都加不建議）。
+3. V17 (c)(d) 做不出來時的處置。controller 建議 (c) 先以 30 分鐘為限試做 GameTest，做不出來就加一列原生；(d) 交給 V20 的 M4～M6 既有案。
+
+使用者 2026-12-09 09:16 原話：「T12 選 (b)，其他兩件照你的建議」
+
+T12 選 (b)（併入 T12A 的完整回歸）是使用者的選擇。以下是 controller 的讀法（使用者可更正）：第 1 點是 (b) 的做法，第 2、3 點是「其他兩件照你的建議」的內容。
+- T12 選 (b) 的做法：以 `bb4634a`、`b10f596` 兩次 PASS 代替 T12 的完整回歸，`379d976` 那次 FAIL 的 root 與原判保留；T12 與 T12A 一起結案。
+- T13 加 `explore-unreadable-invalid`（只加這一列）：plan Task 13～15 的常數改成原生 77 列、154 phase，aggregate `summaries=9 rows=77 phases=154`；T14 之後 85／170；T15 `-Rows 85 -Phases 170`；使用者看過的「19 列」變成 20 列。負控數依 T13 實測（備稿估：單份完整 744、門態彙總 834、explore 分片 127）。
+- V17：(c) 先以 30 分鐘為限試做 GameTest；做不出來就照 D5(ii) 加一列原生「RecordVersion 2 未選定列重啟回 B」，常數再 +1（78／156，T14 之後 86／172，T15 `-Rows 86`）。(d) 做不出來就交給 V20 的 M4～M6 既有案。plan 寫成條件式（Task 13 的「補充（2026-12-09，使用者裁示）」）。
+
+已告知（2026-12-09 10:5x，controller 在對話中告知）：CI 的 corridor 原生分片（執行 step 上限 60 分）在 12 列時最壞約 49／54 分（慢的 runner／極端），13 列時約 51／56 分（T13 備稿第 2 節；原告知 43～45 分）；實測超過約 50 分時先報。
+
+已告知（2026-12-09 14:1x，controller 在對話中告知）：「T12A 待使用者知悉（controller）」節的 9 點，以及 T12A 新增的三項已知限制（見已知限制表），以白話摘要。
+
+與 M8 程式無關的環境處置：
+- Remember 外掛：2026-12-09 13:29 本機 CPU 約 70%，是 Remember 外掛的 hook 卡住空轉；使用者選「現在清掉＋測試期間停用（建議）」，`~/.claude/settings.json` 的 `remember@claude-plugins-official` 為 `false`，13:37 之後 CPU 約 5～10%。**M8 本機測試結束後要提醒使用者恢復這個外掛。** `b10f596` 完整回歸的 `m7-home-native` 變慢，controller 推測可能與此有關，沒有 CPU 紀錄可證實。
+- 藍畫面：Windows 錯誤報告把 2026-12-09 13:42 的藍畫面（0x3B）歸到 `WiseTDIFw64.sys`（2026-12-08 解除安裝之後沒有重新開機）。13:43 重新開機之後，它的服務登錄已不存在；`C:\Windows\WiseTDIFw64.sys` 與 `WiseHDInfo` 驅動（Manual、Stopped）仍在，由使用者自行處理。使用者原話「繼續剛剛電腦又關閉，應該不會被WISE影響了」。
+
+## T11 結案（2026-12-08）
 
 狀態：T11（一般門旅程的封存、同艙一次一趟、旅程中的原艙拆除）以 code pin `71e6075c2752218cf7be61c6ea10cb6d277609bc` 結案。T11 之前另有一筆只改測試的修正 `12ec798`。
 
@@ -132,6 +204,8 @@
 7. **存檔失敗後的空窗**：投影艙出現之後存檔失敗、正在等重試的期間，如果死者重生並登出，伺服器又在下一次存檔之前當機，掉在艙內的物品會隨世界退回而消失。原版「死掉、登出、再當機」也是同樣的結果。
 8. **死亡訊息的字句**由 controller 撰寫：「%1$s 被憑空出現的投影艙壓死了」。
 9. **單人或區網的主機玩家**：被壓死之後、下一次存檔之前，如果遊戲當機，他會帶著原本的物品活著回來，投影艙裡另外還有一份，東西不會遺失。專用伺服器沒有這個問題。
+
+T12A 結案時（2026-12-09）依實作核對，沒有需要更正的點：第 1 點（旁觀者背包不掉、游標上的會掉，創造模式照常掉落）、第 2 點的載具內容（箱子礦車與裡面的鐵錠）與地上原有的物品（煤炭）、第 8 點的字句都有 GameTest 或 JUnit；spec 修訂 R-1 第 7 點的正在死亡的大史萊姆與分裂體也有 GameTest。死亡畫面上的訊息要人工試玩看（伺服器端只驗死後沒有送出會換掉死亡畫面的關閉畫面封包，見 M8 note 的 T12A 結案節）。第 2 點的寵物、取名生物、展示框、裝備與最後一句，以及第 3～7、9 點，仍是讀碼與設計推得。結案時另列的三項限制（死者的經驗可能併進舊經驗球、村民的 POI、寫入失敗時已寫的格在人身上）見「M8 已知限制與技術債」節。
 
 ## T9 結案（2026-12-08）
 
@@ -576,6 +650,10 @@ controller 的讀法（不是使用者裁示）：
 | 一般門旅程因目的宇宙建不起來而封存（每次開服之後重試）時，若當站的紀錄也一直錯配或損壞，每次重試都停在同一個原因，走不到改封永久原因；原艙不能解除，整座艙一直忙碌（讀碼）。spec D-33 的改封要先走到準備，要關掉得改 spec | 玩家可見的限制 | T11 備稿審查（規格席 M-3）；controller 決定不改（不是使用者裁示；2026-12-08 約 23:05 在對話中告知，使用者尚未回覆） |
 | 一般門旅程開過通道之後，當站紀錄讀不到而封存：不重開通道，要等下次開服、當站讀得到時才收尾，期間整座艙忙碌（GameTest 只模擬同一個 JVM 內的開服） | 玩家可見的限制 | spec 第 14 節已列；T11（2026-12-08 約 23:05 在對話中告知，使用者尚未回覆） |
 | 一般門旅程永久封存之後（目的地已有別座艙的投影、選中的已知宇宙已不能去、當站紀錄錯配或損壞、傳送無法回滾），這一趟的紀錄一直留著，當站與同艙其他投影艙都不能再出發；管理員能做的是停用原艙並讓它沒電，之後拆掉原艙（M7 v1.6 D 的解除路徑，GameTest）。給管理員的說明要寫清楚 | 文件 | T11 備稿；T15 寫進 README（2026-12-08 約 23:05 在對話中告知，使用者尚未回覆） |
+| 投影艙第一次出現時，死者的經驗可能併進範圍外剛好在旁邊的舊經驗球，留在艙外。極端情況：死者只擦到範圍邊緣、死在範圍外，落點旁邊剛好有一顆條件相符的舊球（讀碼推論） | 玩家可見的限制 | T12A 審查 `SPEC-04`；controller 決定不改程式（不是使用者裁示；2026-12-09 14:1x，controller 在對話中告知）；T12A 結案時寫入本表（原交接 T15，M8 SDD `t12a/impl/t15-limitations.md`） |
+| 投影艙第一次出現時移除村民，它在範圍外的床、工作站與集會點不會釋放，村裡其他村民之後認領不到（讀碼推論） | 玩家可見的限制 | T12A 審查 `PRODUCTION-02`；controller 決定不改程式（不是使用者裁示；2026-12-09 14:1x，controller 在對話中告知）；T12A 結案時寫入本表（原交接 T15，M8 SDD `t12a/impl/t15-limitations.md`） |
+| 投影艙第一次寫入中途失敗（WRITE_FAILED），或 Controller 那一格寫不成（VERIFY_FAILED）時，已寫的格可能在人身上：他不會被 R-1 致死、物品不會移進艙內，照原版窒息（可能死亡，掉落物被推出外殼），也可以自己挖出。只發生在寫入失敗的故障路徑；依 spec 修訂 R-1 第 1 點，第一次出現以 Controller 寫成為準。補充 spec 修訂 R-5「寫到一半出錯」的「還沒有人死」：人不會被 R-1 致死，但會照原版窒息（讀碼推論） | 玩家可見的限制 | T12A 窄審 `PRODUCTION-F1-01`；controller 決定不改程式（不是使用者裁示；2026-12-09 14:1x，controller 在對話中告知）；T12A 結案時寫入本表（原交接 T15，M8 SDD `t12a/impl/t15-limitations.md`） |
+| 沒有測試殺手、只靠讀碼的項目（T15 的讀碼清單）：T12 的 SOURCE 重做等當站恢復超過 600 tick 的 WARN（`TechnicalWait` 的門檻由 `M7HomePassageDecisionTest` 驗，分支與字句只讀碼）；T12A 已知沒有殺手的 7 項（plan Task 12A 表中的 5 項，最後一項另含「存檔 WARN 的去重鍵不帶玩家」（fix1 `PRODUCTION-05`）；另加「INFO 的條件只看死者」與「移除數、例外 WARN 的計法」） | 腳本與測試整理 | T12 審查 `SPEC-01`＝`TESTS-01`；T12A 審查修正；清單在 M8 SDD `t12a/impl/mutate_list.py` |
 
 ## 下一步
 
@@ -591,5 +669,8 @@ controller 的讀法（不是使用者裁示）：
 10. （已完成）T7、T8 結案，見「T7、T8 結案（2026-12-08）」節。
 11. （已完成）T9 結案，見「T9 結案（2026-12-08）」節。
 12. （已完成）T10 結案，見「T10 結案（2026-12-08）」節。
-13. （已完成）等投影艙區塊的測試修正 `12ec798` 與 T11 結案，見「最新：T11 結案（2026-12-08）」節。
-14. T12A 的 spec 與 plan 修訂（含 T12 的 4 處勘誤）已在 T11 結案文件的下一筆寫入（2026-12-08；spec 文末的「修訂」節與 plan 的 Task 12A；要讓使用者知悉的事見「T12A 待使用者知悉（controller）」節）。接著做 T12（留在當站的門，Step 0 先收 T11 審查的 Minor），然後 T12A（投影艙出現時的粒子與佔位致死）。T12 接在 T11 之後是 controller 依 plan 續做，不是新的裁示；T12 之後加 T12A 是使用者 2026-12-08 的裁示。
+13. （已完成）等投影艙區塊的測試修正 `12ec798` 與 T11 結案，見「T11 結案（2026-12-08）」節。
+14. （已完成）T12A 的 spec 與 plan 修訂（含 T12 的 4 處勘誤）已在 T11 結案文件的下一筆寫入（2026-12-08；spec 文末的「修訂」節與 plan 的 Task 12A；要讓使用者知悉的事見「T12A 待使用者知悉（controller）」節）。接著做 T12（留在當站的門，Step 0 先收 T11 審查的 Minor），然後 T12A（投影艙出現時的粒子與佔位致死）。T12 接在 T11 之後是 controller 依 plan 續做，不是新的裁示；T12 之後加 T12A 是使用者 2026-12-08 的裁示。
+15. （已完成）T12（留在當站）結案，完整回歸依使用者 2026-12-09 的裁示併入 T12A，見「最新：T12A 結案（2026-12-09）」節的「T12：留在當站」。
+16. （已完成）T12A 結案，見「最新：T12A 結案（2026-12-09）」節。
+17. 下一步：T13 階段二（12 列；使用者 2026-12-09 裁示加 `explore-unreadable-invalid`，V17 (c) 做不出來時再加一列原生）；Step 0（T12A 窄審只改 testmod 的三項，M8 SDD `t13/step0-from-t12a.md`）已提交為 `41446d7`，只改 production Javadoc 的三項延到 T15（見 `t15/from-t12a.md`）；備稿與草稿審查在 SDD `t13/`。Step 0 已由 T12A 實作者提交為 `41446d7`（由誰做是 controller 的決定）；以 Step 0 與 T12A 結案文件都在內的 HEAD 重建 T13 草稿（`t13/build.py <HEAD>` → `check.py`；驗證 README 已由 T12A 結案文件改動，不能用 T12A 的 pin `b10f596`），開工指示在 M8 SDD `t13/phase2-instructions.md`。T13 接在 T12A 之後是 controller 依 plan 續做，不是新的裁示。
