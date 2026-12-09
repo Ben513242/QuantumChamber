@@ -198,8 +198,9 @@ final class ProjectionArrival {
 
     /**
      * 致死一位玩家（D-35）：傳送尚未確認的先解除那個狀態，再以 {@code generic_kill}、{@link Float#MAX_VALUE} 傷害，死亡訊息換成 {@link #DEATH_MESSAGE}。他已經死亡就加入
-     * {@code killed}（在 finally 裡）。死後才收起畫面：游標與合成格的物品因此走原版死者的分支，一律掉出（之後移進 interior）。收畫面的兩步與原版 {@code PlayerEntity.remove}
-     * 相同、都不送封包：送 CloseScreen 的話，client 會把帶死亡訊息的死亡畫面換成沒有訊息的那一個。
+     * {@code killed}（在 finally 裡）。死後才收起畫面：游標與合成格的物品因此走原版死者的分支，一律掉出（之後移進 interior）。收畫面的兩步效果與原版
+     * {@code PlayerEntity.remove} 等價：原版先 {@code playerScreenHandler.onClosed}、在另開畫面時才 {@code onHandledScreenClosed}；這裡順序相反、第一步不設條件，只開背包或
+     * 另開容器兩種狀態下伺服器端的掉落相同，而且不送 CloseScreen：送 CloseScreen 的話，client 會把帶死亡訊息的死亡畫面換成沒有訊息的那一個。
      */
     private static void kill(ServerPlayerEntity player, Collection<UUID> killed, List<UUID> dead, UUID sid) {
         try {

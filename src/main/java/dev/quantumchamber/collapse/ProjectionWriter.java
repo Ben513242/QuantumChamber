@@ -117,8 +117,9 @@ public final class ProjectionWriter {
 
     /**
      * 投影艙第一次出現（M8 T12A，spec 修訂 R-1、D-34）：第一次寫入，而且投影 Controller 的位置還沒有 Controller（{@link ControllerPresence#ABSENT}）。寫入器以它決定不檢查
-     * 玩家，{@code DestinationPreparer} 以它決定寫之前先等 entity storage、寫入之後交給 {@code ProjectionArrival}：兩處共用這一個判定，只改其中一處時才不會出現「寫入器把方塊
-     * 寫在人身上，卻沒有人處置他們」或反過來的情形。Controller 所在的 chunk 不是 FULL 時是 false（寫入器在確認 volume 都是 FULL 之後才判定）。只在 server thread 呼叫。
+     * 玩家，{@code DestinationPreparer} 以它決定寫之前先等 entity storage：兩處共用這一個「寫之前」的判定。寫入之後要不要交給 {@code ProjectionArrival}，由
+     * {@code DestinationPreparer} 另以 Controller 是否已寫成決定。寫入失敗、Controller 沒有寫成時，已寫的格可能在人身上而沒有處置（spec 修訂 R-1 第 1 點的定義；見 M8 已知
+     * 限制表）。Controller 所在的 chunk 不是 FULL 時是 false（寫入器在確認 volume 都是 FULL 之後才判定）。只在 server thread 呼叫。
      */
     static boolean arriving(ServerWorld world, ChamberFrame frame, Mode mode) {
         return mode == Mode.FIRST_WRITE && controllerPresence(world, frame) == ControllerPresence.ABSENT;
@@ -232,7 +233,7 @@ public final class ProjectionWriter {
         return true;
     }
 
-    /** 投影的 7×7×7（整格）。{@code ProjectionArrival} 的範圍也由它推導（PRODUCTION-04：同一個推導只有一份）。 */
+    /** 投影的 7×7×7（整格）。{@code ProjectionArrival} 的範圍也由它推導（M8 T12A 審查 PRODUCTION-04：同一個推導只有一份，兩處的範圍才不會不一致）。 */
     static Box box(BlockBox bounds) {
         return new Box(bounds.getMinX(), bounds.getMinY(), bounds.getMinZ(), bounds.getMaxX() + 1, bounds.getMaxY() + 1, bounds.getMaxZ() + 1);
     }
