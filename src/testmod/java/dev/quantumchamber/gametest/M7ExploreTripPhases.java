@@ -133,6 +133,11 @@ final class M7ExploreTripPhases {
     /** 收據已存在時續做的事件（沿 close 矩陣的 C 組）。 */
     static final List<String> FROM_EXISTING = List.of("before-door", "after-door", "before-checkpoint", "after-checkpoint", M7HomeClosurePhases.VERIFY_EXISTING,
             "after-recheck", "before-remove", "after-remove");
+    /**
+     * {@code PASSAGE_TICKS}：等待 NEW 宇宙準備好（RESOLVE 物化、PREPARE 預載與寫投影，到 READY）的上限，沿 T13 explore 族原生列的 {@code PREPARE_TICKS}（第 1～7 列的 C、
+     * 第 8 列的 A→B 與 B→C 共用）。{@code HOME_READY_TICKS}：HOME 列返還之後到 READY 的上限，維持原值（M7 formal-home-trip 與 transfer 族的 {@code PASSAGE_TICKS}）。
+     */
+    static final int HOME_READY_TICKS = 1200;
     static final int READY_TICKS = 200, STEP_TICKS = 800, PASSAGE_TICKS = 2400, CROSS_TICKS = 40, CUT_TICKS = 400, TICKING_TICKS = 400, REOPEN_TICKS = 2400,
             QUIET_TICKS = 40, OFFER_KEYS = 512;
     /** 門板中線的內側與外側（比照 transfer 族）與 P1 所在的欄（local x）。 */
@@ -807,7 +812,7 @@ final class M7ExploreTripPhases {
             boolean ready = flushed != null && flushed.state() == SessionState.PASSAGE_READY && flushed.equals(journal.allSessions().get(sid))
                     && PASSABLE_DOOR.equals(doorSummary(c)) && inStation(c, p1()) && M7HomePassageSupport.comparator(c, FRAME) == 15;
             if (!ready) {
-                require(stepTicks <= PASSAGE_TICKS, "homeReady：" + PASSAGE_TICKS + " 個 tick 內沒有 READY；row=" + journalRow() + " door=" + doorSummary(c));
+                require(stepTicks <= HOME_READY_TICKS, "homeReady：" + HOME_READY_TICKS + " 個 tick 內沒有 READY；row=" + journalRow() + " door=" + doorSummary(c));
                 return;
             }
             require(homeCollapsingSeen, "homeReady：沒有觀察到 checked COLLAPSING");

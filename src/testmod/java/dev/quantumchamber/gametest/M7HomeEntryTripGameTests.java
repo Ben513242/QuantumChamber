@@ -146,10 +146,10 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                 c.assertTrue(result == ActionResult.SUCCESS && measured != null && measured.selectedCandidate().orElse(null) instanceof QuantumCandidate.New,
                         "M5_NEW_NOT_SELECTED：原生互動點 NEW 門受理：" + result + " state=" + (measured == null ? null : measured.state()));
                 var bUniverse = UniverseAllocationLedger.deriveUniverseId(((QuantumCandidate.New) measured.selectedCandidate().orElseThrow()).intent().allocationToken());
-                M7HomeClosureGameTests.until(c, label + "/m5_resolved", 1200, () -> UniverseLifecycleService.resolveActive(f.server, bUniverse).isPresent()
+                M7HomeClosureGameTests.until(c, label + "/m5_resolved", NEW_UNIVERSE_READY_TICKS, () -> UniverseLifecycleService.resolveActive(f.server, bUniverse).isPresent()
                         && player.getServerWorld() == a, front.step(() -> {
                     M5GameTestSupport.moveInside(player, frame);
-                    M7HomeClosureGameTests.until(c, label + "/m5_ready", 1200, () -> {
+                    M7HomeClosureGameTests.until(c, label + "/m5_ready", NEW_UNIVERSE_READY_TICKS, () -> {
                         var record = SessionRecoveryState.get(f.server).flushedRecords().get(aSid);
                         return record != null && record.state() == SessionState.PASSAGE_READY && M5GameTestSupport.doorPassable(a, frame);
                     }, front.step(() -> {
@@ -686,7 +686,9 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
     /**
      * M8 T14 的 B→C 段（V11）：SUPERPOSITION（B 11）之後 P1 走到最近一扇 NEW 一般門前點它 → 返還回 B → READY（B passable、B 15）→ 跨過 B 門板中線到 C（同 XYZ、
      * 淡入＋{@code m5.arrived_new}、沒有 actionbar）→ 一般門列以 ALL_CROSSED 收尾（收據 RecordVersion 3、恰一筆 ledger、B latch），之後接 {@link #departC}。
-     * 等待寫法比照既有步驟：返還 900（{@link #selectAndReturn}）、READY 200 與比較器 45（{@link #awaitReady}）、收尾 600（{@code awaitReleased}，當站是 B）。
+     * 等待寫法比照既有步驟：返還 900（{@link #selectAndReturn}）、比較器 45（{@link #awaitReady}）、收尾 600（{@code awaitReleased}，當站是 B）。返還之後到 READY 要
+     * RESOLVE（物化 NEW 宇宙 C）與 PREPARE（預載、寫投影），對照的是同一案正式 M5 A→B 段的 NEW 宇宙準備（{@link #NEW_UNIVERSE_READY_TICKS}），不是 HOME 列 READY 的 200
+     * （T14 修正輪 2：CI 48288228279 以 200 逾時，當時 C 的 PREPARE 仍在預載；同一 run 的 M5 段 NEW 準備用了 215 tick）。
      */
     private static void generalLeg(TestContext c, M7HomeCorridorGameTests.HomeEntry e, String label, UUID sid, java.util.Map<UUID, String> originsBefore) {
         var player = e.player(0);
@@ -702,7 +704,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                     "GENERAL_NOT_RETURNED_TO_B：選定 NEW 一般門、COLLAPSING 之後由返還引擎送回 exact B：" + brief(row));
             var chosen = (QuantumCandidate.New) row.explore().orElseThrow().candidateLedger().getFirst().candidate();
             var cUniverse = UniverseAllocationLedger.deriveUniverseId(chosen.intent().allocationToken());
-            M7HomeClosureGameTests.until(c, label + "/general_ready", 200, () -> M7HomePassageSupport.ready(e.homeRow(), e.journal, sid)
+            M7HomeClosureGameTests.until(c, label + "/general_ready", NEW_UNIVERSE_READY_TICKS, () -> M7HomePassageSupport.ready(e.homeRow(), e.journal, sid)
                     && M7HomePassageSupport.doorIs(e.b, e.frame, passable), e.step(() -> M7HomeClosureGameTests.until(c, label + "/general_ready_comparator", 45,
                     () -> comparator(e.b, e.frame) == 15, e.step(() -> {
                 M7HomeEntryGameTests.hud(c, connection, "READY（B→C 跨越之前）");
@@ -981,6 +983,11 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
 
     // ---------------------------------------------------------------- T7-3 helper
 
+    /**
+     * M8 T14：等待一個 NEW 宇宙準備好（RESOLVE 物化、PREPARE 預載與寫投影，到 PASSAGE_READY）的上限；正式 M5 A→B 段與 B→C 的一般門段共用（沿原生 formal-home-trip
+     * 的 RESOLVE／READY 上限 1200）。HOME 列的 READY 不在此列（{@link #awaitReady} 的 200）。
+     */
+    private static final int NEW_UNIVERSE_READY_TICKS = 1200;
     private static final String ARRIVED_NEW = "message.quantumchamber.m5.arrived_new";
     private static final String HOME_ARRIVED = M7HomeFeedback.key(M7HomeFeedback.Reason.HOME_ARRIVED);
     private static final String PASSAGE_CLOSED = M7HomeFeedback.key(M7HomeFeedback.Reason.PASSAGE_CLOSED);
