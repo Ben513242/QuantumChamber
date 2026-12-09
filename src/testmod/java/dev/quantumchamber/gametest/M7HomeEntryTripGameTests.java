@@ -9,8 +9,14 @@ import static dev.quantumchamber.gametest.M7HomePassageSupport.moveLive;
 import static dev.quantumchamber.gametest.M7HomePassageSupport.plainDoor;
 import static dev.quantumchamber.gametest.M7HomePassageSupport.useDoor;
 
+import dev.quantumchamber.candidate.CandidateLedgerEntry;
+import dev.quantumchamber.candidate.QuantumCandidate;
+import dev.quantumchamber.candidate.SourceFamilyRef;
+import dev.quantumchamber.candidate.UniverseDiscoveryState;
+import dev.quantumchamber.chamber.ChamberActivationService;
 import dev.quantumchamber.chamber.ChamberControllerBlock;
 import dev.quantumchamber.chamber.ChamberDoorService;
+import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberGeometry;
 import dev.quantumchamber.chamber.ChamberInstanceKind;
 import dev.quantumchamber.chamber.ChamberLifecycleService;
@@ -18,16 +24,23 @@ import dev.quantumchamber.chamber.ChamberOccupantService;
 import dev.quantumchamber.chamber.ChamberPowerState;
 import dev.quantumchamber.chamber.ChamberProtectionService;
 import dev.quantumchamber.chamber.ChamberRegistryState;
+import dev.quantumchamber.chamber.ChamberSessionGateway;
 import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.chamber.M7HomeFeedback;
+import dev.quantumchamber.collapse.UniverseAllocationLedger;
 import dev.quantumchamber.persistence.ChunkSaveCheckpoint;
 import dev.quantumchamber.persistence.HomeReceiptStore;
 import dev.quantumchamber.persistence.HomeSessionRecord;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
+import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.registry.ModBlocks;
 import dev.quantumchamber.registry.ModEffects;
 import dev.quantumchamber.superposition.SessionState;
 import dev.quantumchamber.superposition.SuperpositionSessionManager;
+import dev.quantumchamber.superposition.SuperpositionWorld;
+import dev.quantumchamber.universe.DimensionRole;
+import dev.quantumchamber.universe.UniverseId;
+import dev.quantumchamber.universe.UniverseLifecycleService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -38,9 +51,11 @@ import net.minecraft.block.Blocks;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.GameTestException;
 import net.minecraft.test.TestContext;
+import net.minecraft.util.ActionResult;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
@@ -62,33 +77,141 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      * T7-3 延伸到全程（{@link #homeTrip}、{@link #homeReentry}；plan :389 的 GameTest 部分、:577，併入原 {@code second_projection_reentry_creates_no_origin}）：唯一 HOME 門 →
      * 回 B → READY（B 15、A 11）→ 膜 → A（同 XYZ、到達 title、A latch）→ ALL_CROSSED 收尾（已抵達者不收到通道關閉、A 的方塊／門／容器不變）→ 收尾之後 B 3、B latch，
      * 親手開關一次才有新 SID → B 再入場沒有新 ORIGIN → B 斷電由協調器取消（RETURNING）→ 回 B。
+     * M8 T14（spec 11.1 V11、第 13 節：GT 也是正式操作 A→B→C→A，不以 fixture 建列或建 B；plan Task 14）：對照之後，A 以正式 M5 旅程到 B（真紅石供電、親手關門、
+     * 真點 NEW 門、越膜；{@link #formalAToB}），B＝那趟旅程物化並投影的宇宙（{@code HomeEntry} 的正式建構子，不另寫投影）。B 出發之後點 NEW 一般門 → 回 B → READY → 膜 → C
+     * （{@link #generalLeg}）→ C 親手關門出發、點 HOME（{@link #departC}）→ 回 C → READY（C 15、A 11）→ 膜 → A；之後的到達、收尾與 B 再入場沿原本的斷言
+     * （{@link #homeTrip} 改由 C 出發，當站的檢查換成 C）。A→B→A 原有各步驟的等待上限不變。controller 2026-12-09 決定 D5 准許把 tickLimit 調高到
+     * 「實測最長一次 ×1.5 取整」；本機實測最長 328 tick（×1.5＝492，記在 log 的 M8_T14_V11_TICKS），低於原本的 4000，所以不調、維持 4000。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_formal_projection_trip_windows", tickLimit = 4000)
     public void formal_projection_trip_uses_real_controls(TestContext c) {
         var hooks = new M2CorridorGameTests.TestHooks();
-        var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, true);
-        e.guard(() -> {
+        var f = new M2CorridorGameTests.NativeEntry(c, 1, Direction.NORTH, true, BlockPos.ORIGIN);
+        var front = new Front(c, hooks, f);
+        front.guard(() -> {
             var label = "formal_projection_trip_uses_real_controls";
-            var player = e.player(0);
-            var originsBefore = M7HomePassageSupport.origins(e.server);
-            // ---- 對照（plan :379）：A 的舊探索以真實門控制正常入場 ----
-            moveLive(e, 0, e.a, INSIDE_B, "參與者原生移動到 A 艙內（對照）");
-            c.assertTrue(useDoor(e.a, e.frame, player) && plainDoor(e.a, e.frame, true), "A_CONTROL_DOOR：玩家親手開 A 門");
-            e.nextTick(() -> {
-                c.assertTrue(M7RearmGameTests.sessionsOf(e.server, e.chamber).isEmpty(), "A_CONTROL_PREMATURE：A 門開著時不出發");
-                c.assertTrue(useDoor(e.a, e.frame, player) && plainDoor(e.a, e.frame, false), "A_CONTROL_DOOR：玩家親手關 A 門");
-                var legacy = e.f.record();
-                c.assertTrue(legacy != null && comparator(e.a, e.frame) == 7, "A_CONTROL_NOT_STARTED：A 的舊探索經玩家親手關門開始（READY 7、legacy 列）：comparator="
-                        + comparator(e.a, e.frame) + " record=" + legacy);
-                M7HomeClosureGameTests.until(c, label + "/a_entered", 600, e.f::activeReady, e.step(() -> {
-                    c.assertTrue(player.getServerWorld() == e.corridor(), "A_CONTROL_NOT_ENTERED：A 的舊探索正常入場（參與者在走廊）");
-                    e.f.power();
-                    M7HomeClosureGameTests.until(c, label + "/a_returned", 600, () -> !gate().globalChamberBusy(e.server, e.chamber) && inA(e, player),
-                            e.step(() -> enterB(c, e, hooks, label, originsBefore)),
-                            e.timeout(label + "/a_returned"));
-                }), e.timeout(label + "/a_entered"));
-            });
+            var player = f.players.getFirst().player();
+            var a = c.getWorld();
+            M7HomeClosureGameTests.requireCandidateStores(f.server);
+            c.assertTrue(new ChamberActivationService().attemptArm(a, f.controller()).accepted() && f.controller().chamberUuid() != null, "正式 A 登記");
+            var frame = new ChamberFrame(f.controller().getPos(), f.controller().getCachedState().get(ChamberControllerBlock.FACING));
+            var chamber = f.controller().chamberUuid();
+            var originsBefore = M7HomePassageSupport.origins(f.server);
+            f.power();
+            c.assertTrue(a.isReceivingRedstonePower(frame.controllerPos()), "A 已供電（紅石拉桿）");
+            // ---- 對照（plan :379）：A 的舊探索以真實門控制正常入場，再以 A 斷電正式返還 ----
+            c.assertTrue(inside(a, frame, player), "參與者在 A 艙內（對照）");
+            c.assertTrue(useDoor(a, frame, player) && plainDoor(a, frame, true), "A_CONTROL_DOOR：玩家親手開 A 門");
+            c.waitAndRun(1, front.step(() -> {
+                c.assertTrue(M7RearmGameTests.sessionsOf(f.server, chamber).isEmpty(), "A_CONTROL_PREMATURE：A 門開著時不出發");
+                c.assertTrue(useDoor(a, frame, player) && plainDoor(a, frame, false), "A_CONTROL_DOOR：玩家親手關 A 門");
+                var legacy = f.record();
+                c.assertTrue(legacy != null && comparator(a, frame) == 7, "A_CONTROL_NOT_STARTED：A 的舊探索經玩家親手關門開始（READY 7、legacy 列）：comparator="
+                        + comparator(a, frame) + " record=" + (legacy == null ? null : legacy.state()));
+                M7HomeClosureGameTests.until(c, label + "/a_entered", 600, f::activeReady, front.step(() -> {
+                    c.assertTrue(player.getServerWorld() == f.server.getWorld(SuperpositionWorld.KEY), "A_CONTROL_NOT_ENTERED：A 的舊探索正常入場（參與者在走廊）");
+                    f.power();
+                    M7HomeClosureGameTests.until(c, label + "/a_returned", 600, () -> !gate().globalChamberBusy(f.server, chamber) && inside(a, frame, player),
+                            front.step(() -> formalAToB(c, front, hooks, label, frame, chamber, originsBefore)), front.timeout(label + "/a_returned"));
+                }), front.timeout(label + "/a_entered"));
+            }));
         });
+    }
+
+    /**
+     * M8 T14（V11）：A 的正式 M5 旅程到 B——A 再供電、玩家親手開關門（協調器出發）→ 走廊全部 358 扇門發佈之後以原生互動點 NEW 門 → RESOLVE（物化 U）、返還 A →
+     * PASSAGE_READY（A 門 passable）→ 越過 A 門板中線到 U（M5 的全員跨過收尾）。之後以 U 建 {@code HomeEntry}（正式建構子：不寫投影、不建列）接回原本的 B 段。
+     * 等待上限沿原生 {@code formal-home-trip}（走廊 600、RESOLVE 與 READY 各 1200、跨越 40）。
+     */
+    private static void formalAToB(TestContext c, Front front, M2CorridorGameTests.TestHooks hooks, String label, ChamberFrame frame, UUID chamber,
+            java.util.Map<UUID, String> originsBefore) {
+        var f = front.f;
+        var a = c.getWorld();
+        var player = f.players.getFirst().player();
+        var corridor = f.server.getWorld(SuperpositionWorld.KEY);
+        // 先開門再供電：返還之後門若是關的，艙內有人、有藥效時一供電就會出發（沿對照段的次序：門開著時供電，親手關門才出發）。
+        if (!plainDoor(a, frame, true)) c.assertTrue(useDoor(a, frame, player) && plainDoor(a, frame, true), "玩家親手開 A 門（M5 旅程）");
+        f.power();
+        c.assertTrue(a.isReceivingRedstonePower(frame.controllerPos()), "A 重新供電（M5 旅程；門開著）");
+        c.waitAndRun(1, front.step(() -> {
+            c.assertTrue(M7RearmGameTests.sessionsOf(f.server, chamber).isEmpty(), "M5_PREMATURE：A 門開著時不出發");
+            c.assertTrue(useDoor(a, frame, player) && plainDoor(a, frame, false), "玩家親手關 A 門（M5 旅程）");
+            var legacy = f.record();
+            c.assertTrue(legacy != null && comparator(a, frame) == 7, "M5_NOT_STARTED：玩家親手關門之後協調器出發（A 7、legacy 列）");
+            var aSid = legacy.sessionUuid();
+            M7HomeClosureGameTests.until(c, label + "/m5_corridor", 600, () -> f.activeReady() && f.pages.selectableDoors(aSid).size() == 358, front.step(() -> {
+                var door = M5GameTestSupport.candidateDoor(f.pages, corridor, aSid, QuantumCandidate.New.class);
+                var result = M5GameTestSupport.interact(corridor, door.cell(), player);
+                var measured = SessionRecoveryState.get(f.server).flushedRecords().get(aSid);
+                c.assertTrue(result == ActionResult.SUCCESS && measured != null && measured.selectedCandidate().orElse(null) instanceof QuantumCandidate.New,
+                        "M5_NEW_NOT_SELECTED：原生互動點 NEW 門受理：" + result + " state=" + (measured == null ? null : measured.state()));
+                var bUniverse = UniverseAllocationLedger.deriveUniverseId(((QuantumCandidate.New) measured.selectedCandidate().orElseThrow()).intent().allocationToken());
+                M7HomeClosureGameTests.until(c, label + "/m5_resolved", 1200, () -> UniverseLifecycleService.resolveActive(f.server, bUniverse).isPresent()
+                        && player.getServerWorld() == a, front.step(() -> {
+                    M5GameTestSupport.moveInside(player, frame);
+                    M7HomeClosureGameTests.until(c, label + "/m5_ready", 1200, () -> {
+                        var record = SessionRecoveryState.get(f.server).flushedRecords().get(aSid);
+                        return record != null && record.state() == SessionState.PASSAGE_READY && M5GameTestSupport.doorPassable(a, frame);
+                    }, front.step(() -> {
+                        M5GameTestSupport.standInDoorway(player, frame, M7HomePassageSupport.column(0), 1, M7HomePassageSupport.INSIDE_MIDLINE, 0, 0, Vec3d.ZERO);
+                        c.waitAndRun(1, front.step(() -> {
+                            M5GameTestSupport.standInDoorway(player, frame, M7HomePassageSupport.column(0), 1, M7HomePassageSupport.OUTSIDE_MIDLINE, 0, 0, Vec3d.ZERO);
+                            M7HomeClosureGameTests.until(c, label + "/m5_crossed", 40, () -> {
+                                var b = UniverseLifecycleService.resolveActive(f.server, bUniverse).orElse(null);
+                                return b != null && player.getServerWorld() == b && f.record() == null;
+                            }, front.step(() -> {
+                                var b = UniverseLifecycleService.resolveActive(f.server, bUniverse).orElseThrow();
+                                // M5 旅程的終局把 A 門交還一般開門並對 A 上 latch（M7 spec v1.6 A 上鎖事件 1、2；OriginDoors）。之後的 HOME 段要驗「到達 A 時才上 latch、
+                                // A 門關著」（homeTrip 的前提），所以留在 A 的人（原生入場的 operator）親手把 A 門關上：玩家親手關門清除 latch
+                                // （WorldChamberDoorAdapter.playerClosed），A 艙內沒有人，不會出發。
+                                var operator = f.operator.player();
+                                if (!plainDoor(a, frame, true)) c.assertTrue(useDoor(a, frame, operator) && plainDoor(a, frame, true), "A_RESET：留在 A 的人親手開 A 門");
+                                c.assertTrue(useDoor(a, frame, operator) && plainDoor(a, frame, false) && !f.controller().rearmRequiresPlayerClose()
+                                        && M7RearmGameTests.sessionsOf(f.server, chamber).isEmpty(), "A_RESET：留在 A 的人親手關 A 門、清除 latch、不出發");
+                                var e = new M7HomeCorridorGameTests.HomeEntry(c, hooks, f, bUniverse, b, front.deregister);
+                                e.guard(() -> enterB(c, e, hooks, label, originsBefore));
+                            }), front.timeout(label + "/m5_crossed"));
+                        }));
+                    }), front.timeout(label + "/m5_ready"));
+                }), front.timeout(label + "/m5_resolved"));
+            }), front.timeout(label + "/m5_corridor"));
+        }));
+    }
+
+    /** {@code formalAToB} 之前（還沒有 {@code HomeEntry}）的失敗收尾：任一步失敗都先關掉原生入場、放開 hooks（比照 {@code HomeEntry#step}）。 */
+    private static final class Front {
+        final TestContext c;
+        final M2CorridorGameTests.TestHooks hooks;
+        final M2CorridorGameTests.NativeEntry f;
+        final Runnable deregister;
+
+        Front(TestContext c, M2CorridorGameTests.TestHooks hooks, M2CorridorGameTests.NativeEntry f) {
+            this.c = c; this.hooks = hooks; this.f = f;
+            deregister = M7HomeClosureGameTests.onPredicateFailure(c, failure -> {
+                try { f.close(); }
+                finally { hooks.releaseAfter(failure); }
+            });
+        }
+
+        Runnable step(Runnable body) {
+            return () -> {
+                try { body.run(); }
+                catch (RuntimeException | Error failure) {
+                    deregister.run();
+                    try { f.close(); }
+                    finally { hooks.releaseAfter(failure); }
+                    throw failure;
+                }
+            };
+        }
+
+        void guard(Runnable body) { step(body).run(); }
+
+        Runnable timeout(String label) { return step(() -> { throw new GameTestException("M8_T14_FORMAL_A_TO_B_TIMEOUT " + label); }); }
+    }
+
+    private static boolean inside(ServerWorld world, ChamberFrame frame, ServerPlayerEntity player) {
+        return player.getServerWorld() == world && ChamberOccupantService.contains(ChamberGeometry.interiorBox(frame), player.getBoundingBox());
     }
 
     /** formal 的 B 段：參與者回到 B、A 重新供電；門開著的刷新週期內不出發，玩家親手關門才由真實協調器開始。 */
@@ -97,7 +220,8 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
         var player = e.player(0);
         c.assertTrue(e.f.record() == null, "A_CONTROL_NOT_RELEASED：A 的舊探索已正式返還、列已移除");
         moveLive(e, 0, e.b, INSIDE_B, "參與者原生移動回 B 艙內");
-        e.f.power();
+        // M8 T14：A 在正式 M5 旅程之後仍供電（拉桿開著）；只有沒電時才扳拉桿。
+        if (!e.a.isReceivingRedstonePower(e.frame.controllerPos())) e.f.power();
         c.assertTrue(e.a.isReceivingRedstonePower(e.frame.controllerPos()), "A 重新供電（A 艙內沒有人）");
         // 負向窗口要靠 B Controller 的排程刷新：先等 B 的 Controller chunk 開始 block ticking（玩家剛移入時鄰居 chunk 還在非同步產生）。
         // T7-4 fix2b：B ticking 由測試票保持到 SUPERPOSITION（之後由 production 的來源票接手，closeB 放掉），不靠參與者剛移入 B 才非同步套上的原版 PLAYER ticket。
@@ -132,7 +256,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                         + " after=" + M7HomePassageSupport.origins(e.server));
                 c.assertTrue(e.bController.chamberUuid() == null && e.bController.instanceKind() == ChamberInstanceKind.PROJECTION, "B_IDENTITY_WRITTEN：B 仍是沒有 chamber UUID 的 PROJECTION");
                 M7HomeClosureGameTests.until(c, label + "/comparators", 45, () -> comparator(e.b, e.frame) == 11 && comparator(e.a, e.frame) == 11,
-                        e.step(() -> homeTrip(c, e, label, sid, originsBefore)),
+                        e.step(() -> generalLeg(c, e, label, sid, originsBefore)),
                         e.step(() -> { throw new GameTestException("ENTRY_COMPARATOR：SUPERPOSITION 時 B 11、A 11：B=" + comparator(e.b, e.frame) + " A=" + comparator(e.a, e.frame)); }));
             });
         }
@@ -524,10 +648,11 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      * exact B → READY（B 15、A 11、passable 量子膜）→ 越過中線到 A 的同 XYZ（到達 title、沒有 actionbar、A latch）→ ALL_CROSSED 收尾：收據、不再 busy、已抵達者不收到
      * 通道關閉、A 的方塊／門／容器不變（快照之前封住快照底層，見 {@code sealSnapshotFloor}）。之後 {@link #homeReentry}。
      */
-    private static void homeTrip(TestContext c, M7HomeCorridorGameTests.HomeEntry e, String label, UUID sid, java.util.Map<UUID, String> originsBefore) {
+    private static void homeTrip(TestContext c, M7HomeCorridorGameTests.HomeEntry e, String label, UUID sid, UUID homeSid, ServerWorld station,
+            java.util.Map<UUID, String> originsBefore) {
         var player = e.player(0);
         var connection = e.f.players.getFirst();
-        selectAndReturn(c, e, sid, 0, label, () -> awaitReady(c, e, sid, label, () -> {
+        returnedTo(c, e, homeSid, station, label, () -> readyAt(c, e, homeSid, station, label, () -> {
             M7HomePassageSupport.sealSnapshotFloor(e.a, e.frame);
             var rootBefore = M7HomePassageSupport.chamberSnapshot(e.a, e.frame);
             c.assertTrue(plainDoor(e.a, e.frame, false) && !e.f.controller().rearmRequiresPlayerClose(), "M7_T73_PRECONDITION：跨越之前 A 門關著、A 沒有 latch");
@@ -540,8 +665,11 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                         "ARRIVAL_TITLE_MISSING：到達 A 的人收到 title（淡入 10、停留 70、淡出 20，再 title）、沒有 actionbar：" + arrived);
                 c.assertTrue(e.f.controller().rearmRequiresPlayerClose(), "ARRIVAL_A_NOT_LATCHED：對 A 發起跨越時設定 A 的 latch（v1.6 A 事件 3）");
                 moveLive(e, 0, e.a, INSIDE_B, "到達者移到 A 艙內（有藥效、A 供電、門關著）");
-                e.awaitReleased(sid, label + "/arrived", null, () -> {
-                    var receipt = receipt(e.server, sid);
+                releasedAt(c, e, homeSid, station, label + "/arrived", () -> {
+                    var receipt = receipt(e.server, homeSid);
+                    var cController = M7HomeEntryGameTests.controller(station, e.frame);
+                    c.assertTrue(receipt != null && receipt.explore().isEmpty() && cController != null && cController.rearmRequiresPlayerClose(),
+                            "HOME_RECEIPT_RV2：HOME 列的收據是 RecordVersion 2（沒有 Explore）、C latch：" + brief(receipt));
                     c.assertTrue(receipt != null && receipt.home().closeIntent() instanceof HomeSessionRecord.Close close && close.reason() == HomeSessionRecord.CloseReason.ALL_CROSSED
                             && receipt.home().crossed().equals(List.of(player.getUuid())), "ALL_CROSSED_RECEIPT：全員跨過之後以 ALL_CROSSED 收尾、收據記下 Crossed：" + receipt);
                     var closed = M7HomeEntryGameTests.hud(c, connection, "收尾（已到 A）");
@@ -553,6 +681,144 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                 });
             });
         }));
+    }
+
+    /**
+     * M8 T14 的 B→C 段（V11）：SUPERPOSITION（B 11）之後 P1 走到最近一扇 NEW 一般門前點它 → 返還回 B → READY（B passable、B 15）→ 跨過 B 門板中線到 C（同 XYZ、
+     * 淡入＋{@code m5.arrived_new}、沒有 actionbar）→ 一般門列以 ALL_CROSSED 收尾（收據 RecordVersion 3、恰一筆 ledger、B latch），之後接 {@link #departC}。
+     * 等待寫法比照既有步驟：返還 900（{@link #selectAndReturn}）、READY 200 與比較器 45（{@link #awaitReady}）、收尾 600（{@code awaitReleased}，當站是 B）。
+     */
+    private static void generalLeg(TestContext c, M7HomeCorridorGameTests.HomeEntry e, String label, UUID sid, java.util.Map<UUID, String> originsBefore) {
+        var player = e.player(0);
+        var connection = e.f.players.getFirst();
+        var door = M7ExploreCorridorGameTests.approach(e, sid, 0, QuantumCandidate.New.class);
+        var result = M7HomeSelectGameTests.click(e, player, e.doorCell(e.pages.currentMappings(sid).instances().getFirst(), door, 2, 3));
+        c.assertTrue(result == ActionResult.SUCCESS, "GENERAL_NOT_ACCEPTED：B 出發的走廊點 NEW 一般門受理：click=" + result);
+        var passable = ChamberDoorService.DoorState.passable(e.frame.outwardFacing());
+        M7HomeClosureGameTests.until(c, label + "/general_returned", 900, () -> M7HomePassageSupport.cleanedCollapsing(e.homeRow(), e.journal, e.pages, sid), e.step(() -> {
+            var row = e.homeRow();
+            c.assertTrue(row.selected() && !row.homeSelected() && row.explore().orElseThrow().candidateLedger().size() == 1
+                    && row.explore().orElseThrow().candidateLedger().getFirst().candidate() instanceof QuantumCandidate.New && e.inB(player),
+                    "GENERAL_NOT_RETURNED_TO_B：選定 NEW 一般門、COLLAPSING 之後由返還引擎送回 exact B：" + brief(row));
+            var chosen = (QuantumCandidate.New) row.explore().orElseThrow().candidateLedger().getFirst().candidate();
+            var cUniverse = UniverseAllocationLedger.deriveUniverseId(chosen.intent().allocationToken());
+            M7HomeClosureGameTests.until(c, label + "/general_ready", 200, () -> M7HomePassageSupport.ready(e.homeRow(), e.journal, sid)
+                    && M7HomePassageSupport.doorIs(e.b, e.frame, passable), e.step(() -> M7HomeClosureGameTests.until(c, label + "/general_ready_comparator", 45,
+                    () -> comparator(e.b, e.frame) == 15, e.step(() -> {
+                M7HomeEntryGameTests.hud(c, connection, "READY（B→C 跨越之前）");
+                stepAcross(e, 0, () -> {
+                    var station = UniverseLifecycleService.resolveActive(e.server, cUniverse).orElse(null);
+                    c.assertTrue(station != null && player.getServerWorld() == station, "ARRIVED_C：越過 B 門板中線之後在 C：" + player.getServerWorld().getRegistryKey().getValue());
+                    var arrived = M7HomeEntryGameTests.hud(c, connection, "到達 C");
+                    c.assertTrue(arrived.titles().equals(List.of("fade 10/70/20", "title " + ARRIVED_NEW)) && arrived.overlays().isEmpty(),
+                            "ARRIVED_C_TITLE：到達 C 收到淡入＋m5.arrived_new、沒有 actionbar：" + arrived);
+                    e.awaitReleased(sid, label + "/general_closed", null, () -> {
+                        var receipt = receipt(e.server, sid);
+                        c.assertTrue(receipt != null && receipt.explore().isPresent() && receipt.explore().orElseThrow().candidateLedger().size() == 1
+                                && receipt.home().closeIntent() instanceof HomeSessionRecord.Close close && close.reason() == HomeSessionRecord.CloseReason.ALL_CROSSED
+                                && receipt.home().crossed().equals(List.of(player.getUuid())), "GENERAL_RECEIPT：一般門列以 ALL_CROSSED 收尾、收據 RecordVersion 3、一筆 ledger：" + brief(receipt));
+                        c.assertTrue(e.bController.rearmRequiresPlayerClose(), "GENERAL_B_LATCH：一般門列收尾之後 B latch（spec 5.4）");
+                        departC(c, e, label, sid, cUniverse, station, originsBefore);
+                    });
+                });
+            }), e.step(() -> { throw new GameTestException("GENERAL_READY_COMPARATOR：READY 時 B 15：B=" + comparator(e.b, e.frame)); }))),
+                    e.step(() -> { throw new GameTestException("GENERAL_READY_NOT_REACHED：返還之後沒有 READY 或 passable：row=" + brief(e.homeRow())); }));
+        }), e.timeout(label + "/general_returned"));
+    }
+
+    /**
+     * M8 T14 的 C 出發（V11）：P1 移進 C 艙內、C 供電、開放 C 的入口；C 開始 block ticking 之後，門開著時不出發（{@code cNotStartedWhileOpen}），親手關 C 門 → 新 SID 出發
+     * （Entry＝C、Context＝CATALOG(C)）→ SUPERPOSITION、候選處理完（{@code superpositionReady}）→ 每一筆 EXISTING 都在凍結的 pool 內、而且不是 C（controller 2026-12-09；
+     * GT 的 B 是 A 的 M5 旅程物化的宇宙，pool 是否含 B 取決於 discovery 的 watermark，這裡只核成員關係）→ 點 HOME（受理 CONSUME；RecordVersion 2 在選定 checked 之後核，
+     * {@link #returnedTo}）→ {@link #homeTrip}（由 C 出發）。
+     */
+    private static void departC(TestContext c, M7HomeCorridorGameTests.HomeEntry e, String label, UUID sid, UniverseId cUniverse, ServerWorld station,
+            java.util.Map<UUID, String> originsBefore) {
+        var player = e.player(0);
+        moveLive(e, 0, station, INSIDE_B, "到 C 的參與者移進 C 艙內");
+        var releaseCTicking = holdBTicking(station, e.frame, e.hooks);
+        M7HomePassageSupport.power(station, e.frame, true);
+        M7HomePassageSupport.enableEntry(station, e.frame, e.hooks);
+        M7HomeClosureGameTests.until(c, label + "/c_ticking", 200, () -> M7HomePassageSupport.entryTicking(station, e.frame), e.step(() -> {
+            if (!plainDoor(station, e.frame, true)) c.assertTrue(useDoor(station, e.frame, player) && plainDoor(station, e.frame, true), "玩家親手開 C 門");
+            M7HomePassageSupport.entryWindow(c, station, e.frame, 21, 1, 100, "C 門開著的一個刷新週期", e::nextTick, () -> {
+                if (M7HomeCorridorGameTests.provisionalSid(e.chamber) != null || e.homeRow() != null)
+                    throw new GameTestException("C_ENTRY_STARTED_WHILE_OPEN：C 門開著時不得出發：provisional=" + M7HomeCorridorGameTests.provisionalSid(e.chamber));
+            }, () -> {
+                c.assertTrue(useDoor(station, e.frame, player) && plainDoor(station, e.frame, false), "玩家親手關 C 門");
+                var homeSid = e.requireArming("C_ENTRY_INERT（親手關 C 門之後）").sessionUuid();
+                var row = e.homeRow();
+                var context = row.explore().orElseThrow().candidateContext();
+                c.assertTrue(!homeSid.equals(sid) && row.entryEndpoint().universeId().equals(cUniverse) && comparator(station, e.frame) == 7
+                        && context.sourceFamilyRef().equals(new SourceFamilyRef.Catalog(cUniverse, DimensionRole.OVERWORLD)),
+                        "C_CONTEXT：C 出發的列 Entry＝C、Context＝CATALOG(C)、C 7：" + brief(row));
+                e.awaitSuperposition(label + "/c", superposed -> {
+                    releaseCTicking.run();
+                    try {
+                        var pool = UniverseDiscoveryState.load(e.server.getSavePath(WorldSavePath.ROOT)).eligibleSnapshot(context.discoveryWatermark(), context.sourceFamilyRef())
+                                .stream().map(record -> record.universeId()).toList();
+                        var existing = superposed.explore().orElseThrow().candidateLedger().stream().map(CandidateLedgerEntry::candidate)
+                                .filter(QuantumCandidate.Existing.class::isInstance).map(candidate -> ((QuantumCandidate.Existing) candidate).universeId()).toList();
+                        c.assertTrue(existing.stream().allMatch(id -> pool.contains(id) && !id.equals(cUniverse)),
+                                "C_EXISTING_POOL：C 的每一筆 EXISTING 候選都在凍結的 pool 內、而且不是 C：existing=" + existing + " pool=" + pool);
+                    } catch (java.io.IOException failure) { throw new GameTestException("C_EXISTING_POOL：讀 discovery 失敗：" + failure); }
+                    e.walkHome(homeSid, player, 11.5);
+                    M7HomeSelectGameTests.requireAccepted(e, homeSid, M7HomeSelectGameTests.click(e, player, M7HomeSelectGameTests.doorCell(e, homeSid)));
+                    homeTrip(c, e, label, sid, homeSid, station, originsBefore);
+                });
+            });
+        }), e.step(() -> { throw new GameTestException("ENV_C_NOT_TICKING：參與者移入 C 之後 200 tick 內 C 的 Controller chunk 沒有開始 block ticking"); }));
+    }
+
+    /**
+     * {@link #selectAndReturn} 的返還部分換到 {@code station}（C）：等 COLLAPSING 清理完（900），核點門者就是選定者、全員由返還引擎送回 {@code station} 艙內，
+     * 以及選定 checked 之後列是 RecordVersion 2（沒有 Explore，磁碟也是；審查 I-1：選定是非同步的，點門當下只核 CONSUME）。
+     */
+    private static void returnedTo(TestContext c, M7HomeCorridorGameTests.HomeEntry e, UUID sid, ServerWorld station, String label, Runnable then) {
+        var player = e.player(0);
+        M7HomeClosureGameTests.until(c, label + "/returned", 900, () -> M7HomePassageSupport.cleanedCollapsing(e.homeRow(), e.journal, e.pages, sid), e.step(() -> {
+            var row = e.homeRow();
+            var disk = M7HomeCorridorGameTests.diskRow(e.server, sid);
+            c.assertTrue(row.home().selection() instanceof HomeSessionRecord.Selected selected && selected.selectedBy().equals(player.getUuid())
+                    && e.ids().stream().allMatch(id -> inside(station, e.frame, e.server.getPlayerManager().getPlayer(id))),
+                    "HOME_NOT_RETURNED_TO_C：點門選定、COLLAPSING 之後全員由返還引擎送回 C：" + brief(row));
+            c.assertTrue(row.homeSelected() && row.explore().isEmpty() && disk != null && disk.getInt("RecordVersion") == 2,
+                    "HOME_SELECTED_RV2：C 出發的列選定 HOME 之後是 RecordVersion 2（沒有 Explore，磁碟也是）：" + brief(row));
+            then.run();
+        }), e.timeout(label + "/returned"));
+    }
+
+    /**
+     * {@link #awaitReady} 換到 {@code station}（C）：checked PASSAGE_READY 與 passable 量子膜（200），再等比較器 C 15、A 11（45）。依據：M7 spec「各端比較器只顯示自己的
+     * local 階段：READY 為 15；其他端 busy 為 11」——HOME 列的當站是 C、Root 是 A。
+     */
+    private static void readyAt(TestContext c, M7HomeCorridorGameTests.HomeEntry e, UUID sid, ServerWorld station, String label, Runnable then) {
+        var passable = ChamberDoorService.DoorState.passable(e.frame.outwardFacing());
+        M7HomeClosureGameTests.until(c, label + "/ready", 200, () -> M7HomePassageSupport.ready(e.homeRow(), e.journal, sid) && M7HomePassageSupport.doorIs(station, e.frame, passable),
+                e.step(() -> M7HomeClosureGameTests.until(c, label + "/ready_comparators", 45, () -> comparator(station, e.frame) == 15 && comparator(e.a, e.frame) == 11, e.step(then),
+                        e.step(() -> { throw new GameTestException("READY_COMPARATOR：READY 時 C 15、A 11：C=" + comparator(station, e.frame) + " A=" + comparator(e.a, e.frame)); }))),
+                e.step(() -> { throw new GameTestException("READY_NOT_REACHED：返還之後沒有 READY 或 passable 量子膜：row=" + brief(e.homeRow()) + " door="
+                        + M7HomePassageSupport.door(station, e.frame)); }));
+    }
+
+    /** {@code HomeEntry#awaitReleased} 換到 {@code station}（C）：艙不再 busy（600）之後，列已移除、走廊 space 已釋放、C 不再顯示旅程、C 與 A 都沒有這個 SID 的來源票。 */
+    private static void releasedAt(TestContext c, M7HomeCorridorGameTests.HomeEntry e, UUID sid, ServerWorld station, String label, Runnable then) {
+        M7HomeClosureGameTests.until(c, label + "/released", 600, () -> !gate().globalChamberBusy(e.server, e.chamber), e.step(() -> {
+            c.assertTrue(!e.journal.allSessions().containsKey(sid) && !e.journal.allFlushedSessions().containsKey(sid) && !e.journal.pendingSessions().containsKey(sid),
+                    "HOME 列已 checked 移除");
+            c.assertTrue(!e.pages.hasReservation(sid) && !e.pages.releaseComplete(sid), "走廊 space 已釋放、完成收據已消費（ack）");
+            c.assertTrue(gate().localPresence(station, e.frame.controllerPos()) == ChamberSessionGateway.Presence.NONE, "C 不再顯示旅程");
+            var onStation = M5GameTestSupport.tickets(station, "quantumchamber_source", sid);
+            var onRoot = M5GameTestSupport.tickets(e.a, "quantumchamber_source", sid);
+            c.assertTrue(onStation.isEmpty() && onRoot.isEmpty(), "HOME_SOURCE_TICKET_LEAKED：收尾之後來源票必須釋放：C=" + onStation + " A=" + onRoot);
+            then.run();
+        }), e.timeout(label + "/released"));
+    }
+
+    /** 失敗訊息用的列摘要（列的 toString 含整份候選 ledger；T13 審查 M-4 的教訓）。 */
+    private static String brief(HomeSessionRecord row) {
+        return row == null ? "null" : row.sessionUuid() + " " + row.state() + " explore=" + row.explore().map(explore -> explore.candidateLedger().size()).orElse(-1)
+                + " home=" + row.home().selection().getClass().getSimpleName() + " crossed=" + row.home().crossed().size();
     }
 
     /**
@@ -589,6 +855,8 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                     c.assertTrue(returning != null && returning.state() == SessionState.RETURNING, "LOW_NOT_RETURNING：B 斷電由協調器取消（checked RETURNING）：" + returning);
                     e.awaitReleased(next, label + "/cancel", null, () -> {
                         c.assertTrue(e.inB(player), "NOT_BACK_IN_B：取消之後回到 exact B");
+                        // M8 T14（controller 2026-12-09 決定 D5）：記下本案實際用掉的 tick，tickLimit＝實測最長一次 ×1.5 取整。
+                        org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("M8_T14_V11_TICKS ticks={}", c.getTick());
                         e.finish();
                     });
                 });
@@ -706,6 +974,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
 
     // ---------------------------------------------------------------- T7-3 helper
 
+    private static final String ARRIVED_NEW = "message.quantumchamber.m5.arrived_new";
     private static final String HOME_ARRIVED = M7HomeFeedback.key(M7HomeFeedback.Reason.HOME_ARRIVED);
     private static final String PASSAGE_CLOSED = M7HomeFeedback.key(M7HomeFeedback.Reason.PASSAGE_CLOSED);
     private static final String CHAMBER_BUSY = M7HomeFeedback.key(M7HomeFeedback.Reason.CHAMBER_BUSY);

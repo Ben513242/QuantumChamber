@@ -1280,6 +1280,39 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
             } catch (RuntimeException | Error failure) { close(); throw failure; }
         }
 
+        /**
+         * M8 T14（spec 11.1 V11：GT 也是正式操作，不以 fixture 建 B）：B 是 {@code f} 的 A 正式 M5 旅程（真紅石、親手關門、真點 NEW 門、越膜）物化並投影的宇宙
+         * {@code id}，這裡不寫投影、不建列。A 已由呼叫端正式登記，參與者已越膜到 B。之後比照另一個建構子：B 門由系統關上（封艙）、以紅石塊供電、測試票保持區塊。
+         * {@code frontDeregister} 是呼叫端在這之前登記的失敗收尾，這裡換成本物件的收尾。
+         */
+        HomeEntry(TestContext c, M2CorridorGameTests.TestHooks hooks, M2CorridorGameTests.NativeEntry f, UniverseId id, ServerWorld b, Runnable frontDeregister) {
+            this.c = c; this.hooks = hooks; this.f = f;
+            server = f.server; a = c.getWorld(); journal = SessionRecoveryState.get(server); pages = f.pages;
+            frontDeregister.run();
+            predicateCleanup = M7HomeClosureGameTests.onPredicateFailure(c, failure -> {
+                try { close(); }
+                finally { hooks.releaseAfter(failure); }
+            });
+            try {
+                var origin = f.controller();
+                chamber = origin.chamberUuid();
+                frame = new ChamberFrame(origin.getPos(), origin.getCachedState().get(ChamberControllerBlock.FACING));
+                this.b = b;
+                release = M7HomeClosureGameTests.holdChunks(b, frame);
+                bController = (ChamberControllerBlockEntity) b.getBlockEntity(frame.controllerPos());
+                entry = new EntryEndpoint(chamber, id, b.getRegistryKey().getValue(), DimensionRole.OVERWORLD, frame.controllerPos(), frame.outwardFacing(),
+                        ChamberInstanceKind.PROJECTION);
+                root = new ChamberOriginAuthority(chamber, World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, frame.controllerPos(), frame.outwardFacing(),
+                        ChamberInstanceKind.ORIGIN);
+                c.assertTrue(chamber != null && bController != null && bController.instanceKind() == ChamberInstanceKind.PROJECTION && bController.chamberUuid() == null
+                        && HomeEndpointAuthority.inspectEntry(server, entry) == HomeEndpointAuthority.EntryStatus.VALID, "B 是 M5 旅程投影的合法投影端");
+                c.assertTrue(new ChamberDoorService().applyTarget(b, frame, ChamberDoorService.DoorState.CLOSED).succeeded(), "B 門關上（封艙）");
+                var power = frame.controllerPos().offset(frame.outwardFacing());
+                ChamberProtectionService.get().authorizedMutation(() -> b.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState(), 3));
+                c.assertTrue(b.isReceivingRedstonePower(frame.controllerPos()), "B 已供電");
+            } catch (RuntimeException | Error failure) { close(); throw failure; }
+        }
+
         ServerPlayerEntity player(int index) { return f.players.get(index).player(); }
         List<UUID> ids() { return f.players.stream().map(connection -> connection.player().getUuid()).toList(); }
         ServerWorld corridor() { return server.getWorld(SuperpositionWorld.KEY); }

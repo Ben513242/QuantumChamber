@@ -562,7 +562,15 @@
       "explore-ready-unreadable",
       "explore-dead-root-selected",
       "explore-unreadable-invalid",
-      "explore-old-unselected"
+      "explore-old-unselected",
+      "explore-move-before-crossed",
+      "explore-crossed-before-save",
+      "explore-move-and-save",
+      "explore-close-before-close",
+      "explore-close-after-door",
+      "explore-close-after-publish",
+      "explore-close-after-remove",
+      "formal-continuous-trip"
     ]
   },
   "ubuntu": {

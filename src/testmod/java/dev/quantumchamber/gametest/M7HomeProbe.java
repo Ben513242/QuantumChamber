@@ -15,7 +15,8 @@ import net.fabricmc.api.ModInitializer;
  * （{@code restart-*}、{@code receipt-*}）在 {@link M7HomeChainPhases}。cut 點由 {@code mixin.M7HomeCloseWindowMixin} 與
  * {@code mixin.M7HomeReceiptWindowMixin} 呼叫 {@link #reached}。T6-7a 的 transfer 族（{@link M7HomeTransferPhases}）由 {@code mixin.M7HomeTransferWindowMixin} 的 cut 點與錄製事件
  * 呼叫 {@link #transferReached}，並以 {@link #enableHomePassageAll} 讓 HomePassage 推進本 JVM 的全部 SID。M8 T13 的 explore 族（{@link M7ExplorePhases}）共用
- * {@link #corridorReached}（讀回通知）、{@link #transferReached}（READY 與 SEALED(AU)）與 {@link #reached}（結案的 13 個 cut）。
+ * {@link #corridorReached}（讀回通知）、{@link #transferReached}（READY 與 SEALED(AU)）與 {@link #reached}（結案的 13 個 cut）。M8 T14 的 explore-trip 族
+ * （{@link M7ExploreTripPhases}）用 {@link #transferReached}（READY 與跨越的三個存檔窗口）與 {@link #reached}（結案的 13 個 cut）。
  */
 public final class M7HomeProbe implements ModInitializer {
     /** 一個 phase 的 runner（close 矩陣或 B2a 的其餘鏈）；只在 server thread 記錄事件。 */
@@ -42,7 +43,8 @@ public final class M7HomeProbe implements ModInitializer {
                 : M7HomeCorridorPhases.NAMES.contains(config.row()) ? new M7HomeCorridorPhases.Run(config)
                 : M7HomeTransferPhases.NAMES.contains(config.row()) ? new M7HomeTransferPhases.Run(config)
                 : M7HomeEntryPhases.NAMES.contains(config.row()) ? new M7HomeEntryPhases.Run(config)
-                : M7ExplorePhases.NAMES.contains(config.row()) ? new M7ExplorePhases.Run(config) : new M7HomeClosurePhases.Run(config);
+                : M7ExplorePhases.NAMES.contains(config.row()) ? new M7ExplorePhases.Run(config)
+                : M7ExploreTripPhases.NAMES.contains(config.row()) ? new M7ExploreTripPhases.Run(config) : new M7HomeClosurePhases.Run(config);
         active = run;
         run.start();
     }

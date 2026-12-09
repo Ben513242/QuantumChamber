@@ -5,24 +5,25 @@
 # （M7HomeTransferPhases；HomePassage 真的推進：跨越窗口的三個 cut、READY 之後 AUTHORITY_UNREADABLE 封存的期限前／後、HOME_CHECK_WAIT 之後的續行、開服掃描之後的 B 端再操作），
 # 合計 64 列；T7-4 起另有 entry 族 1 列（M7HomeEntryPhases 的 formal-home-trip：正式 A 旅程產生 B COMPLETE → 真實協調器出發的正式回程 → PARTICIPANT_CLOSED
 # 收尾，在 after-remove halt；reopen 核 B latch 來自磁碟、開服後原玩家在 B 不出發、親手開關才有新 SID），合計 65 列。M8 T13 起另有 explore 族 13 列（M7ExplorePhases：
-# 從投影艙出發的一般門旅程的跨 JVM 狀態窗口；設計見 M8 SDD t13/design.md），合計 78 列。
+# 從投影艙出發的一般門旅程的跨 JVM 狀態窗口；設計見 M8 SDD t13/design.md）。M8 T14 起另有 explore-trip 族 8 列（M7ExploreTripPhases：B→C 的三個移動存檔窗口、一般門列的
+# CLOSE 縫隙與 V11 的正式 A→B→C→A；設計見 M8 SDD t14/design.md），合計 86 列（M8 T13 起到 M8 T14 之前是 78 列）。
 # 每列一個全新 owned root（永久保留），兩個 phase 各一個獨立 JVM：crash 在預定點 halt(77)，reopen 以新 JVM 重開、正常停服 exit 0。沿 probe-common.ps1 的 owned phase 機制
 # （PID＋啟動時間身分、逾時停止、log 收集）與 m6-universe-probe.ps1 的 readonly summary＋VerifySummary＋SelfTest 做法。
 # 參數：
 #   -Only <列名,...>     只跑指定列（manifest 順序）；-DoorState ordinary|sealed|passable 只跑 close 矩陣該門態的 13 列（B2 CI 分片）；
-#   -Family close|restart|receipt|corridor|transfer|entry|explore 只跑該族的列（close＝39 列、corridor＝10 列、transfer＝7 列、entry＝1 列、explore＝13 列）。
-#                        三個 -DoorState 分片與 restart、receipt、corridor、transfer、entry、explore 六族的聯集恰為全部列、互不重疊。
-#   -VerifySummary <檔>  唯讀重驗已存 summary（逐列、逐 phase、逐退出碼與 receipt hash／內容）；-SelfTest 另跑負控（不改原件）。只有選擇 all、恰為 windows.native 全部 78 列（M8 T13 起；T7-4 起到 M8 T13 之前是 65 列）、
+#   -Family close|restart|receipt|corridor|transfer|entry|explore|explore-trip 只跑該族的列（close＝39 列、corridor＝10 列、transfer＝7 列、entry＝1 列、explore＝13 列、
+#                        explore-trip＝8 列）。三個 -DoorState 分片與 restart、receipt、corridor、transfer、entry、explore、explore-trip 七族的聯集恰為全部列、互不重疊。
+#   -VerifySummary <檔>  唯讀重驗已存 summary（逐列、逐 phase、逐退出碼與 receipt hash／內容）；-SelfTest 另跑負控（不改原件）。只有選擇 all、恰為 windows.native 全部 86 列（M8 T14 起；M8 T13 起到 M8 T14 之前是 78 列；T7-4 起到 M8 T13 之前是 65 列）、
 #                        treeClean=true 的那一份才輸出 M7_HOME_VERIFIED_COMPLETE PASS（T4 完整 PASS）；其他（-Only、-DoorState、-Family）只輸出 M7_HOME_VERIFIED_SHARD PASS
 #                        （分片 PASS）。-RequireComplete 時分片以 M7_HOME_NOT_COMPLETE 失敗。treeClean 不是 true 的 summary 一律以 M7_HOME_SAVED_TREE_DIRTY 拒絕。
 #   -VerifyAggregate <檔,...>  唯讀彙總多份分片 summary（T4 B2b-2）：成員全部 treeClean、同一個 HEAD、各自通過單份驗證，列的聯集恰為 windows.native、沒有重疊；
-#                        合法組合只有「三個 -DoorState 分片＋restart＋receipt＋corridor＋transfer＋entry＋explore」與「close＋restart＋receipt＋corridor＋transfer＋entry＋explore」。PASS 輸出 M7_HOME_AGGREGATE_COMPLETE PASS（T4 完整 PASS）。
+#                        合法組合只有「三個 -DoorState 分片＋restart＋receipt＋corridor＋transfer＋entry＋explore＋explore-trip」與「close＋restart＋receipt＋corridor＋transfer＋entry＋explore＋explore-trip」。PASS 輸出 M7_HOME_AGGREGATE_COMPLETE PASS（T4 完整 PASS）。
 #                        -SelfTest 另跑彙總負控與每一份成員的單份負控。
 #   SelfTest 預算（使用者 2026-11-19 11:5x 裁示「上限改 1000 個＋時限 120 秒」）：每一次 -VerifySummary -SelfTest 或 -VerifyAggregate -SelfTest 呼叫各自最多
 #                        1000 個負控、SelfTest 計時 120 秒；超過個數以 M7_HOME_SELFTEST_BUDGET、超過時限以 M7_HOME_SELFTEST_TIME 失敗，不抽樣、不略過負控。
 #   -ExpectedHead <sha>  summary 的 HEAD；未給時用目前 HEAD
 # phase receipt 位置由 testmod M7HomeProbe 固定為 <repo>/.superpowers/verification/m7-home-<nonce>/<phase>/（halt.json 或 final.json）。
-param([string[]]$Only=@(),[ValidateSet('','ordinary','sealed','passable')][string]$DoorState='',[ValidateSet('','close','restart','receipt','corridor','transfer','entry','explore')][string]$Family='',
+param([string[]]$Only=@(),[ValidateSet('','ordinary','sealed','passable')][string]$DoorState='',[ValidateSet('','close','restart','receipt','corridor','transfer','entry','explore','explore-trip')][string]$Family='',
       [string]$VerifySummary='',[string[]]$VerifyAggregate=@(),[switch]$RequireComplete,[string]$ExpectedHead='',[switch]$SelfTest,
       [string]$EvidenceRoot='',[string]$Gradle='',
       [int]$IdleSeconds=90,[int]$PhaseMinutes=5,[int]$BlockMinutes=240,
@@ -201,11 +202,38 @@ $explores=@(foreach($cut in $exploreSpecs.Keys){
     [pscustomobject]@{row="explore-$cut";family='explore';door='ordinary';cut=$cut;index=-1;players=$s[0];crash=@($s[1]);reopen=@($s[2]);end=$s[5]
         crashObserved=@($exploreCrashCommon+$s[3]);reopenObserved=@($exploreReopenCommon+$s[4])}
 })
-$manifest=@(@(foreach($door in $doors){for($i=0;$i -lt $cuts.Count;$i++){[pscustomobject]@{row="close-$door-$($cuts[$i])";family='close';door=$door;cut=$cuts[$i];index=$i}}})+$extras+$corridors+$transfers+$entries+$explores)
+# M8 T14：explore-trip 族（M7ExploreTripPhases；SDD t14/design.md 第 2、4 節）。列名不含數字（T4 檔 nonce 樣式）。crash 的事件是 READY 的錄製、
+# 跨越的三個存檔窗口與（close 列）到 cut 為止的結案事件；reopen 的事件是之後的結案事件（沿 close 矩陣的分組）。終局一律 REMOVED。
+$tripCrashCommon=@('freshJournal','freshCatalog','freshReceipts','originRegistered','projectionWritten','entryValid','bDoorClosed','bPowered','cutReached')
+$tripReopenCommon=@('crashReceiptMatches','journalBytesFromCrash','loginPose','neverReplayed','noStepFailures','removedAtEnd','quietKept')
+$tripReady=@('provisionalClaimed','checkedCollapsing','readyCommitted','baselineSaved')
+$tripMoves=@('ready-committed','move-before-crossed','crossed-before-player-save','move-and-save')
+$exploreTripSpecs=[ordered]@{
+    'move-before-crossed'=@(@($tripMoves[0..1]),@($cuts),'RESTART_CLOSED',@($tripReady+@('crossedNotWritten','movedToC','playerDataStillB')),@('busyAtStart','crossedFromDisk','stayedInB','bLatchedAtEnd'))
+    'crossed-before-save'=@(@($tripMoves[0..2]),@($cuts),'ALL_CROSSED',@($tripReady+@('crossedChecked','movedToC','savePlayerDataNotReached')),@('busyAtStart','crossedFromDisk','stayedInB','bLatchedAtEnd'))
+    'move-and-save'=@(@($tripMoves),@($cuts),'ALL_CROSSED',@($tripReady+@('crossedChecked','playerDataSavedAtCut')),@('busyAtStart','crossedFromDisk','arrivedInC','bLatchedAtEnd'))
+    'close-before-close'=@(@($tripMoves+@($cuts[0..0])),@($cuts),'ALL_CROSSED',@($tripReady+@('crossedChecked','noCloseAtCut')),@('busyAtStart','crossedFromDisk','arrivedInC','bLatchedAtEnd'))
+    'close-after-door'=@(@($tripMoves+@($cuts[0..3])),@($cuts[2..12]),'ALL_CROSSED',@($tripReady+@('crossedChecked','closeCommittedAtCut','bDoorChangedAtCut')),
+        @('busyAtStart','crossedFromDisk','arrivedInC','receiptExact','bLatchedAtEnd'))
+    'close-after-publish'=@(@($tripMoves+@($cuts[0..8])),@($fromExisting),'ALL_CROSSED',@($tripReady+@('crossedChecked','receiptPublishedAtCut')),
+        @('busyAtStart','crossedFromDisk','arrivedInC','receiptExact','bLatchedAtEnd'))
+    'close-after-remove'=@(@($tripMoves+@($cuts)),@(),'ALL_CROSSED',@($tripReady+@('crossedChecked','removedAtCut','receiptPublishedAtCut')),
+        @('arrivedInC','receiptExact','bLatchFromDisk'))
+    'continuous-trip'=@(@(@('a-arrived-b','b-departed','general-selected','ready-committed','arrived-c','c-departed','home-selected','home-arrived')+@($cuts)),@(),'ALL_CROSSED',
+        @('aTripArrivedB','bDepartedByHand','generalSelectedAtB','arrivedC','contextIsCatalogC','existingPoolLegal','cDepartedByHand','homeSelectedRv2','arrivedAtSameXyz',
+          'homeArrivedTitle','closedAllCrossed','receiptRv2'),@('cLatchFromDisk','originalPlayerStill','noNewSid'))
+}
+$exploreTrips=@(foreach($cut in $exploreTripSpecs.Keys){
+    $s=$exploreTripSpecs[$cut]
+    $name=if($cut -ceq 'continuous-trip'){'formal-continuous-trip'}else{"explore-$cut"}
+    [pscustomobject]@{row=$name;family='explore-trip';door='ordinary';cut=$cut;index=-1;players=1;crash=@($s[0]);reopen=@($s[1]);reason=$s[2];end='REMOVED'
+        crashObserved=@($tripCrashCommon+$s[3]);reopenObserved=@($tripReopenCommon+$s[4])}
+})
+$manifest=@(@(foreach($door in $doors){for($i=0;$i -lt $cuts.Count;$i++){[pscustomobject]@{row="close-$door-$($cuts[$i])";family='close';door=$door;cut=$cuts[$i];index=$i}}})+$extras+$corridors+$transfers+$entries+$explores+$exploreTrips)
 $inventory=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'm7-inventory.json') -Raw | ConvertFrom-Json
 if(@($inventory.windows.native).Count -ne $manifest.Count -or (@($inventory.windows.native) -join ',') -cne ($manifest.row -join ',')){throw 'M7_HOME_INVENTORY：m7-inventory.json windows.native 與固定矩陣不符'}
-$shards=@(@(foreach($door in $doors){,@($manifest | Where-Object {$_.family -ceq 'close' -and $_.door -ceq $door} | ForEach-Object row)})+@(foreach($name in 'restart','receipt','corridor','transfer','entry','explore'){,@($manifest | Where-Object family -CEQ $name | ForEach-Object row)}))
-if(((@($shards | ForEach-Object {$_.Count})) -join ',') -cne '13,13,13,4,4,10,7,1,13' -or ((@($shards | ForEach-Object {$_}) | Sort-Object) -join ',') -cne (($manifest.row | Sort-Object) -join ',') -or @($shards | ForEach-Object {$_} | Sort-Object -Unique).Count -ne $manifest.Count){throw 'M7_HOME_SHARDS：三個 -DoorState 分片與 restart、receipt、corridor、transfer、entry、explore 六族的聯集必須恰為全部列且互不重疊'}
+$shards=@(@(foreach($door in $doors){,@($manifest | Where-Object {$_.family -ceq 'close' -and $_.door -ceq $door} | ForEach-Object row)})+@(foreach($name in 'restart','receipt','corridor','transfer','entry','explore','explore-trip'){,@($manifest | Where-Object family -CEQ $name | ForEach-Object row)}))
+if(((@($shards | ForEach-Object {$_.Count})) -join ',') -cne '13,13,13,4,4,10,7,1,13,8' -or ((@($shards | ForEach-Object {$_}) | Sort-Object) -join ',') -cne (($manifest.row | Sort-Object) -join ',') -or @($shards | ForEach-Object {$_} | Sort-Object -Unique).Count -ne $manifest.Count){throw 'M7_HOME_SHARDS：三個 -DoorState 分片與 restart、receipt、corridor、transfer、entry、explore、explore-trip 七族的聯集必須恰為全部列且互不重疊'}
 
 function Get-M7Group($spec) {
     if($spec.family -cne 'close'){return $spec.family.ToUpperInvariant()}
@@ -737,8 +765,58 @@ function Assert-M7ExploreReopen($receipt,$spec,$crash,[string]$Nonce,[string]$St
     if($failed.Count){throw "M7_HOME_EXPLORE_REOPEN：$($spec.row) 不成立：$($failed -join ',')"}
     Assert-M7Observed $receipt $spec 'reopen' $spec.reopenObserved 'M7_HOME_REOPEN_OBSERVED'
 }
+# M8 T14 explore-trip 族的 crash（設計稿 t14 第 2、4 節）：halt 乾淨、事件序列恰為預定、Java 斷言；halt 當下的列、跨越與 playerdata 的世界、收據依各列預期。
+# 訊息與收據只讀一定存在的欄位（StrictMode；T13 TESTS-1、TESTS-2、TESTS-8 的教訓）。
+function Assert-M7ExploreTripCrash($receipt,$spec,[string]$Nonce,[string]$StartupNonce) {
+    Assert-M7Identity $receipt $spec 'crash' $Nonce $StartupNonce
+    if($receipt.status -cne 'HALT' -or $receipt.ending -cne 'HALT' -or $receipt.hit -ne 1 -or @($receipt.refused).Count){throw "M7_HOME_HALT_NOT_CLEAN：$($spec.row)"}
+    $names=@($receipt.events | ForEach-Object event)
+    if(($names -join ',') -cne (@($spec.crash) -join ',')){throw "M7_HOME_CRASH_EVENTS：$($spec.row) $($names -join ',')"}
+    Assert-M7Observed $receipt $spec 'crash' $spec.crashObserved 'M7_HOME_CRASH_OBSERVED'
+    $h=$receipt.atHalt;$f=$h.flushed
+    $crossedNow=$spec.cut -cnotin @('move-before-crossed')
+    $ok=$(switch -Wildcard ($spec.cut){
+        'move-before-crossed' {$f.present -eq $true -and $f.state -ceq 'PASSAGE_READY' -and @($f.crossed).Count -eq 0 -and $h.playerWorld -ceq 'C' -and $h.playerDataWorld -ceq 'B'}
+        'crossed-before-save' {$f.present -eq $true -and @($f.crossed).Count -eq 1 -and $h.playerWorld -ceq 'C' -and $h.playerDataWorld -ceq 'B'}
+        'move-and-save' {$f.present -eq $true -and @($f.crossed).Count -eq 1 -and $h.playerDataWorld -ceq 'C' -and $h.receipt.present -eq $false}
+        'close-before-close' {$f.present -eq $true -and @($f.crossed).Count -eq 1 -and $f.close.kind -ceq 'NONE' -and $h.receipt.present -eq $false -and $h.bLatched -eq $false}
+        'close-after-door' {$f.present -eq $true -and $f.close.kind -ceq 'CLOSE' -and $f.close.reason -ceq 'ALL_CROSSED' -and $h.receipt.present -eq $false -and $h.bDoor -ceq 'OPEN/NONE'}
+        'close-after-publish' {$f.present -eq $true -and $h.receipt.present -eq $true -and [int]$h.receipt.recordVersion -eq 3 -and $h.receipt.close.reason -ceq 'ALL_CROSSED'}
+        'close-after-remove' {$f.present -eq $false -and $h.receipt.present -eq $true -and $h.bLatched -eq $true}
+        'continuous-trip' {$f.present -eq $false -and $h.receipt.present -eq $true -and [int]$h.receipt.recordVersion -eq 2 -and $h.receipt.close.reason -ceq 'ALL_CROSSED' -and $h.playerWorld -ceq 'A'}
+        default {$false}
+    })
+    if(-not $ok){throw "M7_HOME_EXPLORE_TRIP_CRASH：$($spec.row) state=$(if($f.present -eq $true){$f.state}else{'ABSENT'}) receipt=$($h.receipt.present) crossedExpected=$crossedNow"}
+}
+# M8 T14 explore-trip 族的 reopen：從磁碟續做的事件序列、開服前 journal hash、終局 REMOVED（列不在、不 busy、靜止 40 tick）、收據的原因與版本、登入與終局所在的世界、Java 斷言。
+function Assert-M7ExploreTripReopen($receipt,$spec,$crash,[string]$Nonce,[string]$StartupNonce) {
+    Assert-M7Identity $receipt $spec 'reopen' $Nonce $StartupNonce
+    if($receipt.status -cne 'PASS' -or $receipt.ending -cne 'STOP' -or $receipt.stopRequested -ne $true -or $receipt.stoppingSeen -ne $true -or $receipt.stoppedSeen -ne $true){throw "M7_HOME_REOPEN_FAILED：$($spec.row)"}
+    if(-not (Test-M7Json $receipt.setup $crash.setup)){throw "M7_HOME_REOPEN_SETUP：$($spec.row)"}
+    $names=@($receipt.events | ForEach-Object event)
+    if(($names -join ',') -cne (@($spec.reopen) -join ',')){throw "M7_HOME_REOPEN_EVENTS：$($spec.row) $($names -join ',')"}
+    if($receipt.startFiles.journalSha256 -cne $crash.atHalt.journalSha256){throw "M7_HOME_REOPEN_START_FILES：$($spec.row)"}
+    $e=$receipt.end
+    if($e.kind -cne 'REMOVED' -or $e.flushed.present -ne $false -or $e.busy -ne $false -or $receipt.quiet.ticks -ne 40){throw "M7_HOME_EXPLORE_TRIP_END：$($spec.row) kind=$($e.kind)"}
+    $close=if($e.receipt.present -eq $true){$e.receipt.close}else{$null}
+    $failed=@(
+        if($e.receipt.present -ne $true){'receiptPresent'}
+        elseif($close.reason -cne $spec.reason){'receiptReason'}
+        elseif([int]$e.receipt.recordVersion -ne $(if($spec.cut -ceq 'continuous-trip'){2}else{3})){'receiptVersion'}
+        $world=$(switch($spec.cut){'move-before-crossed' {'B'} 'crossed-before-save' {'B'} 'continuous-trip' {'A'} default {'C'}})
+        if($receipt.loginWorld -cne $world){'loginWorld'}
+        if($e.playerWorld -cne $world){'playerWorld'}
+        if($spec.cut -cne 'continuous-trip' -and $e.bLatched -ne $true){'bLatched'}
+    )
+    if($failed.Count){throw "M7_HOME_EXPLORE_TRIP_REOPEN：$($spec.row) 不成立：$($failed -join ',')"}
+    Assert-M7Observed $receipt $spec 'reopen' $spec.reopenObserved 'M7_HOME_REOPEN_OBSERVED'
+}
 function Assert-M7PhaseReceipt($receipt,$spec,[string]$Phase,$crash,[string]$Nonce,[string]$StartupNonce) {
     $close=$spec.family -ceq 'close'
+    if($spec.family -ceq 'explore-trip'){
+        if($Phase -ceq 'crash'){Assert-M7ExploreTripCrash $receipt $spec $Nonce $StartupNonce}else{Assert-M7ExploreTripReopen $receipt $spec $crash $Nonce $StartupNonce}
+        return
+    }
     if($spec.family -ceq 'explore'){
         if($Phase -ceq 'crash'){Assert-M7ExploreCrash $receipt $spec $Nonce $StartupNonce}else{Assert-M7ExploreReopen $receipt $spec $crash $Nonce $StartupNonce}
         return
@@ -790,7 +868,7 @@ function Assert-M7SavedGlobal($summary) {
     $expected=@(switch -CaseSensitive ($summary.selection.mode){
         'all' {@($manifest.row)}
         'doorState' {if($summary.selection.doorState -cnotin $doors){throw 'M7_HOME_SAVED_SELECTION'};@($manifest | Where-Object {$_.family -ceq 'close' -and $_.door -ceq $summary.selection.doorState} | ForEach-Object row)}
-        'family' {if($summary.selection.family -cnotin @('close','restart','receipt','corridor','transfer','entry','explore')){throw 'M7_HOME_SAVED_SELECTION'};@($manifest | Where-Object family -CEQ $summary.selection.family | ForEach-Object row)}
+        'family' {if($summary.selection.family -cnotin @('close','restart','receipt','corridor','transfer','entry','explore','explore-trip')){throw 'M7_HOME_SAVED_SELECTION'};@($manifest | Where-Object family -CEQ $summary.selection.family | ForEach-Object row)}
         'only' {@($manifest | Where-Object {$_.row -cin @($summary.selection.only)} | ForEach-Object row)}
         default {throw 'M7_HOME_SAVED_SELECTION'}
     })
@@ -815,8 +893,8 @@ function Assert-M7Complete($summary) {
 # 多份分片的彙總：只接受 -DoorState 與 -Family 分片；成員全部 treeClean、同一個 HEAD、各自通過單份驗證；列的聯集恰為 windows.native、沒有重疊。
 # 在這些條件下合法組合只有兩種（下表）；最後仍明確比對，防止日後加了新的分片種類卻漏改這裡。
 $aggregateCombinations=[ordered]@{
-    doorState=@('doorState:ordinary','doorState:sealed','doorState:passable','family:restart','family:receipt','family:corridor','family:transfer','family:entry','family:explore')
-    family=@('family:close','family:restart','family:receipt','family:corridor','family:transfer','family:entry','family:explore')
+    doorState=@('doorState:ordinary','doorState:sealed','doorState:passable','family:restart','family:receipt','family:corridor','family:transfer','family:entry','family:explore','family:explore-trip')
+    family=@('family:close','family:restart','family:receipt','family:corridor','family:transfer','family:entry','family:explore','family:explore-trip')
 }
 function Get-M7ShardKey($summary) {
     switch -CaseSensitive ($summary.selection.mode){
@@ -964,6 +1042,7 @@ function Invoke-M7SummarySelfTest($summary) {
         Test-M7Rejected {Assert-M7Complete $summary} 'shard-not-complete' 'M7_HOME_NOT_COMPLETE'
     }
     # 逐列：兩個 phase 的退出碼、receipt hash 與 receipt 內容（cut、事件序列、狀態）；只重驗該列，原件不改。
+    $exploreTripEndSeen=$false # M8 T14：explore-trip 族的 end-kind 負控只做一次。
     $exploreEndSeen=@{} # M8 T13：explore 族的 end-kind 負控每種終局只做一次（設計稿 6.2）。
     for($i=0;$i -lt @($summary.rows).Count;$i++){
         foreach($p in 0,1){
@@ -1084,6 +1163,27 @@ function Invoke-M7SummarySelfTest($summary) {
                 'entry-receipt-files'=@('M7_HOME_ENTRY_RECEIPT',{param($r) $r.end.receipts=@()})
             }
             foreach($case in $reopenCases.Keys){$bad=Copy-M7Json $reopenReceipt;& $reopenCases[$case][1] $bad;Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "$case-$i" $reopenCases[$case][0]}
+        }
+        if($spec.family -ceq 'explore-trip'){
+            # M8 T14（設計稿 t14 第 4 節，族負控 P_t＝9）：終局只有 REMOVED 一種，第一列做 1 個；每列 1 個列專屬。變數不用 case 這個名字（T13 S12：會被 Test-M7Rejected 的同名參數遮住）。
+            if(-not $exploreTripEndSeen){
+                $exploreTripEndSeen=$true
+                $bad=Copy-M7Json $reopenReceipt;$bad.end.kind='COLLAPSING';$override=@{"$i/reopen"=$bad}
+                Test-M7Rejected {Assert-M7SavedRow $summary $i $override} "explore-trip-end-kind" 'M7_HOME_EXPLORE_TRIP_END'
+            }
+            $tripSpecific=[ordered]@{
+                'move-before-crossed'=@('crash','M7_HOME_EXPLORE_TRIP_CRASH',{param($r) $r.atHalt.playerDataWorld='C'})
+                'crossed-before-save'=@('reopen','M7_HOME_EXPLORE_TRIP_REOPEN',{param($r) $r.loginWorld='C'})
+                'move-and-save'=@('reopen','M7_HOME_EXPLORE_TRIP_REOPEN',{param($r) $r.end.playerWorld='B'})
+                'close-before-close'=@('crash','M7_HOME_EXPLORE_TRIP_CRASH',{param($r) $r.atHalt.bLatched=$true})
+                'close-after-door'=@('crash','M7_HOME_EXPLORE_TRIP_CRASH',{param($r) $r.atHalt.bDoor='CLOSED/NONE'})
+                'close-after-publish'=@('reopen','M7_HOME_EXPLORE_TRIP_REOPEN',{param($r) $r.end.receipt.close.reason='RESTART_CLOSED'})
+                'close-after-remove'=@('reopen','M7_HOME_EXPLORE_TRIP_REOPEN',{param($r) $r.end.bLatched=$false})
+                'continuous-trip'=@('reopen','M7_HOME_EXPLORE_TRIP_REOPEN',{param($r) $r.end.receipt.recordVersion=3})
+            }
+            $negative=$tripSpecific[$spec.cut];$source=if($negative[0] -ceq 'crash'){$crashReceipt}else{$reopenReceipt}
+            $bad=Copy-M7Json $source;& $negative[2] $bad;$override=@{"$i/$($negative[0])"=$bad}
+            Test-M7Rejected {Assert-M7SavedRow $summary $i $override} "explore-trip-$($spec.cut)-$i" $negative[1]
         }
         if($spec.family -ceq 'explore'){
             # M8 T13（設計稿 6.2，族負控 P_x＝17）：每種終局各 1 個（這份 summary 第一個該種終局的列；reopen 的 end.kind 換成別的種類，M7_HOME_EXPLORE_END），
