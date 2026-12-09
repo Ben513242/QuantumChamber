@@ -2,7 +2,57 @@
 
 本檔記錄 M8（連續穿越）的範圍裁示、Step0 與之後各 task 的實際狀態。本檔的「範圍裁示（2026-12-06）」節與「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節是 M8 範圍的使用者決策來源，binding spec 據此定義技術契約；M7 沿用的規則見「沿用 M7 的常駐規則」節與 AGENTS。
 
-## 最新：T12A 結案（2026-12-09）
+## 最新：T13 結案（2026-12-09）
+
+狀態：T13（跨 JVM 的 `explore` 族與舊資料：spec V16 的狀態窗口、V17）以 code pin `1e18bc33b3194a71f3701eb60c40fb9796a77120` 結案。只改測試與腳本（`src/main` 沒有改），依 plan 的門檻是一席審查＋定向＋同 SHA CI；T13 沒有完整回歸，T15 以最終 code pin 跑。
+
+玩家看到的改變：沒有。T13 以原生列驗證停服或當機之後的恢復：crash 的 JVM 在指定的窗口 halt，新的 JVM 開同一個世界，由正式的開服接手續做到終局。13 列如下（列名省略 `explore-` 前綴）：
+- 選門：一般門選擇的寫出結果不明時 crash，重啟後載入磁碟上已選定的列，保留選擇、回到 B，以 crash 時記下的目的地提交塌縮（`select-moved`）；crash 前另發生一次原生存檔時，之後的點門都失敗，重啟之後照上一列續做（`select-moved-saved`）；HOME 選擇邊還沒確認時 crash，重啟後照 M7 續行，列一直是 RecordVersion 2（`home-select-pending`）。
+- 已選一般門：返還途中重啟，選擇與目的地保留，晚登入的參與者照常返還（`selected-returning`）；DORMANT 重啟後要進艙才提交（`selected-dormant`）；原艙拆除之後重啟，照常走到 READY（`dead-root-selected`）。
+- 留在當站（SOURCE）：門已改成一般開門、checkpoint 已落盤、紀錄還沒移除時 crash；重啟後參與者不在線、當站斷電，仍由正式的當站來源票載入當站、完成移除，門不再改、checkpoint 恰一次（`source-after-door`）。
+- 前往新宇宙：物化之後（`after-materialize`；重啟後不重複物化）、投影 COMPLETE 之前（`before-complete`）重啟，都照原目的地續做；READY 時重啟，以及曾 READY、讀不到之後恢復，都以 RESTART_CLOSED 收尾、不重開通道（`ready-restart`、`ready-unreadable`）。
+- 封存（spec D-33）：讀不到而封存、重啟之後當站紀錄錯配，參與者進艙時重試、回到準備、改封永久，給管理員的 ERROR 恰一則；原艙停用、斷電之後可以解除（`unreadable-invalid`）。
+- 舊資料：M7 格式（RecordVersion 2）的未選定列，重啟後由開服接手轉 RETURNING、送回 exact B、列移除，期間不升級成 RecordVersion 3（`old-unselected`）。
+
+還沒做完的：
+- T14（正式端到端與 `explore-trip` 族）、T15（收尾）。T14 先做 Step 0，收 T13 審查的 M-3～M-7，以及 Step 0 `41446d7` 補審的 S0-M-1～S0-M-3（M8 SDD `t14/step0-from-t13.md` 與它的追加節；補審是 `t13/step0-review.md`，Approved with minor，C0／I0／M4，S0-M-4 不處理）。T12A 窄審只改 production Javadoc 的三項仍在 T15（M8 SDD `t15/from-t12a.md`）。
+- V17 (d) 的跨 JVM 見證（M5 原生鏈 `w10`、`w11`）只在完整回歸跑：上一次是 `b10f596` 的 `run-all-b062fbe2…`（M8 build；M5 collapse 69 phase PASS，含 `w10`、`w11`；`src/main` 與 `1e18bc3` 相同）。T13 的 pin 沒有跑，T15 以最終 code pin 再跑一次（見下方「V17」）。
+- 試玩版、main 合併、tag `m8`、人工代操作、工作樹退役：各自另問使用者（同 T12A 結案節）。
+
+- 內容：`db92155..1e18bc3` 兩筆：`cbf8ab7`（`test(m8): 跨 JVM explore 族與舊資料`，10 檔）與 `1e18bc3`（`test(m8): explore 族負控的變數遮蔽`，只改 `m7-home-probe.ps1`）。10 檔是新增的 `M7ExplorePhases.java`（13 列的 phase 表、fixture、halt 與 final receipt、斷言），以及 `M7HomeProbe.java`、`M7ExploreDepartureGameTests.java`（V17 一案）、`M7HomeAttachActionTest.java`、`m7-home-probe.ps1`、`m7-inventory.json`、`run-all.ps1`、`.github/workflows/build.yml`、驗證 README 與 T4 檔 `M7HomeClosurePhases.java`（只在 `rows()` 加一行，依 plan Q1）。沒有加 mixin、相依或設定。
+- Step 0 `41446d7`（`test(m8): T12A 窄審 Minor`，只改兩個 testmod 檔）在 T12A 結案文件 `db92155` 之前提交：編譯 `gate-m8-t13s0-compile-6ee0413e…`、M5 兩個 batch `gate-m8-t12a-t13s0-m5-e2eb6a1b…` 2／2、V23 `gate-m8-t12a-t13s0-v23-82805f73…` 1／1；mutation m27、m28、m29 都以原 marker 殺掉（M8 SDD `t13/step0-muts.out`）；`db92155` 的同 SHA CI（見下）含這一筆。Step 0 不在 T13 一席審查的範圍（`db92155..1e18bc3`），controller 另派一席補審（M8 SDD `t13/step0-review.md`）：Approved with minor，C0／I0／M4；清場在四次實跑都沒有遇到實體（`cleared=0`），補一個「真的有實體要清」的對照與清場前先 `Clearable.clear` 等三項交 T14 Step 0（`t14/step0-from-t13.md` 追加節），第四項（清場範圍是 production 判定的超集）不處理。
+- 測試：原生 explore 族 13 列（`windows.native` 65 → 78 列、130 → 156 phase）；族負控 P_x 17（終局種類 4、列專屬 13）；GameTest 1 案（`M7ExploreDepartureGameTests.m7_rows_finish_with_original_meaning_under_m8`，放 `Entry`，該段 23 案；只在 Windows）；JUnit 1 案（`M7HomeAttachActionTest#generalSelectedRowAttachesTicketAndSpace`，`portable.junit` 182 → 183）。十段的 GameTest 合計 Windows 231、Ubuntu 54（不變）。
+- 13 列與 plan：plan 原本是 11 列。第 12 列 `explore-unreadable-invalid` 依使用者 2026-12-09 09:16 的裁示加（見「T12A 結案（2026-12-09）」節的「使用者裁示」小節）。第 13 列 `explore-old-unselected` 是 V17 (c) 的原生替代：GameTest 兩種做法都不成立——正式出發之後以 checked restore 拿掉 Explore，journal 以 `REJECTED` 拒絕（`HomeSessionRecord.edge` 只允許 HOME 選擇邊拿掉 Explore；`gate-m8-t13-v17-r1-618b47cf…`）；以正式 journal 入口直接造的 M7 列沒有 runtime，當站斷電不轉 RETURNING（`LOW_NOT_RETURNING`；`gate-m8-t13-v17-r2-c5c94369…`）——依同一裁示的條件（controller 的讀法：做不出來就照 D5(ii) 加一列原生）改成原生列。原名 `explore-m7-unselected` 含數字，被 T4 檔的 nonce 樣式（列名部分是 `[a-z]+(-[a-z]+)+`）以 `M7_HOME_CONFIG_NONCE` 拒絕而改名（原 root `m7-home-0167ad52bd28-explore-m7-unselected` 保留）。做法是正式出發 → 正式取消收尾 → 沿用正式出發的租約，以正式 journal 入口造 M7 格式的未選定 SUPERPOSITION → halt；捷徑只在 crash 端，reopen 走真正的開服接手。
+- V17：GameTest 承接 (a) 已選 HOME → M7 續行、(b) CLOSE 待收尾 → M7 收尾；(c) 是第 13 列；(d) 舊候選列**沒有試做** 30 分鐘的 GameTest，直接交 V20 的既有案：M5 GameTest `M5CollapseGameTests#dormant_source_receipt_resumes_only_on_a_powered_enabled_entry_edge`、`#native_source_selection_collapses_returns_the_cohort_and_opens_the_door_windows`、`#nether_side_doors_are_refused_and_an_m4_source_receipt_still_completes_windows`（同 SHA CI 的 M5 GameTest 必跑），以及 M5 跨 JVM 鏈 `w10`、`w11`（只在完整回歸：上一次是 `b10f596` 的 `run-all-b062fbe2…`，M8 build，PASS；下一次是 T15）。M8 的 `HomePassage`、`HomeClosure` 不碰舊候選列由型別保證，沒有明確斷言。使用者 2026-12-09 09:16 回覆「其他兩件照你的建議」，controller 讀成的建議是「做不出來就交給 V20」；這裡不是做不出來，是沒有試做。controller 接受這個偏離（T13 審查 M-1），已告知使用者（2026-12-09 16:0x，controller 在對話中告知）。controller 接受的理由：這些案每次完整回歸都在 M8 build 上跑、驗同一個 M5 原意，補試做要新 pin 並重跑 Entry 段與 S14（約 1.5 小時）；審查判斷覆蓋大致足夠，列 Minor。型別保證的依據：`HomePassage.tick` 只收 `HomeSessionRecord`，唯一的呼叫點是 `CollapseService.java:280`；`HomeClosure` 在 `:135-136`、`:152-153` 先以 `instanceof HomeSessionRecord` 過濾（行號是 `1e18bc3` 的）。
+- 與 plan 字面的其他偏離（controller 的決定，不是使用者裁示）：
+  - `explore-source-after-door`（第 6 列）採主案：cut 在 checkpoint 之後、移除之前，比列名的「改門之後」再晚一步（磁碟上門已是一般開門、checkpoint 已落盤、紀錄還在）。做法是在 checkpoint 的窗口武裝 `M7NativeSaveFault`（只讀使用），讓移除的 checked 寫出失敗之後 halt；第一次就 PASS，沒有用到備案（cut 在改門之後、checkpoint 之前；草稿審查 SPEC-02 指出備案在磁碟上看不出改門，沒有辨識力）。「checkpoint 本身沒有撞到故障」缺見證；磁碟終局相同，不影響列的結論，審查 M-5 交 T14 的 Step 0。
+  - 單列 `-Only` 有幾列合併在同一次跑（plan 寫每列一步）；都在 `db92155` 加未提交的改動上跑，只當開發證據，乾淨 pin 的證據是 S12、S14。
+  - S16 的 mutation 位置：plan 寫 CPM :868（`efef17c` 的行號），`1e18bc3` 是 :936。
+  - 負控數依實測：plan 補充的備稿估 744／834／127 是 12 列時的；13 列是單份完整 753、`-Family explore` 分片 136（實測）、門態九份彙總 843（CI run 48256328000 實測）、family 七份 823（推算，未驗：CI 只跑門態組合，本機 run-all 不產生分片）。
+- 定向驗證（S12～S15 在 `cbf8ab7` 或 `1e18bc3` 的乾淨工作樹上跑；S16 的 mutation 不提交、跑完還原；summary 與 root 在 `.superpowers/verification/`，log 在 M8 SDD `t13/impl/logs/`）：
+  - S12 `-Family explore` 兩輪：第一輪 `cbf8ab7`（`m7-home-run-b75e5ae2cd8d`，472.1 秒）13 列 PASS，`-SelfTest` 失敗（見下方「保留原判的 FAIL」），以 `1e18bc3` 的 runner 重驗同一份 summary：`M7_HOME_VERIFIED_SHARD PASS rows=13／78 phases=26 negativeChecks=136`；第二輪 `1e18bc3`（`m7-home-run-a10f3905af09`，454.5 秒）：`M7_HOME_VERIFIED_SHARD PASS rows=13／78 phases=26 negativeChecks=136 selfTestSeconds=1.1 selection=family:explore HEAD=1e18bc3…`。
+  - S13（`cbf8ab7`）：`Entry` 段 `M7_VERIFIED PASS platform=Windows segment=Entry junit=0 gametest=23`（`m8-t13-entry-cbf8ab75`）、`Main` 段 `junit=183 gametest=36`（`m8-t13-main-cbf8ab75`），兩段的 `-VerifyOnly -SelfTest` 都 PASS；`M7HomeAttachActionTest` 6／6（`gate-m8-t13-s13-M7HomeAttachActionTest-4d72c06c…`）。`1e18bc3` 只改 runner 的 SelfTest，不經過這兩段與 JUnit，沒有重跑（審查確認這個推論）。
+  - S14 全部 78 列（`1e18bc3`，`m7-home-run-80e7dbd61f21`，2886.9 秒，約 48 分，沒有跨午夜）：`M7_HOME_VERIFIED_COMPLETE PASS rows=78 phases=156 negativeChecks=753 selfTestSeconds=9.8 selection=all HEAD=1e18bc3…`。explore 13 列合計 457.7 秒（每列 33.3～37.0 秒），corridor 族 10 列 380.4 秒。
+  - S15：在同一個 pwsh 收 `-VerifySummary … -ExpectedHead 1e18bc3 -RequireComplete` 的輸出，套 `run-all.ps1` :62、:313 的 regex，各恰一行（`S15 ExpectedHead hits=1`、`S15 startHead hits=1`）。
+  - S16：CPM 的 `if (!row.selected())` 改成 `if (!row.homeSelected())`，`generalSelectedRowAttachesTicketAndSpace` 以 `ATTACH_GENERAL_SELECTED_DROPPED` 失敗、其餘 5 案通過（`gate-m8-t13-s16-mut-M7HomeAttachActionTest-0a6d4429…`）；還原後 SHA-256 與 mutation 前相同（實作報告；審查沒有另外核對）。
+- 保留原判的 FAIL（原 root 與原判都不改；修正之後以新 nonce 重跑）：
+  - `m7-home-b9c0c3bd39b8-explore-select-moved`（reopen）：`UUID string too large`；crash 的 setup 寫了 `UniverseId.toString()`，改寫 `universe.value()`。
+  - `m7-home-db85af8ae681-explore-home-select-pending`（crash）：點門之後、HOME 選擇邊寫出之前，候選照常 checked 追加，和點門時記下的列逐字比對不成立；改核「未選定的 SUPERPOSITION、RecordVersion 3、flushed＝current、沒有隔離」。這次的斷言訊息印了整列，log 長到 32 MB；之後的斷言訊息都改印列的摘要。
+  - `m7-home-0167ad52bd28-explore-m7-unselected`（crash 啟動）：`M7_HOME_CONFIG_NONCE`，列名含數字，改名。
+  - S12 第一輪的 SelfTest：`M7_HOME_SELFTEST_MISSED：explore-select-moved-0`（M8 SDD `t13/impl/logs/s12-family-r1-verify.log`）。列專屬負控的變數 `$case` 在 `Test-M7Rejected` 的 scriptblock 裡被參數 `$Case` 遮住（PowerShell 變數不分大小寫、動態範圍），override 沒有套上；`1e18bc3` 改名並先算好 override。合成 receipt 檢查直接呼叫斷言函式、不經過這個 scriptblock，所以沒有抓到。
+  - 另外保留：V17 (c) 的兩次 GameTest（判斷可行性的 onlyBatches 定向 run，見上）；S15 第一次以 log 檔套 regex 得 hits=0（`s14-full-r1-s15.log`），是 console code page 把全形「（」寫壞，不是 runner 的問題。
+- 審查：一席（規格＋品質）Approved with minor，C0／I0／M8（M8 SDD `t13/review.md`）。綁定界線（`src/main` 0 行、T4 檔只在 `rows()` 加一行、沒有新 mixin、沒有放寬既有斷言或時限）都守住；13 列的 crash／reopen 斷言大多有辨識力（錯誤行為會落到別的終局或具名見證失敗）；常數在 run-all、build.yml、inventory、驗證 README、runner 之間一致，負控數與實測相符；修正前的 FAIL 原 root 都保留。
+- Minor 的去處：不另開 T13 修正輪，因為都是 Minor、T13 pin 已有定向證據；這些是 controller 的決定，不是使用者裁示。M-1（V17 (d) 的結案措辭）與 M-2（驗證 README 三處沒跟上 explore 族）在 T13 結案文件處理，M-1 提到的 V17 GameTest Javadoc 的引用併在 T14 Step 0 的 M-3 一起改；M-3～M-7 移到 T14 的 Step 0（M8 SDD `t14/step0-from-t13.md`）；M-8（testmod 的大段重複）記入 M8 note 的技術債表。M-3～M-7 分別是規劃期的句子與「待補」字樣、失敗訊息可能放大 log 而部分錯因缺細節、第 6 列主案缺「checkpoint 本身沒有撞到故障」的見證、第 13 列的 `convertedToReturning` 看記憶體而且沒有綁在開服接手、第 3 列的 `rootUntouched` 依賴「提交當 tick 就停服」。
+- 同 SHA CI：run 48256328000（`1e18bc3`，push）attempt 1，12 個 job 全 success；aggregate `M7_HOME_AGGREGATE_COMPLETE PASS combination=doorState summaries=9 rows=78 phases=156 negativeChecks=843`；corridor 片兩份分片 `rows=10／78 negativeChecks=127`（corridor）、`rows=13／78 negativeChecks=136`（explore）；corridor 原生分片的執行 step 2508 秒（約 42 分，低於約 50 分的回報線與 60 分上限）；M7 Main 405、Corridor 361、Select 348、Passage 311、HomeDoor 371、Entry 374、EntryTrip 286、ExploreSelect 418、ExploreDoor 302、ExploreTrip 306、Scale 219 秒（都低於 450 秒回報線）；`m7-validation` Windows 約 67 分；windows-native 原生 1116 秒。
+- CI 的 corridor 原生分片：T13 起是 corridor 10 列＋explore 13 列；實作報告以本機秒數外推執行 step 約 30 分（快的 runner）～46 分（慢的 runner），審查改用 CI 那一期的本機 corridor 秒數當分母，慢的約 47 分；`1e18bc3` 的 CI 實測約 42 分（2508 秒）。執行 step 上限 60 分，超過約 50 分先報使用者。
+- 上一筆文件的同 SHA CI：`db92155`（T12、T12A 結案文件，含 T13 的 Step 0 `41446d7`）的 run 48242219918（push）attempt 1，12 個 job 全 success；windows-native 的原生 1080 秒、M5 416 秒；M7 Main 266、Corridor 202、Select 203、Passage 207、HomeDoor 223、Entry 189、EntryTrip 156、ExploreSelect 228、ExploreDoor 184、ExploreTrip 174、Scale 145 秒；corridor 原生分片的執行 step 1208 秒（約 20 分）。
+- 額度：本機的定向驗證沒有遇到 AccessDenied、變慢逾時或 M5 熔岩；CI 單一 job 重跑：run 48256328000 是 attempt 1 全 success，沒有使用。T13 沒有完整回歸。
+- 預期值（T13 之後；T14 會再改，T15 的完整回歸以實測為準）：`windows.native` 78 列、156 phase（`m7native=COMPLETE:78`）；原生負控單份完整 753、門態九份彙總 843、family 七份 823、`-Family explore` 分片 136、corridor 分片 127（不變）；`portable.junit` 183、`windows.gametest` 178；`-M7Game` 只有 `Entry` 由 22 變 23（`Main:36,Corridor:36,Select:28,Passage:24,HomeDoor:23,Entry:23,EntryTrip:14,ExploreSelect:22,ExploreDoor:15,ExploreTrip:10`）；完整回歸的 JUnit 1338（T12A 的 1337＋1，推算，T15 實測）。驗證 README 的 `m8-accept-check` 範例行已是這組值（`-JUnit` 仍寫 `<JUnit 總數>`）。
+- plan：Task 13 的 8 個核取框依具名證據全勾；列的清單補上第 13 列；結案說明寫在 Task 13 的「結案」；變更紀錄另加「T13 結案時的調整」。Task 13～15 寫成條件式的常數照「V17 (c) 改原生列時」那一組（T14 之後 86／172，T15 `-Rows 86 -Phases 172`），原句不改。
+- 驗證 README（`scripts/verification/README.md`）本筆改四處：審查 M-2 的三處（`-VerifyAggregate` 的範例改成 9 份與 7 份、summary 的 family 清單、合法組合，都補上 entry 與 explore），以及 V17 那一段寫明 (d) 沒有試做（審查 M-1）。
+- 本節文件審查：一席審查「修正後可提交」，C0／I3／M7（M8 SDD `docs-t13/review.md`），第二版改完；同一席窄審 10 項都關閉，另提 Minor 1（可選，不處理）。
+
+## T12A 結案（2026-12-09）
 
 狀態：T12A（投影艙第一次出現的粒子與佔位致死）以 code pin `b10f596e661ce91ea9d81e2fbcfec8c359d63022` 結案。T12（留在當站）以 code pin `379d976bcca20a0ddc63d4ab4dca4ee148f13939` 一起結案：它的完整回歸偶發失敗，使用者 2026-12-09 09:16 選 (b)（併入 T12A 的完整回歸）；controller 以含 T12 程式的 `bb4634a`、`b10f596` 的完整回歸代替（見下方「T12：留在當站」與「使用者裁示」）。
 
@@ -654,6 +704,7 @@ controller 的讀法（不是使用者裁示）：
 | 投影艙第一次出現時移除村民，它在範圍外的床、工作站與集會點不會釋放，村裡其他村民之後認領不到（讀碼推論） | 玩家可見的限制 | T12A 審查 `PRODUCTION-02`；controller 決定不改程式（不是使用者裁示；2026-12-09 14:1x，controller 在對話中告知）；T12A 結案時寫入本表（原交接 T15，M8 SDD `t12a/impl/t15-limitations.md`） |
 | 投影艙第一次寫入中途失敗（WRITE_FAILED），或 Controller 那一格寫不成（VERIFY_FAILED）時，已寫的格可能在人身上：他不會被 R-1 致死、物品不會移進艙內，照原版窒息（可能死亡，掉落物被推出外殼），也可以自己挖出。只發生在寫入失敗的故障路徑；依 spec 修訂 R-1 第 1 點，第一次出現以 Controller 寫成為準。補充 spec 修訂 R-5「寫到一半出錯」的「還沒有人死」：人不會被 R-1 致死，但會照原版窒息（讀碼推論） | 玩家可見的限制 | T12A 窄審 `PRODUCTION-F1-01`；controller 決定不改程式（不是使用者裁示；2026-12-09 14:1x，controller 在對話中告知）；T12A 結案時寫入本表（原交接 T15，M8 SDD `t12a/impl/t15-limitations.md`） |
 | 沒有測試殺手、只靠讀碼的項目（T15 的讀碼清單）：T12 的 SOURCE 重做等當站恢復超過 600 tick 的 WARN（`TechnicalWait` 的門檻由 `M7HomePassageDecisionTest` 驗，分支與字句只讀碼）；T12A 已知沒有殺手的 7 項（plan Task 12A 表中的 5 項，最後一項另含「存檔 WARN 的去重鍵不帶玩家」（fix1 `PRODUCTION-05`）；另加「INFO 的條件只看死者」與「移除數、例外 WARN 的計法」） | 腳本與測試整理 | T12 審查 `SPEC-01`＝`TESTS-01`；T12A 審查修正；清單在 M8 SDD `t12a/impl/mutate_list.py` |
+| testmod 有大段重複：`M7ExplorePhases.java` 的 `fixture()`／`offers()` 與 `mismatchStation()` 重寫了 `M7ExploreFixture` 的 `collapsing`／`offers`／`mismatchStation`；`doorCell`、`homeDoorCell`、`walk`、`click`、`homeTicket`、`rootLeasePresent`、`startupInstance` 照抄 corridor 與 transfer 族。production 改了相關不變量時要同步修三到四份，漏改的那份會失敗，或在錯誤前提下通過 | 腳本與測試整理 | T13 審查 M-8；controller 決定只記入本表（不是使用者裁示）；審查建議 T15 之後抽出共用的 package-private helper |
 
 ## 下一步
 
@@ -671,6 +722,8 @@ controller 的讀法（不是使用者裁示）：
 12. （已完成）T10 結案，見「T10 結案（2026-12-08）」節。
 13. （已完成）等投影艙區塊的測試修正 `12ec798` 與 T11 結案，見「T11 結案（2026-12-08）」節。
 14. （已完成）T12A 的 spec 與 plan 修訂（含 T12 的 4 處勘誤）已在 T11 結案文件的下一筆寫入（2026-12-08；spec 文末的「修訂」節與 plan 的 Task 12A；要讓使用者知悉的事見「T12A 待使用者知悉（controller）」節）。接著做 T12（留在當站的門，Step 0 先收 T11 審查的 Minor），然後 T12A（投影艙出現時的粒子與佔位致死）。T12 接在 T11 之後是 controller 依 plan 續做，不是新的裁示；T12 之後加 T12A 是使用者 2026-12-08 的裁示。
-15. （已完成）T12（留在當站）結案，完整回歸依使用者 2026-12-09 的裁示併入 T12A，見「最新：T12A 結案（2026-12-09）」節的「T12：留在當站」。
-16. （已完成）T12A 結案，見「最新：T12A 結案（2026-12-09）」節。
-17. 下一步：T13 階段二（12 列；使用者 2026-12-09 裁示加 `explore-unreadable-invalid`，V17 (c) 做不出來時再加一列原生）；Step 0（T12A 窄審只改 testmod 的三項，M8 SDD `t13/step0-from-t12a.md`）已提交為 `41446d7`，只改 production Javadoc 的三項延到 T15（見 `t15/from-t12a.md`）；備稿與草稿審查在 SDD `t13/`。Step 0 已由 T12A 實作者提交為 `41446d7`（由誰做是 controller 的決定）；以 Step 0 與 T12A 結案文件都在內的 HEAD 重建 T13 草稿（`t13/build.py <HEAD>` → `check.py`；驗證 README 已由 T12A 結案文件改動，不能用 T12A 的 pin `b10f596`），開工指示在 M8 SDD `t13/phase2-instructions.md`。T13 接在 T12A 之後是 controller 依 plan 續做，不是新的裁示。
+15. （已完成）T12（留在當站）結案，完整回歸依使用者 2026-12-09 的裁示併入 T12A，見「T12A 結案（2026-12-09）」節的「T12：留在當站」。
+16. （已完成）T12A 結案，見「T12A 結案（2026-12-09）」節。
+17. （已完成）T13 階段二（當時 12 列，結果是 13 列，見下一點；使用者 2026-12-09 裁示加 `explore-unreadable-invalid`，V17 (c) 做不出來時再加一列原生）；Step 0（T12A 窄審只改 testmod 的三項，M8 SDD `t13/step0-from-t12a.md`）已提交為 `41446d7`，只改 production Javadoc 的三項延到 T15（見 `t15/from-t12a.md`）；備稿與草稿審查在 SDD `t13/`。Step 0 已由 T12A 實作者提交為 `41446d7`（由誰做是 controller 的決定）；以 Step 0 與 T12A 結案文件都在內的 HEAD 重建 T13 草稿（`t13/build.py <HEAD>` → `check.py`；驗證 README 已由 T12A 結案文件改動，不能用 T12A 的 pin `b10f596`），開工指示在 M8 SDD `t13/phase2-instructions.md`。T13 接在 T12A 之後是 controller 依 plan 續做，不是新的裁示。
+18. （已完成）T13 結案（13 列；第 13 列是 V17 (c) 的原生替代；V17 (d) 沒有試做，交 V20 的既有案），見「最新：T13 結案（2026-12-09）」節。
+19. 下一步：T14（正式端到端與 `explore-trip` 族）。先做 Step 0，收 T13 審查的 M-3～M-7，以及 Step 0 `41446d7` 補審的 S0-M-1～S0-M-3（M8 SDD `t14/step0-from-t13.md` 與它的追加節；補審是 `t13/step0-review.md`，Approved with minor，C0／I0／M4，S0-M-4 不處理），只改測試與腳本；常數照 V17 (c) 的條件式是 86 列、172 phase（aggregate `summaries=10 rows=86 phases=172`）；備稿在 M8 SDD `t14/`。T14 接在 T13 之後是 controller 依 plan 續做，不是新的裁示。
