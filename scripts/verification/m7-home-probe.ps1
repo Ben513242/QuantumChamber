@@ -4,24 +4,25 @@
 # M7HomeCorridorPhases；crash 在入場、選門、返還與清理的各切點 halt，reopen 由正式 attach／返還引擎從磁碟續做），合計 57 列；T6-7a 起另有 transfer 族 7 列
 # （M7HomeTransferPhases；HomePassage 真的推進：跨越窗口的三個 cut、READY 之後 AUTHORITY_UNREADABLE 封存的期限前／後、HOME_CHECK_WAIT 之後的續行、開服掃描之後的 B 端再操作），
 # 合計 64 列；T7-4 起另有 entry 族 1 列（M7HomeEntryPhases 的 formal-home-trip：正式 A 旅程產生 B COMPLETE → 真實協調器出發的正式回程 → PARTICIPANT_CLOSED
-# 收尾，在 after-remove halt；reopen 核 B latch 來自磁碟、開服後原玩家在 B 不出發、親手開關才有新 SID），合計 65 列。
+# 收尾，在 after-remove halt；reopen 核 B latch 來自磁碟、開服後原玩家在 B 不出發、親手開關才有新 SID），合計 65 列。M8 T13 起另有 explore 族 13 列（M7ExplorePhases：
+# 從投影艙出發的一般門旅程的跨 JVM 狀態窗口；設計見 M8 SDD t13/design.md），合計 78 列。
 # 每列一個全新 owned root（永久保留），兩個 phase 各一個獨立 JVM：crash 在預定點 halt(77)，reopen 以新 JVM 重開、正常停服 exit 0。沿 probe-common.ps1 的 owned phase 機制
 # （PID＋啟動時間身分、逾時停止、log 收集）與 m6-universe-probe.ps1 的 readonly summary＋VerifySummary＋SelfTest 做法。
 # 參數：
 #   -Only <列名,...>     只跑指定列（manifest 順序）；-DoorState ordinary|sealed|passable 只跑 close 矩陣該門態的 13 列（B2 CI 分片）；
-#   -Family close|restart|receipt|corridor|transfer|entry 只跑該族的列（close＝39 列、corridor＝10 列、transfer＝7 列、entry＝1 列）。三個 -DoorState 分片與 restart、receipt、
-#                        corridor、transfer、entry 五族的聯集恰為全部列、互不重疊。
-#   -VerifySummary <檔>  唯讀重驗已存 summary（逐列、逐 phase、逐退出碼與 receipt hash／內容）；-SelfTest 另跑負控（不改原件）。只有選擇 all、恰為 windows.native 全部 65 列（T7-4 起）、
+#   -Family close|restart|receipt|corridor|transfer|entry|explore 只跑該族的列（close＝39 列、corridor＝10 列、transfer＝7 列、entry＝1 列、explore＝13 列）。
+#                        三個 -DoorState 分片與 restart、receipt、corridor、transfer、entry、explore 六族的聯集恰為全部列、互不重疊。
+#   -VerifySummary <檔>  唯讀重驗已存 summary（逐列、逐 phase、逐退出碼與 receipt hash／內容）；-SelfTest 另跑負控（不改原件）。只有選擇 all、恰為 windows.native 全部 78 列（M8 T13 起；T7-4 起到 M8 T13 之前是 65 列）、
 #                        treeClean=true 的那一份才輸出 M7_HOME_VERIFIED_COMPLETE PASS（T4 完整 PASS）；其他（-Only、-DoorState、-Family）只輸出 M7_HOME_VERIFIED_SHARD PASS
 #                        （分片 PASS）。-RequireComplete 時分片以 M7_HOME_NOT_COMPLETE 失敗。treeClean 不是 true 的 summary 一律以 M7_HOME_SAVED_TREE_DIRTY 拒絕。
 #   -VerifyAggregate <檔,...>  唯讀彙總多份分片 summary（T4 B2b-2）：成員全部 treeClean、同一個 HEAD、各自通過單份驗證，列的聯集恰為 windows.native、沒有重疊；
-#                        合法組合只有「三個 -DoorState 分片＋restart＋receipt＋corridor＋transfer＋entry」與「close＋restart＋receipt＋corridor＋transfer＋entry」。PASS 輸出 M7_HOME_AGGREGATE_COMPLETE PASS（T4 完整 PASS）。
+#                        合法組合只有「三個 -DoorState 分片＋restart＋receipt＋corridor＋transfer＋entry＋explore」與「close＋restart＋receipt＋corridor＋transfer＋entry＋explore」。PASS 輸出 M7_HOME_AGGREGATE_COMPLETE PASS（T4 完整 PASS）。
 #                        -SelfTest 另跑彙總負控與每一份成員的單份負控。
 #   SelfTest 預算（使用者 2026-11-19 11:5x 裁示「上限改 1000 個＋時限 120 秒」）：每一次 -VerifySummary -SelfTest 或 -VerifyAggregate -SelfTest 呼叫各自最多
 #                        1000 個負控、SelfTest 計時 120 秒；超過個數以 M7_HOME_SELFTEST_BUDGET、超過時限以 M7_HOME_SELFTEST_TIME 失敗，不抽樣、不略過負控。
 #   -ExpectedHead <sha>  summary 的 HEAD；未給時用目前 HEAD
 # phase receipt 位置由 testmod M7HomeProbe 固定為 <repo>/.superpowers/verification/m7-home-<nonce>/<phase>/（halt.json 或 final.json）。
-param([string[]]$Only=@(),[ValidateSet('','ordinary','sealed','passable')][string]$DoorState='',[ValidateSet('','close','restart','receipt','corridor','transfer','entry')][string]$Family='',
+param([string[]]$Only=@(),[ValidateSet('','ordinary','sealed','passable')][string]$DoorState='',[ValidateSet('','close','restart','receipt','corridor','transfer','entry','explore')][string]$Family='',
       [string]$VerifySummary='',[string[]]$VerifyAggregate=@(),[switch]$RequireComplete,[string]$ExpectedHead='',[switch]$SelfTest,
       [string]$EvidenceRoot='',[string]$Gradle='',
       [int]$IdleSeconds=90,[int]$PhaseMinutes=5,[int]$BlockMinutes=240,
@@ -154,11 +155,57 @@ $entries=@([pscustomobject]@{row='formal-home-trip';family='entry';door='ordinar
     reopenObserved=@('crashReceiptMatches','journalBytesFromCrash','receiptsFromCrash','latchFromDiskWithoutClose','bMaterializedAtStart','receiptExact','loginFromDisk1','loginFromDisk2',
         'reopenPrecondition','p1InASameXyz','aUnchanged','noStartBeforeReclose','entryEvaluated','evaluatedAfterAttach','entryAllBeforeFirstEvaluation','p2DoorOpenedByHand',
         'p2DoorClosedByHand','newSidAfterReclose')})
-$manifest=@(@(foreach($door in $doors){for($i=0;$i -lt $cuts.Count;$i++){[pscustomobject]@{row="close-$door-$($cuts[$i])";family='close';door=$door;cut=$cuts[$i];index=$i}}})+$extras+$corridors+$transfers+$entries)
+# M8 T13：explore 族（M7ExplorePhases；SDD t13/design.md 第 2、6 節）。列名是 explore-<cut>。crash 的事件是讀回故障、原生存檔、M5 crash 窗口或 HomePassage 的 cut，
+# reopen 的事件是 READY 的錄製或回程終局 owner 的 13 個 cut。end 是 reopen 的終局種類（COLLAPSING、READY、REMOVED、SEALED）。crashObserved／reopenObserved 是兩個 phase 必須成立的 Java 斷言。
+$exploreCrashCommon=@('freshJournal','freshCatalog','freshReceipts','originRegistered','projectionWritten','entryValid','bDoorClosed','bPowered','baselineSaved','cutReached')
+$exploreReopenCommon=@('crashReceiptMatches','journalBytesFromCrash','bMaterializedAtStart','journalRowFromCrash','busyAtStart','rootUntouched','noStepFailures')
+$exploreDeparted=@('homeStarted','corridorReady','recordVersionThree')
+$exploreMoved=@('readbackFaulted','selectNotConfirmed','pendingIsAttempt','diskIsAttempt','firstToldSelectFailed','otherRejected')
+$exploreMovedReopen=@('selectionFromDisk','attachKeptSelection','neverInA','returnedToB','leasesCleared','committedFromDisk')
+$exploreReady=@('readyCommitted','projectionComplete','bDoorPassable')
+$exploreRestart=@('participantLoginPose','restartClosed','receiptIsExplore','removedAtEnd','bDoorOpenAtEnd','bLatchedAtEnd','stayedInB','quietKept')
+# 第 6 列的 cut 位置，必須與 M7ExplorePhases.SOURCE_CUT_AFTER_CHECKPOINT 相同（設計稿 2.6）：$true＝主案（checkpoint 之後、移除之前），$false＝備案（改門之後、checkpoint 之前）。
+$exploreSourceAfterCheckpoint=$true
+$exploreSpecs=[ordered]@{
+    'select-moved'=@(2,@('journal-readback-fault'),@(),@($exploreDeparted+$exploreMoved),$exploreMovedReopen,'COLLAPSING')
+    'select-moved-saved'=@(2,@('journal-readback-fault','native-save-exact-attempt'),@(),@($exploreDeparted+$exploreMoved+@('nativeSaveExactAttempt','restartRequired','laterCommitFails')),
+        $exploreMovedReopen,'COLLAPSING')
+    'home-select-pending'=@(2,@('journal-readback-fault'),@(),@($exploreDeparted+@('homeSelectAccepted','otherToldHomeSelecting','holderToldChecking','journalUnchangedByClicks',
+            'readbackFaulted','selectNotConfirmed','pendingIsHomeEdge','diskIsHomeEdge','firstToldSelectFailed','occupancyReleased','otherRejected')),
+        @('homeSelectionFromDisk','attachKeptSelection','neverInA','returnedToB','leasesCleared','m7RowContinued'),'COLLAPSING')
+    'selected-returning'=@(2,@(),@(),@($exploreDeparted+@('generalSelected','secondDisconnected','committedLive','firstReturnedInB')),
+        @('attachKeptSelection','firstStayedInB','neverInA','secondReturned','leasesCleared','destinationKept'),'COLLAPSING')
+    'selected-dormant'=@(1,@(),@(),@('provisionalClaimed','checkedDormant','participantOutsideB'),
+        @('noTicketAtStart','participantLoginPose','noCommitWhileOutside','enteredB','committedOnEntry'),'COLLAPSING')
+    'source-after-door'=@(1,@(if($exploreSourceAfterCheckpoint){'destination-checkpoint','source-remove-fault'}else{'destination-checkpoint'}),@('destination-checkpoint'),
+        @(@('provisionalClaimed','checkedCollapsing','sourceDestination','doorChangedAtCut','notRemovedAtCut','noLatchNoReceipt')+@(if($exploreSourceAfterCheckpoint){'removeFaultArmed','removeFaulted'})),
+        @(@('bNotLoadedAtStart','bTicketFormal','bLoadedByFormalTicket',$(if($exploreSourceAfterCheckpoint){'bDoorOpenAtStart'}else{'bDoorClosedAtStart'}),'bUnpoweredBeforeRedo','participantOffline',
+            'redoCheckpointOnce','removedAtEnd','bDoorOpenAtEnd','noLatchNoReceipt','authoritiesUnchanged','quietKept')+@(if($exploreSourceAfterCheckpoint){'doorKeptOpenDuringRedo'})),'REMOVED')
+    'after-materialize'=@(1,@('discovery-appended'),@('ready-committed'),
+        @('provisionalClaimed','checkedCollapsing','participantOutsideB','discoveryAppendedAtCut','catalogActiveAtCut','worldMaterializedAtCut','noProjectionAtCut'),
+        @(@('participantLoginPose','noCommitWhileOutside','enteredB','resolveIdempotent')+$exploreReady),'READY')
+    'before-complete'=@(1,@('destination-checkpoint'),@('ready-committed'),@('provisionalClaimed','checkedCollapsing','projectionPendingAtCut','membraneAtCut','notReadyAtCut'),
+        @(@('pendingFromDisk','participantLoginPose','firstWriteAgain')+$exploreReady),'READY')
+    'ready-restart'=@(1,@(),@($cuts),@('provisionalClaimed','checkedReady','passableSaved','noCrossed'),$exploreRestart,'REMOVED')
+    'ready-unreadable'=@(1,@('sealed-unreadable'),@($cuts),@('provisionalClaimed','checkedReady','authorityUnreadableArmed','sealedUnreadableChecked','bDoorClosedAtCut'),
+        @($exploreRestart+@('noReopen')),'REMOVED')
+    'dead-root-selected'=@(1,@(),@('ready-committed'),@('provisionalClaimed','rootDismantled','checkedDormant','participantOutsideB','rootRemovedSaved'),
+        @(@('rootAbsentAtStart','participantLoginPose','noCommitWhileOutside','noStopLatched','enteredB','committedOnEntry')+$exploreReady),'READY')
+    'unreadable-invalid'=@(1,@(),@(),@('provisionalClaimed','checkedCollapsing','participantOutsideB','sealedUnreadableNeverOpened'),
+        @('mismatchedAtStart','participantLoginPose','noCommitWhileOutside','enteredB','retriedOnce','resealedPermanent','adminErrorOnce','noDestinationProgress','rootReleasable'),'SEALED')
+    'old-unselected'=@(1,@(),@(),@($exploreDeparted+@('cancelAccepted','provisionalClaimed','m7FormatRow')),
+        @('m7RowFromDisk','convertedToReturning','neverInA','returnedToB','m7RowNeverUpgraded','removedAtEnd','quietKept'),'REMOVED')
+}
+$explores=@(foreach($cut in $exploreSpecs.Keys){
+    $s=$exploreSpecs[$cut]
+    [pscustomobject]@{row="explore-$cut";family='explore';door='ordinary';cut=$cut;index=-1;players=$s[0];crash=@($s[1]);reopen=@($s[2]);end=$s[5]
+        crashObserved=@($exploreCrashCommon+$s[3]);reopenObserved=@($exploreReopenCommon+$s[4])}
+})
+$manifest=@(@(foreach($door in $doors){for($i=0;$i -lt $cuts.Count;$i++){[pscustomobject]@{row="close-$door-$($cuts[$i])";family='close';door=$door;cut=$cuts[$i];index=$i}}})+$extras+$corridors+$transfers+$entries+$explores)
 $inventory=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'm7-inventory.json') -Raw | ConvertFrom-Json
 if(@($inventory.windows.native).Count -ne $manifest.Count -or (@($inventory.windows.native) -join ',') -cne ($manifest.row -join ',')){throw 'M7_HOME_INVENTORY：m7-inventory.json windows.native 與固定矩陣不符'}
-$shards=@(@(foreach($door in $doors){,@($manifest | Where-Object {$_.family -ceq 'close' -and $_.door -ceq $door} | ForEach-Object row)})+@(foreach($name in 'restart','receipt','corridor','transfer','entry'){,@($manifest | Where-Object family -CEQ $name | ForEach-Object row)}))
-if(((@($shards | ForEach-Object {$_.Count})) -join ',') -cne '13,13,13,4,4,10,7,1' -or ((@($shards | ForEach-Object {$_}) | Sort-Object) -join ',') -cne (($manifest.row | Sort-Object) -join ',') -or @($shards | ForEach-Object {$_} | Sort-Object -Unique).Count -ne $manifest.Count){throw 'M7_HOME_SHARDS：三個 -DoorState 分片與 restart、receipt、corridor、transfer、entry 五族的聯集必須恰為全部列且互不重疊'}
+$shards=@(@(foreach($door in $doors){,@($manifest | Where-Object {$_.family -ceq 'close' -and $_.door -ceq $door} | ForEach-Object row)})+@(foreach($name in 'restart','receipt','corridor','transfer','entry','explore'){,@($manifest | Where-Object family -CEQ $name | ForEach-Object row)}))
+if(((@($shards | ForEach-Object {$_.Count})) -join ',') -cne '13,13,13,4,4,10,7,1,13' -or ((@($shards | ForEach-Object {$_}) | Sort-Object) -join ',') -cne (($manifest.row | Sort-Object) -join ',') -or @($shards | ForEach-Object {$_} | Sort-Object -Unique).Count -ne $manifest.Count){throw 'M7_HOME_SHARDS：三個 -DoorState 分片與 restart、receipt、corridor、transfer、entry、explore 六族的聯集必須恰為全部列且互不重疊'}
 
 function Get-M7Group($spec) {
     if($spec.family -cne 'close'){return $spec.family.ToUpperInvariant()}
@@ -588,8 +635,89 @@ function Assert-M7EntryReopen($receipt,$spec,$crash,[string]$Nonce,[string]$Star
     if(-not (Test-M7Json @($receipt.end.receipts) @($crash.atHalt.receipts)) -or @($receipt.end.events).Count){throw "M7_HOME_ENTRY_RECEIPT：$($spec.row)"}
     Assert-M7Observed $receipt $spec 'reopen' $spec.reopenObserved 'M7_HOME_REOPEN_OBSERVED'
 }
+# M8 T13 explore 族的 crash（設計稿 6.1）：halt 乾淨、事件序列恰為預定、Java 斷言，以及 halt 當下的列（記憶體三份與磁碟的 raw 列）依各列的預期。
+function Assert-M7ExploreCrash($receipt,$spec,[string]$Nonce,[string]$StartupNonce) {
+    Assert-M7Identity $receipt $spec 'crash' $Nonce $StartupNonce
+    if($receipt.status -cne 'HALT' -or $receipt.ending -cne 'HALT' -or $receipt.hit -ne 1 -or @($receipt.refused).Count){throw "M7_HOME_HALT_NOT_CLEAN：$($spec.row)"}
+    $names=@($receipt.events | ForEach-Object event)
+    if(($names -join ',') -cne (@($spec.crash) -join ',')){throw "M7_HOME_CRASH_EVENTS：$($spec.row) $($names -join ',')"}
+    Assert-M7Observed $receipt $spec 'crash' $spec.crashObserved 'M7_HOME_CRASH_OBSERVED'
+    $h=$receipt.atHalt;$f=$h.flushed;$p=$h.pending;$d=$h.disk
+    # 第 13 列（V17 (c) 的原生替代）的列是 M7 格式（RecordVersion 2），其他列是 RecordVersion 3。
+    $common=$f.present -eq $true -and [int]$f.recordVersion -eq $(if($spec.cut -ceq 'old-unselected'){2}else{3}) -and [int]$f.participants -eq $spec.players -and $h.busy -eq $true -and @($h.receipts).Count -eq 0 -and
+        "$($h.journalSha256)" -cmatch '^[0-9a-fA-F]{64}$'
+    $ok=$common -and $(switch($spec.cut){
+        {$_ -cin @('select-moved','select-moved-saved')} {$f.state -ceq 'SUPERPOSITION' -and $f.selected -eq $false -and $p.present -eq $true -and $p.state -ceq 'MEASURED' -and
+            $p.selected -eq $true -and [int]$p.ledger -eq 1 -and $d.present -eq $true -and $d.state -ceq 'MEASURED' -and $d.selected -eq $true -and [int]$d.recordVersion -eq 3 -and
+            $h.quarantined -eq $false -and $h.restartRequired -eq ($spec.cut -ceq 'select-moved-saved')}
+        'home-select-pending' {$f.state -ceq 'SUPERPOSITION' -and $f.selected -eq $false -and $p.present -eq $true -and $p.state -ceq 'MEASURED' -and $p.homeSelected -eq $true -and
+            [int]$p.recordVersion -eq 2 -and $d.present -eq $true -and $d.state -ceq 'MEASURED' -and [int]$d.recordVersion -eq 2 -and [int]$d.travelCapabilityVersion -eq 1 -and
+            $d.explore -eq $false -and $d.homeSelection -ceq 'HOME' -and $h.quarantined -eq $false -and $h.holder -ceq 'NONE' -and $h.rootTicket -eq $false}
+        'selected-returning' {$f.state -ceq 'COLLAPSING' -and $f.selected -eq $true -and [int]$f.returned -eq 1 -and [int]$f.leases -ge 1 -and "$($f.destination)" -cmatch '^UNIVERSE:'}
+        {$_ -cin @('selected-dormant','dead-root-selected')} {$f.state -ceq 'MEASURED' -and $f.selected -eq $true -and [int]$f.returned -eq $spec.players -and [int]$f.leases -eq 0 -and
+            $f.destination -ceq 'NONE' -and $h.rootRecord -ceq $(if($spec.cut -ceq 'dead-root-selected'){'ABSENT'}else{'PRESENT'})}
+        'source-after-door' {$f.state -ceq 'COLLAPSING' -and $f.destination -ceq 'SOURCE' -and $h.bDoor -ceq 'OPEN/NONE' -and
+            $(if($exploreSourceAfterCheckpoint){[int]$h.sourceFaultHits -ge 1}else{[int]$h.sourceFaultHits -eq 0})}
+        'after-materialize' {$f.state -ceq 'COLLAPSING' -and "$($f.destination)" -cmatch '^UNIVERSE:' -and $h.projection -ceq 'ABSENT'}
+        'before-complete' {$f.state -ceq 'COLLAPSING' -and "$($f.destination)" -cmatch '^UNIVERSE:' -and $h.projection -ceq 'PENDING' -and $h.bDoor -ceq 'OPEN/SEALED_X'}
+        'ready-restart' {$f.state -ceq 'PASSAGE_READY' -and [long]$f.opened -ge 0 -and @($f.crossed).Count -eq 0 -and $h.bDoor -ceq 'OPEN/PASSABLE_X'}
+        'ready-unreadable' {$f.state -ceq 'SEALED' -and $f.sealed -ceq 'AUTHORITY_UNREADABLE' -and [long]$f.opened -ge 0 -and $h.bDoor -ceq 'CLOSED/NONE'}
+        'unreadable-invalid' {$f.state -ceq 'SEALED' -and $f.sealed -ceq 'AUTHORITY_UNREADABLE' -and [long]$f.opened -lt 0 -and "$($f.destination)" -cmatch '^UNIVERSE:' -and
+            $h.projection -ceq 'ABSENT' -and $h.bDoor -ceq 'CLOSED/NONE' -and $h.rootRecord -ceq 'PRESENT'}
+        'old-unselected' {$f.state -ceq 'SUPERPOSITION' -and $f.selected -eq $false -and [int]$f.leases -ge 1 -and [int]$f.returned -eq 0 -and $p.present -eq $false -and
+            $d.present -eq $true -and [int]$d.recordVersion -eq 2 -and [int]$d.travelCapabilityVersion -eq 1 -and $d.explore -eq $false -and $d.homeSelection -ceq 'UNSELECTED'}
+        default {$false}
+    })
+    # 訊息只讀一定存在的欄位（StrictMode：不存在的列只有 present）。
+    if(-not $ok){throw "M7_HOME_EXPLORE_CRASH：$($spec.row) state=$(if($f.present -eq $true){$f.state}else{'ABSENT'}) pending=$($p.present) disk=$(if($d.present -eq $true){$d.state}else{'ABSENT'}) bDoor=$($h.bDoor)"}
+}
+# M8 T13 explore 族的 reopen（設計稿 6.1）：從磁碟續做的事件序列、開服前 journal hash、終局種類與各列的見證（磁碟上的選擇、艙外不推進、斷電重做、RESOLVE 不重複、PENDING 重寫、
+# RESTART_CLOSED 的收據與證據、曾 READY 的不重開），以及 Java 斷言。
+function Assert-M7ExploreReopen($receipt,$spec,$crash,[string]$Nonce,[string]$StartupNonce) {
+    Assert-M7Identity $receipt $spec 'reopen' $Nonce $StartupNonce
+    if($receipt.status -cne 'PASS' -or $receipt.ending -cne 'STOP' -or $receipt.stopRequested -ne $true -or $receipt.stoppingSeen -ne $true -or $receipt.stoppedSeen -ne $true){throw "M7_HOME_REOPEN_FAILED：$($spec.row)"}
+    if(-not (Test-M7Json $receipt.setup $crash.setup)){throw "M7_HOME_REOPEN_SETUP：$($spec.row)"}
+    $names=@($receipt.events | ForEach-Object event)
+    if(($names -join ',') -cne (@($spec.reopen) -join ',')){throw "M7_HOME_REOPEN_EVENTS：$($spec.row) $($names -join ',')"}
+    if($receipt.startFiles.journalSha256 -cne $crash.atHalt.journalSha256){throw "M7_HOME_REOPEN_START_FILES：$($spec.row)"}
+    $e=$receipt.end;$w=$receipt.window;$expected=$crash.atHalt.expectedDestination
+    $endOk=$e.kind -ceq $spec.end -and $(switch($spec.end){
+        'COLLAPSING' {$e.flushed.present -eq $true -and $e.flushed.state -ceq 'COLLAPSING' -and $e.flushed.destination -ceq $expected -and [int]$e.flushed.leases -eq 0 -and
+            [int]$e.flushed.returned -eq $spec.players -and $e.busy -eq $true}
+        'READY' {$e.flushed.present -eq $true -and $e.flushed.state -ceq 'PASSAGE_READY' -and $e.flushed.destination -ceq $expected -and $e.projection -ceq 'COMPLETE' -and
+            $e.bDoor -ceq 'OPEN/PASSABLE_X'}
+        'REMOVED' {$e.flushed.present -eq $false -and $e.pending -eq $false -and $e.busy -eq $false -and $receipt.quiet.ticks -eq 40}
+        'SEALED' {$e.flushed.present -eq $true -and $e.flushed.state -ceq 'SEALED' -and $e.flushed.sealed -ceq 'ENTRY_AUTHORITY_INVALID' -and [long]$e.flushed.opened -lt 0 -and
+            $e.flushed.destination -ceq $expected -and $e.busy -eq $true -and $e.projection -ceq 'ABSENT' -and $e.receipt.present -eq $false -and @($e.receipts).Count -eq 0}
+        default {$false}
+    })
+    # 訊息與收據只讀一定存在的欄位（StrictMode：REMOVED 的 flushed 只有 present；沒有收據時 receipt 沒有 close）。
+    if(-not $endOk){throw "M7_HOME_EXPLORE_END：$($spec.row) kind=$($e.kind) state=$(if($e.flushed.present -eq $true){$e.flushed.state}else{'ABSENT'})"}
+    $close=if($e.receipt.present -eq $true){$e.receipt.close}else{$null}
+    $rowOk=switch($spec.cut){
+        {$_ -cin @('ready-restart','ready-unreadable')} {$e.receipt.present -eq $true -and $close.reason -ceq 'RESTART_CLOSED' -and [int]$e.receipt.recordVersion -eq 3 -and
+            $close.evidence -ceq "RestartClosed[startupInstanceUuid=$($e.startupInstance), observedAtGameTime=$($close.closedAt)]" -and $e.bDoor -ceq 'OPEN/NONE' -and $e.bLatched -eq $true -and
+            $(if($spec.cut -ceq 'ready-unreadable'){$receipt.reopened -eq $false}else{$true})}
+        'home-select-pending' {$e.flushed.homeSelected -eq $true -and [int]$e.flushed.recordVersion -eq 2 -and $e.disk.present -eq $true -and [int]$e.disk.recordVersion -eq 2 -and
+            $e.disk.explore -eq $false -and $e.disk.homeSelection -ceq 'HOME' -and $e.receipt.present -eq $false -and @($e.receipts).Count -eq 0}
+        'source-after-door' {$e.receipt.present -eq $false -and @($e.receipts).Count -eq 0 -and $w.bPoweredAtRedo -eq $false -and $e.bDoor -ceq 'OPEN/NONE' -and
+            $w.bDoorAtLoad -ceq $(if($exploreSourceAfterCheckpoint){'OPEN/NONE'}else{'CLOSED/NONE'})}
+        {$_ -cin @('selected-dormant','dead-root-selected')} {[int]$w.commitsWhileOutside -eq 0}
+        'unreadable-invalid' {[int]$w.commitsWhileOutside -eq 0 -and $receipt.start.entryStatus -ceq 'ENTRY_AUTHORITY_INVALID' -and $w.rootRelease.power -ceq 'OFF'}
+        'old-unselected' {$e.receipt.present -eq $false -and @($e.receipts).Count -eq 0 -and [int]$receipt.start.disk.recordVersion -eq 2 -and $receipt.start.disk.explore -eq $false}
+        'after-materialize' {[int]$w.commitsWhileOutside -eq 0 -and [int]$receipt.resolve.discoveryEntries -eq 1}
+        'before-complete' {$receipt.start.projection -ceq 'PENDING'}
+        default {$true}
+    }
+    if(-not $rowOk){throw "M7_HOME_EXPLORE_REOPEN：$($spec.row)"}
+    Assert-M7Observed $receipt $spec 'reopen' $spec.reopenObserved 'M7_HOME_REOPEN_OBSERVED'
+}
 function Assert-M7PhaseReceipt($receipt,$spec,[string]$Phase,$crash,[string]$Nonce,[string]$StartupNonce) {
     $close=$spec.family -ceq 'close'
+    if($spec.family -ceq 'explore'){
+        if($Phase -ceq 'crash'){Assert-M7ExploreCrash $receipt $spec $Nonce $StartupNonce}else{Assert-M7ExploreReopen $receipt $spec $crash $Nonce $StartupNonce}
+        return
+    }
     if($spec.family -ceq 'entry'){
         if($Phase -ceq 'crash'){Assert-M7EntryCrash $receipt $spec $Nonce $StartupNonce}else{Assert-M7EntryReopen $receipt $spec $crash $Nonce $StartupNonce}
         return
@@ -637,7 +765,7 @@ function Assert-M7SavedGlobal($summary) {
     $expected=@(switch -CaseSensitive ($summary.selection.mode){
         'all' {@($manifest.row)}
         'doorState' {if($summary.selection.doorState -cnotin $doors){throw 'M7_HOME_SAVED_SELECTION'};@($manifest | Where-Object {$_.family -ceq 'close' -and $_.door -ceq $summary.selection.doorState} | ForEach-Object row)}
-        'family' {if($summary.selection.family -cnotin @('close','restart','receipt','corridor','transfer','entry')){throw 'M7_HOME_SAVED_SELECTION'};@($manifest | Where-Object family -CEQ $summary.selection.family | ForEach-Object row)}
+        'family' {if($summary.selection.family -cnotin @('close','restart','receipt','corridor','transfer','entry','explore')){throw 'M7_HOME_SAVED_SELECTION'};@($manifest | Where-Object family -CEQ $summary.selection.family | ForEach-Object row)}
         'only' {@($manifest | Where-Object {$_.row -cin @($summary.selection.only)} | ForEach-Object row)}
         default {throw 'M7_HOME_SAVED_SELECTION'}
     })
@@ -662,8 +790,8 @@ function Assert-M7Complete($summary) {
 # 多份分片的彙總：只接受 -DoorState 與 -Family 分片；成員全部 treeClean、同一個 HEAD、各自通過單份驗證；列的聯集恰為 windows.native、沒有重疊。
 # 在這些條件下合法組合只有兩種（下表）；最後仍明確比對，防止日後加了新的分片種類卻漏改這裡。
 $aggregateCombinations=[ordered]@{
-    doorState=@('doorState:ordinary','doorState:sealed','doorState:passable','family:restart','family:receipt','family:corridor','family:transfer','family:entry')
-    family=@('family:close','family:restart','family:receipt','family:corridor','family:transfer','family:entry')
+    doorState=@('doorState:ordinary','doorState:sealed','doorState:passable','family:restart','family:receipt','family:corridor','family:transfer','family:entry','family:explore')
+    family=@('family:close','family:restart','family:receipt','family:corridor','family:transfer','family:entry','family:explore')
 }
 function Get-M7ShardKey($summary) {
     switch -CaseSensitive ($summary.selection.mode){
@@ -811,6 +939,7 @@ function Invoke-M7SummarySelfTest($summary) {
         Test-M7Rejected {Assert-M7Complete $summary} 'shard-not-complete' 'M7_HOME_NOT_COMPLETE'
     }
     # 逐列：兩個 phase 的退出碼、receipt hash 與 receipt 內容（cut、事件序列、狀態）；只重驗該列，原件不改。
+    $exploreEndSeen=@{} # M8 T13：explore 族的 end-kind 負控每種終局只做一次（設計稿 6.2）。
     for($i=0;$i -lt @($summary.rows).Count;$i++){
         foreach($p in 0,1){
             $bad=Copy-M7Json $summary;@(@($bad.rows)[$i].phases)[$p].javaExitCode=$(if($p -eq 0){0}else{77})
@@ -930,6 +1059,33 @@ function Invoke-M7SummarySelfTest($summary) {
                 'entry-receipt-files'=@('M7_HOME_ENTRY_RECEIPT',{param($r) $r.end.receipts=@()})
             }
             foreach($case in $reopenCases.Keys){$bad=Copy-M7Json $reopenReceipt;& $reopenCases[$case][1] $bad;Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "$case-$i" $reopenCases[$case][0]}
+        }
+        if($spec.family -ceq 'explore'){
+            # M8 T13（設計稿 6.2，族負控 P_x＝17）：每種終局各 1 個（這份 summary 第一個該種終局的列；reopen 的 end.kind 換成別的種類，M7_HOME_EXPLORE_END），
+            # 列專屬 13 個（每列 1 個，改的都是該列獨有的見證）。
+            if(-not $exploreEndSeen.ContainsKey($spec.end)){
+                $exploreEndSeen[$spec.end]=$true
+                $bad=Copy-M7Json $reopenReceipt;$bad.end.kind=$(if($bad.end.kind -ceq 'REMOVED'){'COLLAPSING'}else{'REMOVED'})
+                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "explore-end-kind-$($spec.end)" 'M7_HOME_EXPLORE_END'
+            }
+            $specific=[ordered]@{
+                'select-moved'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.disk.state='SUPERPOSITION'})
+                'select-moved-saved'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.restartRequired=$false})
+                'home-select-pending'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.disk.recordVersion=3})
+                'selected-returning'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.flushed.returned=2})
+                'selected-dormant'=@('reopen','M7_HOME_EXPLORE_REOPEN',{param($r) $r.window.commitsWhileOutside=1})
+                'source-after-door'=@('reopen','M7_HOME_EXPLORE_REOPEN',{param($r) $r.window.bPoweredAtRedo=$true})
+                'after-materialize'=@('reopen','M7_HOME_EXPLORE_REOPEN',{param($r) $r.resolve.discoveryEntries=2})
+                'before-complete'=@('reopen','M7_HOME_EXPLORE_REOPEN',{param($r) $r.start.projection='COMPLETE'})
+                'ready-restart'=@('reopen','M7_HOME_EXPLORE_REOPEN',{param($r) $r.end.receipt.recordVersion=2})
+                'ready-unreadable'=@('reopen','M7_HOME_EXPLORE_REOPEN',{param($r) $r.reopened=$true})
+                'dead-root-selected'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.rootRecord='PRESENT'})
+                'unreadable-invalid'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.flushed.opened='0'})
+                'old-unselected'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.disk.recordVersion=3})
+            }
+            $case=$specific[$spec.cut];$source=if($case[0] -ceq 'crash'){$crashReceipt}else{$reopenReceipt}
+            $bad=Copy-M7Json $source;& $case[2] $bad
+            Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/$($case[0])"=$bad}} "explore-$($spec.cut)-$i" $case[1]
         }
     }
     # 負控不改原件：結束再完整重驗一次。

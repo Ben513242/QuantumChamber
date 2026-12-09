@@ -14,16 +14,20 @@ import net.fabricmc.api.ModInitializer;
  * close 矩陣 {@code close-{ordinary|sealed|passable}-{cut}} 的 phase 表、fixture 與斷言在 {@link M7HomeClosurePhases}；B2a 的其餘鏈
  * （{@code restart-*}、{@code receipt-*}）在 {@link M7HomeChainPhases}。cut 點由 {@code mixin.M7HomeCloseWindowMixin} 與
  * {@code mixin.M7HomeReceiptWindowMixin} 呼叫 {@link #reached}。T6-7a 的 transfer 族（{@link M7HomeTransferPhases}）由 {@code mixin.M7HomeTransferWindowMixin} 的 cut 點與錄製事件
- * 呼叫 {@link #transferReached}，並以 {@link #enableHomePassageAll} 讓 HomePassage 推進本 JVM 的全部 SID。
+ * 呼叫 {@link #transferReached}，並以 {@link #enableHomePassageAll} 讓 HomePassage 推進本 JVM 的全部 SID。M8 T13 的 explore 族（{@link M7ExplorePhases}）共用
+ * {@link #corridorReached}（讀回通知）、{@link #transferReached}（READY 與 SEALED(AU)）與 {@link #reached}（結案的 13 個 cut）。
  */
 public final class M7HomeProbe implements ModInitializer {
     /** 一個 phase 的 runner（close 矩陣或 B2a 的其餘鏈）；只在 server thread 記錄事件。 */
     interface Phase {
         void start();
         void reached(String event, UUID session, Object detail);
-        /** T5-5 corridor 族的獨立事件通道（{@code mixin.M7HomeCorridorWindowMixin}）；只有 corridor runner 覆寫，其他族不錄。 */
+        /**
+         * T5-5 corridor 族的獨立事件通道（{@code mixin.M7HomeCorridorWindowMixin}）；corridor 與 explore 的 runner 覆寫，其他族不錄。mixin 不吞例外：M8 T13 的 explore runner
+         * 在第 1～3 列刻意於讀回通知丟出受控例外，重現「正式檔已原子替換、讀回失敗」（SDD t13/design.md 1.1）；其他 runner 不得丟出。
+         */
         default void corridor(String event, UUID session, Object detail) {}
-        /** T6-7a transfer 族的獨立事件通道（{@code mixin.M7HomeTransferWindowMixin} 的 cut 點與錄製事件）；只有 transfer runner 覆寫，其他族不錄。 */
+        /** T6-7a transfer 族的獨立事件通道（{@code mixin.M7HomeTransferWindowMixin} 的 cut 點與錄製事件）；transfer 與 explore 的 runner 覆寫，其他族不錄。 */
         default void transfer(String event, UUID session, Object detail) {}
         /** T7-4 entry 族：供電協調器對一座 B 走 B 分支（{@link #entryEvaluated} 計數之後轉來）；只有 entry runner 覆寫，其他族不錄。不得丟出例外。 */
         default void entryEvaluated(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, net.minecraft.util.math.BlockPos pos) {}
@@ -37,7 +41,8 @@ public final class M7HomeProbe implements ModInitializer {
         Phase run = M7HomeChainPhases.NAMES.contains(config.row()) ? new M7HomeChainPhases.Run(config)
                 : M7HomeCorridorPhases.NAMES.contains(config.row()) ? new M7HomeCorridorPhases.Run(config)
                 : M7HomeTransferPhases.NAMES.contains(config.row()) ? new M7HomeTransferPhases.Run(config)
-                : M7HomeEntryPhases.NAMES.contains(config.row()) ? new M7HomeEntryPhases.Run(config) : new M7HomeClosurePhases.Run(config);
+                : M7HomeEntryPhases.NAMES.contains(config.row()) ? new M7HomeEntryPhases.Run(config)
+                : M7ExplorePhases.NAMES.contains(config.row()) ? new M7ExplorePhases.Run(config) : new M7HomeClosurePhases.Run(config);
         active = run;
         run.start();
     }
@@ -51,7 +56,10 @@ public final class M7HomeProbe implements ModInitializer {
         if (run != null) run.reached(event, session, detail);
     }
 
-    /** T5-5：corridor 族的 cut 點（journal 讀回之前、HOME checkpoint 的 HEAD／RETURN）。probe 沒有啟用，或不是 corridor runner 時不做任何事。 */
+    /**
+     * T5-5：corridor 族的 cut 點（journal 讀回之前、HOME checkpoint 的 HEAD／RETURN）。probe 沒有啟用，或不是 corridor、explore 的 runner 時不做任何事。M8 T13 的 explore runner
+     * 在第 1～3 列把讀回通知當成受控故障點（丟出的例外照常傳回正式程式，見 {@link Phase#corridor}）。
+     */
     public static void corridorReached(String event, UUID session, Object detail) {
         var run = active;
         if (run != null) run.corridor(event, session, detail);
@@ -72,10 +80,13 @@ public final class M7HomeProbe implements ModInitializer {
     private static final Set<UUID> HOME_PASSAGE = ConcurrentHashMap.newKeySet();
     private static final Map<UUID, Integer> HOME_PASSAGE_TICKS = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> HOME_PASSAGE_ADVANCED = new ConcurrentHashMap<>();
-    /** T6-7a：本 JVM 的全部 SID 都由 HomePassage 推進（只有原生 transfer 族的 runner 在 {@code start} 設定；GameTest 與其他原生族不設，照舊逐 SID 登記）。 */
+    /** T6-7a：本 JVM 的全部 SID 都由 HomePassage 推進（原生 transfer 族與 M8 T13 的 explore 族的 runner 在 {@code start} 設定；GameTest 與其他原生族不設，照舊逐 SID 登記）。 */
     private static volatile boolean homePassageAll;
 
-    /** T6-7a（設計稿 9.1「homePassageAll」）：原生 transfer 族的每一列都讓 HomePassage 真的推進（crash 與 reopen 的 SID 由正式入口產生，無法事先登記）。不可撤銷。 */
+    /**
+     * T6-7a（設計稿 9.1「homePassageAll」）：原生 transfer 族的每一列都讓 HomePassage 真的推進（crash 與 reopen 的 SID 由正式入口產生，無法事先登記）。M8 T13 的 explore 族也用
+     * （第 6 列的 reopen 例外：B 斷電之後才以 {@link #enableHomePassage} 開放那一個 SID）。不可撤銷。
+     */
     static void enableHomePassageAll() { homePassageAll = true; }
 
     /** 讓這個 SID 由 HomePassage 推進（GameTest 在 startHome 之後或 DORMANT 建好之後登記）。沒有登記的 SID 一律在 {@code HomePassage.tick} 開頭取消，既有案不受影響。 */

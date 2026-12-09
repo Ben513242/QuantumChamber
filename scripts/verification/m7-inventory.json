@@ -106,6 +106,7 @@
       "dev.quantumchamber.corridor.M7HomeAttachActionTest.selectedRowsWithLeasesKeepSelection",
       "dev.quantumchamber.corridor.M7HomeAttachActionTest.settledCollapsingKeepsTicketWithoutSpace",
       "dev.quantumchamber.corridor.M7HomeAttachActionTest.rowsWithoutReturnWorkTakeNothing",
+      "dev.quantumchamber.corridor.M7HomeAttachActionTest.generalSelectedRowAttachesTicketAndSpace",
       "dev.quantumchamber.persistence.M7CloseMatrixTest.decideFollowsCloseMatrixPriority",
       "dev.quantumchamber.persistence.M7CloseMatrixTest.restartClosedNeedsStartupOwner",
       "dev.quantumchamber.persistence.M7CloseMatrixTest.closeLatchRequiresOwnerMint",
@@ -420,6 +421,7 @@
       "quantumchamber:m1_empty|m7exploredeparturegametests.unselected_returns_to_station_after_relog",
       "quantumchamber:m1_empty|m7exploredeparturegametests.corridor_death_respawns_at_station",
       "quantumchamber:m1_empty|m7exploredeparturegametests.legacy_entry_retry_flag_clears_by_m7_rules",
+      "quantumchamber:m1_empty|m7exploredeparturegametests.m7_rows_finish_with_original_meaning_under_m8",
       "quantumchamber:m1_empty|m7explorecorridorgametests.explore_corridor_publishes_candidates_beside_home_door",
       "quantumchamber:m1_empty|m7explorecorridorgametests.a_corridor_station1_positive_stays_candidate",
       "quantumchamber:m1_empty|m7explorecorridorgametests.station_rules_follow_entry_universe",
@@ -547,7 +549,20 @@
       "ready-unreadable-late",
       "late-full-prepare",
       "b-reentry-after-enable",
-      "formal-home-trip"
+      "formal-home-trip",
+      "explore-select-moved",
+      "explore-select-moved-saved",
+      "explore-home-select-pending",
+      "explore-selected-returning",
+      "explore-selected-dormant",
+      "explore-source-after-door",
+      "explore-after-materialize",
+      "explore-before-complete",
+      "explore-ready-restart",
+      "explore-ready-unreadable",
+      "explore-dead-root-selected",
+      "explore-unreadable-invalid",
+      "explore-old-unselected"
     ]
   },
   "ubuntu": {

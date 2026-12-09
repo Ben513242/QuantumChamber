@@ -34,9 +34,12 @@ import dev.quantumchamber.collapse.HomeEndpointAuthority.RootStatus;
 import dev.quantumchamber.collapse.ProjectionLedger;
 import dev.quantumchamber.collapse.ProjectionProtectionIndex;
 import dev.quantumchamber.collapse.ProjectionWriter;
+import dev.quantumchamber.corridor.DoorKey;
 import dev.quantumchamber.gametest.M7HomeCorridorGameTests.HomeEntry;
 import dev.quantumchamber.gametest.mixin.ChunkTicketManagerTestAccessor;
+import dev.quantumchamber.persistence.HomeReceiptStore;
 import dev.quantumchamber.persistence.HomeSessionRecord;
+import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.registry.ModEffects;
 import dev.quantumchamber.superposition.SessionState;
 import dev.quantumchamber.superposition.SuperpositionSessionManager;
@@ -44,7 +47,9 @@ import dev.quantumchamber.transfer.SessionTransferService;
 import dev.quantumchamber.universe.DimensionRole;
 import dev.quantumchamber.universe.Minecraft121SettingsLifecycle;
 import dev.quantumchamber.universe.UniverseId;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
@@ -53,6 +58,7 @@ import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.item.Items;
+import net.minecraft.nbt.NbtCompound;
 import net.minecraft.network.packet.c2s.play.ClientStatusC2SPacket;
 import net.minecraft.resource.LifecycledResourceManager;
 import net.minecraft.server.MinecraftServer;
@@ -60,6 +66,8 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.GameTestException;
 import net.minecraft.test.TestContext;
+import net.minecraft.util.WorldSavePath;
+import net.minecraft.util.math.BlockBox;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
@@ -630,6 +638,98 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
         power(e.b, e.frame, true);
         c.assertTrue(e.bController.candidateRetryRequiresLow() && comparator(e.b, e.frame) == 3 && e.homeRow() == null && !gate().globalChamberBusy(e.server, e.chamber),
                 "LEGACY_RETRY_IGNORED（" + step + "）：M7 存檔的記號為真時停在 3、不出發：comparator=" + comparator(e.b, e.frame) + " row=" + e.homeRow());
+    }
+
+    // ---------------------------------------------------------------- V17：M7 列在 M8 build 照原意完成（M8 T13）
+
+    /**
+     * M8 T13（spec V17、7.8）：M8 build 讀到的 M7 列（RecordVersion 2，8 參數建構子，沒有 Explore）照 M7 的原意完成。以正式 journal 入口造已選 HOME 的 DORMANT（沿
+     * {@code M7HomeChainPhases.dormant}），同一列接著走兩段：
+     * <ol>
+     * <li>已選 HOME → M7 續行：HomePassage 推進這個 SID，參與者走出再走進 B → checked COLLAPSING；列與磁碟上的原始 NBT 都仍是 RecordVersion 2、沒有 Explore。</li>
+     * <li>CLOSE 待收尾 → M7 收尾：A 停用，原艙停止防線 latch ROOT_DISABLED，回程終局 owner 凍結 CLOSE 並收尾：收據 ROOT_DISABLED、收據的列是 RecordVersion 2、B 門開、
+     *     列移除、艙不再被占用。</li>
+     * </ol>
+     * 協調器的 B 分支不開放（不呼叫 {@code enableEntry}），所以 B 有電、門關、參與者在艙內也不會另外出發。「M7 列未選定 → 回 B」與舊候選列（V17 (c)(d)）不在這一案：
+     * (c) 的 GameTest 做不出來（journal 的提交邊不允許未選定的列拿掉 Explore），依使用者 2026-12-09 的同意改成原生列 {@code explore-old-unselected}（M7ExplorePhases）；
+     * (d) 交 V20 的既有案（M5 GameTest 的 M4 時期 SOURCE 收據案與 M5 跨 JVM 鏈 w10、w11；SDD t13/prep.md 決策 D5）；重試記號在
+     * {@link #legacy_entry_retry_flag_clears_by_m7_rules}。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_m7_rows_windows", tickLimit = 2400)
+    public void m7_rows_finish_with_original_meaning_under_m8(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new HomeEntry(c, 1, hooks, true);
+        e.guard(() -> {
+            var sid = m7Dormant(e);
+            M7HomeProbe.enableHomePassage(sid);
+            hooks.add(() -> M7HomeProbe.disableHomePassage(sid));
+            var lifecycle = new ChamberLifecycleService(ChamberRegistryState.get(e.server).registry());
+            hooks.add(() -> lifecycle.setEnabled(e.chamber, true));
+            reenterB(e, sid, "m7_rows", () -> M7HomeClosureGameTests.until(c, "m7_rows/collapsing", 200,
+                    () -> e.homeRow() != null && e.homeRow().state() == SessionState.COLLAPSING, e.step(() -> {
+                        var collapsing = e.homeRow();
+                        var disk = M7HomeCorridorGameTests.diskRow(e.server, sid);
+                        c.assertTrue(collapsing.sessionUuid().equals(sid) && collapsing.homeSelected() && collapsing.explore().isEmpty() && disk != null
+                                && disk.getInt("RecordVersion") == 2 && !disk.contains("Explore"),
+                                "M7_ROW_CHANGED：M7 列續行之後仍是 RecordVersion 2、沒有 Explore：" + collapsing + " disk=" + disk);
+                        c.assertTrue(lifecycle.setEnabled(e.chamber, false), "M8_T13_PRECONDITION：A 停用");
+                        M7HomeClosureGameTests.until(c, "m7_rows/closed", 400, () -> e.homeRow() == null && !gate().globalChamberBusy(e.server, e.chamber), e.step(() -> {
+                            var receipt = receipt(e, sid);
+                            c.assertTrue(receipt.isPresent() && receipt.get().explore().isEmpty() && receipt.get().home().closeIntent() instanceof HomeSessionRecord.Close close
+                                    && close.reason() == HomeSessionRecord.CloseReason.ROOT_DISABLED && close.doorGoal() == HomeSessionRecord.DoorGoal.OPEN,
+                                    "M7_ROW_NOT_CLOSED_BY_M7：M7 列照 M7 以 ROOT_DISABLED 收尾，收據的列是 RecordVersion 2：" + receipt);
+                            c.assertTrue(plainDoor(e.b, e.frame, true), "M7_ROW_DOOR：ROOT_DISABLED 收尾之後 B 門一般開門");
+                            c.assertTrue(lifecycle.setEnabled(e.chamber, true), "M8_T13_PRECONDITION：A 重新啟用");
+                            e.finish();
+                        }), e.timeout("m7_rows/closed"));
+                    }), e.timeout("m7_rows/collapsing")));
+        });
+    }
+
+    /** 以正式 journal 入口造 M7 列（8 參數建構子）已選 HOME 的 DORMANT：ARMING → SUPERPOSITION → MEASURED＋HOME → 返還 → 清租約；磁碟上的列是 RecordVersion 2。 */
+    private static UUID m7Dormant(HomeEntry e) {
+        var sid = UUID.randomUUID();
+        var id = e.player(0).getUuid();
+        var spot = e.player(0).getPos();
+        var lease = new SessionRecoveryRecord.SpaceLease(0, new BlockBox(680000, 64, 680000, 680006, 70, 680006));
+        var empty = new HomeSessionRecord.Home(new HomeSessionRecord.Unselected(), -1, -1, -1, List.of(), List.of(), Optional.empty(), -1, new HomeSessionRecord.None(), Optional.empty());
+        var out = List.of(new SessionRecoveryRecord.Participant(id, spot, Vec3d.ZERO, 0, 0, new NbtCompound(), false));
+        var back = List.of(new SessionRecoveryRecord.Participant(id, spot, Vec3d.ZERO, 0, 0, new NbtCompound(), true));
+        var arming = new HomeSessionRecord(sid, e.chamber, e.root, e.entry, out, List.of(lease), SessionState.ARMING, empty);
+        e.beforeClose(() -> { if (e.journal.allFlushedSessions().containsKey(sid)) M4CandidateTestAccess.removeMeasuredForTeardown(e.server, sid); });
+        e.c.assertTrue(gate().claimProvisional(e.server, e.chamber, sid), "M8_T13_FIXTURE：先占後寫");
+        e.c.assertTrue(e.journal.admitHome(e.server, arming).committed() && gate().finishProvisional(e.server, e.chamber, sid), "M8_T13_FIXTURE：ARMING 未 checked");
+        var active = arming.withState(SessionState.SUPERPOSITION);
+        e.c.assertTrue(e.journal.commitHomeRestore(e.server, arming, active).committed(), "M8_T13_FIXTURE：SUPERPOSITION 未 checked");
+        var selected = new HomeSessionRecord.Home(new HomeSessionRecord.Selected(new DoorKey(sid, 1, DoorKey.DoorWallSide.POSITIVE_LATERAL), id, e.server.getOverworld().getTime()),
+                -1, -1, -1, List.of(), List.of(), Optional.empty(), -1, new HomeSessionRecord.None(), Optional.empty());
+        var measured = new HomeSessionRecord(sid, e.chamber, e.root, e.entry, out, List.of(lease), SessionState.MEASURED, selected);
+        e.c.assertTrue(e.journal.commitHomeRestore(e.server, active, measured).committed(), "M8_T13_FIXTURE：HOME 選擇未 checked");
+        var returned = new HomeSessionRecord(sid, e.chamber, e.root, e.entry, back, List.of(lease), SessionState.MEASURED, selected);
+        e.c.assertTrue(e.journal.commitHomeRollForward(e.server, measured, returned).committed(), "M8_T13_FIXTURE：返還未 checked");
+        var dormant = new HomeSessionRecord(sid, e.chamber, e.root, e.entry, back, List.of(), SessionState.MEASURED, selected);
+        e.c.assertTrue(e.journal.commitHomeRollForward(e.server, returned, dormant).committed(), "M8_T13_FIXTURE：清租約未 checked");
+        var disk = M7HomeCorridorGameTests.diskRow(e.server, sid);
+        e.c.assertTrue(disk != null && disk.getInt("RecordVersion") == 2 && !disk.contains("Explore"), "M8_T13_FIXTURE：磁碟上的 M7 列是 RecordVersion 2：" + disk);
+        return sid;
+    }
+
+    /** 參與者以原生移動走出 B（門外兩格），HomePassage 觀察到他在艙外（推進至少兩次）之後再走進 B 艙內：DORMANT 的進入邊緣。 */
+    private static void reenterB(HomeEntry e, UUID sid, String label, Runnable then) {
+        var player = e.player(0);
+        e.c.assertTrue(new SessionTransferService().move(player, e.b, M7ExploreFixture.front(e), Vec3d.ZERO, 0, 0) && !e.inB(player), "M8_T13_PRECONDITION：參與者走出 B");
+        int from = M7HomeProbe.homePassageTicks(sid);
+        M7HomeClosureGameTests.until(e.c, label + "/outside", 40, () -> M7HomeProbe.homePassageTicks(sid) >= from + 2, e.step(() -> {
+            var inside = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(e.frame, 1, 1, 3));
+            e.c.assertTrue(new SessionTransferService().move(player, e.b, inside, Vec3d.ZERO, 0, 0) && e.inB(player), "M8_T13_PRECONDITION：參與者走進 B");
+            then.run();
+        }), e.timeout(label + "/outside"));
+    }
+
+    /** 這個 SID 的單 SID 收據（{@code <save>/data/quantumchamber_home_receipts/<SID>.dat}）。 */
+    private static Optional<HomeSessionRecord> receipt(HomeEntry e, UUID sid) {
+        try { return new HomeReceiptStore(e.server.getSavePath(WorldSavePath.ROOT)).lookup(sid); }
+        catch (java.io.IOException failure) { throw new GameTestException("M8_T13：讀不到收據：" + failure); }
     }
 
     /** 這次清除之後已出發（checked ARMING）、記號為假；B 斷電返還之後仍是假。 */

@@ -139,6 +139,7 @@ final class M7HomeClosurePhases {
         rows.addAll(M7HomeTransferPhases.NAMES);
         // T7-4：正式 A 旅程＋正式回程的 entry 族（M7HomeEntryPhases，一列）。
         rows.addAll(M7HomeEntryPhases.NAMES);
+        rows.addAll(M7ExplorePhases.NAMES); // M8 T13：explore 族（M7ExplorePhases）
         return List.copyOf(rows);
     }
 
