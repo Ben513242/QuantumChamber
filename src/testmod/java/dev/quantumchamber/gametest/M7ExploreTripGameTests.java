@@ -865,9 +865,16 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
                         + " 死者=" + dead + " 豬=" + pigIn + " 礦車=" + cartAcross + " 其他實體=" + othersStay + " 粒子=" + sparks + " hold=" + hold.hits());
         }
 
-        /** 守滿 25 tick：甲的跨世界傳送仍未確認；同一個 callback 放一隻生命值 0、大小 4 的史萊姆，再放開保留（它還沒 tick 就遇到第一次出現）。 */
+        /**
+         * 守滿 25 tick：甲的跨世界傳送仍未確認；同一個 callback 放一隻生命值 0、大小 4 的史萊姆，再放開保留（它還沒 tick 就遇到第一次出現）。放開之前再核一次丙的擺設
+         * （T13 Step 0，T12A 窄審 F1-TESTS-01）：丙仍開著容器畫面、游標上仍是終界珍珠。畫面若在守 25 tick 期間被關掉，珍珠會先回到背包，之後的失敗看起來像
+         * PRODUCTION-01 回歸，m29 也會失去殺手；這裡先以 {@code M8_T12A_FIXTURE} 具名失敗。
+         */
         private void release() {
             c.assertTrue(survivor.player().isInTeleportationState(), "TELEPORT_CONFIRMED（" + label + "）：放開之前甲的跨世界傳送仍未確認（前提不成立）");
+            var screen = spectator.player().currentScreenHandler;
+            c.assertTrue(screen instanceof GenericContainerScreenHandler && screen.getCursorStack().isOf(Items.ENDER_PEARL),
+                    "M8_T12A_FIXTURE（" + label + "）：放開之前丙仍開著容器畫面、游標上仍是終界珍珠：畫面=" + screen + " 游標=" + screen.getCursorStack());
             var slime = EntityType.SLIME.create(world);
             slime.setSize(4, true);
             slime.setHealth(0);

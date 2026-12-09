@@ -46,6 +46,7 @@ import dev.quantumchamber.collapse.ProjectionWriter;
 import dev.quantumchamber.collapse.SealedReason;
 import dev.quantumchamber.gametest.M5GameTestSupport.DormantOrigin;
 import dev.quantumchamber.gametest.M5UniverseSupport.ResolvedUniverse;
+import dev.quantumchamber.mixin.ServerWorldRecoveryStorageAccessor;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.registry.ModBlocks;
 import dev.quantumchamber.superposition.SessionState;
@@ -76,6 +77,7 @@ import net.minecraft.block.entity.ChestBlockEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.ItemEntity;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -700,7 +702,10 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
      * <li>準備完成：INFO「準備完成」一則；F5-1 起同一個 tick 就 checked 提交 PASSAGE_READY（spec §10.2，取代 F4b-2 的停點與「通道尚未實作（F5）」的 WARN）：record 是
      *     PASSAGE_READY、expires＝opened＋1200，INFO「量子通道已開啟」一則；原艙門由 sealed 量子膜改為 passable 量子膜，艙內的參與者 P 收到「量子通道已開啟」；這個 session
      *     沒有任何 WARN／ERROR。之後幾個 tick 不再重做（「準備完成」仍是一則、checkpoint 仍是兩次），目的世界的 ticket 繼續持有（PASSAGE_READY 期間持有），門維持 passable。
-     *     M8 T12A：這是投影艙第一次出現，但沒有人死、也沒有實體被移除，所以不記「投影艙第一次出現」的 INFO（spec 修訂 R-1 第 10 點）。</li>
+     *     M8 T12A：這是投影艙第一次出現，但沒有人死、也沒有實體被移除，所以不記「投影艙第一次出現」的 INFO（spec 修訂 R-1 第 10 點）。
+     *     T13 Step 0（T12A 窄審 F1-TESTS-02，清場、不放寬斷言）：U 是 normal 地形，種子與座標每次不同，投影範圍裡可能原本就有非玩家實體（例如礦井的運輸礦車）。所以
+     *     RESOLVE 之後以 {@code holdEntityStorage} 保留預載範圍的 entity storage、擋住第一次寫入；寫入器已在第一次寫入之前等它（保留生效、Controller 不在），而且
+     *     預載範圍的實體已從磁碟讀回之後，清掉投影 7×7×7 外擴 8 格內的非玩家實體（{@link #clearEntities}）再放開。「沒有移除實體」因此是決定的，不依賴 U 的地形。</li>
      * <li>終局之後（收尾的終局 API），下一個 tick 塌縮流程看到 session 已不在 journal，釋放目的世界的 ticket（完成條件）。</li>
      * </ul>
      * catalog 增量 1（U）。F5-1 改名（原本是 {@code prepare_new_runs_the_destination_side_then_stops_before_the_passage}，batch 不變）。
@@ -724,6 +729,16 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                 if (call == 0) ChamberProtectionService.get().authorizedMutation(() -> universe.setBlockState(damaged, Blocks.AIR.getDefaultState()));
                 return observed;
             }, hooks);
+            // T13 Step 0（T12A 窄審 F1-TESTS-02）：保留預載範圍的 entity storage、擋住第一次寫入。寫入器已在第一次寫入之前等它（hits>0）、實體已從磁碟讀回之後，
+            // 清掉投影附近原有的非玩家實體再放開：下面的 quietArrivalNotRecorded 才是決定的。
+            var hold = M5GameTestSupport.holdEntityStorage(context, universe, area, hooks);
+            var cleared = new int[]{-1};
+            whenTicks(context, resolved + 1, 400, () -> hold.hits() > 0 && entityStorageLoaded(universe, frame), heldAt -> {
+                witness.put("clearedBeforeFirstWrite", ProjectionWriter.controllerPresence(universe, frame) == ProjectionWriter.ControllerPresence.ABSENT);
+                cleared[0] = clearEntities(universe, frame);
+                hold.release();
+            }, () -> "第一次寫入之前沒有等到預載範圍的實體讀回：hits=" + hold.hits() + " loaded=" + entityStorageLoaded(universe, frame) + " record="
+                    + M5GameTestSupport.state(journal, sid), hooks);
             whenTicks(context, resolved + 1, 20, () -> !M5GameTestSupport.destinationTickets(universe, sid).isEmpty(), ticketed -> {
                 var tickets = M5GameTestSupport.destinationTickets(universe, sid);
                 witness.put("enteredPrepareOnce", entered(capture, sid) == 1);
@@ -753,7 +768,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                             && record.collapse().passageExpiresAtGameTime() == record.collapse().passageOpenedAtGameTime() + 1200
                             && passageOpened(capture, sid) == 1);
                     witness.put("openedMessageToTheParticipantInside", M5GameTestSupport.overlayKeys(origin.connection).contains(CollapseService.MESSAGE_PASSAGE_OPENED));
-                    LOGGER.info("M5_PREPARE_NEW tickets={} area={} waited={} checkpoints={}", tickets.size(), area.size(), preloadWaitedTicks(capture, sid), calls);
+                    LOGGER.info("M5_PREPARE_NEW tickets={} area={} waited={} checkpoints={} cleared={}", tickets.size(), area.size(), preloadWaitedTicks(capture, sid), calls,
+                            cleared[0]);
                     witness.put("passableMembraneWhenReady", M5GameTestSupport.doorPassable(world, frame));
                     at(context, ready + 5, hooks, () -> {
                         witness.put("holdsTheTicketWhileReady", prepared(capture, sid).size() == 1 && probe.calls().size() == 2
@@ -1493,8 +1509,10 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
      * 在 U 的遠處寫一筆 PENDING，讀回受控失敗一次（testmod 的 {@code CheckedNbtFileReadFaultMixin}）→ WRITE_FAILED、權威未確認（以權威為單位退避 200 tick）。這段期間本
      * session 的 projection 查詢回 UNCONFIRMED：不進 SEALED（沒有 SEALED 的 WARN／ERROR，record 仍是 COLLAPSING），不寫方塊，Q 活著。權威由塌縮流程自己的收斂
      * （{@code convergeIfNeeded}）確認之後放開保留：第一次出現，Q 死亡、5 顆鑽石都在 interior，INFO 恰一則（只有死者、沒有移除實體也記）；寫入、checkpoint、COMPLETE，
-     * 準備完成；另一座艙的 PENDING 留在 ledger
-     * （收斂帶著它）。只有本 session 自己的 checked 寫入失敗才進 SEALED（T-PF）。catalog 增量 1。
+     * 準備完成；另一座艙的 PENDING 留在 ledger（收斂帶著它）。只有本 session 自己的 checked 寫入失敗才進 SEALED（T-PF）。catalog 增量 1。
+     * <p>T13 Step 0（T12A 窄審 F1-TESTS-02）：U 是 normal 地形，種子與座標每次不同，投影範圍裡可能原本就有非玩家實體（例如礦井的運輸礦車）。所以放開保留之前，
+     * 先核預載範圍的實體已從磁碟讀回（{@code M5_T12A_FIXTURE}），再清掉投影 7×7×7 外擴 8 格內的非玩家實體（{@link #clearEntities}，比照 M7 V23 的
+     * {@code clearSite}）。這時保留仍擋著第一次寫入，所以「移除的實體=0」是決定的，不依賴 U 的地形。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_prepare_unconfirmed", tickLimit = 1200)
     public void prepare_waits_while_another_projection_write_is_unconfirmed(TestContext context) {
@@ -1549,6 +1567,9 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                     witness.put("heldBeforeFirstWrite", hold.hits() > 0);
                     context.assertTrue(!witness.containsValue(false), "另一座艙的寫入未確認期間：" + witness + " hits=" + hold.hits() + " record="
                             + M5GameTestSupport.state(journal, sid));
+                    // T13 Step 0（T12A 窄審 F1-TESTS-02）：放開保留之前清掉 U 的投影附近原有的非玩家實體，下面的「移除的實體=0」才是決定的。
+                    context.assertTrue(entityStorageLoaded(universe, frame), "M5_T12A_FIXTURE：放開保留之前，預載範圍的實體已從磁碟讀回");
+                    int cleared = clearEntities(universe, frame);
                     hold.release();
                     whenTicks(context, converged + 1, 100, () -> !prepared(capture, sid).isEmpty(), ready -> {
                         witness.put("preparedAfterTheConvergence", M5GameTestSupport.projectionMismatches(universe, frame, false).isEmpty()
@@ -1561,13 +1582,35 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                         var arrivals = capture.marked(Level.INFO, CollapseService.LOG_MARKER.getName(), "投影艙第一次出現", sid.toString());
                         witness.put("recordedWithOnlyTheDead", arrivals.size() == 1 && arrivals.getFirst().message().contains("死者=[" + q.getUuid() + "]")
                                 && arrivals.getFirst().message().endsWith("移除的實體=0"));
-                        LOGGER.info("M5_PREPARE_UNCONFIRMED converged={} ready={}", converged - pendingAt, ready - pendingAt);
+                        LOGGER.info("M5_PREPARE_UNCONFIRMED converged={} ready={} cleared={}", converged - pendingAt, ready - pendingAt, cleared);
                         releaseThenComplete(context, hooks, witness, "另一座艙的寫入未確認時：" + witness + " arrivals=" + arrivals.stream().map(LogCapture.Entry::message).toList(), 20,
                                 () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
                     }, () -> "放開保留之後沒有準備完成：record=" + M5GameTestSupport.state(journal, sid) + " q=" + q.isDead() + " witness=" + witness, hooks);
                 }, () -> "projection ledger 沒有收斂：record=" + M5GameTestSupport.state(journal, sid) + " witness=" + witness, hooks);
             }, () -> "TEST_BUDGET deadline=750 本艙的 PENDING 沒有確認：record=" + M5GameTestSupport.state(journal, sid), hooks);
         });
+    }
+
+    /**
+     * 預載範圍的每個 chunk 已是 WorldChunk、實體已從磁碟讀回（T13 Step 0）。與 {@code ChunkSaveCheckpoint} 的就緒判斷同一個條件，但直接讀 entity manager，
+     * 不經 {@code holdEntityStorage} 的攔截，所以保留還擋著時也看得到實際狀態。
+     */
+    private static boolean entityStorageLoaded(ServerWorld world, ChamberFrame frame) {
+        var manager = ((ServerWorldRecoveryStorageAccessor) world).quantumchamber$entityManager();
+        return M5GameTestSupport.preloadArea(frame).stream().allMatch(pos -> world.getChunkManager().getWorldChunk(pos.x, pos.z) != null && manager.isLoaded(pos.toLong()));
+    }
+
+    /**
+     * 移除投影 7×7×7 外擴 8 格內的非玩家實體，回傳移除的數目（T13 Step 0，T12A 窄審 F1-TESTS-02；比照 M7 V23 {@code clearSite} 的實體部分）。只在第一次寫入之前、
+     * {@code holdEntityStorage} 還擋著寫入，而且 {@link #entityStorageLoaded} 成立時呼叫：之後才從磁碟讀回的實體不會漏掉。
+     */
+    private static int clearEntities(ServerWorld world, ChamberFrame frame) {
+        int cleared = 0;
+        for (var entity : world.getEntitiesByClass(Entity.class, box(frame).expand(8), other -> !(other instanceof PlayerEntity))) {
+            entity.discard();
+            cleared++;
+        }
+        return cleared;
     }
 
     /** 投影 7×7×7 外擴 4 格內 {@code item} 的掉落物總數；有任何一個的 bbox 不完整在 interior 內時回 -1（M8 T12A：第一次出現的死者的東西移進 interior）。 */
