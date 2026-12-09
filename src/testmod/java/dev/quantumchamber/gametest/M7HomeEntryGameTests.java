@@ -944,7 +944,11 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
     /** 原艙已拆除（Dead Chamber）的提示。寫成字面，RED 階段 production 還沒有這個原因也能編譯。 */
     static final String DEAD_CHAMBER = "message.quantumchamber.m8.dead_chamber";
 
-    /** 玩家親手開、關一次 {@code world} 的門：開門不提示；關門時收到的 actionbar 恰為 {@code expected} 一則、沒有 title。 */
+    /**
+     * 玩家親手開、關一次 {@code world} 的門：開門不提示；關門時收到的 actionbar 恰為 {@code expected} 一則、沒有 title。M8 T15（人工 smoke H05）起另以 Controller 再關一次：
+     * {@code ChamberControllerBlock.onUse} 在門切換之後會依艙體狀態送一則 actionbar，構成出發嘗試的關門，最後顯示的必須仍是 {@code expected}，而且只有這一則
+     * （門切換字句不得把它蓋掉）。
+     */
     static void requireCloseHint(TestContext c, ServerWorld world, ChamberFrame frame, ConnectedGameTestPlayer connection, String expected, String where) {
         var player = connection.player();
         hud(c, connection, where + "（之前）");
@@ -954,6 +958,13 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
         c.assertTrue(useDoor(world, frame, player) && plainDoor(world, frame, false), "玩家親手關門（" + where + "）");
         var closed = hud(c, connection, where + "（關門）");
         c.assertTrue(closed.overlays().equals(List.of(expected)) && closed.titles().isEmpty(), "ENTRY_HINT_WRONG（" + where + "）：構成出發嘗試的關門要恰好提示 " + expected + " 一則：" + closed);
+        c.assertTrue(useDoor(world, frame, player) && plainDoor(world, frame, true), "玩家親手開門（" + where + "，Controller 關門之前）");
+        hud(c, connection, where + "（Controller 關門之前）");
+        c.assertTrue(M5GameTestSupport.interact(world, frame.controllerPos(), player).isAccepted() && plainDoor(world, frame, false), "玩家按 Controller 關門（" + where + "）");
+        var byController = hud(c, connection, where + "（Controller 關門）");
+        var overlays = byController.overlays();
+        c.assertTrue(!overlays.isEmpty() && overlays.getLast().equals(expected) && overlays.equals(List.of(expected)) && byController.titles().isEmpty(),
+                "CLOSE_HINT_OVERWRITTEN（" + where + "）：按 Controller 關門時最後一則 actionbar 要是 " + expected + "，而且只有這一則（門切換字句不得蓋掉它）：" + byController);
     }
 
     /** A 的暫時失效（測試內反射改 registry 紀錄，比照 {@link Unverified#removeRoot}；以授權寫入拆掉側牆一格），hooks 釋放時一律還原。 */
