@@ -314,11 +314,15 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
                     root.destroyRecord();
                     requireCloseHint(c, e.b, e.frame, connection, DEAD_CHAMBER, "紀錄是 destroyed");
                     dead.run();
-                    root.restoreRecord();
-                    ChamberControllerBlock.refreshState(e.b, pos);
-                    var sid = e.requireArming("RESTORED_ROOT_NOT_DEPARTED（還原紀錄之後）").sessionUuid();
-                    c.assertTrue(comparator(e.b, e.frame) == 7, "RESTORED_ROOT_NOT_DEPARTED：出發之後 B 7：" + comparator(e.b, e.frame));
-                    e.lowCancel(sid, label, e::finish);
+                    // M8 T15（H05 修正輪 1）：提示只吞「同一位玩家、同一個 tick」的門切換字句；另一位是原生入場的 operator。
+                    M7HomeEntryGameTests.requireNoticeScoped(c, e.b, e.frame, connection, e.f.operator, DEAD_CHAMBER, "紀錄是 destroyed", e::nextTick, () -> {
+                        dead.run();
+                        root.restoreRecord();
+                        ChamberControllerBlock.refreshState(e.b, pos);
+                        var sid = e.requireArming("RESTORED_ROOT_NOT_DEPARTED（還原紀錄之後）").sessionUuid();
+                        c.assertTrue(comparator(e.b, e.frame) == 7, "RESTORED_ROOT_NOT_DEPARTED：出發之後 B 7：" + comparator(e.b, e.frame));
+                        e.lowCancel(sid, label, e::finish);
+                    });
                 });
             });
         });

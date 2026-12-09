@@ -967,6 +967,45 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
                 "CLOSE_HINT_OVERWRITTEN（" + where + "）：按 Controller 關門時最後一則 actionbar 要是 " + expected + "，而且只有這一則（門切換字句不得蓋掉它）：" + byController);
     }
 
+    /**
+     * M8 T15（H05 修正輪 1，品質審查 I-1）：{@code SuperpositionSessionManager.consumeClosedDoorNotice} 只在「同一位玩家、同一個 server tick」剛送出在地提示時成立。
+     * 起點：門關著。{@code participant} 以 bulkhead 開、關一次門得到 {@code expected}（留下記錄）。
+     * <ol>
+     * <li>玩家條件：同一個 tick，{@code other} 按 Controller 開門：記錄是前一位的，他照常收到一則門切換字句（沒被吞）。</li>
+     * <li>tick 條件：{@code participant} 再以 bulkhead 關門（又留下記錄），下一個 tick 按 Controller 開門：照常收到一則門切換字句。</li>
+     * </ol>
+     * 最後以 bulkhead 關門（照樣收到提示）、讀掉提示，門回到關著，再執行 {@code then}。
+     */
+    static void requireNoticeScoped(TestContext c, ServerWorld world, ChamberFrame frame, ConnectedGameTestPlayer participant, ConnectedGameTestPlayer other, String expected,
+            String where, java.util.function.Consumer<Runnable> nextTick, Runnable then) {
+        var player = participant.player();
+        hud(c, participant, where + "（範圍之前）");
+        hud(c, other, where + "（範圍之前，另一位）");
+        c.assertTrue(useDoor(world, frame, player) && plainDoor(world, frame, true), "玩家親手開門（" + where + "，範圍）");
+        c.assertTrue(useDoor(world, frame, player) && plainDoor(world, frame, false), "玩家親手關門（" + where + "，範圍）");
+        var noticed = hud(c, participant, where + "（範圍：bulkhead 關門）");
+        c.assertTrue(noticed.overlays().equals(List.of(expected)), "ENTRY_HINT_WRONG（" + where + "，範圍）：bulkhead 關門要恰好提示 " + expected + "：" + noticed);
+        c.assertTrue(M5GameTestSupport.interact(world, frame.controllerPos(), other.player()).isAccepted() && plainDoor(world, frame, true),
+                "另一位玩家按 Controller 開門（" + where + "，同一個 tick）");
+        var otherHud = hud(c, other, where + "（範圍：另一位按 Controller）");
+        c.assertTrue(doorText(otherHud.overlays()), "CLOSE_NOTICE_OTHER_PLAYER_SWALLOWED（" + where + "）：同一個 tick 另一位玩家按 Controller，要照常收到一則門切換字句：" + otherHud);
+        c.assertTrue(useDoor(world, frame, player) && plainDoor(world, frame, false), "玩家親手關門（" + where + "，範圍：下一個 tick 之前）");
+        var again = hud(c, participant, where + "（範圍：再以 bulkhead 關門）");
+        c.assertTrue(again.overlays().equals(List.of(expected)), "ENTRY_HINT_WRONG（" + where + "，範圍）：bulkhead 關門要恰好提示 " + expected + "：" + again);
+        nextTick.accept(() -> {
+            c.assertTrue(M5GameTestSupport.interact(world, frame.controllerPos(), player).isAccepted() && plainDoor(world, frame, true),
+                    "玩家按 Controller 開門（" + where + "，下一個 tick）");
+            var later = hud(c, participant, where + "（範圍：下一個 tick 按 Controller）");
+            c.assertTrue(doorText(later.overlays()), "CLOSE_NOTICE_LATER_TICK_SWALLOWED（" + where + "）：前一個 tick 的提示不影響這一次，要照常收到一則門切換字句：" + later);
+            c.assertTrue(useDoor(world, frame, player) && plainDoor(world, frame, false), "玩家親手關門（" + where + "，範圍收尾）");
+            hud(c, participant, where + "（範圍收尾）");
+            then.run();
+        });
+    }
+
+    /** 恰一則 actionbar，而且是 Controller 的門切換字句（字面文字，不是 {@code message.quantumchamber.*} 的在地提示）。 */
+    private static boolean doorText(List<String> overlays) { return overlays.size() == 1 && !overlays.getFirst().startsWith("message.quantumchamber."); }
+
     /** A 的暫時失效（測試內反射改 registry 紀錄，比照 {@link Unverified#removeRoot}；以授權寫入拆掉側牆一格），hooks 釋放時一律還原。 */
     static final class RootFaults {
         private final M7HomeCorridorGameTests.HomeEntry e;
