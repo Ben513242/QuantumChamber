@@ -75,6 +75,13 @@
   - V17 (c) 的 GameTest 做不出來，依使用者 2026-12-09 09:16 的裁示（controller 的讀法，見上一點）改成原生第 13 列 `explore-old-unselected`。Task 13～15 寫成條件式的常數照「V17 (c) 改原生列時」那一組：T13 78 列、156 phase（aggregate `summaries=9 rows=78 phases=156`），T14 之後 86／172（`summaries=10 rows=86 phases=172`），T15 `-Rows 86 -Phases 172`；[P-2] 與 6.3 的「再 +1」也成立（M8 新增的原生列是 21 列，共 86 列；6.4 寫的「新 20 列」實際是 21 列）。條件式的原句不改。
   - V17 (d) 沒有試做，交 V20 的既有案（審查 M-1，controller 接受的偏離）；細節見 Task 13 的「結案」。
   - T13 審查的 Minor：M-1、M-2 在 T13 結案文件處理；M-3～M-7 移到 T14 的 Step 0（M8 SDD `t14/step0-from-t13.md`）；M-8 記 M8 note 的技術債表。Step 0 `41446d7` 的一席補審（`t13/step0-review.md`，C0／I0／M4）的 S0-M-1～S0-M-3 也移到 T14 的 Step 0（同檔追加節），S0-M-4 不處理。
+- T14 結案時的調整（2026-12-09；controller 的決定，不是使用者裁示；不改 spec、不縮小驗收；T4 檔只有 Q1 同意的 `M7HomeClosurePhases.rows()` 一行）：
+  - V11 的 GT 前段依 spec V11（「不以 fixture 建列」）改成正式的 M5 A→B（草稿審查 I-3）：備稿原本沿用 fixture 造的 B，controller 判斷接受成偏離等於縮小驗收、要問使用者，所以照 spec 改寫（以 60 分鐘為限，實際在限內完成）。
+  - V11 GT 的 `tickLimit` 維持 4000：D5（controller 2026-12-09 的備稿裁示，不是使用者裁示）的字面是「V11 GT 延伸後總 tickLimit＝實測最長 ×1.5」（M8 SDD `progress.md` 的「Ruling（T14 備稿）」）；本機實測最長 335 tick（修正輪 2 的 batch 定向；×1.5＝502.5），照字面改成約 500 等於收緊。修正輪 2 的同席窄審指出 CI 上的 tick 數約為本機的 6 倍（`m5_ready` 本機 33、CI 215），V11 整案在 `2bcaf71` 的 CI 實測 997 tick（窄審原本估約 1000～2000），照字面改成約 500 必然失敗；維持 4000 不是放寬，是 controller 接受的偏離（審查 M-6），已告知使用者（2026-12-09 20:0x，controller 在對話中告知）。
+  - commit 分成三筆加修正輪兩筆，多了 `G/M7ExploreRunBase.java`（D2 (a)，只搬移）與 `G/M7HomeCorridorGameTests.java`（`HomeEntry` 的正式建構子）兩個檔；細節見 Task 14 的「結案」。
+  - 修正輪 2（`2bcaf71`）：V11 GT 一般門段的 `general_ready` 200 → 1200（`b7a8a64` 的同 SHA CI 以 `GENERAL_READY_NOT_REACHED` 失敗：上限比照 HOME 列 READY 選錯，改成與同一案 M5 段的 NEW 準備共用），原生第 8 列的 `homeReady` 2400 → 1200（收緊，對照 M7）。T14 的 code pin 是 `2bcaf71`，它的父是 T15 第一筆 `766a7e8`。
+  - Task 14 寫成條件式的常數照「V17 (c) 改原生列時」那一組成立：86 列、172 phase（aggregate `summaries=10 rows=86 phases=172`），Task 15 `-Rows 86 -Phases 172`；條件式的原句不改。
+  - T14 審查的 Minor：M-1～M-3 在修正輪 1 改；M-4（第 8 列 reopen 的兩個見證只是靜止見證）不改判定，寫在 Javadoc 與驗證 README 的逐列表，並記入 M8 note 的技術債表；M-5（EntryTrip 段的 CI 外推）、M-6（tickLimit）記在 M8 note 的 T14 結案節。
 
 ---
 
@@ -1143,19 +1150,35 @@ T3 規格席 M-1 讀碼後重寫（2026-12-07；行號是 `efef17c`）。列的�
 **具名驗證**　V11 GT：`formal_projection_trip_uses_real_controls` 斷言 `m5.arrived_*`、C 的 Context＝CATALOG(C)、EXISTING pool 可含 B、C 出發後點 HOME 的列是 RecordVersion 2、A 同 XYZ 與 `home_arrived`；V11 原生 `formal-continuous-trip` 的 crash／reopen 斷言；V16 七列的具名斷言。
 
 **步驟**
-- [ ] S0：讀 spec V11、V16、§14；Step 0 Minor。
-- [ ] S1：延伸 V11 GT，M7 段 `EntryTrip` 至 PASS。
-- [ ] S2～S9：八列，每列一步（`-Only <列>` → PASS）。
-- [ ] S10：族負控、`-Family explore-trip`、run-all 與 build.yml。
-- [ ] S11：README 管理員說明、人工清單草稿。
-- [ ] S12：定向驗證（含全部 85 列一次；條件式見門檻）。
-- [ ] S13：run-all 常數的核對，做法同 T13 S15，對 S12 產生的 85 列完整 summary（`rows=85 phases=170`；條件式見門檻）；之後 push、讀回 CI。
+- [x] S0：讀 spec V11、V16、§14；Step 0 Minor。（Step 0 是 `5c593c7`：T13 審查 M-3～M-7 與 Step 0 `41446d7` 補審的 S0-M-1～S0-M-3，清單在 M8 SDD `t14/step0-from-t13.md`；spec V11、V16、第 14 節的讀法在 SDD `t14/design.md`。驗證：M5 GameTest 兩個 batch（`m5_universe_prepare_unconfirmed`、`m5_universe_prepare_new`）2／2，含 S0-M-2 的 `controlEntitySpawned`、`controlEntityCleared`（`gate-m8-t14-s0-m5-d42ec8f2…`，在套用 Step 0、還沒提交的工作樹上跑）；mutation m27、m28 都以原 marker 殺掉、逐位元還原（SDD `t14/impl/logs/s0-mut.out`）；`5c593c7` 的 `-Family explore`＋`-VerifySummary … -SelfTest`：`M7_HOME_VERIFIED_SHARD PASS rows=13／78 phases=26 negativeChecks=136`（`m7-home-run-80837312b341`，458.0 秒）。V23 `clearSite` 的同一改動（S0-M-1）本機沒有定向，由 S13 的同 SHA CI 的 `ExploreTrip` 段涵蓋。）
+- [x] S1：延伸 V11 GT，M7 段 `EntryTrip` 至 PASS。（`b7a8a64`：`M7_VERIFIED PASS platform=Windows segment=EntryTrip junit=0 gametest=14`，`-VerifyOnly -SelfTest` 同樣 PASS（root `m8-t14-entrytrip-b7a8a648`，整段 90 秒）；修正輪 1 的 `b681183` 同樣 PASS（`m8-t14-entrytrip-b6811830`，91 秒）。`b7a8a64` 的同 SHA CI 48288228279 在這一段以 `GENERAL_READY_NOT_REACHED` 失敗（一般門段等新宇宙 C 準備好的上限選錯），修正輪 2 的 `2bcaf71` 改上限之後同樣 PASS（`m8-t14-entrytrip-2bcaf710`，88 秒）。GT 前段依 spec V11（「不以 fixture 建列」）改成正式的 M5 A→B（草稿審查 I-3）：備稿原本沿用 fixture 造的 B，controller 判斷接受成偏離等於縮小驗收、要問使用者，所以照 spec 改寫（以 60 分鐘為限，實際在限內完成）。batch 定向四次，前兩次 FAIL、原 root 保留：`gate-m8-t14-v11a-c6feaf0b…`（`M5_PREMATURE`：對照段返還之後先供電就出發）、`gate-m8-t14-v11b-dd0dde00…`（`M7_T73_PRECONDITION`：M5 旅程的終局讓 A 門開、上 latch）；後兩次這一案 PASS（只跑這個 batch，段的精確集合核對因此以 `M7_GAME_SEGMENT_CLASS_MISSING` 不符，以 XML 判讀，不當段的 PASS）。）
+- [x] S2～S9：八列，每列一步（`-Only <列>` → PASS）。（8 列各自第一次就 PASS，分三次 `-Only`：第 1 列 `m7-home-run-5f689c17d76b`、第 2～7 列 `m7-home-run-dc99baba3310`、第 8 列 `m7-home-run-664e651e113a`；都在 `3f51701` 加未提交的本體上（`treeClean=false`），只當開發證據，乾淨 pin 的證據是 S12。D3 實測：第 1 列 RESTART_CLOSED，第 2～7 列 ALL_CROSSED（第 8 列的 HOME 列也是 ALL_CROSSED），與讀碼（`HomeClosure.decide`）相同。）
+- [x] S10：族負控、`-Family explore-trip`、run-all 與 build.yml。（族負控 P_t 9（終局只有 REMOVED 一種 1 個、每列 1 個列專屬）；`-Family explore-trip` 見 S12；run-all 兩處 86／172、build.yml `restart-receipt` 片的 `values: restart,receipt,entry,explore-trip` 與 aggregate `summaries=10 rows=86 phases=172`、inventory 86 列，由審查第 1 節逐項核對；aggregate 的實跑見 S13 的同 SHA CI。）
+- [x] S11：README 管理員說明、人工清單草稿。（驗證 README 兩段管理員說明：「M7 build 不能開有 M8 列的存檔（M8 spec 7.2）」與「哪些旅程留下單 SID 收據（M8 spec 第 14 節、7.5）」；前一段在修正輪 1 依審查 M-3 把 RecordVersion 3 改寫成「M8 列」。人工清單 `docs/manual-acceptance/2026-12-06-m8-manual-smoke.md`：H01～H09 寫成「要驗什麼／怎麼做／應該看到」，狀態都是「未執行」，執行在 T15；使用者 2026-12-09 20:3x 已同意由 Claude 代操作。）
+- [x] S12：定向驗證（含全部 85 列一次；條件式見門檻）。（`b7a8a64`、工作樹乾淨：`-Family explore-trip` 兩輪 `m7-home-run-f916b36a6c14`（290.2 秒）、`m7-home-run-58ea8f92be96`（289.8 秒），兩輪都是 `M7_HOME_VERIFIED_SHARD PASS rows=8／86 phases=16 negativeChecks=88`（SelfTest 0.7／0.6 秒）；全部 86 列 `m7-home-run-4910a7bdff2b`（3013.7 秒，約 50 分，沒有跨午夜）＋`-RequireComplete -SelfTest`：`M7_HOME_VERIFIED_COMPLETE PASS rows=86 phases=172 negativeChecks=826 selfTestSeconds=10.5 selection=all HEAD=b7a8a64…`（SDD `t14/impl/logs/full1-verify.log`）；`EntryTrip` 段見 S1。修正輪 1 的 `b681183`：`-Only formal-continuous-trip`（`m7-home-run-bc2ef1a8abf6`）PASS、`-Family explore-trip` 一輪（`m7-home-run-df901fa0bd9c`，290.9 秒）＋`-SelfTest` 是 `rows=8／86 phases=16 negativeChecks=88`、`EntryTrip` 段 PASS，依 controller 的指示沒有重跑 86 列。修正輪 2 的 `2bcaf71`：`EntryTrip` 段 PASS（`m8-t14-entrytrip-2bcaf710`）、V11 batch 定向兩次 PASS、`-Only formal-continuous-trip`（`m7-home-run-a8318fd21adf`）PASS；只改兩個等待上限，也沒有重跑 86 列。同 SHA CI 跑全部分片。）
+- [x] S13：run-all 常數的核對，做法同 T13 S15，對 S12 產生的 85 列完整 summary（`rows=85 phases=170`；條件式見門檻）；之後 push、讀回 CI。（在同一個 pwsh 收 `-VerifySummary … -ExpectedHead b7a8a64 -RequireComplete` 的輸出，套 `run-all.ps1` :62、:313（`2bcaf71` 的行號；修正輪 1 只改註解，修正輪 2 沒有改 run-all）的 regex：`S15 ExpectedHead hits=1`、`S15 startHead hits=1`（SDD `t14/impl/logs/full1-s15.log`）。push 是 2026-12-09 19:0x（`eb0abe2..b7a8a64`）、19:34（`b7a8a64..b681183`）與 20:07（`766a7e8..2bcaf71`；中間的 `766a7e8` 是 T15 第一筆）。`b7a8a64` 的同 SHA CI 48288228279 是 failure（見 M8 note 的 T14 結案節）；`2bcaf71`（T14 的 code pin）的同 SHA CI run 48298436388 attempt 2 全 success（attempt 1 的 windows-native 依單一 job 重跑規則重跑；aggregate `summaries=10 rows=86 phases=172 negativeChecks=926`）。）
 
 **定向驗證**　`m7-home-probe.ps1 -Family explore-trip`（兩輪）與 SelfTest；全部 85 列一次並 `-RequireComplete -SelfTest`（`rows=85 phases=170`；V17 (c) 改原生列時 86 列、`rows=86 phases=172`）；M7 段 `EntryTrip`。
 
 **門檻**　只改測試、腳本與文件：一席審查＋定向＋同 SHA CI（aggregate `summaries=10 rows=85 phases=170`；V17 (c) 改原生列時 `summaries=10 rows=86 phases=172`）。之後的 T15 以最終 code pin 跑完整回歸。
 
 **commit**　`test(m8): 正式端到端與 explore-trip 族`。
+
+**結案（2026-12-09）**
+- commit：Step 0 `5c593c7`（`test(m8): T13 審查 Minor`）→ `3f51701`（`test(m8): explore 族共用的 runner 狀態抽出`，D2 (a)，只搬移）→ `b7a8a64`（`test(m8): explore-trip 族與 V11 正式 A→B→C→A`，本體）→ `b681183`（`test(m8): T14 審查修正`，修正輪 1）→ `2bcaf71`（`test(m8): V11 一般門 READY 的等待上限`，修正輪 2；code pin；父是 T15 第一筆 `766a7e8`）。T14 的五筆都沒有改 `src/main`；T4 檔只有 `M7HomeClosurePhases.rows()` 加一行（依 Q1）；沒有加 mixin。
+- 修正輪 2：`b7a8a64` 的同 SHA CI 48288228279 在 `EntryTrip` 段以 `GENERAL_READY_NOT_REACHED` 失敗：V11 GT 的一般門段等新宇宙 C 準備好只給 200 tick（比照的是 HOME 列 READY 的 200，選錯），CI log 顯示逾時當下 C 的 PREPARE 仍在預載、沒有錯誤或 WARN，同一 run 的 M5 A→B 段 NEW 準備用了 215 tick。改法是把 GT 的 `general_ready` 由 200 改成 `NEW_UNIVERSE_READY_TICKS` 1200（與同一案 M5 段的 `m5_resolved`、`m5_ready` 共用，值不變），原生第 8 列的 `homeReady` 由 2400 收緊為 `HOME_READY_TICKS` 1200（對照 M7 `formal-home-trip` 與 transfer 族；同一 run 的 restart-receipt 分片上最多用 37 tick）。這是 T14 新段的等待上限選錯，不是環境偶發；controller 決定修測試、不用 CI 單一 job 重跑。
+- 列：上面列的 8 列（`windows.native` 86 列、172 phase）。條件式成立：aggregate `summaries=10 rows=86 phases=172`；Task 15 `-Rows 86 -Phases 172`。D3 實測與讀碼相同：第 1 列 RESTART_CLOSED，第 2～7 列 ALL_CROSSED。
+- V11：GT 與原生都是正式操作 A→B→C→A。GT 前段依 spec V11（「不以 fixture 建列」）改成正式的 M5 A→B（草稿審查 I-3）：備稿原本沿用 fixture 造的 B，controller 判斷接受成偏離等於縮小驗收、要問使用者，所以照 spec 改寫（以 60 分鐘為限，實際在限內完成）；細節見 M8 note 的 T14 結案節。
+- 與本節字面不同的地方（controller 的決定，不是使用者裁示）：
+  - commit 分成三筆加修正輪兩筆（上面「commit」寫一筆）：Step 0 與只搬移的 helper 抽出各自獨立，讓審查逐筆核對。另有兩個上面沒有列的檔：新增 `G/M7ExploreRunBase.java`（D2 (a) 抽出的共用狀態）；`G/M7HomeCorridorGameTests.java` 的 `HomeEntry` 加一個正式建構子（不寫投影、不建列；不是 T4 檔）。
+  - V11 GT 的 `tickLimit` 維持 4000：D5（controller 2026-12-09 的備稿裁示，不是使用者裁示）的字面是「V11 GT 延伸後總 tickLimit＝實測最長 ×1.5」（M8 SDD `progress.md` 的「Ruling（T14 備稿）」）；本機實測最長 335 tick（修正輪 2 的 batch 定向；×1.5＝502.5），照字面改成約 500 等於收緊。修正輪 2 的同席窄審指出 CI 上的 tick 數約為本機的 6 倍（`m5_ready` 本機 33、CI 215），V11 整案在 `2bcaf71` 的 CI 實測 997 tick（窄審原本估約 1000～2000），照字面改成約 500 必然失敗；維持 4000 不是放寬，是 controller 接受的偏離（審查 M-6），已告知使用者（2026-12-09 20:0x，controller 在對話中告知）。
+  - 「C 出發後點 HOME 的列是 RecordVersion 2」：HOME 選定是非同步的，點門當下只核受理，RecordVersion 2 在選定 checked 之後核（草稿審查 I-1）。「EXISTING pool 可含 B」：兩案都在候選處理完之後核，比字面嚴——每一筆 EXISTING 都在凍結的 pool 內、不是 C，pool 含 B，EXISTING 至少一筆（草稿審查 I-4、審查 M-1）。
+  - V11 GT 加「留在 A 的人親手關 A 門」一步：M5 旅程的終局讓 A 門開、上 latch，`homeTrip` 的前提（A 門關、沒有 latch）不成立；這是正式的玩家操作。
+  - S2～S9 的 `-Only` 合併成三次跑（見 S2～S9）；負控數依實測：單份完整 826、`-Family explore-trip` 分片 88；門態十份彙總 926 由 CI 跑；family 八份 906 是推算，未驗。
+- `EntryTrip` 段（V11 GT 多一段旅程）的 CI 估約 290～330 秒，低於 450 秒回報線：審查 M-5 改用既有 CI 實測（286、269 秒）加這一案的增量，實作報告以本機比值外推的 200～260 秒作廢；實測見 M8 note 的 T14 結案節。
+- 人工清單 H01～H09 已寫，tracked 清單的狀態仍是「未執行」；執行在 Task 15：使用者 2026-12-09 20:3x 已同意由 Claude 代操作，結果由 T15 結案文件填入清單。
+- 審查：草稿一席（實作開工前）修正後可實作，C0／I4／M9（M8 SDD `t14/draft-review.md`）；實作一席 Changes required，C0／I1／M6（`t14/review.md`）→ 修正輪 1 `b681183` → 同席窄審 Approved，C0／I0／M0；修正輪 2 `2bcaf71` → 同席窄審 Approved，C0／I0／M0（`t14/review.md` 末節）。
+- 依本節門檻沒有完整回歸，T15 以最終 code pin 跑。同 SHA CI 與額度見 M8 note 的 T14 結案節。
 
 ### Task 15：收尾（比照 M7 收斂裁示第 5 條）
 
