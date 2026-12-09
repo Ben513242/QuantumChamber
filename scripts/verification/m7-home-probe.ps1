@@ -694,22 +694,47 @@ function Assert-M7ExploreReopen($receipt,$spec,$crash,[string]$Nonce,[string]$St
     # 訊息與收據只讀一定存在的欄位（StrictMode：REMOVED 的 flushed 只有 present；沒有收據時 receipt 沒有 close）。
     if(-not $endOk){throw "M7_HOME_EXPLORE_END：$($spec.row) kind=$($e.kind) state=$(if($e.flushed.present -eq $true){$e.flushed.state}else{'ABSENT'})"}
     $close=if($e.receipt.present -eq $true){$e.receipt.close}else{$null}
-    $rowOk=switch($spec.cut){
-        {$_ -cin @('ready-restart','ready-unreadable')} {$e.receipt.present -eq $true -and $close.reason -ceq 'RESTART_CLOSED' -and [int]$e.receipt.recordVersion -eq 3 -and
-            $close.evidence -ceq "RestartClosed[startupInstanceUuid=$($e.startupInstance), observedAtGameTime=$($close.closedAt)]" -and $e.bDoor -ceq 'OPEN/NONE' -and $e.bLatched -eq $true -and
-            $(if($spec.cut -ceq 'ready-unreadable'){$receipt.reopened -eq $false}else{$true})}
-        'home-select-pending' {$e.flushed.homeSelected -eq $true -and [int]$e.flushed.recordVersion -eq 2 -and $e.disk.present -eq $true -and [int]$e.disk.recordVersion -eq 2 -and
-            $e.disk.explore -eq $false -and $e.disk.homeSelection -ceq 'HOME' -and $e.receipt.present -eq $false -and @($e.receipts).Count -eq 0}
-        'source-after-door' {$e.receipt.present -eq $false -and @($e.receipts).Count -eq 0 -and $w.bPoweredAtRedo -eq $false -and $e.bDoor -ceq 'OPEN/NONE' -and
-            $w.bDoorAtLoad -ceq $(if($exploreSourceAfterCheckpoint){'OPEN/NONE'}else{'CLOSED/NONE'})}
-        {$_ -cin @('selected-dormant','dead-root-selected')} {[int]$w.commitsWhileOutside -eq 0}
-        'unreadable-invalid' {[int]$w.commitsWhileOutside -eq 0 -and $receipt.start.entryStatus -ceq 'ENTRY_AUTHORITY_INVALID' -and $w.rootRelease.power -ceq 'OFF'}
-        'old-unselected' {$e.receipt.present -eq $false -and @($e.receipts).Count -eq 0 -and [int]$receipt.start.disk.recordVersion -eq 2 -and $receipt.start.disk.explore -eq $false}
-        'after-materialize' {[int]$w.commitsWhileOutside -eq 0 -and [int]$receipt.resolve.discoveryEntries -eq 1}
-        'before-complete' {$receipt.start.projection -ceq 'PENDING'}
-        default {$true}
-    }
-    if(-not $rowOk){throw "M7_HOME_EXPLORE_REOPEN：$($spec.row)"}
+    # T14 Step 0（T13 審查 M-3、M-4）：各列的判定拆成具名條件（比照 explore-trip 族的 $failed），失敗訊息列出不成立的條件名；只讀一定存在的欄位（StrictMode：
+    # 沒有收據時 $close 是 $null，收據的欄位只在 present 之後讀）。條件與拆開之前逐項相同。
+    $failed=@(switch($spec.cut){
+        {$_ -cin @('ready-restart','ready-unreadable')} {
+            if($e.receipt.present -ne $true){'receiptPresent'}
+            elseif($close.reason -cne 'RESTART_CLOSED'){'receiptReason'}
+            elseif([int]$e.receipt.recordVersion -ne 3){'receiptVersion'}
+            elseif($close.evidence -cne "RestartClosed[startupInstanceUuid=$($e.startupInstance), observedAtGameTime=$($close.closedAt)]"){'restartEvidence'}
+            if($e.bDoor -cne 'OPEN/NONE'){'bDoor'}
+            if($e.bLatched -ne $true){'bLatched'}
+            if($spec.cut -ceq 'ready-unreadable' -and $receipt.reopened -ne $false){'reopened'}
+        }
+        'home-select-pending' {
+            if($e.flushed.homeSelected -ne $true -or [int]$e.flushed.recordVersion -ne 2){'flushedHomeSelectedRv2'}
+            if($e.disk.present -ne $true){'diskPresent'}
+            elseif([int]$e.disk.recordVersion -ne 2 -or $e.disk.explore -ne $false -or $e.disk.homeSelection -cne 'HOME'){'diskHomeSelectedRv2'}
+            if($e.receipt.present -ne $false -or @($e.receipts).Count -ne 0){'noReceipt'}
+        }
+        'source-after-door' {
+            if($e.receipt.present -ne $false -or @($e.receipts).Count -ne 0){'noReceipt'}
+            if($w.bPoweredAtRedo -ne $false){'bPoweredAtRedo'}
+            if($e.bDoor -cne 'OPEN/NONE'){'bDoor'}
+            if($w.bDoorAtLoad -cne $(if($exploreSourceAfterCheckpoint){'OPEN/NONE'}else{'CLOSED/NONE'})){'bDoorAtLoad'}
+        }
+        {$_ -cin @('selected-dormant','dead-root-selected')} {if([int]$w.commitsWhileOutside -ne 0){'commitsWhileOutside'}}
+        'unreadable-invalid' {
+            if([int]$w.commitsWhileOutside -ne 0){'commitsWhileOutside'}
+            if($receipt.start.entryStatus -cne 'ENTRY_AUTHORITY_INVALID'){'entryStatus'}
+            if($w.rootRelease.power -cne 'OFF'){'rootReleasePower'}
+        }
+        'old-unselected' {
+            if($e.receipt.present -ne $false -or @($e.receipts).Count -ne 0){'noReceipt'}
+            if([int]$receipt.start.disk.recordVersion -ne 2 -or $receipt.start.disk.explore -ne $false){'startDiskRv2'}
+        }
+        'after-materialize' {
+            if([int]$w.commitsWhileOutside -ne 0){'commitsWhileOutside'}
+            if([int]$receipt.resolve.discoveryEntries -ne 1){'discoveryEntries'}
+        }
+        'before-complete' {if($receipt.start.projection -cne 'PENDING'){'startProjection'}}
+    })
+    if($failed.Count){throw "M7_HOME_EXPLORE_REOPEN：$($spec.row) 不成立：$($failed -join ',')"}
     Assert-M7Observed $receipt $spec 'reopen' $spec.reopenObserved 'M7_HOME_REOPEN_OBSERVED'
 }
 function Assert-M7PhaseReceipt($receipt,$spec,[string]$Phase,$crash,[string]$Nonce,[string]$StartupNonce) {

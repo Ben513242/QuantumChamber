@@ -93,6 +93,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import net.fabricmc.fabric.api.event.Event;
@@ -143,7 +144,7 @@ final class M7ExplorePhases {
     /**
      * 第 6 列的 cut（SDD t13/design.md 2.6）：{@code true} 是主案「checkpoint 之後、移除之前」（在 checkpoint 窗口武裝 {@link M7NativeSaveFault}，checkpoint 照常把已開的門落盤，
      * 接著移除的 checked 寫出被導向而失敗，本 tick 結束時 halt）；{@code false} 是備案「改門之後、checkpoint 之前」（在窗口裡直接 halt，磁碟上的門仍是關的）。
-     * 階段二以 30 分鐘為限實測主案，做不到才改成 {@code false}；runner 的 {@code $exploreSourceAfterCheckpoint} 要一起改（check.py 核兩者相同）。
+     * T13 實測主案第一次就通過（crash／reopen 都 PASS），所以是 {@code true}；日後改成備案時，runner 的 {@code $exploreSourceAfterCheckpoint} 要一起改（check.py 核兩者相同）。
      */
     static final boolean SOURCE_CUT_AFTER_CHECKPOINT = true;
     static final int READY_TICKS = 200, STEP_TICKS = 800, PREPARE_TICKS = 2400, REOPEN_TICKS = 2400, OUTSIDE_TICKS = 40, QUIET_TICKS = 40, SECOND_LOGIN_DELAY = 40,
@@ -252,6 +253,10 @@ final class M7ExplorePhases {
         /** 第 6 列主案：checkpoint 窗口武裝的 journal 寫出故障，與武裝當下的 journal 檔 SHA-256（之後移除的寫出被導向，正式檔不動）。 */
         private M7NativeSaveFault.Handle sourceFault;
         private String journalAtArm;
+        /** 第 6 列主案（T13 審查 M-5）：武裝期間每一次 journal flush 是不是本 SID 的移除、當下的故障命中數；武裝當下的原生存檔 ERROR 數與故障命中數。 */
+        private final List<Map<String, Object>> faultFlushes = new ArrayList<>();
+        private Consumer<SessionRecoveryState> flushProbe;
+        private int nativeErrorsAtArm = -1, hitsAtArm = -1;
         /** 這一趟被選中的候選推導出的目的地（crash 時記下，reopen 從 halt receipt 讀回）。 */
         private String expectedDestination;
         private M5TestHooks.CrashPoint crashPoint;
@@ -361,6 +366,7 @@ final class M7ExplorePhases {
             proof.put("stoppingSeen", true);
             if (crashPoint != null) M5TestHooks.CRASH_POINT.remove(crashPoint);
             if (sourceFault != null) sourceFault.close();
+            if (flushProbe != null) M5TestHooks.FLUSH_PROBE.remove(flushProbe);
             for (var connection : connections) {
                 try { if (connection != null) connection.close(); }
                 catch (RuntimeException failure) { failures.add("closeParticipant：" + failure); }
@@ -533,7 +539,7 @@ final class M7ExplorePhases {
             sid = UUID.randomUUID();
             setup().put("sid", sid.toString());
             var fixture = fixture();
-            setup().put("fixtureRow", String.valueOf(fixture));
+            setup().put("fixtureRow", brief(fixture));
             expectedDestination = destinationText(fixture.explore().orElseThrow().candidateLedger().getFirst().candidate());
             if (!row.inB) expect("participantOutsideB", connections.stream().noneMatch(connection -> inB(connection.player())), this::posesText);
             switch (row) {
@@ -945,7 +951,11 @@ final class M7ExplorePhases {
 
         /**
          * 第 6 列主案（SDD t13/design.md 2.6）：checkpoint 窗口武裝故障之後的 END tick。移除的寫出被導向過（hits≥1），journal 檔與武裝當下相同、列仍是 COLLAPSING SOURCE、B 門是
-         * 一般開門，就解除故障、halt：磁碟上是「門已開、checkpoint 已做、列還在」。T12 的移除失敗回 RESTORED 或 QUARANTINED、記退避，同一個 tick 不會再試（未查證，階段二實測）。
+         * 一般開門，就解除故障、halt：磁碟上是「門已開、checkpoint 已做、列還在」。T12 的移除失敗回 RESTORED 或 QUARANTINED、記退避；T13 實測 END tick 時 journal 檔與武裝當下相同、
+         * 列仍在（同一個 tick 內是否重試沒有另外量測：重試也會被同一個故障導向，不影響 halt 當下的磁碟）。T14 Step 0（T13 審查 M-5）：先試以 StackWalker 認呼叫者，
+         * 不可行——flush 探針只在 {@code SessionRecoveryState.flush} 開頭，checkpoint 的原生存檔（{@code SessionRecoveryState.save(File,…)}）不經過它，呼叫鏈判定恆為假；
+         * 改用備案：武裝期間每一次 journal flush 記下是不是本 SID 的移除與當下的故障命中數，halt 前核「全部是移除、故障命中的增量恰等於移除 flush 的次數、原生存檔的 ERROR
+         * 數與武裝當下相同」（{@code removeWriteFaulted}）：checkpoint 本身的寫出若撞到故障，命中數會多於移除 flush 的次數，ERROR 數也會變。
          */
         private void awaitSourceFault() {
             if (sourceFault.hits() == 0) {
@@ -959,6 +969,11 @@ final class M7ExplorePhases {
             expect("removeFaulted", flushed != null && flushed.state() == SessionState.COLLAPSING && flushed.explore().orElseThrow().destination() instanceof Destination.Source
                     && journalAtArm.equals(fileSha(journalFile())) && OPEN_DOOR.equals(doorSummary(b)),
                     () -> "row=" + brief(flushed) + " journal " + journalAtArm + "→" + fileSha(journalFile()) + " door=" + doorSummary(b));
+            M5TestHooks.FLUSH_PROBE.remove(flushProbe);
+            window.put("faultFlushes", List.copyOf(faultFlushes));
+            expect("removeWriteFaulted", !faultFlushes.isEmpty() && faultFlushes.stream().allMatch(flush -> Boolean.TRUE.equals(flush.get("removal")))
+                    && sourceFault.hits() - hitsAtArm == faultFlushes.size() && nativeErrors().size() == nativeErrorsAtArm,
+                    () -> "flushes=" + faultFlushes + " hits " + hitsAtArm + "→" + sourceFault.hits() + " nativeErrors " + nativeErrorsAtArm + "→" + nativeErrors().size());
             sourceFault.close();
             cut(null);
         }
@@ -989,6 +1004,19 @@ final class M7ExplorePhases {
                             journalAtArm = fileSha(journalFile());
                             sourceFault = M7NativeSaveFault.arm(journalFile());
                             expect("removeFaultArmed", sourceFault.hits() == 0, () -> "hits=" + sourceFault.hits());
+                            nativeErrorsAtArm = nativeErrors().size();
+                            hitsAtArm = sourceFault.hits();
+                            // 探針在 production 的 flush 開頭被呼叫：任何例外都只記下，絕不丟回 production（審查 M-2）。
+                            flushProbe = state -> {
+                                var flush = new LinkedHashMap<String, Object>();
+                                try {
+                                    flush.put("removal", state.allFlushedSessions().containsKey(sid) && !state.allSessions().containsKey(sid));
+                                    flush.put("hitsBefore", sourceFault.hits());
+                                    flush.put("serverTick", server.getTicks());
+                                } catch (RuntimeException | Error failure) { flush.put("probeError", failure.toString()); }
+                                faultFlushes.add(flush);
+                            };
+                            M5TestHooks.FLUSH_PROBE.install(flushProbe, null);
                             step = Step.AWAIT_SOURCE_FAULT;
                             stepTicks = 0;
                             return;
@@ -1163,7 +1191,8 @@ final class M7ExplorePhases {
             require(crash != null, "M7_HOME_CRASH_RECEIPT_MISSING");
             expect("crashReceiptMatches", "HALT".equals(text(crash, "status")) && "crash".equals(text(crash, "phase")) && row.rowName().equals(text(crash, "row"))
                     && config.nonce().equals(text(crash, "nonce")) && !config.startupNonce().equals(text(crash, "startupNonce"))
-                    && crash.getAsJsonArray("refused").isEmpty() && crash.get("hit").getAsInt() == 1, () -> "crash=" + crash);
+                    && crash.getAsJsonArray("refused").isEmpty() && crash.get("hit").getAsInt() == 1, () -> "status=" + text(crash, "status") + " phase="
+                    + text(crash, "phase") + " row=" + text(crash, "row") + " hit=" + crash.get("hit") + " refused=" + crash.getAsJsonArray("refused").size());
             var setup = crash.getAsJsonObject("setup");
             var atHalt = crash.getAsJsonObject("atHalt");
             proof.put("setup", JSON.fromJson(setup, Map.class));
@@ -1179,7 +1208,7 @@ final class M7ExplorePhases {
             var flushed = homeRow(journal.allFlushedSessions().get(sid));
             var expected = text(atHalt, "expectedReopenRow");
             expect("journalRowFromCrash", flushed != null && flushed.equals(journal.allSessions().get(sid)) && expected.equals(String.valueOf(flushed)),
-                    () -> "flushed=" + brief(flushed) + " expected=" + expected);
+                    () -> "flushed=" + brief(flushed) + " expected（前 300 字，共 " + expected.length() + " 字）=" + expected.substring(0, Math.min(300, expected.length())));
             expect("busyAtStart", gate().globalChamberBusy(server, chamber), () -> "開服時艙不 busy");
             var start = new LinkedHashMap<String, Object>();
             start.put("row", rowFacts(flushed));
@@ -1351,8 +1380,17 @@ final class M7ExplorePhases {
                 case OLD_UNSELECTED -> {
                     // 返還期間列（記憶體）一直是 M7 格式；B 由正式 B 來源票載入之後參與者才登入（沿 corridor 族），返還到 exact B，列移除。
                     if (current != null && current.state() == SessionState.RETURNING) window.putIfAbsent("returningAtTick", server.getTicks());
+                    // T14 Step 0（T13 審查 M-6）：磁碟上的列（不經 decoder）第一次是 RecordVersion 2 的 RETURNING 的 tick；之後與第一次登入的 tick 比較。
+                    if (!window.containsKey("returningOnDiskAtTick")) {
+                        var disk = M7HomeCorridorGameTests.diskRow(server, sid);
+                        if (disk != null && "RETURNING".equals(disk.getString("State")) && disk.getInt("RecordVersion") == 2)
+                            window.put("returningOnDiskAtTick", server.getTicks());
+                    }
                     if (current != null && current.explore().isPresent()) window.putIfAbsent("upgraded", brief(current));
-                    if (connections.get(0) == null && homeTicket() != null && bAllLoaded()) login(0);
+                    if (connections.get(0) == null && homeTicket() != null && bAllLoaded()) {
+                        window.put("loginAtTick", server.getTicks());
+                        login(0);
+                    }
                     if (connections.get(0) != null && current == null && flushed == null && !journal.pendingSessions().containsKey(sid) && !gate().globalChamberBusy(server, chamber)
                             && allInB()) { verifyEnd(journal, null); return; }
                 }
@@ -1363,7 +1401,7 @@ final class M7ExplorePhases {
                     }
                 }
             }
-            require(stepTicks <= REOPEN_TICKS, "M8_T13_REOPEN_TIMEOUT：" + REOPEN_TICKS + " 個 tick 內沒有走到終局；row=" + current + " events=" + eventNames()
+            require(stepTicks <= REOPEN_TICKS, "M8_T13_REOPEN_TIMEOUT：" + REOPEN_TICKS + " 個 tick 內沒有走到終局；row=" + brief(current) + " events=" + eventNames()
                     + " door=" + doorSummary(b) + " poses=" + posesText());
         }
 
@@ -1374,7 +1412,8 @@ final class M7ExplorePhases {
             proof.put("reopened", reopenedSeen);
             expect("noStepFailures", stepFailures().isEmpty(), () -> "推進丟出例外：" + stepFailures());
             // reopen 這個 JVM 從沒借過 A 的票（第 3 列 crash 時借過 SELECT_CHECK 票，不在這個 JVM；它的 HOME COLLAPSING 在提交的那個 tick 就停服，A 準備票要下一個 tick 才取），
-            // A 的 Controller 也沒有鎖成要玩家重新關門（沿 M7ExploreFixture.requireRootUntouched）。
+            // A 的 Controller 也沒有鎖成要玩家重新關門（沿 M7ExploreFixture.requireRootUntouched）。T14 Step 0（T13 審查 M-7）：這是時序假設——第 3 列在提交 HOME COLLAPSING
+            // 的那個 tick 就停服，所以 A 準備票來不及取；production 若改成同一個 tick 就取票，這裡會假失敗，不會假通過。
             expect("rootUntouched", !rootLeasePresent() && M7HomeProbe.rootAcquires(chamber) == 0
                     && !rootController().map(ChamberControllerBlockEntity::rearmRequiresPlayerClose).orElse(false), () -> "acquires=" + M7HomeProbe.rootAcquires(chamber));
             if (row.start == Start.CORRIDOR) expect("neverInA", trace.stream().noneMatch(entry0 -> "minecraft:overworld".equals(entry0.get("world"))) && allInB(),
@@ -1427,7 +1466,8 @@ final class M7ExplorePhases {
                     readyChecks(last);
                 }
                 case OLD_UNSELECTED -> {
-                    expect("convertedToReturning", window.containsKey("returningAtTick"), () -> "沒有觀察到 checked RETURNING：window=" + window);
+                    expect("convertedToReturning", window.containsKey("returningAtTick") && window.get("returningOnDiskAtTick") instanceof Integer onDisk
+                            && window.get("loginAtTick") instanceof Integer login && onDisk <= login, () -> "登入之前磁碟上沒有 RETURNING（RecordVersion 2）：window=" + window);
                     expect("returnedToB", allInB(), () -> "poses=" + posesText());
                     expect("m7RowNeverUpgraded", !window.containsKey("upgraded"), () -> "列被寫成 RecordVersion 3：" + window.get("upgraded"));
                     expect("removedAtEnd", !gate().globalChamberBusy(server, chamber), () -> "艙仍 busy");
@@ -1597,7 +1637,7 @@ final class M7ExplorePhases {
 
         private static double approach(DoorKey key) { return key.logicalStationIndex() * 8 + 3.5; }
 
-        /** 一扇側門可選擇的門格（算法沿 {@code M5GameTestSupport.doorCell}；M8 幾何下以 {@code selectableDoor} 核對是這扇門，設計稿 2.1 的未查證項）。 */
+        /** 一扇側門可選擇的門格（算法沿 {@code M5GameTestSupport.doorCell}；M8 幾何下以 {@code selectableDoor} 核對是這扇門，T13 原生第 1～4 列實測受理）。 */
         private BlockPos doorCell(CorridorPageManager pages, DoorKey key) {
             var view = pages.currentMappings(sid).instances().getFirst();
             var frame = new ChamberFrame(view.localBlockOrigin().offset(view.outwardFacing().rotateYCounterclockwise(), 3).up(6), view.outwardFacing());
@@ -1694,8 +1734,8 @@ final class M7ExplorePhases {
                 facts.put("stopReason", h.home().stopReason().map(Enum::name).orElse("NONE"));
                 facts.put("sealed", h.sealCause().map(HomeSessionRecord.SealCause::name).orElse("NONE"));
                 facts.put("close", M7HomeClosurePhases.Run.closeFacts(h.home().closeIntent()));
-                facts.put("text", String.valueOf(h));
-            } else if (session != null) facts.put("text", String.valueOf(session));
+                facts.put("text", brief(h));
+            } else if (session != null) facts.put("text", session.getClass().getSimpleName());
             return facts;
         }
 
@@ -1711,7 +1751,7 @@ final class M7ExplorePhases {
                 facts.put("explore", disk.contains("Explore"));
                 facts.put("selected", disk.contains("Explore") && "SELECTED".equals(disk.getCompound("Explore").getCompound("CandidateSelection").getString("Kind")));
                 facts.put("homeSelection", disk.getCompound("Home").getCompound("Selection").getString("Kind"));
-                facts.put("nbt", disk.toString());
+                facts.put("nbtLength", disk.toString().length());
             }
             return facts;
         }

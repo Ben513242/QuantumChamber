@@ -1080,7 +1080,10 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
                 world.setBlockState(pos, shell || y == 0 ? stone : air, ProjectionWriter.FLAGS);
             }
         });
-        for (var entity : world.getEntitiesByClass(Entity.class, box(frame).expand(8), other -> !(other instanceof PlayerEntity))) entity.discard();
+        for (var entity : world.getEntitiesByClass(Entity.class, box(frame).expand(8), other -> !(other instanceof PlayerEntity))) {
+            Clearable.clear(entity); // T14 Step 0（T13 Step 0 窄審 S0-M-1）：比照 production 的 ProjectionArrival.remove
+            entity.discard();
+        }
     }
 
     /** {@code M8_T12A_FIXTURE}：{@link #clearSite} 的範圍（含外面那一層石頭）沒有任何流體。 */

@@ -85,6 +85,7 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.TestContext;
+import net.minecraft.util.Clearable;
 import net.minecraft.util.Hand;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.hit.BlockHitResult;
@@ -705,7 +706,9 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
      *     M8 T12A：這是投影艙第一次出現，但沒有人死、也沒有實體被移除，所以不記「投影艙第一次出現」的 INFO（spec 修訂 R-1 第 10 點）。
      *     T13 Step 0（T12A 窄審 F1-TESTS-02，清場、不放寬斷言）：U 是 normal 地形，種子與座標每次不同，投影範圍裡可能原本就有非玩家實體（例如礦井的運輸礦車）。所以
      *     RESOLVE 之後以 {@code holdEntityStorage} 保留預載範圍的 entity storage、擋住第一次寫入；寫入器已在第一次寫入之前等它（保留生效、Controller 不在），而且
-     *     預載範圍的實體已從磁碟讀回之後，清掉投影 7×7×7 外擴 8 格內的非玩家實體（{@link #clearEntities}）再放開。「沒有移除實體」因此是決定的，不依賴 U 的地形。</li>
+     *     預載範圍的實體已從磁碟讀回之後，清掉投影 7×7×7 外擴 8 格內的非玩家實體（{@link #clearEntities}）再放開。「沒有移除實體」因此是決定的，不依賴 U 的地形。
+     *     這依賴寫入器在第一次寫入之前呼叫 {@code ChunkSaveCheckpoint.loaded}（保留就擋在那裡）；等待逾時時，訊息以 {@code M5_T12A_FIXTURE}（hits=0，可能是 production
+     *     回歸）與 {@code TEST_BUDGET}（實體讀回太慢）區分。T14 Step 0（S0-M-2）另放一台箱子礦車當「真的有實體要清」的對照（{@code controlEntityCleared}）。</li>
      * <li>終局之後（收尾的終局 API），下一個 tick 塌縮流程看到 session 已不在 journal，釋放目的世界的 ticket（完成條件）。</li>
      * </ul>
      * catalog 增量 1（U）。F5-1 改名（原本是 {@code prepare_new_runs_the_destination_side_then_stops_before_the_passage}，batch 不變）。
@@ -735,9 +738,19 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             var cleared = new int[]{-1};
             whenTicks(context, resolved + 1, 400, () -> hold.hits() > 0 && entityStorageLoaded(universe, frame), heldAt -> {
                 witness.put("clearedBeforeFirstWrite", ProjectionWriter.controllerPresence(universe, frame) == ProjectionWriter.ControllerPresence.ABSENT);
+                // T14 Step 0（T13 Step 0 窄審 S0-M-2）：真的有實體要清的對照——投影範圍中央放一台裝了鑽石的箱子礦車，清場要移除它（cleared≥1）、清掉內容物、不掉落物品；
+                // 之後「沒有移除實體、不記第一次出現」的見證不變（quietArrivalNotRecorded）。
+                var cart = EntityType.CHEST_MINECART.create(universe);
+                var center = box(frame).getCenter();
+                cart.refreshPositionAndAngles(center.x, center.y, center.z, 0, 0);
+                cart.setStack(0, new ItemStack(Items.DIAMOND));
+                witness.put("controlEntitySpawned", universe.spawnEntity(cart));
                 cleared[0] = clearEntities(universe, frame);
+                witness.put("controlEntityCleared", cleared[0] >= 1 && cart.isRemoved() && cart.isEmpty()
+                        && universe.getEntitiesByClass(ItemEntity.class, box(frame).expand(8), item -> true).isEmpty());
                 hold.release();
-            }, () -> "第一次寫入之前沒有等到預載範圍的實體讀回：hits=" + hold.hits() + " loaded=" + entityStorageLoaded(universe, frame) + " record="
+            }, () -> (hold.hits() == 0 ? "M5_T12A_FIXTURE（hits=0：寫入器沒有在第一次寫入之前問 entity storage，可能是 production 回歸）" : "TEST_BUDGET（實體讀回太慢）")
+                    + "：第一次寫入之前沒有等到預載範圍的實體讀回：hits=" + hold.hits() + " loaded=" + entityStorageLoaded(universe, frame) + " record="
                     + M5GameTestSupport.state(journal, sid), hooks);
             whenTicks(context, resolved + 1, 20, () -> !M5GameTestSupport.destinationTickets(universe, sid).isEmpty(), ticketed -> {
                 var tickets = M5GameTestSupport.destinationTickets(universe, sid);
@@ -1602,11 +1615,13 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
 
     /**
      * 移除投影 7×7×7 外擴 8 格內的非玩家實體，回傳移除的數目（T13 Step 0，T12A 窄審 F1-TESTS-02；比照 M7 V23 {@code clearSite} 的實體部分）。只在第一次寫入之前、
-     * {@code holdEntityStorage} 還擋著寫入，而且 {@link #entityStorageLoaded} 成立時呼叫：之後才從磁碟讀回的實體不會漏掉。
+     * {@code holdEntityStorage} 還擋著寫入，而且 {@link #entityStorageLoaded} 成立時呼叫：之後才從磁碟讀回的實體不會漏掉。移除之前先 {@code Clearable.clear}（T14 Step 0，
+     * T13 Step 0 窄審 S0-M-1；比照 production 的 {@code ProjectionArrival.remove}）。
      */
     private static int clearEntities(ServerWorld world, ChamberFrame frame) {
         int cleared = 0;
         for (var entity : world.getEntitiesByClass(Entity.class, box(frame).expand(8), other -> !(other instanceof PlayerEntity))) {
+            Clearable.clear(entity);
             entity.discard();
             cleared++;
         }

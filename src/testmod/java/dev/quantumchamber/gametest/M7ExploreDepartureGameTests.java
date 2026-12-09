@@ -651,8 +651,9 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
      *     列移除、艙不再被占用。</li>
      * </ol>
      * 協調器的 B 分支不開放（不呼叫 {@code enableEntry}），所以 B 有電、門關、參與者在艙內也不會另外出發。「M7 列未選定 → 回 B」與舊候選列（V17 (c)(d)）不在這一案：
-     * (c) 的 GameTest 做不出來（journal 的提交邊不允許未選定的列拿掉 Explore），依使用者 2026-12-09 的同意改成原生列 {@code explore-old-unselected}（M7ExplorePhases）；
-     * (d) 交 V20 的既有案（M5 GameTest 的 M4 時期 SOURCE 收據案與 M5 跨 JVM 鏈 w10、w11；SDD t13/prep.md 決策 D5）；重試記號在
+     * (c) 的 GameTest 兩種做法都不成立：正式出發之後以 checked restore 拿掉 Explore，journal 以 {@code REJECTED} 拒絕（提交邊只允許 HOME 選擇邊拿掉 Explore）；以正式 journal
+     * 入口直接造的 M7 列沒有 SSM runtime，當站斷電時協調器不轉 RETURNING（{@code LOW_NOT_RETURNING}）。依使用者 2026-12-09 的同意改成原生列 {@code explore-old-unselected}
+     * （M7ExplorePhases）；(d) 沒有試做，交 V20 的既有案（M5 GameTest 的 M4 時期 SOURCE 收據案與 M5 跨 JVM 鏈 w10、w11；controller 接受的偏離，2026-12-09）；重試記號在
      * {@link #legacy_entry_retry_flag_clears_by_m7_rules}。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_m7_rows_windows", tickLimit = 2400)
