@@ -769,7 +769,9 @@ final class M7ExploreTripPhases {
                         .filter(QuantumCandidate.Existing.class::isInstance).map(candidate -> ((QuantumCandidate.Existing) candidate).universeId()).toList();
                 window.put("existingPool", pool.stream().map(id -> id.value().toString()).toList());
                 window.put("existingCandidates", existing.size());
-                expect("existingPoolLegal", pool.contains(bUniverse) && !pool.contains(cUniverse) && existing.stream().allMatch(id -> pool.contains(id) && !id.equals(cUniverse)),
+                // T14 審查 M-1：EXISTING 至少一筆，成員關係才有辨識力。pool 含 B、policy 的 discoveredWeight 大於 0、走廊候選數百筆，0 筆的機率可忽略（實測 53 筆）。
+                expect("existingPoolLegal", pool.contains(bUniverse) && !pool.contains(cUniverse) && !existing.isEmpty()
+                        && existing.stream().allMatch(id -> pool.contains(id) && !id.equals(cUniverse)),
                         () -> "pool=" + window.get("existingPool") + " existing=" + existing);
             } catch (IOException failure) { throw new IllegalStateException("existingPoolLegal：讀 discovery 失敗：" + failure, failure); }
             var marker = homeDoorCell(pages, flushed);
@@ -1126,7 +1128,12 @@ final class M7ExploreTripPhases {
             expect("removedAtEnd", !gate().globalChamberBusy(server, chamber), () -> "收尾之後艙仍 busy");
         }
 
-        /** 終局之後 {@link #QUIET_TICKS} tick：沒有新事件、P1 不換世界；第 8 列另核沒有新 SID、P1 仍在 A 原處。 */
+        /**
+         * 終局之後 {@link #QUIET_TICKS} tick：沒有新事件、P1 不換世界；第 8 列另核沒有新 SID、P1 仍在 A 原處。第 8 列這兩項只是「靜止」見證（T14 審查 M-4）：P1 登入在
+         * A 門口（到達位置在中線外側、不在艙內），C 沒有人，所以不論 C 的 latch 是否生效都不會有新 SID，幾乎恆真。保留它們是為了抓「開服之後系統自行出發或傳送」這類回歸；
+         * C latch 的實際狀態由 {@code cLatchFromDisk}（開服前讀 Controller 已存的 NBT）驗，latch 的效果（有人在艙內、門關、有電也不出發）由 M7 formal-home-trip 與
+         * GT 的 {@code homeReentry}（B）驗。要在這一列驗 C 的效果得讓 P1 走進 C 艙並等 C 的協調器評估，runner 的終局世界契約也要改，不在本列範圍。
+         */
         private void quiet() {
             if (stepTicks < QUIET_TICKS) return;
             var at = p1().getServerWorld().getRegistryKey().getValue().toString();

@@ -53,7 +53,7 @@ function Read-Json([string]$path){return Get-Content -LiteralPath $path -Raw | C
 function Hash([string]$path){return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()}
 # M7 T4 B2b-4（B2b3-M2）：summary step 唯讀重驗 m7-home-native step 留下的那一份 summary（恰一份、-RequireComplete；負控已在該 step 跑過，這裡不再跑），
 # 回傳寫進 summary.json 的 m7HomeNative（路徑、SHA-256、86 列、172 phase、COMPLETE；T4B 起多 restart-close-unloaded-b 一列，T5-5 起多 corridor 族 10 列，T6-7a 起多 transfer 族 7 列，
-# T7-4 起多 entry 族 1 列，M8 T13 起多 explore 族 13 列）。
+# T7-4 起多 entry 族 1 列，M8 T13 起多 explore 族 13 列，M8 T14 起多 explore-trip 族 8 列）。
 function Get-M7HomeNativeProof([string]$ExpectedHead) {
     $files=@(Get-ChildItem -LiteralPath $runRoot -File | Where-Object {$_.Name -cmatch '^m7-home-run-[0-9a-f]{12}\.json$'})
     if($files.Count -ne 1){throw "M7_HOME_RUNALL_SUMMARY：run root 必須恰一份 m7-home-run summary（$($files.Count)）"}

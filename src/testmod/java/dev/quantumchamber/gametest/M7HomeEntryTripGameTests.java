@@ -63,7 +63,7 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 
 /**
- * M7 T7-1（T7 設計稿 9.1、9.2；使用者 2026-12-01 選「拆成兩段（建議）」）：第 8 段 {@code EntryTrip} 的端到端長案。B 一律是 fixture 造出的確認合法 COMPLETE B
+ * M7 T7-1（T7 設計稿 9.1、9.2；使用者 2026-12-01 選「拆成兩段（建議）」）：第 8 段 {@code EntryTrip} 的端到端長案。B 除了 {@link #formal_projection_trip_uses_real_controls}（M8 T14 起以 A 的正式 M5 旅程到 B）之外，一律是 fixture 造出的確認合法 COMPLETE B
  * （{@code M7HomeCorridorGameTests.HomeEntry}：A 以正式 {@code attemptArm} 登記），協調器的 B 分支以 {@link M7HomeProbe#enableEntry} 依 B 端點開放（設計稿 7.3）。
  * 入場需要原生玩家 checkpoint，所以全部是 Windows 案（batch 以 {@code _windows} 結尾）。T7-3 延伸本類的案（設計稿 9.2）。
  */
@@ -81,7 +81,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      * 真點 NEW 門、越膜；{@link #formalAToB}），B＝那趟旅程物化並投影的宇宙（{@code HomeEntry} 的正式建構子，不另寫投影）。B 出發之後點 NEW 一般門 → 回 B → READY → 膜 → C
      * （{@link #generalLeg}）→ C 親手關門出發、點 HOME（{@link #departC}）→ 回 C → READY（C 15、A 11）→ 膜 → A；之後的到達、收尾與 B 再入場沿原本的斷言
      * （{@link #homeTrip} 改由 C 出發，當站的檢查換成 C）。A→B→A 原有各步驟的等待上限不變。controller 2026-12-09 決定 D5 准許把 tickLimit 調高到
-     * 「實測最長一次 ×1.5 取整」；本機實測最長 328 tick（×1.5＝492，記在 log 的 M8_T14_V11_TICKS），低於原本的 4000，所以不調、維持 4000。
+     * 「實測最長一次 ×1.5 取整」；本機實測最長 334 tick（×1.5＝501，記在 log 的 M8_T14_V11_TICKS），低於原本的 4000，所以不調、維持 4000。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_formal_projection_trip_windows", tickLimit = 4000)
     public void formal_projection_trip_uses_real_controls(TestContext c) {
@@ -728,8 +728,8 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
 
     /**
      * M8 T14 的 C 出發（V11）：P1 移進 C 艙內、C 供電、開放 C 的入口；C 開始 block ticking 之後，門開著時不出發（{@code cNotStartedWhileOpen}），親手關 C 門 → 新 SID 出發
-     * （Entry＝C、Context＝CATALOG(C)）→ SUPERPOSITION、候選處理完（{@code superpositionReady}）→ 每一筆 EXISTING 都在凍結的 pool 內、而且不是 C（controller 2026-12-09；
-     * GT 的 B 是 A 的 M5 旅程物化的宇宙，pool 是否含 B 取決於 discovery 的 watermark，這裡只核成員關係）→ 點 HOME（受理 CONSUME；RecordVersion 2 在選定 checked 之後核，
+     * （Entry＝C、Context＝CATALOG(C)）→ SUPERPOSITION、候選處理完（{@code superpositionReady}）、比較器 C 11、A 11 → pool 含 B、EXISTING 至少一筆、每一筆都在凍結的
+     * pool 內而且不是 C（controller 2026-12-09；審查 M-1）→ 走廊恰一扇 HOME 門（{@code UNIQUE_HOME_DOOR}，審查 I-1）→ 點 HOME（受理 CONSUME；RecordVersion 2 在選定 checked 之後核，
      * {@link #returnedTo}）→ {@link #homeTrip}（由 C 出發）。
      */
     private static void departC(TestContext c, M7HomeCorridorGameTests.HomeEntry e, String label, UUID sid, UniverseId cUniverse, ServerWorld station,
@@ -752,20 +752,27 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                 c.assertTrue(!homeSid.equals(sid) && row.entryEndpoint().universeId().equals(cUniverse) && comparator(station, e.frame) == 7
                         && context.sourceFamilyRef().equals(new SourceFamilyRef.Catalog(cUniverse, DimensionRole.OVERWORLD)),
                         "C_CONTEXT：C 出發的列 Entry＝C、Context＝CATALOG(C)、C 7：" + brief(row));
-                e.awaitSuperposition(label + "/c", superposed -> {
+                e.awaitSuperposition(label + "/c", superposed -> M7HomeClosureGameTests.until(c, label + "/c_comparators", 45,
+                        () -> comparator(station, e.frame) == 11 && comparator(e.a, e.frame) == 11, e.step(() -> {
+                    // 比照 B 出發（closeB）的 SUPERPOSITION 比較器：當站 C 11、Root A 11（M7 spec「其他端 busy 為 11」；T14 審查提醒）。
                     releaseCTicking.run();
                     try {
                         var pool = UniverseDiscoveryState.load(e.server.getSavePath(WorldSavePath.ROOT)).eligibleSnapshot(context.discoveryWatermark(), context.sourceFamilyRef())
                                 .stream().map(record -> record.universeId()).toList();
                         var existing = superposed.explore().orElseThrow().candidateLedger().stream().map(CandidateLedgerEntry::candidate)
                                 .filter(QuantumCandidate.Existing.class::isInstance).map(candidate -> ((QuantumCandidate.Existing) candidate).universeId()).toList();
-                        c.assertTrue(existing.stream().allMatch(id -> pool.contains(id) && !id.equals(cUniverse)),
-                                "C_EXISTING_POOL：C 的每一筆 EXISTING 候選都在凍結的 pool 內、而且不是 C：existing=" + existing + " pool=" + pool);
+                        // T14 審查 M-1：B 的 discovery 在 A 的 M5 旅程 RESOLVE 時寫入，早於 C 出發凍結的 watermark，所以 pool 含 B；EXISTING 至少一筆，成員關係才有辨識力
+                        // （policy 的 discoveredWeight 大於 0、走廊候選數百筆，0 筆的機率可忽略；筆數另記在 log 的 M8_T14_V11_EXISTING）。
+                        org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("M8_T14_V11_EXISTING existing={} pool={}", existing.size(), pool.size());
+                        c.assertTrue(pool.contains(e.entry.universeId()) && !existing.isEmpty() && existing.stream().allMatch(id -> pool.contains(id) && !id.equals(cUniverse)),
+                                "C_EXISTING_POOL：C 的 pool 含 B、EXISTING 至少一筆、每一筆都在凍結的 pool 內而且不是 C：existing=" + existing.size() + " pool=" + pool);
                     } catch (java.io.IOException failure) { throw new GameTestException("C_EXISTING_POOL：讀 discovery 失敗：" + failure); }
+                    // T14 審查 I-1：沿 selectAndReturn 的第一行，C 的走廊也核「current 實例恰一扇 25 格 HOME 門、其他 bulkhead 恰為入口正門與候選門位」。
+                    e.assertSingleHomeDoor(homeSid, e.pages.currentMappings(homeSid).instances().getFirst(), "UNIQUE_HOME_DOOR");
                     e.walkHome(homeSid, player, 11.5);
                     M7HomeSelectGameTests.requireAccepted(e, homeSid, M7HomeSelectGameTests.click(e, player, M7HomeSelectGameTests.doorCell(e, homeSid)));
                     homeTrip(c, e, label, sid, homeSid, station, originsBefore);
-                });
+                }), e.step(() -> { throw new GameTestException("C_SUPERPOSITION_COMPARATOR：SUPERPOSITION 時 C 11、A 11：C=" + comparator(station, e.frame) + " A=" + comparator(e.a, e.frame)); })));
             });
         }), e.step(() -> { throw new GameTestException("ENV_C_NOT_TICKING：參與者移入 C 之後 200 tick 內 C 的 Controller chunk 沒有開始 block ticking"); }));
     }

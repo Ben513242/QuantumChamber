@@ -374,7 +374,7 @@ jobs:
           if-no-files-found: error
 
   # M7 T4 B2b-3：Windows 原生 M7 回程終局跨 JVM 鏈（86 列；T4B 起 47 列，T5-5 起多 corridor 族 10 列，T6-7a 起多 transfer 族 7 列，T7-4 起多 entry 族 1 列，
-  # M8 T13 起多 explore 族 13 列）分六片平行執行：三個門態各 13 列，restart、receipt 與 entry 三族（4＋4＋1 列，T7-4 起 entry 併入這一片，不新增 job 或 step）同一片依序執行，
+  # M8 T13 起多 explore 族 13 列，M8 T14 起多 explore-trip 族 8 列）分六片平行執行：三個門態各 13 列，restart、receipt、entry 與 explore-trip 四族（4＋4＋1＋8 列，T7-4 起 entry、M8 T14 起 explore-trip 併入這一片，不新增 job 或 step）同一片依序執行，
   # corridor 族（10 列）與 explore 族（13 列；使用者 2026-12-07 Q3「併入既有分片（建議）」，不新增 job 或 step）同一片依序執行，transfer 族（7 列）獨立一片。
   # 分片的單份驗證只算分片 PASS（M7_HOME_VERIFIED_SHARD），T4 完整 PASS 只由下方彙總 job 的 -VerifyAggregate 給出。各片共用下方同一組上限（job 90 分鐘、執行 step 60 分鐘），
   # corridor 與 transfer 片沒有另設。
