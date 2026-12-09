@@ -1083,9 +1083,10 @@ function Invoke-M7SummarySelfTest($summary) {
                 'unreadable-invalid'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.flushed.opened='0'})
                 'old-unselected'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.disk.recordVersion=3})
             }
-            $case=$specific[$spec.cut];$source=if($case[0] -ceq 'crash'){$crashReceipt}else{$reopenReceipt}
-            $bad=Copy-M7Json $source;& $case[2] $bad
-            Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/$($case[0])"=$bad}} "explore-$($spec.cut)-$i" $case[1]
+            # 變數不可叫 $case：Test-M7Rejected 的參數 $Case 會在 scriptblock 裡遮住它（PowerShell 變數不分大小寫、動態範圍；階段二 S12 實測），所以 override 先在這裡算好。
+            $negative=$specific[$spec.cut];$source=if($negative[0] -ceq 'crash'){$crashReceipt}else{$reopenReceipt}
+            $bad=Copy-M7Json $source;& $negative[2] $bad;$override=@{"$i/$($negative[0])"=$bad}
+            Test-M7Rejected {Assert-M7SavedRow $summary $i $override} "explore-$($spec.cut)-$i" $negative[1]
         }
     }
     # 負控不改原件：結束再完整重驗一次。
