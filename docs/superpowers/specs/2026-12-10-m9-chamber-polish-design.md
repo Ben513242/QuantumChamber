@@ -10,6 +10,7 @@
 - v1.1（2026-12-10，fix1，新起草者）：處理兩席審查的每一項，並納入第 17～29 題與 controller 依研究稿二的決定；fix1 追加納入第 28、29 題與 controller 對 fix1 報告的處置（[Ctl-fix1-20]～[Ctl-fix1-25]）。
 - v1.2（2026-12-10，fix2）：處理 v1.1 規格席（C0／I1／M8）與技術席（C0／I1／M5）兩份窄審的每一項，並落實 controller 對 fix2 的六項決定（[Ctl-fix2-1]～[Ctl-fix2-6]，第 16 節 A.30～A.35）。
 - v1.3（2026-12-10，fix3）：處理 v1.2 技術席窄審（C0／I1／M2）與規格席窄審（C0／I0／M2）的每一項。技術席 v1.3 窄審 Approved（C0／I0／M0），本版採用（controller 依使用者 2026-12-10 原話「審查清零就採用 spec 寫 plan」）。採用時只改了檔頭的狀態與本筆紀錄。
+- v1.3 勘誤（2026-12-10，plan 審查後；使用者第 36 題同意）：文末新增「勘誤（2026-12-10，plan 審查後；使用者第 36 題同意）」節，E-1 改寫 V29 的凋零那一句，第 14 節與 README 的已知限制各加一句。V29、第 14 節與第 12 節的本文不改（不讓既有行號位移），以勘誤節為準。除本筆紀錄與文末新增的勘誤節之外，本文沒有其他改動。
 
 ### v1.3 相對 v1.2 的修改（摘要）
 
@@ -1310,3 +1311,21 @@ A.30～A.35 的決定原文在 M9 note「最新」節的「spec fix1、fix2 與�
 3. **原生列與 SelfTest**（[D-22]）：只新增一條 M5 collapse 鏈（V17）。若使任何原生 runner 的單份 SelfTest 超過使用者 2026-11-19 所選的上限（每次呼叫 1000 個負控、120 秒），或需要新增 CI job、分片，先問使用者。M8 結案時 `m7-home` 原生的負控是 826 個（86 列，AGENTS「目前接手入口」M8 段）。外殼轉換不寫權威檔、當機只留混合外殼（6.1.5），預計不需要原生鏈；plan 若認為需要，同樣先問。
 
 （v1.1 初版的第 4 項「投影專用的合金變體」已由 [Q29] 裁示不做，刪除。截圖確認時若使用者改要另一種樣子，依 [R⑦] 改 spec 先問。）
+
+## 勘誤（2026-12-10，plan 審查後；使用者第 36 題同意）
+
+plan 的技術席審查（M9 SDD `plan/review-tech.md` 的 PT-I2）發現 V29 有一句和 6.1.8 矛盾。依 [R⑦]，改 spec 的驗收字句要問使用者；使用者 2026-12-10 選「同意這樣改（建議）」，選項說明：「防凋零複製物品的目的不變，檢查改成寫得出來、也真的在保護玩家的那一層；README 的已知限制多一句。」（題目與所選選項照錄於 M9 note「第十二次（plan 第 7 節；第二個對話）」第 36 題，未選選項的說明全文另存 M9 SDD `user-m9-ruling-q30-36-20261210.json`。）為了不讓既有行號位移，V29、第 12 節與第 14 節的本文不改；這三處與本節衝突時，以本節為準。
+
+### E-1　V29 的凋零那一句
+
+- V29 原文（11.1）的這一句：「以 `World.breakBlock(pos, true, 凋零)` 對受保護的外殼格：方塊仍在、沒有掉落物（研究稿二 4.3 的途徑）。」
+- 矛盾：6.1.8 寫明 `breakBlock` 先掉落、後 `setBlockState`；本 mod 對艙格的保護只在 `setBlockState` 的 HEAD 注入（`mixin/WorldSetBlockStateMixin.java`，`quantumchamber$protectVolume`，`:28` 起），保護擋下時物品照掉。所以照原文直接呼叫 `breakBlock`，一定會掉出一份方塊，這一句寫不成（plan 技術席 PT-I2，讀碼）。真正擋住凋零的是 6.1.8 的另一層：凋零動手之前以 `minecraft:wither_immune` 判斷（javap，研究稿二 4.3）。
+- 勘誤：V29（GT，default）改成下列斷言，防凋零與爆炸複製物品的目的不變：
+  1. 三種方塊（合金、艙門、控制器）都在 `minecraft:wither_immune`、`minecraft:dragon_immune`、`minecraft:mineable/pickaxe`、`minecraft:needs_iron_tool` 中；
+  2. 對三種方塊，凋零判斷可破壞方塊的方法回「不能破壞」（1.21 Yarn 的方法名與簽章由 plan T6 的 Step 0 核對；原版推論是 `WitherEntity.canDestroy(BlockState)`，未核）；
+  3. 爆炸抗性 3,600,000；
+  4. TNT 那一句不變：在已登記、有電的原艙旁引爆 TNT，外殼、艙門、控制器都在，沒有掉落物。
+  - 不再斷言「直接呼叫 `World.breakBlock` 沒有掉落」。
+- 新的已知限制（第 14 節「`/setblock … destroy`」那一點之後加一點）：**指令或其他 mod 直接呼叫 `World.breakBlock`（掉落）破壞受保護的艙格**時，方塊仍在，但會掉出一份（原版推論，6.1.8）；和管理員指令 `/setblock … destroy` 同一類。
+- README（第 12 節 `README.md` 那一列的改動清單加一項）：已知限制多一句「指令或其他 mod 直接破壞（`breakBlock`）受保護的艙格時可能掉落」，比照 `/setblock … destroy`。
+- 不變：6.1.2 的屬性表（含 `wither_immune`、`dragon_immune`、爆炸抗性）、6.1.8 的對策表、[D-31]、V31；不新增攔截 `breakBlock` 的 mixin（第 36 題未選的選項是「不改 spec，另加攔截點」）。

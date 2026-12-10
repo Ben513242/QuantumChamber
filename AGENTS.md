@@ -146,14 +146,11 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-12-10 最新：M9（等待與提示、原地重建、外觀第一版、合金外殼與生存取得）。Step0b 已結案（同 SHA CI 48489086329 全 success），「完整回歸不得跨本機午夜」已取消。binding spec v1.3 已採用（兩席清零），下一步寫 plan。** 先讀 [M9 note](docs/implementation-notes/2026-12-10-m9-chamber-polish.md) 最上方的「最新：接手核實、Step0b 收尾、第 22～29 題與 spec 採用」節，再讀 [binding spec v1.3](docs/superpowers/specs/2026-12-10-m9-chamber-polish-design.md) 與 note 全文；上一個對話的交接快照是「（歷史）交接給新對話（2026-12-10）」節。
-- 接下來的順序（controller 的安排；使用者 2026-12-10 原話「審查清零就採用 spec 寫 plan」）：
-  1. 寫 plan（`docs/superpowers/plans/2026-12-10-m9-chamber-polish.md`）→ 獨立審查清零。
-  2. 就 T4 檔 `HomeClosure` 的改法（spec 第 17 節）、新的 CI 段、原生列與 SelfTest 上限問使用者一次。
-  3. Subagent-Driven Development 實作；外觀材質在測試世界截圖交使用者確認；收尾出試玩版。
-  細節見 note 最上方的「最新」節。
+**2026-12-10 最新：M9（等待與提示、原地重建、外觀第一版、合金外殼與生存取得）。Step0b 已結案，「完整回歸不得跨本機午夜」已取消。binding spec v1.3（含文末的勘誤節）與 plan 都已採用（各自兩席清零）；plan 第 7 節七題由使用者答為第 30～36 題。實作從 T1 開始（Subagent-Driven Development）。** 先讀 [M9 note](docs/implementation-notes/2026-12-10-m9-chamber-polish.md) 最上方的「最新：接手核實、Step0b 收尾、第 22～36 題、spec 與 plan 採用」節，再讀 [plan](docs/superpowers/plans/2026-12-10-m9-chamber-polish.md)、[binding spec v1.3](docs/superpowers/specs/2026-12-10-m9-chamber-polish-design.md)（含文末「勘誤（2026-12-10，plan 審查後；使用者第 36 題同意）」節）與 note 全文；上一個對話的交接快照是「（歷史）交接給新對話（2026-12-10）」節。
+- 接下來的順序（controller 依 plan；使用者 2026-12-10 原話「plan 審查清零就直接問我，趕快進入實作」）：T1～T15 依序做，每片一個實作、規格與品質兩席並行審查（只改測試、腳本、資源或文件時一席），push 後不等 CI 就開下一片。T7 材質截圖由 Claude 代操作開發用 client（第 35 題），開始前先告訴使用者時段；T15 收尾出試玩版。逐片進度看 M9 SDD `progress.md`。
+- 第 30～36 題的要點（原文見 note 第十二次）：T11 依第 30 題的四處改 T4 檔 `HomeClosure`，其他 T4 檔都不改，實際跑過發現必須改就先停下問（第 31 題）；CI 加 4 段 `ExploreEntry`、`PrepareWait`、`PrepareTimeout`、`SealRelease`，`m7-validation` job 上限 90→150 分，整個 job 超過約 120 分先問（第 32 題）；CI 的 M5 GameTest 步驟 20→35 分、本機 `gates.ps1` 的 `Fresh-Game` 1200→2100 秒（五個 mode 共用這個值，controller 的讀法，已告知使用者），超過約 1600 秒先問（第 33 題）；V17 的接管原生鏈另立 phase 表，既有 69 項與 W10 不動（第 34 題）；V29 依 spec 勘誤節驗收（第 36 題）。
 - 工作區：`.worktrees/m9-chamber-polish`，分支 `codex/m9-chamber-polish`，從 main `e0e6b3d` 開出。M8 已合併（tag `m8` 的 peeled 是 `197a132`）。main 依使用者原話「main 可以快轉到 e0e6b3d比照之前處理方式」，在 `e0e6b3d` 的 CI 48463444243 全 success 之後前進到 `e0e6b3d`（見上方「M8 整合與工作樹退役專屬裁示」的「之後」）。M8 工作樹已刪除。`.worktrees/m6-w10-m5-producer` 保留。
-- 範圍：使用者 2026-12-10 共答 29 題，原文見 M9 note「範圍裁示（2026-12-10）」節（第 22～29 題在第九次到第十一次）。以下要點是 controller 的整理，以 note 原文為準。
+- 範圍：使用者 2026-12-10 共答 36 題，原文見 M9 note「範圍裁示（2026-12-10）」節（第 22～29 題在第九次到第十一次，第 30～36 題在第十二次）。以下要點是 controller 的整理，以 note 原文為準。
   - M9 做五件事：
     - 目的地準備的等待上限：從原艙出發與從投影艙去新宇宙的旅程，5 分鐘逾時取消；等待中提示在等什麼，以及可以關門取消。回原艙 A 的旅程只加提示、不設上限（第 24 題）。
     - 出發最後一步被拒時的提示。
@@ -164,8 +161,8 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
   - 收尾時出試玩版。
   - 不做的：停用與拆除權限（現況與做法寫在 note，留給以後）；離線參與者另開 milestone。
 - 常駐規則：第 15 題「全部沿用，開工時修跨午夜（建議）」。M8 的常駐規則在 M9 的對應見 M9 note「沿用 M8 的常駐規則」節。跨午夜修正的範圍依第 16 題「改三支，取消午夜限制（建議）」：`m7-ci-gametest.ps1`、`m4-recovery-probe.ps1`、`run-all.ps1`，加 `gates.ps1` 一行；第 20 題「允許改這一行（建議）」再加 `ci-rule-check.ps1:107`。「完整回歸不得跨本機午夜」已於 2026-12-10 取消：Step0b 一席審查 C0／I0／M6，同 SHA CI 48489086329（head `7974b06`）的 Windows 各 job 全 success（controller 的決定；見下方「完整回歸跨本機午夜」段）。
-- 已知要改 T4 檔 `HomeClosure`（第 9 題，一般門旅程的逾時取消）。plan 寫好、審查清零之後，實作之前要再請使用者確認改法。
-- 流程：binding spec → 獨立審查清零 → plan → 獨立審查清零 → Subagent-Driven Development。外觀材質要在測試世界截圖，交使用者確認。合併 main、打 tag `m9`、人工代操作、工作樹退役各自另問。
+- T4 檔 `HomeClosure`（第 9 題，一般門旅程的逾時取消）的改法，使用者第 30 題已同意 plan 列的四處（T11）。
+- 流程：binding spec → 獨立審查清零 → plan → 獨立審查清零 → Subagent-Driven Development（目前在這一步）。外觀材質要在測試世界截圖，交使用者確認。合併 main、打 tag `m9`、人工代操作、工作樹退役各自另問。
 
 **（歷史）2026-12-10：M8 已完成並整合（main＝`197a132`、tag `m8`），工作樹在本筆整合狀態文件 push 之後退役；下一步是和使用者確認下一個 milestone 的範圍與優先序。**（補記：main 之後前進到 `e0e6b3d`；M8 工作樹已刪除；M9 範圍已確認，見上一段。） 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：M8 整合與工作樹退役（2026-12-10）」節，以及上方「M8 整合與工作樹退役專屬裁示」。
 - main 與 tag：`197a132`（T15 結案文件）的同 SHA CI 48453800363 attempt 1 全 success 之後，main 以 `--ff-only` 從 `acec10f` 前進到 `197a132` 並 push；annotated tag `m8` object `ee799b8126c3147df854d52a8a293a56733c99f9`、peeled `197a132`，已 push 並讀回，之後不移動。
