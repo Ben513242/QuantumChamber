@@ -479,7 +479,7 @@ public final class HomePassage {
     /**
      * M9 T3（M9 spec 7.1、[D-30]、v1.1 技術席 T-M1）：一般門列收斂之後補登記的判斷。讀到的紀錄 {@code read} 不存在或是 SUPERSEDED（被同一位置的新艙接管）時，
      * 不呼叫 {@code write}、不登記；否則以 {@code write} 再寫一次，只有成功的結果（WRITTEN、UNCHANGED、ALREADY_COMPLETE）交給保護索引，其他結果不登記
-     * （不讓索引對失敗的結果丟例外、每個 tick 記一則帶 stack 的 WARN）。
+     * （不讓索引對失敗的結果丟例外；那個例外會讓 {@code CollapseService} 為它記一則帶 stack 的 WARN）。
      * @return 要交給 {@link ProjectionProtectionIndex#confirmed} 的結果；不登記時為空
      */
     static Optional<CollapseAuthorities.WriteResult> convergedRegistration(Optional<ProjectionLedger.Entry> read,

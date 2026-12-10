@@ -53,7 +53,7 @@ import org.slf4j.LoggerFactory;
  *     Controller 時 {@code onBlockAdded} 排入的 refresh 與 load-sync 的 refresh 因此辨識為 PROJECTION（plan Step 1 第 8 組）；COMPLETE 確認之後再登記一次，
  *     這時才轉為受保護（spec §9.3「每次 COMPLETE 時更新」）。開服時的 PENDING entry 也入索引，同樣只用於辨識。Status 只會前進（PENDING→COMPLETE），不倒退。</li>
  * <li><b>SUPERSEDED</b>（M9 T3，M9 spec 7.1、[D-11]）：被接管的紀錄一律不入索引。排除在<b>收錄時</b>做（{@link #load}、{@link #confirmed}、{@link #reconcileSite}），
- *     所以快照裡沒有 SUPERSEDED，六個查詢（{@link #protects}、{@link #intersecting}、{@link #uniqueSite}、{@link #projectionController} 與兩個熱路徑入口）不另過濾。</li>
+ *     所以快照裡沒有 SUPERSEDED，四個查詢（{@link #protects}、{@link #intersecting}、{@link #uniqueSite}、{@link #projectionController}，以及包它們的兩個 static 熱路徑入口）不另過濾。</li>
  * <li><b>site 對齊</b>（M9 T3，M9 spec 4.3 第 0 步、[D-25]）：{@link #reconcileSite} 以已確認 ledger 中同一位置的全部紀錄，在同一次快照替換中取代索引裡同一位置的
  *     全部紀錄（只登記非 SUPERSEDED 的）；已一致時不建立新的快照。這是索引唯一會移除紀錄的入口。</li>
  * <li><b>熱路徑</b>：{@link #protects} 與 {@link #projectionController} 每次 {@code setBlockState}、每次 Controller 刷新都可能經過，只讀 volatile 的不可變快照，
@@ -228,7 +228,7 @@ public final class ProjectionProtectionIndex {
      * 寫方塊之前呼叫（寫入時 Controller 的 refresh 辨識為 PROJECTION）；COMPLETE 在 checked 寫入確認之後呼叫，這時這個投影的不變量 cell 才受保護。同一個
      * (chamber, UniverseId) 的 Status 只會前進，已是 COMPLETE 時再登記 PENDING（例如 {@code ALREADY_COMPLETE} 帶回的 entry）維持 COMPLETE。
      * <p>M9 T3：成功的結果帶著 SUPERSEDED 時不登記、不丟例外，索引不變（SUPERSEDED 一律不入索引）。M9 起 {@code writeProjection} 對 SUPERSEDED 回 CORRUPT、
-     * {@code writeTakeover} 的成功結果只帶本艙的 COMPLETE，所以只有呼叫端寫錯才會走到；不丟例外是為了不讓每個 tick 的呼叫端各記一則帶 stack 的 WARN。
+     * {@code writeTakeover} 的成功結果只帶本艙的 COMPLETE，所以只有呼叫端寫錯才會走到；不丟例外，因為丟出的例外會讓 {@code CollapseService} 為它記一則帶 stack 的 WARN。
      * @throws IllegalArgumentException 結果不是上述三種成功狀態；同一個 key 的 site（Role、ControllerPos、OutwardFacing）與已登記的不同；或 entry 對應不到任何
      *     世界（本切片只有 OVERWORLD）——ledger 已保證後兩者，違反都是 caller 錯誤
      * @throws IllegalStateException 不在 server thread
