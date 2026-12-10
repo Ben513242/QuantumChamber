@@ -180,7 +180,7 @@
       "dev.quantumchamber.persistence.M7ExploreRecordTest.removeReinsertFailsClosed",
       "dev.quantumchamber.persistence.M7ExploreRecordTest.homeSelectEdgeMatchesM7EncodingBytes",
       "dev.quantumchamber.persistence.M7ExploreRecordTest.generalSelectEdgeKeepsOnlySelectedEntry",
-      "dev.quantumchamber.persistence.M7ExploreRecordTest.m7EnumsUnchanged",
+      "dev.quantumchamber.persistence.M7ExploreRecordTest.m9EnumSets",
       "dev.quantumchamber.persistence.M7ExploreRecordTest.m7DecoderRejectsRecordVersionThree",
       "dev.quantumchamber.persistence.M7ExploreRecordTest.rejectsContextOrLedgerOutsideFrozenPolicy",
       "dev.quantumchamber.persistence.M7ExploreRecordTest.m6IntentValidatorCoversExploreLedger",

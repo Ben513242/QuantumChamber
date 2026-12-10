@@ -376,12 +376,21 @@ class M7ExploreRecordTest {
         for (var state : List.of("ARMING", "SUPERPOSITION", "RETURNING")) rejected("選擇與狀態", state(choose(active(), NEW), state));
     }
 
-    @Test void m7EnumsUnchanged() {
+    /** M9 的 enum 集合（M9 spec 第 13 節、7.2，V02）：{@code CloseReason} 在最後加 {@code PREPARE_TIMEOUT}；其餘值都不變。 */
+    @Test void m9EnumSets() {
         assertEquals(List.of("ALL_CROSSED", "EXPIRED", "PARTICIPANT_CLOSED", "ENTRY_STOPPED", "RESTART_CLOSED",
-                "ROOT_DISABLED", "ROOT_INVALID_STRUCTURE", "ROOT_DESTROYED", "ROOT_IDENTITY_MISMATCH"),
+                "ROOT_DISABLED", "ROOT_INVALID_STRUCTURE", "ROOT_DESTROYED", "ROOT_IDENTITY_MISMATCH", "PREPARE_TIMEOUT"),
                 Arrays.stream(HomeSessionRecord.CloseReason.values()).map(Enum::name).toList());
         assertEquals(List.of("ENTRY_AUTHORITY_INVALID", "AUTHORITY_CORRUPT", "AUTHORITY_UNREADABLE", "TRANSFER_RECOVERY_REQUIRED"),
                 Arrays.stream(HomeSessionRecord.Seal.values()).map(Enum::name).toList());
+        assertEquals(List.of("ALLOCATION_IO_FAILED", "PROJECTION_FAILED", "MATERIALIZE_FAILED", "AUTHORITY_UNREADABLE", "EXISTING_INELIGIBLE",
+                "AUTHORITY_CORRUPT", "PROJECTION_CONFLICT", "ENTRY_AUTHORITY_INVALID", "TRANSFER_RECOVERY_REQUIRED"),
+                Arrays.stream(HomeSessionRecord.ExploreSeal.values()).map(Enum::name).toList());
+        assertEquals(List.of("ROOT_DISABLED", "ROOT_INVALID_STRUCTURE", "ROOT_DESTROYED", "ROOT_IDENTITY_MISMATCH"),
+                Arrays.stream(HomeSessionRecord.RootReason.values()).map(Enum::name).toList());
+        assertEquals(List.of("OPEN", "CLOSE_IF_CLEAR_ELSE_OPEN"), Arrays.stream(HomeSessionRecord.DoorGoal.values()).map(Enum::name).toList());
+        assertEquals(List.of("PREPARE", "PASSAGE"), Arrays.stream(HomeSessionRecord.Phase.values()).map(Enum::name).toList());
+        assertEquals(List.of("LOW", "DISABLED", "INVALID"), Arrays.stream(HomeSessionRecord.Signal.values()).map(Enum::name).toList());
     }
 
     /** V17：{@link HomeJournalCodec#decodeHome} 就是 M7 build 的 decoder，遇到 RecordVersion 3 一律拒絕，連其他欄位都是 M7 的形狀時也一樣。 */
