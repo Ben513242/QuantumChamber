@@ -2,7 +2,29 @@
 
 本檔記錄 M8（連續穿越）的範圍裁示、Step0 與之後各 task 的實際狀態。本檔的「範圍裁示（2026-12-06）」節與「使用者裁示：投影艙出現時的粒子與佔位致死（2026-12-08）」節是 M8 範圍的使用者決策來源，binding spec 據此定義技術契約；M7 沿用的規則見「沿用 M7 的常駐規則」節與 AGENTS。
 
-## 最新：T15 結案（2026-12-10）
+## 最新：M8 整合與工作樹退役（2026-12-10）
+
+狀態：M8 已完成並整合。完成定義（spec 11.3）的 (a)～(c) 見「T15 結案（2026-12-10）」節；(d) 依使用者 2026-12-10 的裁示完成：main 以 `--ff-only` 前進到 `197a132` 並 push，tag `m8` 打在 `197a132`。裁示原文見本節末的「裁示原文」小節與 AGENTS「M8 整合與工作樹退役專屬裁示」。
+
+- CI：`197a132`（T15 結案文件）的同 SHA CI run 48453800363（push）attempt 1，12 個 job 全 success（M7 Main 414、Corridor 359、Select 333、Passage 297、HomeDoor 340、Entry 355、EntryTrip 264、ExploreSelect 397、ExploreDoor 310、ExploreTrip 315、Scale 211 秒，都低於 450 秒回報線；windows-native 的原生 1068、normal 108、M5 480、M6 563 秒）。plan Task 15 的「文件」核取框依此在本筆勾選（T15 結案文件寫成時這個 CI 還沒有，行末寫「讀回之後由下一筆文件處理」；比照 M7 整合文件勾 M7 plan :424）；「main ff-only、tag、worktree 退役」框仍不勾（工作樹在本筆 push 之後才退役）。
+- main：主 checkout（乾淨、branch `main`）`fetch` 之後 `merge --ff-only 197a132`，`push origin main`（`acec10f..197a132`），`ls-remote` 讀回 `197a13261655685efe10e5af592e4cb5151ef015`。主 checkout 沒有未追蹤檔要先移出。
+- tag：annotated tag `m8` object `ee799b8126c3147df854d52a8a293a56733c99f9`、peeled `197a132`，已 push 並讀回；之後不移動。
+- 本筆整合狀態文件只在 feature 分支；main 是否再前進到本筆另問使用者（比照 M7）。
+- 工作樹：`.worktrees/m8-continuous-travel` 依裁示在本筆 push 之後不備份刪除；`run/`（約 81 GB）與 `.superpowers/`（約 51 GB，M8 SDD ledger、報告與驗證 root）一起刪除，以本 note 的文字紀錄取代。人工 smoke 的單人世界 `QC-M8-SP-20261209` 在 repo 外證據夾 `C:\Users\Ben\Documents\QC-acceptance-evidence\2026-12-09-m8\world-backup\` 有整份複本（證據夾保留）。分支 `codex/m8-continuous-travel` 在本機與 origin 保留；`.worktrees/m6-w10-m5-producer`（W10 producer）保留。刪除結果由下一個 milestone 開工時的文件記錄。
+- 另外刪除的備份與暫存（使用者多選勾選，見 AGENTS 裁示的「清理」）：M1～M4 舊工作樹備份 `C:\Users\Ben\Documents\QC-m1-m4-worktree-backup-20261001\`（139566 檔、30.88 GB，`MANIFEST-sha256.txt` 的 SHA-256 `6811AB31A7B71D9552373F0E7811DBBCA53835F816A68FD4C79D8A758BA9CF50`）、`QC-acceptance-evidence\release-server-2026-12-04-m7`（214 檔、0.25 GB）與 `release-server-2026-12-09-m8`（297 檔、0.29 GB）。刪除前核對路徑唯一、不是 reparse point（內部也沒有）、沒有程序使用、`session.lock` 都可獨占；刪除後讀回不存在。Git 追蹤的程式與腳本沒有讀這些路徑（只有文件提到，本筆已改 AGENTS 與根目錄 README 的說法）。下次架人工 smoke 的 release 伺服器要重新下載 Fabric 官方 server launcher（M7、M8 用的同一份 `fabric-server-launch.jar`，SHA-256 `5B993982…D9D8B` 記在 M7 人工清單 `docs/manual-acceptance/2026-11-13-m7-manual-smoke.md`），屆時先問使用者。對話暫存檔在工作樹刪除後清掉。使用者自己世界的備份 `QC-acceptance-backup-20260924` 保留。
+- 環境：Remember 外掛在 M8 測試期間停用（`~/.claude/settings.json`），2026-12-10 已提醒使用者恢復，不由 controller 改設定。
+- 下一步：和使用者確認下一個 milestone 的範圍與優先序，再另開新的 worktree 與 branch。
+
+### 裁示原文（2026-12-10，AskUserQuestion；題目與選項由 controller 撰寫）
+
+第一次三題（單選），使用者都選建議項：
+1. 題目：「M8（連續穿越）T1～T15 都已結案：最終版本 531cf14 的本機完整回歸通過、它的 CI 全綠，結案文件 197a132 已 push、CI 正在跑（約 1 小時）。main 目前在 acec10f（M7），可以 --ff-only 快轉到 197a132（78 筆）。main 要怎麼處理？」選項：「CI 綠後快轉（建議）」——「等 197a132 的 CI Windows 各 job 全 success（或依單一 job 重跑規則通過）後，主 checkout 以 --ff-only 前進到 197a132 並 push main。主 checkout 目前乾淨，不用先搬檔。」；「先不合併」——「main 留在 acec10f，M8 只在 feature 分支 codex/m8-continuous-travel。」
+2. 題目：「要不要在 M8 結案文件那筆 commit 197a132 建立 annotated tag m8（比照 m7 打在 T8 結案文件那筆）？」選項：「建立 tag m8（建議）」——「CI 綠後在 197a132 建立 annotated tag m8 並 push，之後不移動。」；「先不建 tag」——「之後要建時再說。」
+3. 題目：「M8 工作樹 .worktrees/m8-continuous-travel 約 132 GB：run/ 81 GB（測試執行目錄與人工 smoke 世界 QC-M8-SP-20261209，repo 外證據夾已有複本）、.superpowers/ 51 GB（M8 的 SDD 紀錄與驗證結果，結案文件已用文字記下最終證據）。要怎麼處理？」選項：「比照 M7 文字紀錄取代備份後刪除（建議）」——說明原文見 AGENTS「M8 整合與工作樹退役專屬裁示」；「先備份到 repo 外再刪」——「把 .superpowers/sdd（約 7 GB，ledger 與報告）複製到 repo 外並記 SHA-256 後再刪工作樹；run/ 與驗證結果不備份。」；「先保留」——「工作樹暫時不動，之後再決定。」
+
+之後使用者原話「好，避免一直備份佔用太多空間且佔存檔也都要清掉」。controller 盤點後再問一題（多選）。題目：「M8 工作樹（約 132 GB）已同意不備份直接刪。除此之外，下列哪些備份或暫存檔也要刪？（可複選；未勾的照留。各測試階段的驗收證據夾 `QC-acceptance-evidence\<日期>` 與主 checkout run/ 裡你的世界「量子盒」「新的世界」不在清單內、不動。）」選項：「對話暫存檔（0.6 GB，建議）」、「M1～M4 舊工作樹備份（30.9 GB）」、「smoke 用的 release 伺服器（0.5 GB）」、「自己世界的備份（0.1 GB，不建議）」。使用者勾前三項（其中「M1～M4 舊工作樹備份」與「smoke 用的 release 伺服器」兩項，controller 沒有標「建議」），沒勾第四項，並以文字問「我的理解是你都能理解並重建都在GIT與記憶裡與文件裡所以刪除沒問題對嗎」；controller 的回答見 AGENTS 裁示節的「清理」。
+
+## T15 結案（2026-12-10）
 
 狀態：T15（收尾，plan Task 15）以最終 code pin `531cf14d3ede8d83186c6751ddfb40d97269b1af` 結案，M8 的 T1～T15（含 T12A）都已結案。production 的最後一筆是 `eb2ed55`（人工 smoke H05 的修正），`531cf14` 只改 testmod；最終 code pin 之後只有本筆文件。完成定義（spec 11.3，本檔「沿用 M7 的常駐規則」⑤ 的四件事）：(a) 自動證明 V11（T14）、人工 H01、H02 PASS；(b) 本機完整回歸 `run-all-63cb81bd…`（2 時 22 分）自然 `END ALL exit=0`，同 SHA CI run 48323375571（`531cf14`）attempt 1 的 12 個 job 全 success；(c) 人工 smoke 有結果（H04 未驗，理由見下）；(d) main ff-only 與 tag `m8`，各自另問使用者（下一步）。
 
@@ -11,7 +33,7 @@
 - 根目錄 README 依 plan Task 15 更新（見下方「README」）。
 
 還沒做完的：
-- main ff-only、tag `m8`、工作樹退役：各自另問使用者（完成定義 (d)）。M8 工作樹的 `run/` 有人工 smoke 的單人世界 `run/client-base/saves/QC-M8-SP-20261209`（整份複本在證據夾的 `world-backup/`），`.superpowers/` 有 M8 SDD 與驗證 root；退役前依 AGENTS「Git 邊界與分支策略」的一般規則，或使用者另給的專屬裁示處理。
+- main ff-only、tag `m8`、工作樹退役：各自另問使用者（完成定義 (d)）。M8 工作樹的 `run/` 有人工 smoke 的單人世界 `run/client-base/saves/QC-M8-SP-20261209`（整份複本在證據夾的 `world-backup/`），`.superpowers/` 有 M8 SDD 與驗證 root；退役前依 AGENTS「Git 邊界與分支策略」的一般規則，或使用者另給的專屬裁示處理。（這是 T15 結案時的紀錄；之後已問使用者並處理，見上方「最新：M8 整合與工作樹退役（2026-12-10）」節。）
 - 試玩版：要不要作，另問使用者（同 T12A 結案節）。
 - 環境（與 M8 程式無關）：Remember 外掛依使用者 2026-12-09 的選擇在測試期間停用（`~/.claude/settings.json` 的 `remember@claude-plugins-official` 是 `false`）；完整回歸與人工 smoke 都已結束，要提醒使用者恢復。
 
@@ -865,5 +887,6 @@ controller 的讀法（不是使用者裁示）：
 19. （已完成）T14（正式端到端與 `explore-trip` 族）。先做 Step 0，收 T13 審查的 M-3～M-7，以及 Step 0 `41446d7` 補審的 S0-M-1～S0-M-3（M8 SDD `t14/step0-from-t13.md` 與它的追加節；補審是 `t13/step0-review.md`，Approved with minor，C0／I0／M4，S0-M-4 不處理），只改測試與腳本；常數照 V17 (c) 的條件式是 86 列、172 phase（aggregate `summaries=10 rows=86 phases=172`）；備稿在 M8 SDD `t14/`。T14 接在 T13 之後是 controller 依 plan 續做，不是新的裁示。
 20. （已完成）T14 結案（code pin `2bcaf71`；8 列；V11 的 GameTest 與原生都是正式操作 A→B→C→A），見「T14 結案（2026-12-09）」節。
 21. （已完成）T15（收尾，plan Task 15）。第一筆 `766a7e8`（`docs(m8): T12A 窄審的 production Javadoc`）已提交：只改 `ProjectionArrival`、`ProjectionWriter` 的註解（M8 SDD `t15/from-t12a.md` 的三項，不改行為），`javap -c -p -s` 去掉 LineNumberTable 之後 7 個 class 逐行相同，`CollapseServiceTest` 29／29、`M7ExploreArrivalTest` 2／2。整分支規格、品質兩席審查（範圍 `acec10f..766a7e8`）都是 Approved with minor，C0／I0（規格 M2、品質 M4；M8 SDD `t15/review-spec.md`、`t15/review-quality.md`），Minor 由 T15 的文件處理；`2bcaf71` 由 T14 修正輪 2 的同席窄審涵蓋。人工 smoke 依使用者 2026-12-09 20:3x 原話「人工 smoke 由你代操作，繼續」以 `2bcaf71` 的 release JAR（SHA-256 `6E5A6DEE…6AE7`）代操作，證據在 repo 外 `C:\Users\Ben\Documents\QC-acceptance-evidence\2026-12-09-m8\`（`evidence-index.json` SHA-256 `9ED7C4F8…FB07`；結果整理在 M8 SDD `t15/smoke-results.md`）：H01～H03、H06～H09 PASS；H04 未驗——後半「檢查失敗之後兩人都能再選」已觀察到，前半做不出（HOME 檢查在一個 tick 內完成，做不出「已有人在選回家門」；自動測試有涵蓋）；H05 FAIL（原艙拆除後在 B 按 Controller 關門，Dead Chamber 提示被門切換字句蓋掉）。controller 判定 H05 是 production bug、在權限內修（不改 spec、不改字句；controller 的決定，不是使用者裁示），走 production 完整門檻與兩席窄審：RED `49234af`、修正 `eb2ed55` 已提交（M8 SDD `t15/fix-h05.md`）；修正的審查、H05 重驗與 tracked 人工清單的結果（目前仍是「未執行」）由 T15 結案文件記錄。之後以最終 code pin 跑完整回歸（M8 SDD `tools/start-full.ps1` 的跨午夜守門 275 分）與 `m8-accept-check.ps1`，最後是結案文件（一個起草加一席審查）。main ff-only、tag `m8`、工作樹退役各自另問使用者。T15 接在 T14 之後是 controller 依 plan 續做，不是新的裁示。
-22. （已完成）T15 結案（最終 code pin `531cf14`；人工 smoke H05 的修正 `eb2ed55`；M8 的 T1～T15 都已結案），見「最新：T15 結案（2026-12-10）」節。
-23. 下一步：main ff-only、tag `m8`、工作樹退役，各自另問使用者（完成定義 (d)）；試玩版也另問。M8 本機測試已結束，提醒使用者恢復 Remember 外掛（見「最新：T15 結案（2026-12-10）」節的「還沒做完的」）。
+22. （已完成）T15 結案（最終 code pin `531cf14`；人工 smoke H05 的修正 `eb2ed55`；M8 的 T1～T15 都已結案），見「T15 結案（2026-12-10）」節。
+23. （已完成）main ff-only 到 `197a132`、tag `m8`（使用者 2026-12-10 三題都選建議項）；已提醒使用者恢復 Remember 外掛。工作樹在本筆整合狀態文件 push 之後退役，見「最新：M8 整合與工作樹退役（2026-12-10）」節。
+24. 下一步：和使用者確認下一個 milestone 的範圍與優先序；試玩版另問；main 是否前進到本筆整合狀態文件另問。

@@ -1,6 +1,6 @@
 # QuantumChamber
 
-> **M8（連續穿越）開發中（2026-12-06 開工）：** 分支 `codex/m8-continuous-travel`，尚未合併 main，也沒有 tag `m8`。T1～T15（含 T12A）已結案（最終 code pin `531cf14`，2026-12-10）：玩家可以從任一站的投影艙再出發、一站接一站往下走，也可以從任一站直接回原艙。整分支規格、品質兩席審查都沒有 Critical／Important；本機完整回歸 `run-all-63cb81bd…`（2 時 22 分）自然 `END ALL exit=0`；同 SHA CI run 48323375571（`531cf14`）attempt 1 的 12 個 job 全 success；人工 smoke 於 2026-12-09 由 Claude 代操作（使用者授權）：H01～H03、H06～H09 PASS，H05 第一次 FAIL（提示被蓋掉），修正後重驗 PASS，H04 未驗（前半做不出來，有自動測試涵蓋）。main ff-only、tag `m8` 與工作樹退役待使用者決定。玩法見下方「M8 連續穿越」，範圍與證據見 [M8 實作紀錄](docs/implementation-notes/2026-12-06-m8-continuous-travel.md) 與 [M8 人工 smoke 清單](docs/manual-acceptance/2026-12-06-m8-manual-smoke.md)。
+> **M8（連續穿越）已完成並整合（2026-12-10）：** main 以 `--ff-only` 前進到 `197a132` 並建立 tag `m8`（使用者 2026-12-10 同意）；開發分支 `codex/m8-continuous-travel` 保留，M8 工作樹在整合狀態文件 push 之後退役。T1～T15（含 T12A）已結案（最終 code pin `531cf14`，2026-12-10）：玩家可以從任一站的投影艙再出發、一站接一站往下走，也可以從任一站直接回原艙。整分支規格、品質兩席審查都沒有 Critical／Important；本機完整回歸 `run-all-63cb81bd…`（2 時 22 分）自然 `END ALL exit=0`；同 SHA CI run 48323375571（`531cf14`）attempt 1 的 12 個 job 全 success；人工 smoke 於 2026-12-09 由 Claude 代操作（使用者授權）：H01～H03、H06～H09 PASS，H05 第一次 FAIL（提示被蓋掉），修正後重驗 PASS，H04 未驗（前半做不出來，有自動測試涵蓋）。結案文件 `197a132` 的同 SHA CI 48453800363 attempt 1 的 12 個 job 全 success。玩法見下方「M8 連續穿越」，範圍與證據見 [M8 實作紀錄](docs/implementation-notes/2026-12-06-m8-continuous-travel.md) 與 [M8 人工 smoke 清單](docs/manual-acceptance/2026-12-06-m8-manual-smoke.md)。
 
 > **M7（正規回程）已整合（2026-12-05）：** main 以 `--ff-only` 前進到 `f2b2c1c`，annotated tag `m7` 指向該版本，兩者已推送；分支 `codex/m7-return-home` 保留，工作樹已退役。玩家可以從投影艙 B 正常啟動回程，回到原艙 A（最終 code pin `c1bcd9b`）。整分支規格、品質兩席審查都沒有 Critical／Important；人工 smoke 於 2026-12-04 由 Claude 代操作（使用者授權）執行兩輪，H01～H07 與 client log 檢查的結果都是 PASS。玩法見下方「M7 正規回程」，版本差異與已知限制見「M7 發行說明」，範圍與證據見 [M7 實作紀錄](docs/implementation-notes/2026-11-13-m7-return-home.md)。T5 起（2026-11-24）只以 Windows 驗證，Ubuntu CI 照跑但不採計；Linux／Ubuntu 上的問題歡迎他人處理。
 
@@ -201,7 +201,7 @@ M4 當時，完整側門右鍵只會 checked 鎖定候選，門保持關閉、�
 
 Windows 可在檔案總管雙擊專案根目錄的 [start-client.bat](start-client.bat)，或在 PowerShell 執行 `./start-client.bat`。腳本使用 Java 21，固定載入同一工作區的 Fabric 開發客戶端；失敗會保留錯誤與原始退出碼。
 
-功能分支 `feature/m1-chamber`（M1–M4）的人工驗收已於 2026-09-30 記錄，同日以 `--ff-only` 合併 main 並建立 tag `m1-m4`；實際合併與 tag 狀態以 `main`／tag 為準。本機從主 checkout 啟動。原 `.worktrees\m1-chamber` 的 `run/`（含世界）已備份到 `C:\Users\Ben\Documents\QC-m1-m4-worktree-backup-20261001\run\`，要繼續玩其中的世界，從那裡複製到主 checkout 的 `run/client-base/saves/`。另一台電腦直接 checkout `feature/m1-chamber` 時，在該 clone 根目錄執行即可。舊客戶端不會熱載入程式修改，請先正常儲存並退出，勿同時開同一世界。
+功能分支 `feature/m1-chamber`（M1–M4）的人工驗收已於 2026-09-30 記錄，同日以 `--ff-only` 合併 main 並建立 tag `m1-m4`；實際合併與 tag 狀態以 `main`／tag 為準。本機從主 checkout 啟動。原 `.worktrees\m1-chamber` 的 `run/`（含世界）曾備份在 repo 外的 `C:\Users\Ben\Documents\QC-m1-m4-worktree-backup-20261001\`，該備份已於 2026-12-10 依使用者指示刪除。另一台電腦直接 checkout `feature/m1-chamber` 時，在該 clone 根目錄執行即可。舊客戶端不會熱載入程式修改，請先正常儲存並退出，勿同時開同一世界。
 
 Windows PowerShell：
 
