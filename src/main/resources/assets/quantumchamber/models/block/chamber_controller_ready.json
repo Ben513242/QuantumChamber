@@ -1,0 +1,6 @@
+{
+  "parent": "quantumchamber:block/chamber_controller_template",
+  "textures": {
+    "lamp": "quantumchamber:block/chamber_lamp_ready"
+  }
+}

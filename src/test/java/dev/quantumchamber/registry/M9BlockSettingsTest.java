@@ -98,12 +98,17 @@ class M9BlockSettingsTest {
         List<Executable> checks = new ArrayList<>();
         for (String relative : List.of("src/main/java/dev/quantumchamber/registry/ModBlocks.java",
                 "src/main/java/dev/quantumchamber/chamber/AdaptiveAlloyBlock.java")) {
-            String text = Files.readString(root.resolve(relative), StandardCharsets.UTF_8);
-            checks.add(() -> assertFalse(MOD_ITEMS.matcher(text).find(), relative + " 不得引用 ModItems"));
+            String code = withoutComments(Files.readString(root.resolve(relative), StandardCharsets.UTF_8));
+            checks.add(() -> assertFalse(MOD_ITEMS.matcher(code).find(), relative + " 的程式碼不得引用 ModItems"));
         }
         checks.add(() -> assertTrue(Files.readString(root.resolve("src/main/java/dev/quantumchamber/registry/ModBlocks.java"), StandardCharsets.UTF_8)
                 .contains("ADAPTIVE_ALLOY"), "ModBlocks 註冊合金"));
         assertAll(checks);
+    }
+
+    /** 去掉 Java 註解（區塊註解與行註解），只留程式碼；字串內不會出現註解記號（這兩個檔沒有）。 */
+    private static String withoutComments(String text) {
+        return text.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("//[^\\r\\n]*", " ");
     }
 
     private static Path repositoryRoot() {

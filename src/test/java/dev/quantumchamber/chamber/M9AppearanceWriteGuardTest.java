@@ -38,7 +38,8 @@ class M9AppearanceWriteGuardTest {
             if (relative.equals(BULKHEAD)) {
                 for (Matcher matcher = bare.matcher(text); matcher.find(); ) references.add(matcher.start());
             } else {
-                for (Matcher matcher = qualified.matcher(text); matcher.find(); ) references.add(matcher.start() + matcher.group().lastIndexOf("PANEL"));
+                // 參數的開頭是整個限定名（{@code QuantumBulkheadBlock.PANEL}）的起點，writeReceiver 由這裡往前找 {@code .with(}。
+                for (Matcher matcher = qualified.matcher(text); matcher.find(); ) references.add(matcher.start());
                 if (staticImport.matcher(text).find()) for (Matcher matcher = bare.matcher(text); matcher.find(); ) references.add(matcher.start());
             }
             for (int reference : references) {

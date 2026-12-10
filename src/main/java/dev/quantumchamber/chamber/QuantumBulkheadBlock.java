@@ -12,6 +12,7 @@ import net.minecraft.fluid.FluidState;
 import net.minecraft.state.StateManager;
 import net.minecraft.state.property.BooleanProperty;
 import net.minecraft.state.property.EnumProperty;
+import net.minecraft.state.property.IntProperty;
 import net.minecraft.state.property.Properties;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.ActionResult;
@@ -33,8 +34,10 @@ import org.jetbrains.annotations.Nullable;
  * 的判定都與關門相同（{@link #membrane} 回 none）；之後經過守門、改變這一格的寫入（開門或套用量子膜）會把它正規化。
  * 本 task 不在 neighbor update、onBlockAdded 等事件中另外正規化（沒有所屬 session 的量子膜正規化屬 F5）。
  *
- * <p>bulkhead 是 {@code Settings.copy(Blocks.BEDROCK)}（{@code ModBlocks}），預設的 opacity、face culling、suffocation 與
+ * <p>bulkhead 的設定比照基岩（{@code ModBlocks}；M9 起是明確設定，不再 {@code Settings.copy(Blocks.BEDROCK)}），預設的 opacity、face culling、suffocation 與
  * blockVision 都由碰撞或外框推導；量子膜是薄平面，所以這四項依 state 覆寫：只有關門維持 bedrock 的行為。
+ *
+ * <p>M9 門板拼圖的位置 {@link #PANEL}（spec 5.2）只影響模型與光照，不影響形狀、碰撞、opacity、流體與 {@link ChamberDetector} 的判定。
  */
 public final class QuantumBulkheadBlock extends Block implements FluidFillable {
     public static final BooleanProperty OPEN = Properties.OPEN;
@@ -46,6 +49,13 @@ public final class QuantumBulkheadBlock extends Block implements FluidFillable {
      * {@link #membrane} 都不看它，{@link #withOpen}／{@link #withDoor} 也不改它。
      */
     public static final BooleanProperty HOME_MARKER = BooleanProperty.of("home_marker");
+    /**
+     * M9 門板拼圖的位置（spec 5.2）：0＝未拼好，1～25＝位置（1＋row×5＋col）。舊存檔沒有這個屬性，讀入時是預設的 0。只由 {@link #withPanel} 寫
+     * （{@code M9AppearanceWriteGuardTest} 守門）；{@link #withOpen}／{@link #withDoor} 不改它。
+     */
+    public static final IntProperty PANEL = IntProperty.of("panel", 0, 25);
+    /** 關門、已拼好、不是回家門、位置在十字上（row 或 col 是 2）的門格的光照（spec 5.4 初值；T7 截圖確認時可調）。 */
+    private static final int CROSS_LUMINANCE = 7;
 
     /** 量子膜的外框：置中的 2px 薄板，和模型的平面（z=8 或 x=8）同位置，讓玩家瞄得到。 */
     private static final VoxelShape MEMBRANE_X_OUTLINE = Block.createCuboidShape(0, 0, 7, 16, 16, 9);
@@ -54,12 +64,31 @@ public final class QuantumBulkheadBlock extends Block implements FluidFillable {
     public QuantumBulkheadBlock(AbstractBlock.Settings settings) {
         // bedrock 的預設 suffocates／blockVision 是「blocksMovement 且碰撞為完整方塊」，sealed 量子膜也成立；改成只有關門成立。
         super(settings.suffocates(QuantumBulkheadBlock::closedDoor).blockVision(QuantumBulkheadBlock::closedDoor));
-        setDefaultState(getDefaultState().with(OPEN, false).with(MEMBRANE, MembraneState.NONE).with(HOME_MARKER, false));
+        setDefaultState(getDefaultState().with(OPEN, false).with(MEMBRANE, MembraneState.NONE).with(HOME_MARKER, false).with(PANEL, 0));
     }
 
     @Override
     protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
-        builder.add(OPEN, MEMBRANE, HOME_MARKER);
+        builder.add(OPEN, MEMBRANE, HOME_MARKER, PANEL);
+    }
+
+    /**
+     * 寫門板拼圖位置的唯一寫法（M9 spec 5.2）：只改 {@link #PANEL}，其他屬性不變。
+     *
+     * @throws IllegalArgumentException state 不是 bulkhead，或 panel 不在 0～25
+     */
+    public static BlockState withPanel(BlockState state, int panel) {
+        requireBulkhead(state);
+        if (panel < 0 || panel > 25) throw new IllegalArgumentException("panel 必須在 0～25：" + panel);
+        return state.with(PANEL, panel);
+    }
+
+    /** 依狀態的光照（M9 spec 5.4；{@code ModBlocks} 的 luminance）：只有關門、不是回家門、已拼好而且在十字上（row 或 col 是 2）的 9 格發光。 */
+    public static int luminance(BlockState state) {
+        int panel = state.get(PANEL);
+        if (state.get(OPEN) || state.get(HOME_MARKER) || panel == 0) return 0;
+        int row = (panel - 1) / 5, col = (panel - 1) % 5;
+        return row == 2 || col == 2 ? CROSS_LUMINANCE : 0;
     }
 
     /**

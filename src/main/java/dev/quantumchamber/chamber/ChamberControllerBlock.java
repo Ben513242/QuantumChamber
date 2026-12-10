@@ -13,6 +13,7 @@ import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.state.StateManager;
 import net.minecraft.state.property.DirectionProperty;
+import net.minecraft.state.property.IntProperty;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.ActionResult;
 import net.minecraft.text.Text;
@@ -25,12 +26,24 @@ import org.jetbrains.annotations.Nullable;
 public final class ChamberControllerBlock extends BlockWithEntity implements BlockEntityProvider {
     public static final MapCodec<ChamberControllerBlock> CODEC = createCodec(ChamberControllerBlock::new);
     public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
+    /**
+     * M9 燈號（spec 5.3、1.5.1）：0 熄滅、1 待機、2 就緒、3 旅程中、4 通道開、5 Dead Chamber。舊存檔沒有這個屬性，讀入時是預設的 0。
+     * 只影響模型與光照；比較器仍讀 block entity 的 {@code ChamberState}。原版 {@code IntProperty}（spec [D-16]）。
+     */
+    public static final IntProperty LAMP = IntProperty.of("lamp", 0, 5);
+    /** lamp 0～5 的光照（spec 5.4 初值；T7 截圖確認時可調）：熄滅不發光，其他依序 6、9、12、15，Dead Chamber 3。 */
+    private static final int[] LAMP_LUMINANCE = {0, 6, 9, 12, 15, 3};
     private static final int REFRESH_DELAY_TICKS = 20;
     private static final ChamberRedstoneService REDSTONE = new ChamberRedstoneService();
 
     public ChamberControllerBlock(AbstractBlock.Settings settings) {
         super(settings);
-        setDefaultState(getDefaultState().with(FACING, net.minecraft.util.math.Direction.NORTH));
+        setDefaultState(getDefaultState().with(FACING, net.minecraft.util.math.Direction.NORTH).with(LAMP, 0));
+    }
+
+    /** 依燈號的光照（M9 spec 5.4；{@code ModBlocks} 的 luminance）。 */
+    public static int luminance(BlockState state) {
+        return LAMP_LUMINANCE[state.get(LAMP)];
     }
 
     @Override
@@ -45,7 +58,7 @@ public final class ChamberControllerBlock extends BlockWithEntity implements Blo
 
     @Override
     protected void appendProperties(StateManager.Builder<net.minecraft.block.Block, BlockState> builder) {
-        builder.add(FACING);
+        builder.add(FACING, LAMP);
     }
 
     @Override

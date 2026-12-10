@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "strip=false": [
+      { "model": "quantumchamber:block/adaptive_alloy_1" },
+      { "model": "quantumchamber:block/adaptive_alloy_2" },
+      { "model": "quantumchamber:block/adaptive_alloy_3" }
+    ],
+    "strip=true": { "model": "quantumchamber:block/adaptive_alloy_strip" }
+  }
+}

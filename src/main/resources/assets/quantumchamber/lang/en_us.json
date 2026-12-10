@@ -1,4 +1,5 @@
 {
+  "block.quantumchamber.adaptive_alloy": "Adaptive Alloy",
   "block.quantumchamber.chamber_controller": "Chamber Controller",
   "block.quantumchamber.quantum_bulkhead": "Quantum Bulkhead",
   "death.attack.quantumchamber.projection": "%1$s was crushed by a projection chamber that appeared out of nowhere",

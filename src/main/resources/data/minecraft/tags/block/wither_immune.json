@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "quantumchamber:adaptive_alloy",
+    "quantumchamber:quantum_bulkhead",
+    "quantumchamber:chamber_controller"
+  ]
+}

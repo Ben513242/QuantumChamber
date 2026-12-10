@@ -1,0 +1,7 @@
+{
+  "parent": "quantumchamber:block/quantum_bulkhead_cross_template",
+  "textures": {
+    "a": "quantumchamber:block/quantum_door_cross_04",
+    "b": "quantumchamber:block/quantum_door_cross_00"
+  }
+}

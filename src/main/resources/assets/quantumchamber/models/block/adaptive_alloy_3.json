@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "quantumchamber:block/adaptive_alloy_3"
+  }
+}

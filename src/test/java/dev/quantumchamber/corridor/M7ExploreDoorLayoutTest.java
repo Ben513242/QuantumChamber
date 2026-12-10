@@ -204,7 +204,10 @@ class M7ExploreDoorLayoutTest {
                     long packed = cell.position().asLong();
                     for (int i = 0; i < 8; i++) position[i] = (byte) (packed >>> (56 - 8 * i));
                     sha.update(position);
-                    sha.update(names.computeIfAbsent(cell.state(), state -> (describe(state) + "\n").getBytes(StandardCharsets.UTF_8)));
+                    sha.update(names.computeIfAbsent(cell.state(), state -> {
+                        requireCorridorAppearanceDefaults(state);
+                        return (describe(state) + "\n").getBytes(StandardCharsets.UTF_8);
+                    }));
                 }
                 sha.update(("#" + count).getBytes(StandardCharsets.UTF_8));
             }
@@ -213,11 +216,20 @@ class M7ExploreDoorLayoutTest {
         return HexFormat.of().formatHex(sha.digest());
     }
 
+    /** M9（spec 第 13 節）：panel=0、lamp=0 比照 home_marker=false 視同沒有（M9 之前的輸出沒有它們）；兩個值另由 {@link #requireCorridorAppearanceDefaults} 斷言。 */
     private static String describe(BlockState state) {
         var parts = new TreeMap<String, String>();
         for (var property : state.getProperties()) parts.put(property.getName(), value(state, property));
         parts.remove("home_marker", "false");
+        parts.remove("panel", "0");
+        parts.remove("lamp", "0");
         return Registries.BLOCK.getId(state.getBlock()) + parts.toString();
+    }
+
+    /** M9（spec 第 13 節、V19）：走廊幾何輸出的每個 bulkhead 的 panel 都是 0、每個 Controller 的 lamp 都是 0（每種方塊狀態檢查一次）。 */
+    private static void requireCorridorAppearanceDefaults(BlockState state) {
+        if (state.isOf(ModBlocks.QUANTUM_BULKHEAD)) assertEquals(0, state.get(QuantumBulkheadBlock.PANEL), "走廊的 bulkhead panel 恆為 0：" + state);
+        if (state.isOf(ModBlocks.CHAMBER_CONTROLLER)) assertEquals(0, state.get(ChamberControllerBlock.LAMP), "走廊的 Controller lamp 恆為 0：" + state);
     }
 
     private static <T extends Comparable<T>> String value(BlockState state, Property<T> property) { return property.name(state.get(property)); }

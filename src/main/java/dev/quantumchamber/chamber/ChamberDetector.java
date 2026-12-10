@@ -3,6 +3,7 @@ package dev.quantumchamber.chamber;
 import java.util.EnumSet;
 import net.minecraft.util.math.BlockPos;
 
+/** 7×7×7 艙體的結構判定：Controller、25 格門（全開或全關）、其餘 192 格是外殼格（{@link ChamberCell#BEDROCK}＝基岩或自適應合金，M9 spec 6.1.3）。 */
 public final class ChamberDetector {
     public ChamberStructureResult validate(ChamberBlockView view, ChamberFrame frame) {
         EnumSet<ChamberStructureResult.Failure> failures = EnumSet.noneOf(ChamberStructureResult.Failure.class);

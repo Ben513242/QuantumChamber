@@ -2,6 +2,7 @@ package dev.quantumchamber.corridor;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.quantumchamber.chamber.ChamberControllerBlock;
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberGeometry;
 import dev.quantumchamber.chamber.ChamberSpaceCoordinates;
@@ -273,7 +274,10 @@ class M7HomeDoorLayoutTest {
                     long pos = cell.position().asLong();
                     for (int i = 0; i < 8; i++) buffer[i] = (byte) (pos >>> (56 - 8 * i));
                     sha.update(buffer);
-                    sha.update(cache.computeIfAbsent(cell.state(), state -> (canonical(state) + "\n").getBytes(StandardCharsets.UTF_8)));
+                    sha.update(cache.computeIfAbsent(cell.state(), state -> {
+                        requireCorridorAppearanceDefaults(state);
+                        return (canonical(state) + "\n").getBytes(StandardCharsets.UTF_8);
+                    }));
                 }
                 assertEquals(counts.get(index), count, facing + "/" + semantics + " 分量 " + occupied + " 的格數");
                 sha.update(("#" + count).getBytes(StandardCharsets.UTF_8));
@@ -283,15 +287,26 @@ class M7HomeDoorLayoutTest {
         return HexFormat.of().formatHex(sha.digest());
     }
 
-    /** block id＋屬性（依名稱排序）；home_marker=false 視同沒有這個屬性（T5-1 之前的輸出沒有它）。 */
+    /**
+     * block id＋屬性（依名稱排序）；home_marker=false 視同沒有這個屬性（T5-1 之前的輸出沒有它）。M9（spec 第 13 節）：bulkhead 的 panel=0、Controller 的
+     * lamp=0 同樣視同沒有（M9 之前的輸出沒有它們）；這兩個值另由 {@link #requireCorridorAppearanceDefaults} 斷言，略過不會藏住差異。
+     */
     private static String canonical(BlockState state) {
         var parts = new TreeMap<String, String>();
         for (Property<?> property : state.getProperties()) {
             String value = name(state, property);
             if (property.getName().equals("home_marker") && value.equals("false")) continue;
+            if (property.getName().equals("panel") && value.equals("0")) continue;
+            if (property.getName().equals("lamp") && value.equals("0")) continue;
             parts.put(property.getName(), value);
         }
         return Registries.BLOCK.getId(state.getBlock()) + parts.toString();
+    }
+
+    /** M9（spec 第 13 節、V19）：走廊幾何輸出的每個 bulkhead 的 panel 都是 0、每個 Controller 的 lamp 都是 0（每種方塊狀態檢查一次）。 */
+    private static void requireCorridorAppearanceDefaults(BlockState state) {
+        if (state.isOf(ModBlocks.QUANTUM_BULKHEAD)) assertEquals(0, state.get(QuantumBulkheadBlock.PANEL), "走廊的 bulkhead panel 恆為 0：" + state);
+        if (state.isOf(ModBlocks.CHAMBER_CONTROLLER)) assertEquals(0, state.get(ChamberControllerBlock.LAMP), "走廊的 Controller lamp 恆為 0：" + state);
     }
 
     private static <T extends Comparable<T>> String name(BlockState state, Property<T> property) {

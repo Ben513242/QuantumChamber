@@ -185,7 +185,7 @@ class Minecraft121SettingsCanonicalizerTest {
 
     @org.junit.jupiter.api.BeforeAll static void bootstrapRegistryFixture() {
         net.minecraft.SharedConstants.createGameVersion(); net.minecraft.Bootstrap.initialize();
-        // ModBlocks的既有class init（註冊2個mod block）必須在任何test之前觸發，與MembraneStateTest相同：Fabric下Bootstrap不freeze，
+        // ModBlocks的既有class init（註冊3個mod block，M9起含自適應合金）必須在任何test之前觸發，與MembraneStateTest相同：Fabric下Bootstrap不freeze，
         // 但EndFixture等經CombinedDynamicRegistries的toImmutable()會把static registry freeze；之後才init會失敗，並使ModBlocks在此JVM永久不可用。
         dev.quantumchamber.registry.ModBlocks.register();
     }
@@ -1473,15 +1473,18 @@ class Minecraft121SettingsCanonicalizerTest {
     }
     @Test void blockLeafRejectsForeignSourceBlock() {
         // ModBlocks的既有class init已在bootstrapRegistryFixture觸發（static registry freeze之前）；本測試只讀，不新增任何註冊。
-        // bulkhead帶mod enum MEMBRANE，拿掉source check時仍會在property步驟被拒；chamber_controller只有原生HORIZONTAL_FACING、
-        // Settings複製自bedrock，拿掉source check就會被ACCEPTED，證明source check是只用原生property的mod Block子類的唯一防線。
+        // bulkhead帶mod enum MEMBRANE，拿掉source check時仍會在property步驟被拒；chamber_controller的property都是原生類別（facing的
+        // DirectionProperty、M9 lamp的IntProperty），payload不含Settings，拿掉source check就會被ACCEPTED，證明source check是只用原生property的mod Block子類的唯一防線。
         assertAll(
                 ()->assertAll("subcase=quantum_bulkhead",()->foreignSourceBlockRejected(
                         dev.quantumchamber.registry.ModBlocks.QUANTUM_BULKHEAD,"quantumchamber:quantum_bulkhead")),
                 ()->assertAll("subcase=chamber_controller",()->{
                     var controller=dev.quantumchamber.registry.ModBlocks.CHAMBER_CONTROLLER;
-                    assertEquals(java.util.List.of(net.minecraft.state.property.Properties.HORIZONTAL_FACING),
-                            java.util.List.copyOf(controller.getStateManager().getProperties()),"fixture前提：只有原生HORIZONTAL_FACING");
+                    var properties=java.util.List.copyOf(controller.getStateManager().getProperties());
+                    assertEquals(java.util.List.of(net.minecraft.state.property.Properties.HORIZONTAL_FACING,dev.quantumchamber.chamber.ChamberControllerBlock.LAMP),
+                            properties,"fixture前提：恰為facing與lamp兩個property");
+                    assertTrue(properties.stream().allMatch(property->property.getClass()==net.minecraft.state.property.DirectionProperty.class
+                            ||property.getClass()==net.minecraft.state.property.IntProperty.class),"fixture前提：每個property都是原生類別（DirectionProperty、IntProperty）");
                     foreignSourceBlockRejected(controller,"quantumchamber:chamber_controller");}));
     }
     private static void foreignSourceBlockRejected(net.minecraft.block.Block block,String id) {
@@ -1493,7 +1496,7 @@ class Minecraft121SettingsCanonicalizerTest {
     @Test void blockPayloadSeamRejectsForeignSourceBlock() {
         // D1b-3-0 S0-5 RED：seam自行驗block class的source，不依賴呼叫端block(...)已驗。放在Canon是因為ModBlocks只在本類的
         // bootstrapRegistryFixture初始化（LeafTest不引用ModBlocks）；本測試只讀。bulkhead帶mod enum MEMBRANE，seam不驗source時
-        // 停在property步驟；chamber_controller只有原生HORIZONTAL_FACING，seam不驗source時會回傳payload。
+        // 停在property步驟；chamber_controller的property都是原生類別（facing、M9 lamp），seam不驗source時會回傳payload。
         java.util.function.Function<net.minecraft.block.Block,org.junit.jupiter.api.function.Executable> seam=
                 block->()->Minecraft121RegistryLeafContracts.blockPayload(block,block.getDefaultState());
         assertAll(

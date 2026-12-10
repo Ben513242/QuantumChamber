@@ -1,4 +1,5 @@
 {
+  "block.quantumchamber.adaptive_alloy": "自適應合金",
   "block.quantumchamber.chamber_controller": "腔室控制器",
   "block.quantumchamber.quantum_bulkhead": "量子艙門",
   "death.attack.quantumchamber.projection": "%1$s 被憑空出現的投影艙壓死了",
