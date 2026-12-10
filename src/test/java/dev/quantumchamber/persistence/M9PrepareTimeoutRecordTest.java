@@ -19,8 +19,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * M9 T2（spec 7.2、D-4；V02 的資料部分）：一般門列的新結案原因 {@code PREPARE_TIMEOUT}。列都由手寫的 NBT 建立（{@link M7ExploreRecordTest} 的 fixture），
- * 不經 production 的 encoder；拒絕案都核對是哪一條規則拒絕，fixture 自己壞掉時不會誤算成拒絕。V02 的 {@code HomeClosure} 純決策部分在 T11。
+ * M9 T2（spec 7.2、D-4；V02 的資料部分）：一般門列的新結案原因 {@code PREPARE_TIMEOUT}。受測的列除了一列之外都由手寫的 NBT 建立（{@link M7ExploreRecordTest}
+ * 的 fixture），不靠 production 的 encoder 產生；那一列是 {@link #rejectsHomeRow} 的 M7 PASSAGE_READY 列，由 {@code M7CloseMatrixTest.ready} 建構再經 encoder 轉成
+ * NBT，只當拒絕案的起點。encoder 另外只用在往返與交叉比對的斷言（{@link #closeRoundTripsWithExactKeys}）。拒絕案都核對是哪一條規則拒絕，fixture 自己壞掉時
+ * 不會誤算成拒絕。V02 的 {@code HomeClosure} 純決策部分在 T11。
  * <p>拒絕規則的分工：只有「有 Explore」「state＝COLLAPSING」「ClosedAt ≥ ObservedAt ≥ CommittedAt」「證據是 PrepareTimedOut」是新加的檢查；
  * 已選、全員返還、lease 空、RecoveryRequired 空、StopReason 空、timing −1、Crossed 空、DoorGoal＝OPEN、目的地不是 SOURCE 都由既有的檢查擋下，
  * 這裡逐項斷言是哪一條。

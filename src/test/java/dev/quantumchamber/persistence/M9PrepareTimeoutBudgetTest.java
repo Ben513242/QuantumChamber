@@ -105,11 +105,21 @@ class M9PrepareTimeoutBudgetTest {
         });
     }
 
-    @Test void requireReservedNeverThrowsExceptCapacity() {
+    @Test void requireReservedNeverThrowsExceptCapacity() throws Exception {
         // CapacityExceeded 是 IllegalArgumentException 的子類，所以容量內的列一律要求完全不丟例外。
         allRows().forEach((label, row) -> assertDoesNotThrow(() -> HomeJournalBudget.requireReserved(M7BudgetSpikeTest.wrap(List.of(row))), label));
-        var over = M7ExploreBudgetTest.padded(timedOut(collapsing(EXISTING), 1300), (int) LIMIT);
-        assertThrows(CapacityExceeded.class, () -> HomeJournalBudget.requireReserved(M7BudgetSpikeTest.wrap(List.of(over))));
+        // 逾時 CLOSE 列頂到先碰到的那道預留檢查（比照 M7ExploreBudgetTest#bothRowKindsReceiptsDecodeWithBoundedTracker 的 room／room＋1，T2 品質席 Q-M2）：
+        // 頂格照常通過；多一個位元組時丟的是逐列預留（完成預留或單 SID 收據）的 CapacityExceeded，不是整檔量測的那一則（那一則在逐列檢查之前）。
+        var closeRow = timedOut(collapsing(EXISTING), 1300);
+        var reserve = M7ExploreBudgetTest.reserve(M7ExploreBudgetTest.padded(closeRow, 0));
+        long growthRoom = M7ExploreBudgetTest.room(M7ExploreBudgetTest.padded(closeRow, 0), reserve.growth()), receiptRoom = LIMIT - reserve.receipt();
+        int room = (int) Math.min(growthRoom, receiptRoom);
+        // 兩道一樣緊時，完成預留（HomeJournalBudget 的逐列迴圈裡排在前面）先丟。
+        var check = growthRoom <= receiptRoom ? "HOME 熱 journal 完成預留不足" : "HOME 單 SID 最壞收據超限";
+        assertDoesNotThrow(() -> HomeJournalBudget.requireReserved(M7BudgetSpikeTest.wrap(List.of(M7ExploreBudgetTest.padded(closeRow, room)))), "頂格：照常通過");
+        var over = assertThrows(CapacityExceeded.class,
+                () -> HomeJournalBudget.requireReserved(M7BudgetSpikeTest.wrap(List.of(M7ExploreBudgetTest.padded(closeRow, room + 1)))), "多一個位元組");
+        assertEquals(check, over.getMessage(), "例外出在逾時列的逐列預留檢查，不是整檔量測");
     }
 
     @Test void timeoutCloseFitsReserveNearLimit() throws Exception {

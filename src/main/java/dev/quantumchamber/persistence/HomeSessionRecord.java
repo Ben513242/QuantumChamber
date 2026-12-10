@@ -246,7 +246,7 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
 
     /**
      * CLOSE 與收據共用的原因驗證表（M7 spec §9.2；M9 spec 7.2 加 {@code PREPARE_TIMEOUT}）。{@code explore} 只用來分辨 M7 列與一般門列。
-     * <p>{@code PREPARE_TIMEOUT} 在這裡只多核「有 Explore」「state＝COLLAPSING」「ClosedAt ≥ ObservedAt ≥ CommittedAt」；M9 spec 7.2 其餘的條件由建構子既有的
+     * <p>{@code PREPARE_TIMEOUT} 在這裡只多核「有 Explore」「state＝COLLAPSING」「證據是 {@code PrepareTimedOut}」「ClosedAt ≥ ObservedAt ≥ CommittedAt」；M9 spec 7.2 其餘的條件由建構子既有的
      * 檢查保證：已選（「選擇與狀態」）、全員返還與 lease 空（本方法的「結案來源」）、RecoveryRequired 空（「移動恢復」）、StopReason 空（{@link #validateExplore}）、
      * timing −1 與 Crossed 空（「通道時間」「跨越者」）、DoorGoal＝OPEN（「結案門目標」）、目的地是 UNIVERSE（塌縮狀態的目的地只會是 SOURCE 或 UNIVERSE，
      * 而 SOURCE 列不得有 CLOSE，見 {@link #validateExplore}）。
