@@ -146,24 +146,24 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-12-10 最新：M9（等待與提示、原地重建、外觀第一版、合金外殼與生存取得）。Step0b 的跨午夜修正已審查（一席 C0／I0／M6）、README 已補寫、ci-rule M7 fixture 正負例已在 `b196b71` 實跑，待同 SHA CI。binding spec fix1（v1.1）起草中；第 22～24 題已裁示，只剩配方與成本待問使用者。** 先讀 [M9 note](docs/implementation-notes/2026-12-10-m9-chamber-polish.md) 最上方的「最新：接手核實、Step0b 收尾與第 22～24 題」節，再讀全文；上一個對話的交接快照是「（歷史）交接給新對話（2026-12-10）」節。
-- 接下來的順序（controller 的安排）：
-  1. 讀回 Step0b 各筆的同 SHA CI；Windows 各 job 全 success 之後取消「完整回歸不得跨本機午夜」，同步改本檔與 note。
-  2. spec fix1 完成 → 依研究稿 M9 SDD `research/m9-survival-options.md` 問使用者配方與成本 → 起草者補進 spec → 兩席派新的審查員窄審，清零後採用並提交。
-  3. spec 採用之後寫 plan。
+**2026-12-10 最新：M9（等待與提示、原地重建、外觀第一版、合金外殼與生存取得）。Step0b 已結案（同 SHA CI 48489086329 全 success），「完整回歸不得跨本機午夜」已取消。binding spec v1.3 已採用（兩席清零），下一步寫 plan。** 先讀 [M9 note](docs/implementation-notes/2026-12-10-m9-chamber-polish.md) 最上方的「最新：接手核實、Step0b 收尾、第 22～29 題與 spec 採用」節，再讀 [binding spec v1.3](docs/superpowers/specs/2026-12-10-m9-chamber-polish-design.md) 與 note 全文；上一個對話的交接快照是「（歷史）交接給新對話（2026-12-10）」節。
+- 接下來的順序（controller 的安排；使用者 2026-12-10 原話「審查清零就採用 spec 寫 plan」）：
+  1. 寫 plan（`docs/superpowers/plans/2026-12-10-m9-chamber-polish.md`）→ 獨立審查清零。
+  2. 就 T4 檔 `HomeClosure` 的改法（spec 第 17 節）、新的 CI 段、原生列與 SelfTest 上限問使用者一次。
+  3. Subagent-Driven Development 實作；外觀材質在測試世界截圖交使用者確認；收尾出試玩版。
   細節見 note 最上方的「最新」節。
 - 工作區：`.worktrees/m9-chamber-polish`，分支 `codex/m9-chamber-polish`，從 main `e0e6b3d` 開出。M8 已合併（tag `m8` 的 peeled 是 `197a132`）。main 依使用者原話「main 可以快轉到 e0e6b3d比照之前處理方式」，在 `e0e6b3d` 的 CI 48463444243 全 success 之後前進到 `e0e6b3d`（見上方「M8 整合與工作樹退役專屬裁示」的「之後」）。M8 工作樹已刪除。`.worktrees/m6-w10-m5-producer` 保留。
-- 範圍：使用者 2026-12-10 共答 24 題，原文見 M9 note「範圍裁示（2026-12-10）」節（第 22～24 題在第九次）。以下要點是 controller 的整理，以 note 原文為準。
+- 範圍：使用者 2026-12-10 共答 29 題，原文見 M9 note「範圍裁示（2026-12-10）」節（第 22～29 題在第九次到第十一次）。以下要點是 controller 的整理，以 note 原文為準。
   - M9 做五件事：
     - 目的地準備的等待上限：從原艙出發與從投影艙去新宇宙的旅程，5 分鐘逾時取消；等待中提示在等什麼，以及可以關門取消。回原艙 A 的旅程只加提示、不設上限（第 24 題）。
     - 出發最後一步被拒時的提示。
     - 原地重建：新艙接管舊艙留下的投影外殼。
     - 外觀第一版：門板 25 格拼成紫色十字、控制器發光青色、6 種狀態燈；外殼改成原創方塊「主動適應的合金」，舊的基岩外殼原艙與投影艙外殼都轉成合金（第 22、23 題，取代第 5 題「基岩外殼不變」的外殼材質部分）。艙的大小與形狀不變；走廊門不拼圖。
-    - 生存取得（第 21～23 題）：合金外殼、門板與 Controller 要能在生存模式取得，配方與成本還沒定；只有沒通電、沒在使用中的原艙挖得動，挖了掉回方塊，投影艙一律挖不動。
+    - 生存取得（第 21～23、25～27 題）：合金外殼、門板與 Controller 要能在生存模式取得，配方是中等方案（鐵、黑曜石、紫水晶，Controller 要 2 片回響碎片），不擋合成、拿到材料時顯示配方；只有沒通電、沒在使用中的原艙挖得動，挖了掉回方塊，投影艙一律挖不動；多人伺服器上別人能拆走閒置的艙，寫進已知限制。外殼只有 Controller 兩側兩格燈條，投影艙和原艙同一種合金（第 28、29 題）。
   - binding spec 加「玩家可見狀態機」一節（第 21 題，使用者確認的讀法）。
   - 收尾時出試玩版。
   - 不做的：停用與拆除權限（現況與做法寫在 note，留給以後）；離線參與者另開 milestone。
-- 常駐規則：第 15 題「全部沿用，開工時修跨午夜（建議）」。M8 的常駐規則在 M9 的對應見 M9 note「沿用 M8 的常駐規則」節。跨午夜修正的範圍依第 16 題「改三支，取消午夜限制（建議）」：`m7-ci-gametest.ps1`、`m4-recovery-probe.ps1`、`run-all.ps1`，加 `gates.ps1` 一行；第 20 題「允許改這一行（建議）」再加 `ci-rule-check.ps1:107`。「完整回歸不得跨本機午夜」照舊，等 Step0b 審查清零、同 SHA CI 的 Windows 全 success 之後才取消（controller 的決定）。
+- 常駐規則：第 15 題「全部沿用，開工時修跨午夜（建議）」。M8 的常駐規則在 M9 的對應見 M9 note「沿用 M8 的常駐規則」節。跨午夜修正的範圍依第 16 題「改三支，取消午夜限制（建議）」：`m7-ci-gametest.ps1`、`m4-recovery-probe.ps1`、`run-all.ps1`，加 `gates.ps1` 一行；第 20 題「允許改這一行（建議）」再加 `ci-rule-check.ps1:107`。「完整回歸不得跨本機午夜」已於 2026-12-10 取消：Step0b 一席審查 C0／I0／M6，同 SHA CI 48489086329（head `7974b06`）的 Windows 各 job 全 success（controller 的決定；見下方「完整回歸跨本機午夜」段）。
 - 已知要改 T4 檔 `HomeClosure`（第 9 題，一般門旅程的逾時取消）。plan 寫好、審查清零之後，實作之前要再請使用者確認改法。
 - 流程：binding spec → 獨立審查清零 → plan → 獨立審查清零 → Subagent-Driven Development。外觀材質要在測試世界截圖，交使用者確認。合併 main、打 tag `m9`、人工代操作、工作樹退役各自另問。
 
@@ -603,6 +603,7 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
   - T7-3 Step 0（`00a0d81`）照第 6 條改了 `m7-home-probe.ps1`、`m6-universe-probe.ps1`，SelfTest 各加合成的跨日正例與 3 個負控；品質席一席審查 C0／I0／M1。controller 解讀「合成跨日正例加一席審查 C/I=0」就算「跨日的正例」，在 2026-12-01 17:3x 取消「完整回歸不得跨午夜」。
   - 2026-12-02 00:2x：`c27801f` 的完整回歸 `run-all-e544446c…` 在 HomeDoor 段跨過午夜，以 `M7_RUNTIME_MODS` 失敗（`scripts/verification/m7-ci-gametest.ps1` :213–215 只讀 `latest.log` 找 mod 清單；第 6 條「其他 gate 不盤點」，不在 T7 修）。controller 判定取消的前提（修好）不成立，「完整回歸不得跨午夜」恢復生效，至今仍生效：啟動前確認「開始時間＋預估總時長（最近一次實際時長加 20%）」不跨本機午夜，會跨就等午夜之後再開始。
   - 最近一次實際時長：`run-all-60e798f0…`（65 列）2 小時 03 分 28 秒。`m7-ci-gametest.ps1` 的限制列在 note「M7 已知限制與技術債」表。
+  - 2026-12-10 取消（M9 Step0b）：依 M9 範圍裁示第 15、16 題，`8a1929e` 把會跨午夜誤判的三處（`m7-ci-gametest.ps1`、`m4-recovery-probe.ps1`、`run-all.ps1`）與 `gates.ps1:506` 改讀當次日誌；一席審查 C0／I0／M6，同 SHA CI 48489086329（head `7974b06`）attempt 1 的 Windows 10 個 job 全 success。controller 依決定取消「完整回歸不得跨本機午夜」。跨日只有合成的正例（含審查的端到端切檔實測），真實跨午夜沒有實跑；之後若有完整回歸真的跨過午夜、又因讀 log 失敗，保留原判、恢復這條限制並回報使用者。仍會變弱的 B3～B5 列在 M9 note 技術債表。
 
 **（歷史）2026-11-18：T4 Phase B 與 P1／P2 完成，各段審查清零（B2b-5 C0/I0/M2）；下一步 T4 完整回歸與同 SHA CI。** 先讀 [M7 note](docs/implementation-notes/2026-11-13-m7-return-home.md)「T4 Phase B 與 P1／P2 完成，待完整回歸與同 SHA CI」節。
 - HEAD `e28784c`（已 push）；`926425c` 的 CI 44117707536 與 `e28784c` 的 CI 44198806056，十個 job 都全部 success（都是過程中的 CI，T4 結案以最終 SHA 為準）。Phase B 拆成 B0、B1、B2a、B2b-1～B2b-5，P1、P2 是期間插入的 production 修正輪；這個切分是 controller 的決定，不是使用者裁示。
