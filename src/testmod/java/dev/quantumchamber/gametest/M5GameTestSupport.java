@@ -1083,6 +1083,67 @@ final class M5GameTestSupport {
         return result;
     }
 
+    // ---- M9 外觀（T4：門板拼圖與燈號） ----
+
+    /**
+     * M9 spec 5.2 的門板位置，由 test 自己從世界座標推得（不讀 production 的 {@code DoorPanels}）：門格在 local (x, y, 0)，x、y 為 1～5；row＝5−y；
+     * col 是這一格在門平面軸（同一排 local x＝1 與 5 兩格世界座標不同的那一軸）上，同一排 5 格中由小到大的名次；panel＝1＋row×5＋col。
+     */
+    static int expectedPanel(ChamberFrame frame, int x, int y) {
+        var first = ChamberGeometry.localToWorld(frame, 1, y, 0);
+        var last = ChamberGeometry.localToWorld(frame, 5, y, 0);
+        boolean alongX = first.getX() != last.getX();
+        var here = ChamberGeometry.localToWorld(frame, x, y, 0);
+        int coordinate = alongX ? here.getX() : here.getZ();
+        int smallest = alongX ? Math.min(first.getX(), last.getX()) : Math.min(first.getZ(), last.getZ());
+        return 1 + (5 - y) * 5 + (coordinate - smallest);
+    }
+
+    /** 25 格門中不是 bulkhead、或 {@code panel} 不等於 {@link #expectedPanel} 的格（{@code 座標=實際}）；全部拼好時為空。 */
+    static List<String> panelMismatches(ServerWorld world, ChamberFrame frame) {
+        var result = new ArrayList<String>();
+        for (int y = 1; y <= 5; y++) for (int x = 1; x <= 5; x++) {
+            var pos = ChamberGeometry.localToWorld(frame, x, y, 0);
+            var state = world.getBlockState(pos);
+            if (!state.isOf(ModBlocks.QUANTUM_BULKHEAD) || state.get(QuantumBulkheadBlock.PANEL) != expectedPanel(frame, x, y))
+                result.add(pos.toShortString() + "=" + state + "（預期 panel " + expectedPanel(frame, x, y) + "）");
+        }
+        return result;
+    }
+
+    /** 25 格門中 {@code panel} 不是 {@code panel} 的格；全部都是時為空。 */
+    static List<String> panelsNot(ServerWorld world, ChamberFrame frame, int panel) {
+        var result = new ArrayList<String>();
+        for (int y = 1; y <= 5; y++) for (int x = 1; x <= 5; x++) {
+            var pos = ChamberGeometry.localToWorld(frame, x, y, 0);
+            var state = world.getBlockState(pos);
+            if (!state.isOf(ModBlocks.QUANTUM_BULKHEAD) || state.get(QuantumBulkheadBlock.PANEL) != panel) result.add(pos.toShortString() + "=" + state);
+        }
+        return result;
+    }
+
+    /** {@code world} 在 {@code frame} 的 Controller 方塊的燈號（不是 Controller 時 −1）。 */
+    static int lamp(ServerWorld world, ChamberFrame frame) {
+        var state = world.getBlockState(frame.controllerPos());
+        return state.isOf(ModBlocks.CHAMBER_CONTROLLER) ? state.get(ChamberControllerBlock.LAMP) : -1;
+    }
+
+    /**
+     * M9 spec 第 13 節的精確替換：把 Controller 的 {@code lamp}、bulkhead 的 {@code panel} 與合金的 {@code strip} 設成預設值（只這三個屬性、只這三種方塊），
+     * 其餘不變。三個屬性的值另以具名斷言核對（V19、V20、V25）。
+     */
+    static BlockState withoutAppearance(BlockState state) {
+        if (state.isOf(ModBlocks.CHAMBER_CONTROLLER)) return state.with(ChamberControllerBlock.LAMP, 0);
+        if (state.isOf(ModBlocks.QUANTUM_BULKHEAD)) return QuantumBulkheadBlock.withPanel(state, 0);
+        if (state.isOf(ModBlocks.ADAPTIVE_ALLOY)) return state.with(dev.quantumchamber.chamber.AdaptiveAlloyBlock.STRIP, false);
+        return state;
+    }
+
+    /** 忽略 {@code panel}、{@code lamp}（與 {@code strip}）的方塊狀態比較（{@link #withoutAppearance}；spec 第 13 節「其他以完整 BlockState.equals 比對」的精確替換）。 */
+    static boolean sameIgnoringAppearance(BlockState actual, BlockState expected) {
+        return withoutAppearance(actual).equals(withoutAppearance(expected));
+    }
+
     // ---- PREPARE（F4b-2） ----
 
     /** production 預載 ticket 的名稱（spec §9.1；以字面值比對，不讀 production 的常數）。 */

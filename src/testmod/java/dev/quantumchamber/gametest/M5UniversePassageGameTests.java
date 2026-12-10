@@ -1121,6 +1121,36 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         });
     }
 
+    // ---- M9 T4：原艙的燈號「通道開」（spec 5.3、V20；plan [P-3]：default run 不能建宇宙，通道開的那一步放在 M5 run） ----
+
+    /**
+     * V20：DORMANT NEW 收據、參與者 P 由艙外進入 → PREPARE → PASSAGE_READY。通道開時原艙 Controller 的燈號 4、比較器 15（ChamberState PASSAGE）；燈號改變前後 block entity
+     * 是同一個物件。P 在原艙這一側以 bulkhead 關門結束通道之後回到待機：燈號 1、比較器 3。這個 session 沒有任何 WARN／ERROR。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_origin_lamp_passage", tickLimit = 900)
+    public void m9_origin_lamp_passage(TestContext context) {
+        begin(context, "m9_origin_lamp_passage");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame; var capture = origin.capture;
+        var p = origin.player();
+        collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+            var witness = new LinkedHashMap<String, Boolean>();
+            var controller = M5GameTestSupport.controller(world, frame);
+            whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                witness.put("passageLampFourWithComparatorFifteen", controllerSignal(world, frame, ChamberState.PASSAGE, 15) && M5GameTestSupport.lamp(world, frame) == 4);
+                witness.put("sameBlockEntity", M5GameTestSupport.controller(world, frame) == controller);
+                witness.put("participantClosesTheDoor", interact(world, local(frame, 3, 3, 0), p).isAccepted());
+                witness.put("endedByTheParticipant", !journal.flushedRecords().containsKey(sid));
+                witness.put("idleLampOneWithComparatorThree", controllerSignal(world, frame, ChamberState.IDLE, 3) && M5GameTestSupport.lamp(world, frame) == 1);
+                witness.put("noWarnOrError", M5GameTestSupport.noWarnOrError(capture, sid) && M5GameTestSupport.collapseFlowNeverWarned(capture, sid));
+                LOGGER.info("M9_ORIGIN_LAMP_PASSAGE ready={} lamp={} state={}", readyAt, M5GameTestSupport.lamp(world, frame), M5GameTestSupport.controller(world, frame).chamberState());
+                releaseThenComplete(context, hooks, witness, "原艙燈號「通道開」：" + witness, 20, () -> true);
+            }, () -> "沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid) + " lamp=" + M5GameTestSupport.lamp(world, frame), hooks);
+        });
+    }
+
     // ---- F6-1 Step 0（F5-3 spec m-1）：Crossed 的寫入被拒時的到達提示，以及 (a)(d) 結束時「量子通道已關閉」的對象 ----
 
     /**

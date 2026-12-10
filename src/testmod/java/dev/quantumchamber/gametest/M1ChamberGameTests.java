@@ -22,7 +22,9 @@ import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.network.ConnectedClientData;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
+import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.ObserverBlock;
 import net.minecraft.block.PistonBlock;
 import net.minecraft.block.ComparatorBlock;
 import net.minecraft.block.LeverBlock;
@@ -35,8 +37,12 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.potion.Potions;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTest;
+import net.minecraft.test.GameTestState;
 import net.minecraft.test.TestContext;
+import net.minecraft.test.TestListener;
+import net.minecraft.test.TestRunContext;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
@@ -1410,5 +1416,385 @@ public final class M1ChamberGameTests implements FabricGameTest {
             state(context, ChamberState.INVALID, 0);
             context.complete();
         });
+    }
+
+    // ---------------------------------------------------------------- M9 T4：門板拼圖與 Controller 燈號（spec 5.2、5.3；V19、V20）
+    // 期望的門板位置一律由 test 自己從世界座標推得（M5GameTestSupport.expectedPanel），不讀 production 的 DoorPanels。default run 不配置宇宙，
+    // 通道開（燈號 4）在 M5 run（M5UniversePassageGameTests），投影艙的燈號在 M7 Entry 段（plan [P-3]）。每案一個 batch（plan [P-2]）。
+
+    /**
+     * V19：未登記、結構完整、沒有電的艙。沒開關過門時 25 格都是 {@code panel=0}（協調不補寫未登記的艙）；玩家經 Controller 開門、再關門之後，25 格的 {@code panel}
+     * 都等於公式（朝北的門：世界座標沿 X，與 local x 的順序相反）。整個過程沒有登記、燈號 0。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_unregistered_toggle_assembles_cross", tickLimit = 100)
+    public void m9_unregistered_toggle_assembles_cross(TestContext context) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        var player = participant(context, false);
+        try {
+            ChamberControllerBlock.refreshState(world, frame.controllerPos());
+            context.assertTrue(M5GameTestSupport.panelsNot(world, frame, 0).isEmpty(),
+                    "M9_PANEL_WRITTEN_WITHOUT_TOGGLE：未登記也沒開關過門，25 格都是 panel=0：" + M5GameTestSupport.panelsNot(world, frame, 0));
+            context.assertTrue(useController(context, frame, player).isAccepted(), "經 Controller 開門");
+            assertDoors(context, frame, true);
+            context.assertTrue(M5GameTestSupport.panelMismatches(world, frame).isEmpty(),
+                    "M9_PANEL_NOT_ASSEMBLED：開門之後 25 格的 panel 等於公式：" + M5GameTestSupport.panelMismatches(world, frame));
+            context.assertTrue(useController(context, frame, player).isAccepted(), "經 Controller 關門");
+            assertDoors(context, frame, false);
+            context.assertTrue(M5GameTestSupport.panelMismatches(world, frame).isEmpty(),
+                    "M9_PANEL_NOT_ASSEMBLED：關門之後 25 格的 panel 仍等於公式：" + M5GameTestSupport.panelMismatches(world, frame));
+            assertDraft(context, frame);
+            context.assertEquals(0, M5GameTestSupport.lamp(world, frame), "未登記、沒電：燈號 0");
+        } finally {
+            world.getServer().getPlayerManager().remove(player);
+        }
+        context.complete();
+    }
+
+    /**
+     * V19、V20：已登記的原艙。從 {@code panel=0} 的舊狀態（M8 以前蓋的艙）開始供電：登記的那一次協調就補寫 25 格；A 的 {@code panel} 與 {@code lamp} 以具名斷言核對
+     * （關門、艙內沒人 → 待機，燈號 1、比較器 3）。之後把 25 格改回 {@code panel=0}（以授權寫入，模擬 M8 時期登記、還沒補過的艙）：下一次協調補寫，燈號不變。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_registered_origin_panels_after_refresh", tickLimit = 100)
+    public void m9_registered_origin_panels_after_refresh(TestContext context) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        context.waitAndRun(2, () -> {
+            try {
+                context.assertTrue(M5GameTestSupport.panelsNot(world, frame, 0).isEmpty(), "前提：舊狀態的 25 格都是 panel=0");
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+                context.assertTrue(ChamberGameTestBuilder.controller(context).chamberUuid() != null, "供電之後登記");
+                context.assertTrue(M5GameTestSupport.panelMismatches(world, frame).isEmpty(),
+                        "M9_PANEL_NOT_ASSEMBLED：登記的那一次協調補寫 25 格：" + M5GameTestSupport.panelMismatches(world, frame));
+                context.assertEquals(1, M5GameTestSupport.lamp(world, frame), "A 的燈號：待機（1）");
+                state(context, ChamberState.IDLE, 3);
+                resetPanels(world, frame);
+                context.assertTrue(M5GameTestSupport.panelsNot(world, frame, 0).isEmpty(), "前提：已登記的艙改回 panel=0");
+                ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                context.assertTrue(M5GameTestSupport.panelMismatches(world, frame).isEmpty(),
+                        "M9_PANEL_NOT_ASSEMBLED：下一次協調補寫 25 格：" + M5GameTestSupport.panelMismatches(world, frame));
+                context.assertEquals(1, M5GameTestSupport.lamp(world, frame), "補寫拼板不改燈號");
+                state(context, ChamberState.IDLE, 3);
+            } finally {
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR);
+            }
+            context.complete();
+        });
+    }
+
+    /**
+     * V19（spec 5.2 第 1 點的「不寫」；技術席 M-4）：走廊世界（{@code SuperpositionWorld.KEY}）的入口艙與走廊門不拼板。以 M2 的
+     * {@link M2CorridorGameTests.TrustedSpace} 建真的 session、走廊頁與入口艙（{@code SessionEntranceAllocator}）；準備完成、連接還沒開時入口是完整的 7×7×7，
+     * 玩家點它的門板會走到 {@code QuantumBulkheadBlock.onUse} → {@code WorldChamberDoorAdapter.toggle}（spec 5.2 第 1 點引的路徑）。玩家點入口艙的門開門、再點一次
+     * 關門：門照常整面切換，入口艙 25 格與這一頁走廊租約範圍內（已載入的 chunk）所有 bulkhead 的 {@code panel} 一直是 0；入口 Controller 協調之後燈號 0。收尾照 M2
+     * 未入場的流程（{@code finishUnentered} → {@code releaseComplete} → {@code assertComplete}）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_corridor_doors_and_entrance_keep_panel_zero", tickLimit = 100000)
+    public void m9_corridor_doors_and_entrance_keep_panel_zero(TestContext context) {
+        var fixture = new M2CorridorGameTests.TrustedSpace(context, Direction.NORTH, 1);
+        fixture.prepare();
+        awaitWall(context, 1, () -> fixture.manager.ready(fixture.prepared), tick -> {
+            var corridor = fixture.target;
+            var player = fixture.players.getFirst().player();
+            var entrance = fixture.manager.entrance(fixture.session);
+            var bounds = fixture.prepared.target().instances().getFirst().bounds();
+            context.assertTrue(corridor.getBlockState(entrance.controllerPos()).isOf(ModBlocks.CHAMBER_CONTROLLER)
+                            && new ChamberDetector().validate(new WorldChamberBlockView(corridor), entrance).valid(),
+                    "M9_T4_PRECONDITION：入口艙是完整、結構有效的 7×7×7（連接還沒開）");
+            context.assertTrue(M5GameTestSupport.panelsNot(corridor, entrance, 0).isEmpty() && M5GameTestSupport.doorAll(corridor, entrance, false, MembraneState.NONE),
+                    "M9_T4_PRECONDITION：入口艙的門關著、25 格都是 panel=0：" + M5GameTestSupport.panelsNot(corridor, entrance, 0));
+            int scanned = corridorPanelsZero(context, corridor, bounds, "準備完成");
+            var door = ChamberGeometry.localToWorld(entrance, 3, 3, 0);
+            var opened = corridor.getBlockState(door).onUse(corridor, player, new BlockHitResult(Vec3d.ofCenter(door), entrance.outwardFacing(), door, false));
+            context.assertTrue(opened.isAccepted() && M5GameTestSupport.doorAll(corridor, entrance, true, MembraneState.NONE), "玩家點入口艙的門：整面開門");
+            context.assertTrue(M5GameTestSupport.panelsNot(corridor, entrance, 0).isEmpty(),
+                    "M9_CORRIDOR_PANEL_WRITTEN：入口艙不拼板（開門之後）：" + M5GameTestSupport.panelsNot(corridor, entrance, 0));
+            var closed = corridor.getBlockState(door).onUse(corridor, player, new BlockHitResult(Vec3d.ofCenter(door), entrance.outwardFacing(), door, false));
+            context.assertTrue(closed.isAccepted() && M5GameTestSupport.doorAll(corridor, entrance, false, MembraneState.NONE), "再點一次：整面關門");
+            context.assertTrue(M5GameTestSupport.panelsNot(corridor, entrance, 0).isEmpty(),
+                    "M9_CORRIDOR_PANEL_WRITTEN：入口艙不拼板（關門之後）：" + M5GameTestSupport.panelsNot(corridor, entrance, 0));
+            ChamberControllerBlock.refreshState(corridor, entrance.controllerPos());
+            context.assertTrue(M5GameTestSupport.panelsNot(corridor, entrance, 0).isEmpty() && M5GameTestSupport.lamp(corridor, entrance) == 0,
+                    "M9_CORRIDOR_PANEL_WRITTEN：入口 Controller 協調之後 panel 仍是 0、燈號 0：lamp=" + M5GameTestSupport.lamp(corridor, entrance));
+            corridorPanelsZero(context, corridor, bounds, "開關門與協調之後");
+            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("M9_CORRIDOR_PANELS entrance={} bulkheadsScanned={}", entrance.controllerPos().toShortString(), scanned);
+            fixture.finishUnentered();
+            awaitWall(context, tick + 1, () -> fixture.manager.releaseComplete(fixture.session), ignored -> {
+                fixture.assertComplete();
+                context.complete();
+            });
+        });
+    }
+
+    /**
+     * V20：原艙的燈號依序沒電（0）→ 待機（1）→ 就緒（2）→ 旅程中（3），比較器照舊（0、3、7、11）。gateway 換成 test 的 {@link LampGateway}（{@code start} 回 STAGING、
+     * presence 由 test 設定）。燈號改變前後 Controller 的 block entity 是同一個物件；只有燈號不同的那一次協調（把世界裡的燈號以授權寫入改回 0，ChamberState 仍是
+     * ARMED）把燈號寫回 3，ChamberState 與 block entity 的 NBT 都不變。提早 return 的分支（Controller 的 cachedState 與世界不一致，{@code refreshNow} 開頭的核對）
+     * 不寫燈號；cachedState 一致之後的下一次協調才寫。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_origin_lamp_sequence_to_armed", tickLimit = 100)
+    public void m9_origin_lamp_sequence_to_armed(TestContext context) {
+        var frame = ChamberGameTestBuilder.buildForSession(context, true, Direction.NORTH, false);
+        var world = context.getWorld();
+        var pos = frame.controllerPos();
+        var player = participant(context, true);
+        context.waitAndRun(2, () -> {
+            var gateway = new LampGateway();
+            Runnable restore = useGateway(context, gateway);
+            try {
+                var controller = ChamberGameTestBuilder.controller(context);
+                ChamberControllerBlock.refreshState(world, pos);
+                lampAndState(context, frame, 0, ChamberState.INVALID, 0, "沒電");
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+                lampAndState(context, frame, 1, ChamberState.IDLE, 3, "待機（門開著）");
+                context.assertTrue(useController(context, frame, player).isAccepted(), "參與者在艙內、經 Controller 關門");
+                lampAndState(context, frame, 2, ChamberState.READY, 7, "就緒（start 回 STAGING）");
+                gateway.presence = ChamberSessionGateway.Presence.ACTIVE;
+                ChamberControllerBlock.refreshState(world, pos);
+                lampAndState(context, frame, 3, ChamberState.ARMED, 11, "旅程中");
+                context.assertTrue(ChamberGameTestBuilder.controller(context) == controller, "M9_LAMP_REPLACED_ENTITY：燈號改變前後 block entity 是同一個物件");
+                // 只有燈號不同：協調把燈號寫回 3，ChamberState 不變（changeState 不寫），block entity 的 NBT 不變。
+                var nbt = controller.createNbt(world.getRegistryManager());
+                staleLamp(world, pos, 0);
+                context.assertEquals(0, M5GameTestSupport.lamp(world, frame), "前提：世界裡的燈號改回 0");
+                ChamberControllerBlock.refreshState(world, pos);
+                lampAndState(context, frame, 3, ChamberState.ARMED, 11, "燈號不同時寫回");
+                context.assertTrue(ChamberGameTestBuilder.controller(context) == controller
+                        && controller.createNbt(world.getRegistryManager()).equals(nbt), "M9_LAMP_CHANGED_ENTITY：燈號寫入不改 block entity 與它的 NBT");
+                // 提早 return 的分支：cachedState 與世界不一致時不寫燈號。
+                staleLamp(world, pos, 0);
+                controller.setCachedState(world.getBlockState(pos).with(ChamberControllerBlock.LAMP, 2));
+                ChamberControllerBlock.refreshState(world, pos);
+                context.assertTrue(world.getBlockState(pos).get(ChamberControllerBlock.LAMP) == 0 && controller.chamberState() == ChamberState.ARMED,
+                        "M9_LAMP_WRITTEN_ON_EARLY_RETURN：提早 return 的分支不寫燈號：lamp=" + world.getBlockState(pos).get(ChamberControllerBlock.LAMP));
+                controller.setCachedState(world.getBlockState(pos));
+                ChamberControllerBlock.refreshState(world, pos);
+                lampAndState(context, frame, 3, ChamberState.ARMED, 11, "cachedState 一致之後寫回");
+            } finally {
+                restore.run();
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR);
+                world.getServer().getPlayerManager().remove(player);
+            }
+            context.complete();
+        });
+    }
+
+    /**
+     * V20 的旗標（plan Task 4，技術席 PT-I1）：Controller 正前方（艙外）放一個面向它的 observer，Controller 頂上放一段紅石線、由旁邊的紅石塊點亮（紅石線供電給
+     * Controller）。供電登記、observer 靜止之後，在固定的電位下讓燈號依序改變 5 次（2 就緒、3 旅程中、4 通道開、3、2：關門、presence ACTIVE、PASSAGE、COLLAPSE、NONE，
+     * 每一 tick 一次）。從第一次改變的前一個 tick 到最後一次改變之後 4 個 tick，每 tick 讀 observer：沒有 POWERED、也沒有排程的 tick（脈衝 0 次）；紅石線的方塊狀態
+     * （含強度）一直不變。燈號以 {@code FORCE_STATE} 寫入、不做形狀更新，observer 才不會觸發（原版推論）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_lamp_flags_do_not_pulse_observer", tickLimit = 200)
+    public void m9_lamp_flags_do_not_pulse_observer(TestContext context) {
+        var frame = ChamberGameTestBuilder.buildForSession(context, true, Direction.NORTH, false);
+        var world = context.getWorld();
+        var pos = frame.controllerPos();
+        var player = participant(context, true);
+        var observer = context.getAbsolutePos(ChamberGameTestBuilder.CONTROLLER.north());
+        var wire = context.getAbsolutePos(ChamberGameTestBuilder.CONTROLLER.up());
+        var gateway = new LampGateway();
+        // 收尾只做一次：成功路徑在完成之前呼叫；失敗與 tickLimit 逾時由 useGateway 的 TestListener 呼叫（callback 不再執行時也會換回 gateway、移走玩家）。
+        var removed = new java.util.concurrent.atomic.AtomicBoolean();
+        Runnable removePlayer = () -> { if (!removed.getAndSet(true)) world.getServer().getPlayerManager().remove(player); };
+        Runnable restore = useGateway(context, gateway, removePlayer);
+        Runnable cleanup = () -> { restore.run(); removePlayer.run(); };
+        context.waitAndRun(2, () -> {
+            try {
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_WIRE);
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up().north(), Blocks.REDSTONE_BLOCK);
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.north(), Blocks.OBSERVER.getDefaultState().with(ObserverBlock.FACING, Direction.SOUTH));
+            } catch (RuntimeException | Error failure) { cleanup.run(); throw failure; }
+            int placed = Math.toIntExact(context.getTick());
+            M5GameTestSupport.whenTicks(context, placed + 1, 60, () -> ChamberGameTestBuilder.controller(context).chamberUuid() != null
+                    && M5GameTestSupport.lamp(world, frame) == 1 && world.isReceivingRedstonePower(pos)
+                    && !world.getBlockState(observer).get(ObserverBlock.POWERED) && !world.getBlockTickScheduler().isQueued(observer, Blocks.OBSERVER), settled -> {
+                var wireBefore = world.getBlockState(wire);
+                var observed = new ObserverWindow(wireBefore, cleanup);
+                observerStep(context, frame, gateway, player, observer, wire, settled + 1, 0, observed, () -> {
+                    try {
+                        context.assertEquals(List.of(2, 3, 4, 3, 2), observed.lamps, "M9_LAMP_SEQUENCE：燈號依序 2、3、4、3、2");
+                        context.assertEquals(List.of(7, 11, 15, 11, 7), observed.comparators, "比較器依序 7、11、15、11、7（不變的對照表）");
+                        context.assertEquals(List.of(), observed.pulses, "M9_LAMP_PULSED_OBSERVER：燈號改變不得讓 observer 觸發");
+                        context.assertEquals(List.of(), observed.wireChanges, "M9_LAMP_CHANGED_WIRE：相鄰紅石線的強度不變");
+                        context.assertTrue(gateway.starts >= 2, "就緒兩次都由 start 回 STAGING：starts=" + gateway.starts);
+                    } finally { cleanup.run(); }
+                    context.complete();
+                });
+            }, () -> "M9_T4_PRECONDITION：供電登記、燈號 1、observer 靜止：lamp=" + M5GameTestSupport.lamp(world, frame)
+                    + " powered=" + world.isReceivingRedstonePower(pos) + " observer=" + world.getBlockState(observer), null);
+        });
+    }
+
+    /**
+     * V20（技術席 PT-M6）：燈號由 1 變 0 的那一次協調是斷電且停用的協調（停用只寫 registry、斷電以不送鄰格更新的寫法移走紅石塊，兩者都不觸發協調）。在同一次協調之後、
+     * 下一次協調之前（直接呼叫一次協調再立刻讀），保護已解除到 OFF：{@code completeReconciliation} 照樣完成（燈號寫在事後核對之後）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_lamp_change_completes_reconciliation_same_refresh", tickLimit = 100)
+    public void m9_lamp_change_completes_reconciliation_same_refresh(TestContext context) {
+        var frame = build(context, true);
+        var world = context.getWorld();
+        var pos = frame.controllerPos();
+        var interior = pos.add(0, -4, 3);
+        context.waitAndRun(2, () -> {
+            var power = context.getAbsolutePos(ChamberGameTestBuilder.CONTROLLER.up());
+            context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+            var uuid = ChamberGameTestBuilder.controller(context).chamberUuid();
+            var registry = ChamberRegistryState.get(world.getServer()).registry();
+            context.assertTrue(uuid != null && M5GameTestSupport.lamp(world, frame) == 1, "前提：登記、待機（燈號 1）");
+            context.assertTrue(new ChamberLifecycleService(registry).setEnabled(uuid, false), "停用（只寫 registry，不協調）");
+            world.setBlockState(power, Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
+            context.assertTrue(!world.isReceivingRedstonePower(pos) && M5GameTestSupport.lamp(world, frame) == 1
+                            && registry.records().get(uuid).powerState() == ChamberPowerState.POWERED && !ChamberProtectionService.get().mayMutate(world, interior),
+                    "前提：斷電與停用都還沒協調（燈號 1、POWERED、受保護）");
+            ChamberControllerBlock.refreshState(world, pos);
+            context.assertEquals(0, M5GameTestSupport.lamp(world, frame), "這一次協調把燈號由 1 改成 0");
+            context.assertEquals(ChamberPowerState.OFF, registry.records().get(uuid).powerState(), "斷電返還完成：OFF");
+            context.assertTrue(ChamberProtectionService.get().mayMutate(world, interior),
+                    "M9_LAMP_BLOCKED_RECONCILIATION：同一次協調就完成核對、解除保護（燈號寫在事後核對之後）");
+            context.complete();
+        });
+    }
+
+    /** 燈號、ChamberState 與比較器（{@link #state}）。 */
+    private static void lampAndState(TestContext context, ChamberFrame frame, int lamp, ChamberState state, int signal, String step) {
+        context.assertEquals(lamp, M5GameTestSupport.lamp(context.getWorld(), frame), "M9_LAMP：" + step + " 的燈號");
+        state(context, state, signal);
+    }
+
+    /** 把世界裡的燈號改成 {@code lamp}（授權寫入、不做形狀更新），模擬 Controller 方塊與 ChamberState 不一致。只在 testmod 寫 LAMP。 */
+    private static void staleLamp(ServerWorld world, BlockPos pos, int lamp) {
+        ChamberProtectionService.get().authorizedMutation(world, pos, () -> world.setBlockState(pos,
+                world.getBlockState(pos).with(ChamberControllerBlock.LAMP, lamp), Block.NOTIFY_LISTENERS | Block.FORCE_STATE));
+    }
+
+    /** 把 25 格門的 panel 改回 0（授權寫入、不做形狀更新），模擬 M8 以前留下的舊門。 */
+    private static void resetPanels(ServerWorld world, ChamberFrame frame) {
+        ChamberProtectionService.get().authorizedMutation(() -> {
+            for (int y = 1; y <= 5; y++) for (int x = 1; x <= 5; x++) {
+                var cell = ChamberGeometry.localToWorld(frame, x, y, 0);
+                world.setBlockState(cell, QuantumBulkheadBlock.withPanel(world.getBlockState(cell), 0), Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
+            }
+        });
+    }
+
+    /** 有限等待（比照 {@code M2CorridorGameTests} 的 whenUntil：牆鐘 60 秒、tick 90000）：每個 tick 檢查一次，成立時執行 {@code ready}；逾時以斷言失敗。 */
+    private static void awaitWall(TestContext context, int tick, java.util.function.BooleanSupplier condition, java.util.function.IntConsumer ready) {
+        awaitWall(context, tick, condition, ready, System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(60));
+    }
+
+    private static void awaitWall(TestContext context, int tick, java.util.function.BooleanSupplier condition, java.util.function.IntConsumer ready, long deadline) {
+        context.runAtTick(tick, () -> {
+            if (condition.getAsBoolean()) {
+                ready.accept(tick);
+                return;
+            }
+            context.assertTrue(tick < 90_000 && System.nanoTime() < deadline, "M9_WAIT_TIMEOUT：有限等待逾時（tick=" + tick + "）");
+            awaitWall(context, tick + 1, condition, ready, deadline);
+        });
+    }
+
+    /**
+     * 走廊這一頁的租約範圍內、已載入的 chunk 裡每個 bulkhead 的 {@code panel} 都是 0（spec 5.2「不寫：走廊幾何、走廊入口、走廊世界裡任何艙」）。只讀已載入的 chunk
+     * （不載入）；回傳掃到的 bulkhead 數（只記 log，不當斷言）。
+     */
+    private static int corridorPanelsZero(TestContext context, ServerWorld corridor, net.minecraft.util.math.BlockBox bounds, String when) {
+        int count = 0;
+        var wrong = new ArrayList<String>();
+        for (int cx = bounds.getMinX() >> 4; cx <= bounds.getMaxX() >> 4; cx++) for (int cz = bounds.getMinZ() >> 4; cz <= bounds.getMaxZ() >> 4; cz++) {
+            var chunk = corridor.getChunkManager().getWorldChunk(cx, cz);
+            if (chunk == null) continue;
+            for (int x = Math.max(bounds.getMinX(), cx << 4); x <= Math.min(bounds.getMaxX(), (cx << 4) + 15); x++)
+                for (int z = Math.max(bounds.getMinZ(), cz << 4); z <= Math.min(bounds.getMaxZ(), (cz << 4) + 15); z++)
+                    for (int y = bounds.getMinY(); y <= bounds.getMaxY(); y++) {
+                        var pos = new BlockPos(x, y, z);
+                        var state = chunk.getBlockState(pos);
+                        if (!state.isOf(ModBlocks.QUANTUM_BULKHEAD)) continue;
+                        count++;
+                        if (state.get(QuantumBulkheadBlock.PANEL) != 0 && wrong.size() < 8) wrong.add(pos.toShortString() + " panel=" + state.get(QuantumBulkheadBlock.PANEL));
+                    }
+        }
+        context.assertTrue(wrong.isEmpty(), "M9_CORRIDOR_PANEL_WRITTEN：走廊這一頁的 bulkhead（" + when + "）：" + wrong);
+        return count;
+    }
+
+    /**
+     * 這個 test 期間改用 {@code gateway}。test 結束（通過、失敗、tickLimit 逾時）時一定換回原本的 gateway（原版 TestListener）；同步路徑另可呼叫回傳的 Runnable
+     * 提早換回（只在目前仍是 {@code gateway} 時換）。
+     */
+    private static Runnable useGateway(TestContext context, ChamberSessionGateway gateway) {
+        return useGateway(context, gateway, () -> { });
+    }
+
+    /** 同上；test 結束時另執行 {@code alsoOnEnd}（必須可重複呼叫）。 */
+    private static Runnable useGateway(TestContext context, ChamberSessionGateway gateway, Runnable alsoOnEnd) {
+        var saved = ChamberSessions.gateway();
+        Runnable restore = () -> { if (ChamberSessions.gateway() == gateway) ChamberSessions.install(saved); };
+        M5GameTestSupport.gameTestState(context).addListener(new TestListener() {
+            @Override public void onStarted(GameTestState test) { }
+            @Override public void onPassed(GameTestState test, TestRunContext run) { restore.run(); alsoOnEnd.run(); }
+            @Override public void onFailed(GameTestState test, TestRunContext run) { restore.run(); alsoOnEnd.run(); }
+            @Override public void onRetry(GameTestState lastState, GameTestState nextState, TestRunContext run) { }
+        });
+        ChamberSessions.install(gateway);
+        return restore;
+    }
+
+    /** {@link #m9_lamp_flags_do_not_pulse_observer} 的觀察紀錄與收尾。 */
+    private static final class ObserverWindow {
+        final net.minecraft.block.BlockState wireBefore;
+        final Runnable cleanup;
+        final List<Integer> lamps = new ArrayList<>(), comparators = new ArrayList<>();
+        final List<String> pulses = new ArrayList<>(), wireChanges = new ArrayList<>();
+        ObserverWindow(net.minecraft.block.BlockState wireBefore, Runnable cleanup) { this.wireBefore = wireBefore; this.cleanup = cleanup; }
+    }
+
+    /**
+     * observer 觀察窗口的第 {@code step} 個 tick（{@code start + step}）：先讀 observer 與紅石線（反映之前的 tick），再做這一 tick 的燈號改變（step 1～5）；
+     * step 0 是第一次改變的前一個 tick，step 9 是最後一次改變之後 4 個 tick。每個 tick 只排一個 callback，前一步才排下一步（避開同一 tick 多個 callback 的先後）。
+     */
+    private static void observerStep(TestContext context, ChamberFrame frame, LampGateway gateway, ServerPlayerEntity player, BlockPos observer, BlockPos wire,
+            int start, int step, ObserverWindow window, Runnable done) {
+        context.runAtTick(start + step, () -> {
+            try {
+                var world = context.getWorld();
+                var pos = frame.controllerPos();
+                if (world.getBlockState(observer).get(ObserverBlock.POWERED) || world.getBlockTickScheduler().isQueued(observer, Blocks.OBSERVER))
+                    window.pulses.add("step " + step + "：" + world.getBlockState(observer));
+                if (!world.getBlockState(wire).equals(window.wireBefore)) window.wireChanges.add("step " + step + "：" + world.getBlockState(wire));
+                switch (step) {
+                    case 1 -> context.assertTrue(useController(context, frame, player).isAccepted(), "參與者經 Controller 關門");
+                    case 2 -> { gateway.presence = ChamberSessionGateway.Presence.ACTIVE; ChamberControllerBlock.refreshState(world, pos); }
+                    case 3 -> { gateway.presence = ChamberSessionGateway.Presence.PASSAGE; ChamberControllerBlock.refreshState(world, pos); }
+                    case 4 -> { gateway.presence = ChamberSessionGateway.Presence.COLLAPSE; ChamberControllerBlock.refreshState(world, pos); }
+                    case 5 -> { gateway.presence = ChamberSessionGateway.Presence.NONE; ChamberControllerBlock.refreshState(world, pos); }
+                    default -> { }
+                }
+                if (step >= 1 && step <= 5) {
+                    window.lamps.add(M5GameTestSupport.lamp(world, frame));
+                    window.comparators.add(world.getBlockState(pos).getComparatorOutput(world, pos));
+                }
+            } catch (RuntimeException | Error failure) {
+                window.cleanup.run();
+                throw failure;
+            }
+            if (step < 9) observerStep(context, frame, gateway, player, observer, wire, start, step + 1, window, done);
+            else done.run();
+        });
+    }
+
+    /** M9 T4 的燈號序列用的 session gateway：presence 由 test 設定；{@code start} 回 STAGING（就緒）；返還一律成功並回到 NONE。其他方法用預設。 */
+    private static final class LampGateway implements ChamberSessionGateway {
+        private Presence presence = Presence.NONE;
+        private int starts;
+        @Override public Presence presence(net.minecraft.server.MinecraftServer server, UUID uuid) { return presence; }
+        @Override public StartResult start(ServerWorld world, ChamberControllerBlockEntity controller, List<UUID> participants) {
+            starts++;
+            return StartResult.STAGING;
+        }
+        @Override public boolean returnToOrigin(ServerWorld world, ChamberControllerBlockEntity controller) {
+            presence = Presence.NONE;
+            return true;
+        }
     }
 }

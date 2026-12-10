@@ -1604,6 +1604,136 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         });
     }
 
+    // ---- M9 T4：門板拼圖與燈號（spec 5.2、5.3、[D-18]；V19、V20） ----
+
+    /**
+     * V19：投影第一次寫入之後，門板 25 格的 {@code panel} 等於公式（test 自己由世界座標推得，{@code M5GameTestSupport.expectedPanel}），兩兩不同；343 格逐格是 spec 的目標，
+     * Controller 是燈號 0 的預設狀態。用 {@code resolvedUniverse}（暫停塌縮流程）直接呼叫寫入器：投影不在索引裡，協調器不碰它，所以拼板只來自寫入器。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_first_write_panels", tickLimit = 400)
+    public void m9_first_write_panels(TestContext context) {
+        begin(context, "m9_first_write_panels");
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame;
+        resolvedUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+            M5GameTestSupport.forceProjectionChunks(universe, frame, hooks);
+            var witness = new LinkedHashMap<String, Boolean>();
+            var result = ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.FIRST_WRITE);
+            witness.put("written", result.status() == ProjectionWriter.Status.WRITTEN);
+            var mismatches = M5GameTestSupport.panelMismatches(universe, frame);
+            witness.put("panelsFollowTheFormula", mismatches.isEmpty());
+            var panels = new HashSet<Integer>();
+            for (var cell : M5GameTestSupport.door(frame)) {
+                var state = universe.getBlockState(cell);
+                if (state.isOf(ModBlocks.QUANTUM_BULKHEAD)) panels.add(state.get(QuantumBulkheadBlock.PANEL));
+            }
+            witness.put("twentyFiveDistinctPanels", panels.size() == 25 && !panels.contains(0));
+            witness.put("everyCellIsTheSpecTarget", M5GameTestSupport.projectionMismatches(universe, frame, false).isEmpty());
+            witness.put("controllerLampDefault", M5GameTestSupport.lamp(universe, frame) == 0);
+            LOGGER.info("M9_FIRST_WRITE_PANELS status={} written={} mismatches={} panels={}", result.status(), result.written(), mismatches, panels);
+            hooks.release();
+            context.assertTrue(!witness.containsValue(false), "投影第一次寫入的拼板：" + witness + " mismatches=" + mismatches);
+            awaitConvergedThenComplete(context, 1, 20);
+        });
+    }
+
+    /**
+     * V19（M8 時期的投影，[D-18]）：D1（DORMANT NEW）把原艙投影到宇宙 U、準備完成（COMPLETE）。以 testmod 接點（{@code M9TestHooks.pauseProjectionAppearance}）暫停協調器對這座投影的
+     * 外觀維護（燈號照寫），再把門板 25 格改回 {@code panel=0}（M8 時期寫的投影），以終局 API 移除 D1。同一座原艙寫入選中 EXISTING U 的 D2，P 由艙外進入：修復恰寫 25 格
+     * （「投影=REPAIR（寫入 25 格）」），READY 之前原生存檔 checkpoint 恰一次（當下 D2 仍是 COLLAPSING），之後 25 格等於公式；再修復一次寫 0 格。D2 沒有 WARN／ERROR。
+     * catalog 增量 1（只有 D1 的 U）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_m8_projection_repair_with_pause", tickLimit = 1400)
+    public void m9_m8_projection_repair_with_pause(TestContext context) {
+        begin(context, "m9_m8_projection_repair_with_pause");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame; var capture = origin.capture;
+        var p = origin.player();
+        collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
+            var witness = new LinkedHashMap<String, Boolean>();
+            whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> !prepared(capture, sid1).isEmpty(), first -> {
+                // 先暫停協調器對這座投影的外觀維護（燈號照寫），再把門板改回 M8 時期的 panel=0：之後只有修復會補拼板。
+                M9TestHooks.pauseProjectionAppearance(context, universe, frame.controllerPos(), hooks);
+                ChamberProtectionService.get().authorizedMutation(() -> {
+                    for (var cell : M5GameTestSupport.door(frame)) universe.setBlockState(cell, QuantumBulkheadBlock.withPanel(universe.getBlockState(cell), 0),
+                            Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
+                });
+                witness.put("m8ProjectionPanelsZero", M5GameTestSupport.panelsNot(universe, frame, 0).isEmpty());
+                cleanupFixtures(server, List.of(sid1));
+                moveOutside(p, frame);
+                var second = origin.own(M5GameTestSupport.existingReceipt(server, M4CandidateTestAccess.origin(chamber, frame.controllerPos()),
+                        Map.of(p.getUuid(), true), id));
+                var sid2 = second.sessionUuid();
+                var probe = M5GameTestSupport.installChunkCheckpointProbe(context, universe.getRegistryKey(), 0, call -> M5GameTestSupport.state(journal, sid2), hooks);
+                at(context, first + 1, hooks, () -> moveInside(p, frame));
+                whenTicks(context, first + 2, 400, () -> !prepared(capture, sid2).isEmpty(), revisited -> {
+                    witness.put("repairWroteTheTwentyFivePanels", prepared(capture, sid2).getFirst().message().contains("投影=REPAIR（寫入 25 格）"));
+                    witness.put("oneCheckpointBeforeTheReady", probe.calls().size() == 1 && probe.calls().getFirst().observed().equals("COLLAPSING"));
+                    witness.put("panelsFollowTheFormula", M5GameTestSupport.panelMismatches(universe, frame).isEmpty());
+                    var again = ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.REPAIR);
+                    witness.put("repairAgainWritesZero", again.status() == ProjectionWriter.Status.WRITTEN && again.written() == 0);
+                    witness.put("noWarnOrError", M5GameTestSupport.noWarnOrError(capture, sid2));
+                    LOGGER.info("M9_M8_PROJECTION_REPAIR ready={} checkpoints={} again={}/{}", prepared(capture, sid2).getFirst().message(), probe.calls().size(),
+                            again.status(), again.written());
+                    releaseThenComplete(context, hooks, witness, "M8 時期投影的修復（暫停協調器）：" + witness + " panels=" + M5GameTestSupport.panelMismatches(universe, frame),
+                            20, () -> M5GameTestSupport.destinationTickets(universe, sid2).isEmpty());
+                }, () -> "D2 沒有準備完成：record=" + M5GameTestSupport.state(journal, sid2) + " witness=" + witness, hooks);
+            }, () -> "D1 沒有準備完成：record=" + M5GameTestSupport.state(journal, sid1), hooks);
+        });
+    }
+
+    /**
+     * V19（[D-18]）：燈號改變之後，修復與 checkpoint 之後的再驗都不寫 Controller。D1 準備完成之後，以紅石塊在投影 Controller 上方（艙外，local (3,7,0)）供電並刷新：
+     * 投影已核實、同艙忙（D1 開著）→ 燈號 3（不是寫入器的 0）。之後一格外殼損壞成 AIR、以終局 API 移除 D1；D2 選中 EXISTING U，P 由艙外進入：修復恰寫那 1 格
+     * （「投影=REPAIR（寫入 1 格）」，燈號不同的 Controller 不算），checkpoint 恰一次，checkpoint 前後的再驗都沒有再修復（沒有「已修復」的 INFO）；READY 時燈號仍不是 0、
+     * 門板等於公式，再修復一次寫 0 格。不暫停協調器（拼板由誰補都合規，只斷言 panel 等於公式）。D2 沒有 WARN／ERROR。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_lamp_change_then_repair_writes_zero", tickLimit = 1400)
+    public void m9_lamp_change_then_repair_writes_zero(TestContext context) {
+        begin(context, "m9_lamp_change_then_repair_writes_zero");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame; var capture = origin.capture;
+        var p = origin.player();
+        collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
+            var witness = new LinkedHashMap<String, Boolean>();
+            whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> !prepared(capture, sid1).isEmpty(), first -> {
+                var power = outside(frame, 3, 7, 0);
+                hooks.add(() -> universe.setBlockState(power, Blocks.AIR.getDefaultState()));
+                universe.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState());
+                ChamberControllerBlock.refreshState(universe, frame.controllerPos());
+                witness.put("lampChangedBeforeTheRevisit", M5GameTestSupport.lamp(universe, frame) > 0);
+                var hole = local(frame, 0, 3, 3);
+                ChamberProtectionService.get().authorizedMutation(() -> universe.setBlockState(hole, Blocks.AIR.getDefaultState()));
+                cleanupFixtures(server, List.of(sid1));
+                moveOutside(p, frame);
+                var second = origin.own(M5GameTestSupport.existingReceipt(server, M4CandidateTestAccess.origin(chamber, frame.controllerPos()),
+                        Map.of(p.getUuid(), true), id));
+                var sid2 = second.sessionUuid();
+                var probe = M5GameTestSupport.installChunkCheckpointProbe(context, universe.getRegistryKey(), 0, call -> M5GameTestSupport.state(journal, sid2), hooks);
+                at(context, first + 1, hooks, () -> moveInside(p, frame));
+                whenTicks(context, first + 2, 400, () -> !prepared(capture, sid2).isEmpty(), revisited -> {
+                    witness.put("repairWroteOnlyTheDamagedShell", prepared(capture, sid2).getFirst().message().contains("投影=REPAIR（寫入 1 格）"));
+                    witness.put("oneCheckpoint", probe.calls().size() == 1 && probe.calls().getFirst().observed().equals("COLLAPSING"));
+                    witness.put("noRepairAfterTheCheckpoint", repairedInfos(capture, sid2) == 0);
+                    witness.put("lampKeptByTheWriter", M5GameTestSupport.lamp(universe, frame) > 0);
+                    witness.put("panelsFollowTheFormula", M5GameTestSupport.panelMismatches(universe, frame).isEmpty());
+                    var again = ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.REPAIR);
+                    witness.put("repairAgainWritesZero", again.status() == ProjectionWriter.Status.WRITTEN && again.written() == 0);
+                    witness.put("noWarnOrError", M5GameTestSupport.noWarnOrError(capture, sid2));
+                    LOGGER.info("M9_LAMP_REPAIR ready={} checkpoints={} lamp={} again={}/{}", prepared(capture, sid2).getFirst().message(), probe.calls().size(),
+                            M5GameTestSupport.lamp(universe, frame), again.status(), again.written());
+                    releaseThenComplete(context, hooks, witness, "燈號改變之後的修復：" + witness, 20,
+                            () -> M5GameTestSupport.destinationTickets(universe, sid2).isEmpty());
+                }, () -> "D2 沒有準備完成：record=" + M5GameTestSupport.state(journal, sid2) + " witness=" + witness, hooks);
+            }, () -> "D1 沒有準備完成：record=" + M5GameTestSupport.state(journal, sid1), hooks);
+        });
+    }
+
     /**
      * 預載範圍的每個 chunk 已是 WorldChunk、實體已從磁碟讀回（T13 Step 0）。與 {@code ChunkSaveCheckpoint} 的就緒判斷同一個條件，但直接讀 entity manager，
      * 不經 {@code holdEntityStorage} 的攔截，所以保留還擋著時也看得到實際狀態。

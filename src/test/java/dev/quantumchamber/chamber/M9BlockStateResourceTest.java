@@ -195,7 +195,10 @@ class M9BlockStateResourceTest {
                     QuantumBulkheadBlock.withPanel(state, invalid);
                     wrong.add(state + " withPanel " + invalid + " 沒有丟例外");
                 } catch (IllegalArgumentException expected) {
-                    // 預期
+                    // 審查 T1 F1-M1：原版 State.with 對值域外的值也丟同型例外，以訊息確認是 withPanel 自己的範圍檢查。
+                    if (expected.getMessage() == null || !expected.getMessage().contains("panel 必須在")) {
+                        wrong.add(state + " withPanel " + invalid + " 的例外不是 withPanel 自己的範圍檢查：" + expected.getMessage());
+                    }
                 }
             }
         }
@@ -203,7 +206,11 @@ class M9BlockStateResourceTest {
         List<Executable> checks = new ArrayList<>();
         for (BlockState other : List.of(ModBlocks.CHAMBER_CONTROLLER.getDefaultState(), ModBlocks.ADAPTIVE_ALLOY.getDefaultState(), Blocks.BEDROCK.getDefaultState())) {
             for (int panel : new int[] {0, 1, 25}) {
-                checks.add(() -> assertThrows(IllegalArgumentException.class, () -> QuantumBulkheadBlock.withPanel(other, panel), other + " 不是 bulkhead：withPanel " + panel));
+                checks.add(() -> {
+                    var thrown = assertThrows(IllegalArgumentException.class, () -> QuantumBulkheadBlock.withPanel(other, panel), other + " 不是 bulkhead：withPanel " + panel);
+                    // 審查 T1 F1-M1：原版 State.with 對不存在的屬性也丟同型例外，以訊息確認是 withPanel 自己的方塊檢查。
+                    assertTrue(thrown.getMessage() != null && thrown.getMessage().contains("不是 bulkhead"), other + " withPanel " + panel + " 的例外不是 withPanel 自己的方塊檢查：" + thrown.getMessage());
+                });
             }
         }
         assertAll(checks);

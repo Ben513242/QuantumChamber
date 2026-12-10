@@ -6,6 +6,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 原始碼守門共用的掃描工具（M9 T4 Step 0，審查 T1 Q-M7）：原本 {@code MembraneStateTest}、{@code M9AppearanceWriteGuardTest} 與 {@code M9BlockSettingsTest}
@@ -80,5 +82,80 @@ public final class SourceGuards {
     /** {@code position} 所在的行號（1 起算）。 */
     public static int lineOf(String text, int position) {
         return (int) text.substring(0, position).chars().filter(c -> c == '\n').count() + 1;
+    }
+
+    /**
+     * M9 T4：把 Java 註解（行註解、區塊註解、Javadoc）換成等長的空白（換行保留），字串與字元常值原樣保留，所以位置與行號不變。註解裡的字樣
+     * （例如說明寫入方式的 {@code world.setBlockState(…)}）不會被當成程式。
+     */
+    public static String blankComments(String text) {
+        StringBuilder out = new StringBuilder(text);
+        int index = 0;
+        while (index < text.length()) {
+            char c = text.charAt(index);
+            if (c == '"' || c == '\'') {
+                int end = index + 1;
+                if (c == '"' && text.startsWith("\"\"\"", index)) {
+                    int close = text.indexOf("\"\"\"", index + 3);
+                    index = close < 0 ? text.length() : close + 3;
+                    continue;
+                }
+                while (end < text.length() && text.charAt(end) != c) end += text.charAt(end) == '\\' ? 2 : 1;
+                index = end + 1;
+                continue;
+            }
+            if (c == '/' && index + 1 < text.length() && (text.charAt(index + 1) == '/' || text.charAt(index + 1) == '*')) {
+                boolean line = text.charAt(index + 1) == '/';
+                int end = line ? text.indexOf('\n', index) : text.indexOf("*/", index + 2);
+                end = end < 0 ? text.length() : line ? end : end + 2;
+                for (int blank = index; blank < end; blank++) if (text.charAt(blank) != '\n') out.setCharAt(blank, ' ');
+                index = end;
+                continue;
+            }
+            index++;
+        }
+        return out.toString();
+    }
+
+    /** {@link #calls} 的一個參數：原文（含空白）與它在原文的起訖位置（{@code end} 是分隔的逗號或右括號的位置）。 */
+    public record Argument(String text, int start, int end) {
+        /** 去掉空白之後的參數。 */
+        public String compact() { return text.replaceAll("\\s+", ""); }
+        public boolean contains(int position) { return position >= start && position < end; }
+    }
+
+    /** {@link #calls} 的一次呼叫：方法名稱的起點與依序的參數（沒有參數時是一個空字串參數）。 */
+    public record Call(int start, List<Argument> arguments) { }
+
+    /**
+     * M9 T4：{@code text}（先以 {@link #blankComments} 去掉註解）中每一個名稱恰為 {@code name} 的方法呼叫（{@code name} 前面不是識別字字元；可以是
+     * {@code world.name(…)} 或 {@code name(…)}），參數以最外層的逗號分開（略過字串、字元常值與巢狀的括號）。比照 {@code MembraneStateTest.toggleMutator} 的切法。
+     */
+    public static List<Call> calls(String text, String name) {
+        List<Call> result = new ArrayList<>();
+        Matcher matcher = Pattern.compile("(?<![\\w$])" + Pattern.quote(name) + "\\s*\\(").matcher(text);
+        while (matcher.find()) {
+            List<Argument> arguments = new ArrayList<>();
+            int depth = 0, argumentStart = matcher.end();
+            for (int index = matcher.end(); index < text.length(); index++) {
+                char c = text.charAt(index);
+                if (c == '"' || c == '\'') {
+                    int end = index + 1;
+                    while (end < text.length() && text.charAt(end) != c) end += text.charAt(end) == '\\' ? 2 : 1;
+                    index = end;
+                    continue;
+                }
+                if (depth == 0 && (c == ',' || c == ')')) {
+                    arguments.add(new Argument(text.substring(argumentStart, index), argumentStart, index));
+                    if (c == ')') break;
+                    argumentStart = index + 1;
+                    continue;
+                }
+                if (c == '(' || c == '[' || c == '{') depth++;
+                if (c == ')' || c == ']' || c == '}') depth--;
+            }
+            result.add(new Call(matcher.start(), arguments));
+        }
+        return result;
     }
 }

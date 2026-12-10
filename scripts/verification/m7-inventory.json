@@ -412,6 +412,8 @@
       "quantumchamber:m1_empty|m7homeentrygametests.root_stop_sends_return_stopped_to_not_crossed",
       "quantumchamber:m1_empty|m7homeentrygametests.formal_projection_checkpoint_unavailable_has_no_side_effects",
       "quantumchamber:m1_empty|m7homeentrygametests.select_write_failure_warns_and_keeps_unselected",
+      "quantumchamber:m1_empty|m7homeentrygametests.m9_projection_lamp_dead_and_unverified",
+      "quantumchamber:m1_empty|m7homeentrygametests.m9_projection_lamp_sealed_occupied",
       "quantumchamber:m1_empty|m7exploredeparturegametests.projection_departure_skips_root_check",
       "quantumchamber:m1_empty|m7exploredeparturegametests.projection_departure_checked_arming_before_return",
       "quantumchamber:m1_empty|m7exploredeparturegametests.dead_chamber_blocks_departure",
