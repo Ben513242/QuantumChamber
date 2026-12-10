@@ -34,7 +34,7 @@ launched 模式先嚴核當次 M6＋legacy 的 exact 集合、XML／runtime log 
 
 Windows CI 另以 `m6-ci-main-only.ps1 -Ci` 在獨立7分鐘step執行既有Main runner／三層oracle，保存同SHA的main-ci-receipt與原件hash並always-upload；既有oracle step必需驗此receipt。local run-all經同wrapper仍只跑一次Main並保留原world可恢復move／restore，Ubuntu不加Main-only。Windows預留改8分鐘，job90與M6step15不變。
 
-`ci-rule-check.ps1` 可加 `-M6GameTestXml`、`-M6RuntimeLog`、`-M6RuntimeRoot`、`-M6Artifacts`，複製到獨立 fixture 後執行 workflow 的 M6 oracle 原文。Windows另需 `-MainReceipt`，可用 `-MainMutation missing-receipt|wrong-head|gametest|testmod|stop|restore|missing-evidence`；每個新fixture改語意後重算外hash，必須以具名原因拒絕，不啟Minecraft。這是本機規則驗證，GitHub CI 成功另以遠端 run／exact SHA 證明。M6 native job／chains 的正式啟用屬 Task 12，此 task 未提前宣稱 native M6 通過。
+`ci-rule-check.ps1` 可加 `-M6GameTestXml`、`-M6RuntimeLog`、`-M6RuntimeRoot`、`-M6Artifacts`，複製到獨立 fixture 後執行 workflow 的 M6 oracle 原文（fixture 只放 `-M6RuntimeLog` 這一個檔，輪替檔不進 fixture；跨本機午夜時檢查會變弱，是 M9 Step0b 列的已知限制 B3，見「完整回歸跨本機午夜：改讀當次日誌」）。Windows另需 `-MainReceipt`，可用 `-MainMutation missing-receipt|wrong-head|gametest|testmod|stop|restore|missing-evidence`；每個新fixture改語意後重算外hash，必須以具名原因拒絕，不啟Minecraft。這是本機規則驗證，GitHub CI 成功另以遠端 run／exact SHA 證明。M6 native job／chains 的正式啟用屬 Task 12，此 task 未提前宣稱 native M6 通過。
 
 ### M6 Stronghold 競態（Task 4）
 
@@ -104,7 +104,7 @@ F6-3e 的 CI 固定明列 default run 在 M5 期間新增的 33 個案例，以�
 | `main-oracle.ps1` | 讀 `-Mode Main` 的 gate root：Fabric mod list、runtime classpath／argfiles／DLI、exact server PID class-load 三層都不得有 testmod／clientProbe；另核對 world keys、正常停止與 exact restore |
 | `probe-common.ps1` | M4/M5 共用 owned-phase 程序生命週期、具名 Context/State 與診斷；`New-OwnedRoot` 建檔前以 `Assert-OwnedRunAncestor` 驗 canonical Project、run 與全部祖先非 reparse，root 必須直接位於 run 內；dot-source 本身沒有啟動或世界副作用 |
 | `m6-harness-safety-check.ps1` | `-Case owned-root -Label <唯一標籤>`：呼叫真實 `New-OwnedRoot`，驗既存／缺少實體 run 可用，junction、非 canonical／相對 Project 與越界 root 輸入以 `OWNED_ROOT_ANCESTOR_UNSAFE` 拒絕且不建設定檔。`-Case move-fresh` 以 AST 載入正式 `Move-Fresh`／`Restore-Root` 及相依函式，定向注入 fresh 建立與備份復原 I/O 故障；驗原世界逐檔 hash／lock、原例外、雙重失敗原因與部分 fresh 現場保存，並驗正常／原目錄不存在的語意。fixture／receipt 分別留在 M6 SDD task-01／task-02 唯一 nonce 目錄，不碰使用者 run、不啟動 Gradle |
-| `m4-recovery-probe.ps1` | M4 retained recovery 跨 JVM probe，25 phases（24 正常停止＋1 預期 pending 停寫），每個 phase 一個 JVM |
+| `m4-recovery-probe.ps1` | M4 retained recovery 跨 JVM probe，25 phases（24 正常停止＋1 預期 pending 停寫），每個 phase 一個 JVM。`-SelfTest` 只跑 `readback-fault` 當次日誌判定的合成跨日正例與負控，不啟動 Gradle（M9 Step0b，見「完整回歸跨本機午夜：改讀當次日誌」） |
 | `m5-collapse-probe.ps1` | M5 塌縮的跨 JVM crash／restart probe（spec §12 的 crash 窗口），每個 phase 一個 JVM；見「M5 collapse probe」 |
 | `ci-rule-check.ps1` | 從 `.github/workflows/build.yml` 逐字抽出 step 的 `run: \|`，在 fixture 複本上以 pwsh 執行；fixture 同時放 default 與 M5 兩份 GameTest XML。可加 XML／原始碼 mutation 證明規則會失敗 |
 | `runtime.init.gradle` | 所有 gate 的 Gradle 呼叫都以 `-I` 載入：run* 接 stdin、寫 `classload-<pid>.log` |
@@ -152,6 +152,7 @@ $v = 'scripts/verification'
 & "$v/main-oracle.ps1" -Gate <Main 的 GATE_ROOT>
 & "$v/gates.ps1" -Mode M3 -Label m3                # -Only universe 或 -Only transfer 只跑一條
 & "$v/m4-recovery-probe.ps1"                       # -Only chain,low 只跑指定 chain／scenario
+& "$v/m4-recovery-probe.ps1" -SelfTest             # 只跑 readback-fault 當次日誌的合成跨日正例與負控，不啟動 Gradle（M9 Step0b）
 & "$v/m5-collapse-probe.ps1"                       # -Only w2,w3 只跑指定 chain
 & "$v/ci-rule-check.ps1" -Label win-green -Workflow .github/workflows/build.yml `
     -Step '確認 Windows 原生案例確實執行' -GameTestXml <Full gate>/result-build/gametest-results.xml `
@@ -465,6 +466,39 @@ F6-3e 起當次 manifest 為 schema 2：成功的 Minecraft invocation 至少要
 Invoke-Gradle 遇到 timeout／exception／非零 exit 時仍先 flush stdout／stderr，保存 `execution.json`、當次日誌與 `failure-artifacts.json`／`failure-xml/`。XML 依開始前 SHA／mtime 及能否完整解析分類為 `current-complete`、`stale`、`incomplete`；當次完整只代表取證完整，不代表失敗 run 通過。診斷或複製錯誤另記 `capture-errors.json`，不取代原 exception。停止、owner、鎖與世界還原契約不變。
 
 M5 collapse probe 維持本機 run-all，不加入 CI（既有 X2(a) 裁示）。它依賴 Windows `Win32_Process` 的 commandline／CreationDate 與 Java 21 `jstack`，69 個 phase 各啟一個 JVM，含 31 個預期 HALT；不能把單一測試的時間當成整條 chain 預算。`w12` 最後檢查到 tick620，在正常 20 TPS 約 31 秒，另加開服、worldgen、存檔與停服時間；每 phase 的 `PhaseMinutes=8`、`IdleSeconds=90` 分別限制總 wall-clock 與無進展時間，任一失敗就停止 chain。整輪正常實測時間以 note 的採計 run-all 為準；F7 再整理正式限制。歷史 `h5/sample-jstack.ps1`／`red.ps1` 保留為歷史取證，不追蹤化或修改。
+
+### 完整回歸跨本機午夜：改讀當次日誌（M9 Step0b）
+
+log4j 在本機午夜把 `latest.log` 輪替成 `<日期>-<序號>.log.gz`（開服時也會把前次的 latest 輪替出去）。原本有三處判定只讀單一 `latest.log`，phase 跨過午夜時，午夜前的內容落在輪替檔，會誤判失敗（實例：M7 `run-all-e544446c…` 的 HomeDoor 段 `M7_RUNTIME_MODS`）。依使用者 2026-12-10 第 16 題「改三支，取消午夜限制（建議）」與第 20 題（原文見 M9 note 的範圍裁示），`8a1929e` 改了 5 個驗證腳本，都沿用 `gate-evidence.ps1` 的 `Get-GateLogSnapshot`、`Save-GateRuntimeLog`、`Read-GateRuntimeLog`（與「M7 home probe」節的跨午夜說明同法：執行前快照 logs，排除未變檔與前次內容，再依 archive 日期、序號、最後 latest 串接）。判定條件、既有錯因字串與時限都沒有改；遊戲程式與 testmod 沒有改。盤點見 M9 SDD `step0b/inventory.md`（A 類＝會誤判失敗，B 類＝檢查變弱）。
+
+- M7 GameTest 段（`m7-ci-gametest.ps1`，盤點 A1、B1）：
+  - launched：啟動前快照 `<runtime>/logs`（段的 runtime root `run/gametest-m7-<nonce>` 是全新目錄，實際為空）。收尾的 `Save-M7Inputs` 照舊把整個 logs 複製到 `raw/runtime/logs/`，另把其中的 `latest.log` 與 `<日期>-<序號>.log.gz`（不含 debug log）複製到 `raw/runtime/current/runtime-logs/`，由 `Save-GateRuntimeLog` 寫出 `raw/runtime/current/runtime-log.json`（manifest，schema 2；identity 帶 start／end、`runtimeLogMode=minecraft`、`status`（本段的 Gradle／gate 呼叫沒有失敗是 `EXIT_ZERO`，否則 `FAIL`）、`segment`、`nonce`）與 `raw/runtime/current/runtime-full.log`（本段的當次內容串接）。三者都在 `raw/runtime/` 底下，照舊記進 `inputs.json`（kind `runtime`）並綁 SHA-256。
+  - 建立失敗時（例如輪替檔不是合法 gzip）不丟出、不蓋掉 Gradle 的原失敗，只把錯因（`M7_RUNTIME_LOG_SAVE：<原因>`）記在 `inputs.json` 的新欄位 `runtimeLogError`（成功時是 `null`；`inputs.json` 的 schema 仍是 1）；`Verify-M7` 看到它有值就以原錯因失敗。
+  - `Verify-M7`（launched 收尾、`-VerifyOnly`、run-all 的 `M7_FINAL_PROOF`／`M7_SEGMENT_FINAL_PROOF`、CI 的最後重驗都走這裡）：GameTest 段核完 XML 之後，`inputs.json` 必須恰有 `raw/runtime/current/runtime-log.json` 與 `raw/runtime/current/runtime-full.log` 各一筆記錄，缺了是 `M7_RUNTIME_LOG_MISSING：<檔名>`。接著以 `Read-GateRuntimeLog` 重驗 piece 與串接結果（讀不到是 `M7_RUNTIME_LOG_READ：…`），另要求 schema 2、`minecraft`、`EXIT_ZERO`、`nonempty-current-pieces`、nonce 與段名相符（`M7_RUNTIME_LOG_IDENTITY`），而且 manifest 的 piece 恰等於 `raw/runtime/logs/` 的 `latest.log` 與日期輪替檔（同名同 SHA，`M7_RUNTIME_LOG_PIECES`）。之後 `Assert-M6Runtime`（節流結束列、M4／M5 observer）與 mod 清單（`M7_RUNTIME_MODS`）都讀 `runtime-full.log`，不再只讀 `raw/runtime/logs/latest.log`；條件不變。`raw/runtime/logs/latest.log` 照舊要求恰一筆、本次寫出（`M7_NOT_CURRENT`），只是不再拿來做判定。`Scale` 段沒有 runtime log，不受影響。
+  - 舊 root：`8a1929e` 之前產生的 root 沒有 `raw/runtime/current/`，新版 `-VerifyOnly` 以 `M7_RUNTIME_LOG_MISSING：runtime-log.json` 拒絕。刻意不退回只讀 `latest.log`：那等於放寬檢查（跨午夜時又只看得到午夜之後），而 run-all 的 summary 與 CI 的最後重驗都只讀同一次執行產生的新 root，不需要退路。要重驗舊 root，用產生它的那一版腳本。
+  - SelfTest（`-VerifyOnly -SelfTest`）：每個 GameTest 段多 7 例，由 34 例變成 41 例（`Scale` 不變）。`runtime-log-missing` 拿掉 `inputs.json` 裡 `runtime-log.json` 的記錄，預期 `M7_RUNTIME_LOG_MISSING：runtime-log.json`。另 6 例是合成 log（寫在本次的 `selftest-<GUID>/runtime-log/`，保留；與正式路徑共用 `Save-M7RuntimeLog`、`Test-M7RuntimeLog`）：
+    - 跨日正例 `runtime-log-cross-day`：mod 清單在午夜前的輪替檔、節流結束列在新的 `latest.log`，必須 PASS，而且選到的是 `<日期>-2.log.gz`＋`latest.log`，開服時輪替出的前次內容標 `pre-run-content-rotated`；
+    - 前提 `runtime-log-latest-only`：同一份只讀 `latest.log` 必須 `M7_RUNTIME_MODS`，正例才證明讀到了輪替檔；
+    - 負控 `runtime-log-pre-phase-archive`（前次內容不得採用）、`runtime-log-unchanged-archive`（啟動前已存在、未變的 archive 不得採用）、`runtime-log-mods-missing`（真的缺 mod 清單）都是 `M7_RUNTIME_MODS`；`runtime-log-corrupt-archive`（輪替檔不是 gzip）是 `M7_RUNTIME_LOG_SAVE`。
+- M4 recovery 的 `readback-fault` phase（`m4-recovery-probe.ps1`，盤點 A2）：
+  - 只有這個 phase 在啟動前快照 `<root>/logs`（root 由 `New-OwnedRoot` 新建，這是它的第一個 phase，實際為空）；其他 24 個 phase 不讀 log 內容，行為不變。
+  - 收尾的 `Read-M4PhaseRuntimeLog` 把 `latest.log` 與 `<日期>-<序號>.log.gz` 複製到 phase 證據的 `runtime-logs/`，寫出同目錄的 `runtime-log.json`（identity 帶 start／end、`minecraft`、`status`、`phase=readback-fault`、Gradle 與 JVM 的退出碼）與 `runtime-full.log`；建立或讀回失敗是 `M4_PENDING_RUNTIME_LOG：<原因>`。exact stack、`JOURNAL_PENDING_EXACT_ATTEMPT_RESTART_REQUIRED` 恰一次、ERROR 恰兩則、停服崩潰不得出現等判定（抽成 `Assert-M4PendingLog`，錯因字串不變）改讀 `runtime-full.log`，不再讀單一 `latest.log`。`latest.log` 複本照舊保留為附帶證據；receipt（`pending-oracle.json`）的原件清單多 `runtime-log.json`、`runtime-full.log`，連同 `pending-journal.dat` 共 12 份。
+  - `-SelfTest`：只跑這組判定的合成跨日正例與負控，不啟動 Gradle 或 Minecraft（仍照常核 `-Gradle` 路徑存在與 `-EvidenceRoot` 規則）；合成 log 放在系統暫存目錄，結束即刪。6 例：跨日正例 `runtime-log-cross-day`（exact stack 與第一則 ERROR 在午夜前的輪替檔、停寫 ERROR 在 `latest.log`）；前提 `runtime-log-latest-only`（只讀 `latest.log` 必須 `M4_PENDING_STACK：首次exact拒寫不符`）；負控 `runtime-log-pre-phase-archive`、`runtime-log-stack-missing`（`M4_PENDING_STACK：首次exact拒寫不符`）、`runtime-log-corrupt-archive`（`M4_PENDING_RUNTIME_LOG：…`）、`runtime-log-rotated-extra-error`（午夜前的輪替檔多一則 ERROR，`M4_PENDING_STACK：存在額外ERROR或缺少原生存檔的停寫ERROR`；只讀 `latest.log` 時這一段看不到）。每例輸出一行 `M4_PENDING_SELFTEST <PASS|KILLED> <case> <預期>`，最後一行是 `M4_PENDING_SELFTEST_DONE PASS cases=6 negatives=5`；不符時丟 `M4_PENDING_SELFTEST_MISSED：…`。
+- run-all（`run-all.ps1`，盤點 A3）：
+  - `recovery` step 先跑 `m4-recovery-probe.ps1 -SelfTest`，再跑原本的 25 個 phase；SelfTest 失敗時 step 直接失敗，不會跑 phase。
+  - `summary` step 的 `readback-fault` 區塊：必要原件多 `runtime-log.json`、`runtime-full.log`（共 12 份，含 `pending-journal.dat`）；ERROR 恰兩則、其中一則含「需要重啟伺服器才能收斂」、`Exception stopping the server` 0 次的核對，改讀 `Read-GateRuntimeLog -Evidence <pending 目錄>` 的串接結果（重驗 piece 與 SHA），不再讀單一 `latest.log`。條件不變。
+- M6 gate（`gates.ps1 -Mode M6GameTest`，run-all 的 `m6-gametest`；盤點 B2）：傳給 `m6-ci-gametest.ps1 -VerifyOnly` 的 `-RuntimeLog`，由 `execution/runtime-logs/latest.log` 改成同一個 gate 已產生的 `execution/runtime-full.log`（只改這一行）。`Assert-M6Runtime` 的「`M5_UNIVERSE_SUITE_END` 不得出現」「節流結束列恰一行」因此也看得到午夜前的內容。連帶地，`m6-summary.json` 的 `logSha256`（`m6-ci-gametest.ps1:143` 取 `-RuntimeLog` 的 hash）在 run-all 的 M6 gate 裡變成 `runtime-full.log` 的 hash：沒有跨日（只有一個 piece）時和 `latest.log` 相同，跨日時不同。手動 oracle `m6-refresh-seal-check.ps1`（不在 run-all／CI）的 `LOG_HASH`（:28-29）拿 `execution/runtime-logs/latest.log` 的 hash 比這個值，所以 gate 跨日時會以 `LOG_HASH` 失敗（M9 Step0b 審查 M-2；列在 M9 note 的技術債表）。
+- `ci-rule-check.ps1` 的 M7 fixture：`m7-ci-gametest.ps1` 現在 dot-source `gate-evidence.ps1`，所以 fixture 複製到 `fixture/scripts/verification/` 的清單多了 `gate-evidence.ps1`（第 20 題）；`raw/runtime/current/` 隨整個 root 的 `raw/` 一起複製。fixture 的子程序把 `GITHUB_SHA` 設成 repo 目前的 HEAD（`git rev-parse HEAD`），step 原文以 `-ExpectedHead $env:GITHUB_SHA` 驗，所以給的 root 必須是在目前 HEAD 產生的：`inputs.json` 的 `head` 不同時，正例與 `-Mutation` 負例都在第一道 `M7_INPUT_IDENTITY` 就失敗，負例看不到原本要驗的錯因。加上舊 root 不能再驗（見上），`8a1929e` 之後要以同一個 HEAD 產生的 root（例如最終完整回歸的各段 root）重跑。
+- 仍會變弱、沒有改的 3 處（已知限制；第 16 題的選項說明只改上面幾支）：都經 `m6-ci-gametest.ps1` 的 `Assert-M6Runtime` 讀單一 `latest.log`，跨午夜時「`M5_UNIVERSE_SUITE_END` 不得出現」與「節流結束列不得多於一行」只看得到午夜之後。兩個標記都只在停服時寫出，幾乎一定落在最後一段，實際風險低（盤點的推論，未實測）。
+  - B3：`ci-rule-check.ps1:164` 的 M6 fixture 只把 `-M6RuntimeLog` 一個檔放成 `run/gametest-m6/logs/latest.log`（run-all 的 ci-rule 傳 `gate-m6-gametest/execution/runtime-logs/latest.log`，輪替檔不進 fixture），再執行 `build.yml:929`（Ubuntu 案是 :591）的 step 原文；影響 run-all ci-rule 的 `windows-m6-green`、`ubuntu-m6-green` 與 7 個 `main-*-red`。
+  - B4：`build.yml:917`，CI `windows-native` 的「Windows M6 JUnit 與獨立 GameTest」（launched，讀 `run/gametest-m6/logs/latest.log`）。
+  - B5：`build.yml:929`，同一個 job 的「確認 Windows M6 精確集合與隔離」（`-VerifyOnly -RuntimeLog run/gametest-m6/logs/latest.log`）。
+  - B4、B5 跑在 CI runner（UTC），只有在 UTC 午夜（本機 08:00）前後執行時才會碰到。Ubuntu `build` job 的同類讀取（`build.yml:584`、`:591`）依「Windows 優先驗證」只列不計。不在 run-all／CI 的 `m6-refresh-seal-check.ps1`（M6 S1a 的手動 oracle）也只讀 `latest.log`，沒有改。
+- 其他已知限制（M9 Step0b 審查的 Minor，都列在 M9 note 的技術債表，沒有改程式）：
+  - gzip 截斷不驗（審查 M-1）：共用的 `gate-evidence.ps1` 的 `Read-GateLogBytes`（:31-39）解壓輪替檔時不檢查 gzip 的結尾框架；審查以截斷 8、16、200 bytes 實測，都不丟錯，內容被靜默縮短，「不得出現」「恰 N 則」這類判定會變弱。這是既有共用碼，不在第 16、20 題允許修改的檔案內；比 Step0b 之前完全不讀輪替檔仍是較嚴。
+  - 長路徑（審查 M-3）：本工作樹的 run-all 證據路徑最深約 297 字元、SelfTest 複本約 266 字元，超過 260。本機 `LongPathsEnabled=1`，實跑沒問題；不支援長路徑的工具（例如退役工作樹時的 `git worktree remove`，`core.longpaths` 未設定）可能失敗。
+- 「完整回歸不得跨本機午夜」**仍生效**：這是 controller 的執行規則。程式面會誤判失敗的三處都已改讀當次日誌，但跨日只有合成的正例，真實跨午夜沒有實跑；controller 決定等 `8a1929e` 的審查清零、同 SHA CI 的 Windows 各 job 全 success 之後才取消（M9 note「Step0b」節）。取消之前，完整回歸啟動前照舊確認「開始時間＋預估總時長」不跨本機午夜。取消之後若有完整回歸真的跨過午夜、又因讀 log 失敗，保留原判、恢復這條限制並回報使用者。
+- 驗證（`8a1929e` 當時，原始輸出在 M9 SDD `step0b/raw/`）：m4 `-SelfTest` 6 例 PASS；EntryTrip 段 launched `M7_VERIFIED PASS gametest=14`，`-VerifyOnly -SelfTest` 41 例都符合預期；M4 `-Only readback-fault` PASS；M6 gate `M6_SUMMARY PASS`；5 個變異都被具名錯因抓到。沒有實跑：完整回歸、真實跨午夜、CI、Ubuntu 路徑。`ci-rule-check.ps1` 的 M7 fixture 在 HEAD `a47ff6f` 以 `52ef854` 時產生的 EntryTrip root 跑，正例與 `-Mutation drop` 都以 `M7_INPUT_IDENTITY` FAIL（root 的 head 不是目前 HEAD，見上），還沒有有效的正例。
 
 ## 目前採計的預期結果（M5）
 
@@ -1164,7 +1198,7 @@ T5-4 品質審查 M-12、拆段 fix1 複審新 M1、拆段審查 M2／M5 的整�
   - `-M7Segment Main|Corridor|Select|Passage`（預設 `Main`；`Passage` 是 T6-1 加的）各自只接受該段的驗證 step（「確認 M7 精確集合與隔離」「確認 M7 走廊段精確集合與隔離」「確認 M7 選門段精確集合與隔離」「確認 M7 Passage 段精確集合與隔離」），不符是 `M7_FIXTURE_STEP`。`-M7GameTestXml` 給該段 root 的 `raw/gametest.xml`，fixture 把整個 root（`raw/`、`inputs.json`、`summary.json`）放到該 step 的 OutputRoot，再逐字執行 step 原文；給了別段的 root，step 原文以 `M7_INPUT_IDENTITY` 拒絕。`-Mutation drop|skip|fail|wrong-scope` 照舊只改 fixture 內的副本。
   - `-M7Segment Final` 對應「確認 M7 各 GameTest 段都已執行」，改以 `-M7SegmentRoots <root>,<root>,…` 給各段的 root（段名取自各 root 的 `inputs.json`，同一段給兩個是 `M7_FIXTURE_ROOTS`）；故意少給一段，step 原文以 `M7_CI_SEGMENT_FINAL_PROOF：<段> root 缺席` 拒絕。`Final` 不接受 `-M7GameTestXml` 與 `-Mutation`。
   - 執行 step 的子 pwsh 加 `-NonInteractive`，stdin 立即關閉（不繼承呼叫端的 stdin），等待上限 900 秒；逾時只結束這個子程序並記 FAIL（`M7_FIXTURE_TIMEOUT`）。`M7_PLATFORM`／`GITHUB_SHA` 只設在子程序的環境。`result.json` 新增 `m7Segment` 與 `m7Sources`（各段 root 與 `inputs.json`／`summary.json`／XML 的 SHA-256）。
-  - run-all 的 `$ciCases` 沒有 M7 fixture 案；M7 fixture 由 SDD 驅動另外執行，不在完整回歸內。T5-5 起（設計稿第 10 節）在最終 code pin 上以 SDD 驅動，對最終完整 run-all 的三段 root 依序跑三段驗證 step 的正例、`Final` 正例與缺 `Corridor` 段的負例（預期 `M7_CI_SEGMENT_FINAL_PROOF`），結果另行採計；之後再改 workflow、`gates.ps1` 或 `m7-ci-gametest.ps1` 就要重跑。
+  - run-all 的 `$ciCases` 沒有 M7 fixture 案；M7 fixture 由 SDD 驅動另外執行，不在完整回歸內。T5-5 起（設計稿第 10 節）在最終 code pin 上以 SDD 驅動，對最終完整 run-all 的三段 root 依序跑三段驗證 step 的正例、`Final` 正例與缺 `Corridor` 段的負例（預期 `M7_CI_SEGMENT_FINAL_PROOF`），結果另行採計；之後再改 workflow、`gates.ps1` 或 `m7-ci-gametest.ps1` 就要重跑。M9 Step0b（`8a1929e`）起複製清單多 `gate-evidence.ps1`，`8a1929e` 之前產生的 root 不能再用，給的 root 也必須是在 repo 目前的 HEAD 產生的（見「完整回歸跨本機午夜：改讀當次日誌」）。
   - 非 M7 路徑（T5-5）：執行 step 的子 pwsh 改由 `Invoke-CiRuleStep` 啟動與等待，比照上面的 M7 路徑。stdin 立即關閉（原本繼承呼叫端的 stdin）；stdout 與 stderr 都非同步讀取；等待上限 900 秒（原本 stderr 同步讀取、`WaitForExit()` 沒有上限，子程序卡住時 ci-rule-check 跟著卡住）；逾時只結束這個子程序（含它的子程序樹），exit code 記 -1、輸出開頭是 `CI_RULE_TIMEOUT`，verdict 是 FAIL。判定仍只看 exit code，沒有改；M7 路徑沒有改。
 - gate 的 `result-build/` 是 build 目錄的快照（拆段審查 M5，T5-5 Step 0 選擇只註明、不改程式）：`gates.ps1` 在 gate 結束時把當時 `build/` 下的 `test-results`、`reports`、各 GameTest XML 與 `libs` 整份複製進去，不只是該次 gate 的產出。所以 `Corridor`、`Select` 段的 `gate-m7-runtime-*/result-build/` 會帶著前一段 `Main` 留下的 M7 JUnit XML 與兩個 JAR，JUnit gate（`M6JUnit`、`M7ScaleRuntime`、`Windows`）的 `result-build/` 也會帶著更早的 GameTest XML。M7 段的判定只讀該段 OutputRoot 的 `raw/` 與 `inputs.json`；判讀 CI artifact 或寫驅動時，要讀該段 OutputRoot 或 gate `scope.json` 指定的 XML，不要遞迴撿 `result-build/`、`prior-build/` 裡的檔案。不改程式的理由：目前的判定都不讀這些夾帶的檔案（M7 段讀自己的 `raw/`，`Fresh-Game` 先核 XML 是本次寫出，`M6JUnit` 讀的是本次 `test` 的 `test-results`），排除它們要動 `Copy-Build` 的共用呼叫點，風險比註明大。
 
@@ -1203,7 +1237,7 @@ T6 的 HOME 準備、B 膜與 canonical 原生傳送的 GameTest 都放在 `M7Ho
     - `platform-skip-ubuntu-with-cases`：Ubuntu 上有案例的段照常執行；
     - `platform-skip-ubuntu-unknown`：段不在清單，`M7_SEGMENT_UNKNOWN`；
     - `platform-skip-ubuntu-form`：段的類別清單為空，`M7_GAME_SEGMENT_FORM`。
-  - 各 GameTest 段由 29 例變成 34 例；`Scale` 13 例不變。
+  - 各 GameTest 段由 29 例變成 34 例；`Scale` 13 例不變。（M9 Step0b 起再多 7 例，變成 41 例，見「完整回歸跨本機午夜：改讀當次日誌」。）
 - `ci-rule-check.ps1` 的 M7 fixture：`-M7Segment` 多 `Passage`，對應「確認 M7 Passage 段精確集合與隔離」。`Final` 的 fixture 照舊以 `-M7SegmentRoots` 給各段 root：少給 `Passage` 時，Windows 上的 step 原文以 `M7_CI_SEGMENT_FINAL_PROOF：Passage root 缺席` 拒絕。
 - 450 秒回報線改為四段（`Main`、`Corridor`、`Select`、`Passage`）各自計算。
 
