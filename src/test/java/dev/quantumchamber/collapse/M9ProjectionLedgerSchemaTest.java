@@ -61,10 +61,16 @@ class M9ProjectionLedgerSchemaTest {
     private static final UUID LATER = UUID.fromString("00000000-0000-4000-8000-0000000009d1");
     private static final BlockPos POS = new BlockPos(32, 70, -48);
     private static final BlockPos ELSEWHERE = new BlockPos(200, 70, 200);
+    /** 沒有任何艙占用的位置（T3 審查 S-M1：一般寫入「新 key 直接 COMPLETE」的子案放在這裡，不替 T12 決定它與「新 key 落在占用位置」誰先判斷）。 */
+    private static final BlockPos FREE = new BlockPos(-300, 70, 120);
     private static final Set<String> SIX_KEYS = Set.of("ChamberUuid", "UniverseId", "Role", "ControllerPos", "OutwardFacing", "Status");
     private static final Set<String> SEVEN_KEYS = Set.of("ChamberUuid", "UniverseId", "Role", "ControllerPos", "OutwardFacing", "Status", "SupersededBy");
     /** 權威讀檔的次數（{@link CollapseAuthorities.LedgerIo} 的每一次讀取）：寫入一定會讀暫存檔與讀回，所以「沒有新的讀取」就是沒有嘗試寫入。 */
     private final AtomicInteger reads = new AtomicInteger();
+    /** 權威的時鐘（收斂的退避看它；第一次退避 {@link CollapseBackoff#INITIAL_TICKS}）。 */
+    private final int[] now = {1000};
+    /** 不是 null 時，下一次讀這個正式檔（不是暫存檔）丟 IOException 一次：寫入時就是「atomic move 完成、讀回失敗」（比照 CollapseAuthoritiesTest 的 failReadback）。 */
+    private String failReadbackOnce;
 
     @BeforeAll static void gameVersion() {
         // 比照 CollapseAuthoritiesTest：權威持有的 catalog 需要 game version（這裡不寫 catalog，保險起見）。
@@ -257,10 +263,12 @@ class M9ProjectionLedgerSchemaTest {
                         () -> "被接管者 " + oldStatus + "、傳入的本艙 " + selfStatus + "：追加 COMPLETE 於尾端");
             }
         }
-        var withPending = ProjectionLedger.empty().with(old(Status.PENDING)).with(old(Status.COMPLETE)).with(fresh(Status.PENDING)).with(strangerRow);
-        var withComplete = withPending.with(fresh(Status.COMPLETE));
+        // 同一位置有兩座艙的非 SUPERSEDED 紀錄（M9 spec 4.1 的既有不唯一）：以 decode 建立，不經 with。spec 7.1 明文 decode 不拒絕這種情況，
+        // T12 在 with 加「新 key 不得落在占用位置」之後仍建得出來（T3 審查 S-M1）。
+        var withPending = ProjectionLedger.fromNbt(m8Nbt(List.of(old(Status.COMPLETE), fresh(Status.PENDING), strangerRow)));
+        var withComplete = ProjectionLedger.fromNbt(m8Nbt(List.of(old(Status.COMPLETE), fresh(Status.COMPLETE), strangerRow)));
         var oldTwo = at(OLD_TWO, U, POS, Direction.NORTH, Status.PENDING);
-        var two = ProjectionLedger.empty().with(old(Status.PENDING)).with(old(Status.COMPLETE)).with(oldTwo);
+        var two = ProjectionLedger.fromNbt(m8Nbt(List.of(old(Status.COMPLETE), oldTwo)));
         var otherUniverse = at(OLD_TWO, OTHER_U, POS, Direction.NORTH, Status.PENDING);
         var turned = at(STRANGER, U, POS, Direction.EAST, Status.PENDING);
         var neighbours = ProjectionLedger.empty().with(old(Status.PENDING)).with(otherUniverse).with(turned);
@@ -298,15 +306,15 @@ class M9ProjectionLedgerSchemaTest {
             () -> assertNoTemporaryFiles(save));
         byte[] afterTakeover = Files.readAllBytes(projectionFile(save));
         int readsAfterTakeover = reads.get();
-        var reverse = authorities.writeTakeover(old(Status.COMPLETE));
-        var selfSuperseded = authorities.writeTakeover(at(LATER, U, POS, Direction.NORTH, Status.COMPLETE).superseded(NEW));
+        // 每一次寫入都在自己的子案裡執行，各自回報（T3 審查 S-M2／Q-M2）；「不寫檔、不嘗試寫入」在全部子案之後另外核。
         assertAll(
-            () -> assertCorrupt(reverse, "被接管的舊艙不能反過來接管（本艙既有紀錄是 SUPERSEDED）"),
-            () -> assertCorrupt(selfSuperseded, "傳入的本艙紀錄本身是 SUPERSEDED"),
+            () -> assertCorrupt(authorities.writeTakeover(old(Status.COMPLETE)), "被接管的舊艙不能反過來接管（本艙既有紀錄是 SUPERSEDED）"),
+            () -> assertCorrupt(authorities.writeTakeover(at(LATER, U, POS, Direction.NORTH, Status.COMPLETE).superseded(NEW)), "傳入的本艙紀錄本身是 SUPERSEDED"),
             () -> assertThrows(IllegalArgumentException.class, () -> authorities.writeTakeover(fresh(Status.COMPLETE)),
                     "同一位置已沒有其他艙的非 SUPERSEDED 紀錄：caller 錯誤"),
             () -> assertThrows(IllegalArgumentException.class,
-                    () -> authorities.writeTakeover(new Entry(LATER, U, DimensionRole.NETHER, POS, Direction.NORTH, Status.PENDING)), "本切片只有 OVERWORLD"),
+                    () -> authorities.writeTakeover(new Entry(LATER, U, DimensionRole.NETHER, POS, Direction.NORTH, Status.PENDING)), "本切片只有 OVERWORLD"));
+        assertAll("被拒的接管",
             () -> assertArrayEquals(afterTakeover, Files.readAllBytes(projectionFile(save)), "被拒的接管不寫檔"),
             () -> assertEquals(readsAfterTakeover, reads.get(), "被拒的接管不嘗試寫入"),
             () -> assertFalse(authorities.unconfirmed(Authority.PROJECTION_LEDGER)));
@@ -318,14 +326,16 @@ class M9ProjectionLedgerSchemaTest {
         assertEquals(WriteResult.Status.WRITTEN, moved.writeProjection(at(NEW, U, ELSEWHERE, Direction.NORTH, Status.PENDING)).status(), "fixture");
         byte[] beforeMoved = Files.readAllBytes(projectionFile(movedSave));
         int readsBeforeMoved = reads.get();
-        var mismatch = moved.writeTakeover(fresh(Status.PENDING));
-        assertAll(
-            () -> assertCorrupt(mismatch, "本艙既有紀錄的位置與接管的位置不符"),
-            () -> assertArrayEquals(beforeMoved, Files.readAllBytes(projectionFile(movedSave))),
-            () -> assertEquals(readsBeforeMoved, reads.get()));
+        assertAll(() -> assertCorrupt(moved.writeTakeover(fresh(Status.PENDING)), "本艙既有紀錄的位置與接管的位置不符"));
+        assertAll("位置不符的接管",
+            () -> assertArrayEquals(beforeMoved, Files.readAllBytes(projectionFile(movedSave)), "不寫檔"),
+            () -> assertEquals(readsBeforeMoved, reads.get(), "不嘗試寫入"));
     }
 
-    /** 一般寫入的新 key 不能直接是 COMPLETE（現行行為，回歸守門）；只有接管寫入可以。 */
+    /**
+     * 一般寫入的新 key 不能直接是 COMPLETE（現行行為，回歸守門）；只有接管寫入可以。權威層的子案放在沒有任何艙占用的位置（{@link #FREE}），不替 T12 決定
+     * 「新 key 直接 COMPLETE」（IAE）與「新 key 落在占用位置」（CORRUPT，[D-30]）同時成立時誰先判斷（T3 審查 S-M1）。
+     */
     @Test void ordinaryNewKeyCompleteThrows() throws Exception {
         assertAll(
             () -> assertThrows(IllegalArgumentException.class, () -> ProjectionLedger.empty().with(fresh(Status.COMPLETE)), "ledger：新 key 直接 COMPLETE"),
@@ -333,10 +343,11 @@ class M9ProjectionLedgerSchemaTest {
                     () -> ProjectionLedger.empty().with(old(Status.PENDING)).with(old(Status.COMPLETE)).with(fresh(Status.COMPLETE)), "同一位置有其他艙時也一樣"));
         var save = save("ordinary-new-complete");
         var authorities = initialized(save);
-        assertEquals(WriteResult.Status.WRITTEN, authorities.writeProjection(old(Status.PENDING)).status(), "fixture");
+        assertEquals(WriteResult.Status.WRITTEN, authorities.writeProjection(old(Status.PENDING)).status(), "fixture（後面接管的對照用）");
         byte[] before = Files.readAllBytes(projectionFile(save));
         int readsBefore = reads.get();
-        assertThrows(IllegalArgumentException.class, () -> authorities.writeProjection(fresh(Status.COMPLETE)), "writeProjection：新 key 直接 COMPLETE");
+        assertThrows(IllegalArgumentException.class, () -> authorities.writeProjection(at(LATER, U, FREE, Direction.NORTH, Status.COMPLETE)),
+                "writeProjection：新 key 直接 COMPLETE（沒有被占用的位置）");
         assertArrayEquals(before, Files.readAllBytes(projectionFile(save)), "不寫檔");
         assertEquals(readsBefore, reads.get(), "不嘗試寫入");
         var takeover = authorities.writeTakeover(fresh(Status.PENDING));
@@ -347,6 +358,7 @@ class M9ProjectionLedgerSchemaTest {
     /**
      * {@link CollapseAuthorities#writeProjection} 對 SUPERSEDED 的 key 一律回 CORRUPT（[D-30]），而且排在 UNCHANGED 之前：(1) 讀回的 SUPERSEDED 原樣再寫；
      * (2) 那個 key 的 PENDING／COMPLETE 版（不是 IAE）；(3) 新 key 的 SUPERSEDED（不是「新 key 只能 PENDING」的 IAE）。都不寫檔、不變成未確認。
+     * <p>每一次寫入都在自己的子案裡執行，各自回報：某個子案丟例外時，其他子案的結果照樣看得到（T3 審查 S-M2／Q-M2）。「不寫檔、不嘗試寫入」在全部子案之後另外核。
      */
     @Test void writeOfSupersededKeyIsCorruptEvenWhenUnchanged() throws Exception {
         var save = save("superseded-key");
@@ -357,23 +369,75 @@ class M9ProjectionLedgerSchemaTest {
         assertEquals(Lookup.Status.FOUND, read.status(), "fixture：讀得到舊艙的列");
         var asRead = read.value().orElseThrow();
         assertEquals(Status.SUPERSEDED, asRead.status(), "fixture：舊艙的列已是 SUPERSEDED");
-        var unchanged = authorities.writeProjection(asRead);
-        var pending = authorities.writeProjection(old(Status.PENDING));
-        var complete = authorities.writeProjection(old(Status.COMPLETE));
-        var newKey = authorities.writeProjection(new Entry(LATER, U, DimensionRole.OVERWORLD, POS, Direction.NORTH, Status.SUPERSEDED, Optional.of(NEW)));
-        var ownerUnchanged = authorities.writeProjection(fresh(Status.COMPLETE));
-        var ownerAlready = authorities.writeProjection(fresh(Status.PENDING));
         assertAll(
-            () -> assertCorrupt(unchanged, "(1) 讀回的 SUPERSEDED 原樣再寫：CORRUPT，不是 UNCHANGED"),
-            () -> assertCorrupt(pending, "(2) SUPERSEDED key 的 PENDING 版：CORRUPT，不是 IAE"),
-            () -> assertCorrupt(complete, "(2) SUPERSEDED key 的 COMPLETE 版：CORRUPT，不是 IAE"),
-            () -> assertCorrupt(newKey, "(3) 新 key 的 SUPERSEDED：CORRUPT，不是 IAE"),
-            () -> assertEquals(WriteResult.Status.UNCHANGED, ownerUnchanged.status(), "對照：接管者的 COMPLETE 照舊 UNCHANGED"),
-            () -> assertEquals(WriteResult.Status.ALREADY_COMPLETE, ownerAlready.status(), "對照：接管者寫 PENDING 照舊 ALREADY_COMPLETE"),
+            () -> assertCorrupt(authorities.writeProjection(asRead), "(1) 讀回的 SUPERSEDED 原樣再寫：CORRUPT，不是 UNCHANGED"),
+            () -> assertCorrupt(authorities.writeProjection(old(Status.PENDING)), "(2) SUPERSEDED key 的 PENDING 版：CORRUPT，不是 IAE"),
+            () -> assertCorrupt(authorities.writeProjection(old(Status.COMPLETE)), "(2) SUPERSEDED key 的 COMPLETE 版：CORRUPT，不是 IAE"),
+            () -> assertCorrupt(authorities.writeProjection(new Entry(LATER, U, DimensionRole.OVERWORLD, POS, Direction.NORTH, Status.SUPERSEDED, Optional.of(NEW))),
+                    "(3) 新 key 的 SUPERSEDED：CORRUPT，不是 IAE"),
+            () -> assertEquals(WriteResult.Status.UNCHANGED, authorities.writeProjection(fresh(Status.COMPLETE)).status(), "對照：接管者的 COMPLETE 照舊 UNCHANGED"),
+            () -> assertEquals(WriteResult.Status.ALREADY_COMPLETE, authorities.writeProjection(fresh(Status.PENDING)).status(),
+                    "對照：接管者寫 PENDING 照舊 ALREADY_COMPLETE"));
+        assertAll("全部子案之後",
             () -> assertArrayEquals(before, Files.readAllBytes(projectionFile(save)), "都不寫檔"),
             () -> assertEquals(readsBefore, reads.get(), "都不嘗試寫入"),
             () -> assertFalse(authorities.unconfirmed(Authority.PROJECTION_LEDGER), "不變成未確認"),
             () -> assertEquals(Optional.empty(), authorities.unhealthy(Authority.PROJECTION_LEDGER), "單次的 CORRUPT 不讓權威不健康"),
+            () -> assertNoTemporaryFiles(save));
+    }
+
+    /**
+     * 接管寫入的閘門與 {@code checkedWrite} 的結果分類（T3 審查 S-M3／Q-M1；比照 {@code CollapseAuthoritiesTest#unconfirmedProjectionPendingBlocksDecisionsUntilConverged}）：
+     * <ul>
+     * <li>(a) atomic move 完成、讀回失敗：WRITE_FAILED（{@code PROJECTION_FAILED}），roll-forward——權威未確認、{@code confirmedProjections()} 仍是接管前的內容、
+     *     磁碟已是接管後的內容；</li>
+     * <li>(b) 未確認期間再呼叫接管寫入：閘門回 UNCONFIRMED（{@code PROJECTION_FAILED}），不嘗試寫入；</li>
+     * <li>(c) 退避到期收斂之後：權威確認，磁碟與已確認的內容都是 schema 2 的接管內容。</li>
+     * </ul>
+     */
+    @Test void takeoverWriteFailedThenUnconfirmed() throws Exception {
+        var save = save("takeover-write-failed");
+        var authorities = initialized(save);
+        assertEquals(WriteResult.Status.WRITTEN, authorities.writeProjection(old(Status.PENDING)).status(), "fixture");
+        assertEquals(WriteResult.Status.WRITTEN, authorities.writeProjection(old(Status.COMPLETE)).status(), "fixture");
+        var confirmedBefore = authorities.confirmedProjections();
+        assertEquals(List.of(old(Status.COMPLETE)), confirmedBefore, "fixture：接管之前只有舊艙的 COMPLETE");
+        var takenOver = List.of(old(Status.COMPLETE).superseded(NEW), fresh(Status.COMPLETE));
+
+        failReadbackOnce = ProjectionLedger.FILE_NAME;
+        var failed = authorities.writeTakeover(fresh(Status.PENDING));
+        var diskAfterFailure = disk(save);
+        assertAll("(a) WRITE_FAILED",
+            () -> assertEquals(WriteResult.Status.WRITE_FAILED, failed.status(), () -> failed.toString()),
+            () -> assertEquals(Optional.of(SealedReason.PROJECTION_FAILED), failed.sealedReason()),
+            () -> assertEquals(Optional.empty(), failed.entry(), "失敗的結果不帶 entry"),
+            () -> assertNull(failReadbackOnce, "fixture：注入的讀回失敗確實用掉了"),
+            () -> assertTrue(authorities.unconfirmed(Authority.PROJECTION_LEDGER), "roll-forward：權威未確認"),
+            () -> assertEquals(confirmedBefore, authorities.confirmedProjections(), "已確認的內容不變（未確認的接管不在其中）"),
+            () -> assertEquals(2, diskAfterFailure.getInt("SchemaVersion"), "atomic move 已完成：磁碟是 schema 2"),
+            () -> assertEquals(takenOver, ProjectionLedger.fromNbt(diskAfterFailure).entries(), "atomic move 已完成：磁碟是接管後的內容"));
+
+        byte[] beforeRetry = Files.readAllBytes(projectionFile(save));
+        int readsBeforeRetry = reads.get();
+        assertAll("(b) 未確認期間",
+            () -> {
+                var again = authorities.writeTakeover(fresh(Status.PENDING));
+                assertEquals(WriteResult.Status.UNCONFIRMED, again.status(), () -> again.toString());
+                assertEquals(Optional.of(SealedReason.PROJECTION_FAILED), again.sealedReason());
+            });
+        assertAll("(b) 不嘗試寫入",
+            () -> assertEquals(readsBeforeRetry, reads.get(), "閘門擋下：沒有讀寫"),
+            () -> assertArrayEquals(beforeRetry, Files.readAllBytes(projectionFile(save)), "不寫檔"),
+            () -> assertTrue(authorities.unconfirmed(Authority.PROJECTION_LEDGER), "仍未確認"));
+
+        now[0] += CollapseBackoff.INITIAL_TICKS;
+        authorities.convergeIfNeeded(Authority.PROJECTION_LEDGER);
+        var diskAfterConverge = disk(save);
+        assertAll("(c) 收斂之後",
+            () -> assertFalse(authorities.unconfirmed(Authority.PROJECTION_LEDGER), "收斂確認"),
+            () -> assertEquals(2, diskAfterConverge.getInt("SchemaVersion"), "磁碟是 schema 2"),
+            () -> assertEquals(takenOver, ProjectionLedger.fromNbt(diskAfterConverge).entries(), "磁碟是接管後的內容"),
+            () -> assertEquals(takenOver, authorities.confirmedProjections(), "已確認的內容就是接管後的內容"),
             () -> assertNoTemporaryFiles(save));
     }
 
@@ -492,13 +556,20 @@ class M9ProjectionLedgerSchemaTest {
 
     private static NbtCompound disk(Path save) throws IOException { return NbtIo.readCompressed(projectionFile(save), NbtSizeTracker.ofUnlimitedBytes()); }
 
-    /** 權威：讀檔經計數的正式 readFile；catalog 不寫。 */
+    /** 權威：讀檔經計數的正式 readFile（{@link #failReadbackOnce} 可注入一次讀回失敗）；時鐘是 {@link #now}；catalog 不寫。 */
     private CollapseAuthorities authorities(Path save) {
         var catalog = new UniverseRegistryState();
-        return new CollapseAuthorities(save, path -> { reads.incrementAndGet(); return CheckedNbtFile.readFile(path); }, new CollapseAuthorities.CatalogPort() {
+        return new CollapseAuthorities(save, path -> {
+            reads.incrementAndGet();
+            if (failReadbackOnce != null && path.getFileName().toString().equals(failReadbackOnce)) {
+                failReadbackOnce = null;
+                throw new IOException("注入：atomic move 完成、讀回失敗");
+            }
+            return CheckedNbtFile.readFile(path);
+        }, new CollapseAuthorities.CatalogPort() {
             @Override public UniverseRegistryState catalog() { return catalog; }
             @Override public void flush(UniverseRegistryState state) { throw new AssertionError("這個 test 不寫 catalog"); }
-        }, () -> 1000);
+        }, () -> now[0]);
     }
 
     /** 全新存檔：初始化建立兩個空 ledger。 */
