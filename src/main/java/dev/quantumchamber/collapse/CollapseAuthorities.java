@@ -269,7 +269,10 @@ public final class CollapseAuthorities {
             UNCONFIRMED,
             /** 本次的 checked 寫入或讀回失敗：current 保留它，權威標為未確認（投影方塊只在 PENDING 確認之後才寫）。 */
             WRITE_FAILED,
-            /** 遺失、損壞、既有 entry 的 Role／ControllerPos／OutwardFacing 與本 session 的來源艙不符、已達上限，或初始化因此失敗。 */
+            /**
+             * 遺失、損壞、既有 entry 的 Role／ControllerPos／OutwardFacing 與本 session 的來源艙不符、已達上限、要寫的 key 已是 SUPERSEDED（M9 T3），
+             * 或初始化因此失敗。
+             */
             CORRUPT,
             /** 初始化時的 IO 例外（或 journal 不健康）。 */
             UNREADABLE
@@ -572,12 +575,15 @@ public final class CollapseAuthorities {
      * <li>site 相同時：同一個 Status 為 {@code UNCHANGED}；既有 PENDING 寫 COMPLETE 才實際寫入；既有 COMPLETE 寫 PENDING 為
      *     {@code ALREADY_COMPLETE}（Status 不倒退，帶回既有 entry，F4b 改走修復路徑）。</li>
      * <li>新 key 只能寫 PENDING；已達上限為 {@code CORRUPT}。</li>
+     * <li>M9 T3（M9 spec 7.1、[D-30]）：要寫的 key 已是 SUPERSEDED，或傳入的 entry 本身是 SUPERSEDED，為 {@code CORRUPT}（{@code AUTHORITY_CORRUPT}），
+     *     不改寫、不丟例外。這個判斷排在 site 驗證與 UNCHANGED／ALREADY_COMPLETE 之前：讀回的 SUPERSEDED 原樣再寫也是 {@code CORRUPT}，不會回 UNCHANGED
+     *     讓呼叫端把 SUPERSEDED 交給保護索引。「新 key 落在其他艙占用的位置」的前置判斷在 M9 T12（plan [P-7]）。</li>
      * </ul>
      * 呼叫前提（違反時丟 {@link IllegalArgumentException}，不是結果狀態）：
      * <ul>
      * <li>本切片的 role 只有 OVERWORLD。</li>
      * <li>COMPLETE 只能寫在已確認的 PENDING 之後：已確認的 PENDING 不會消失（不刪除 entry，遺失由閘門先回 {@code CORRUPT}），所以新 key
-     *     直接寫 COMPLETE 一定是 caller 的錯誤。</li>
+     *     直接寫 COMPLETE 一定是 caller 的錯誤（只有 {@link #writeTakeover} 可以讓新 key 直接是 COMPLETE）。</li>
      * <li>與 {@link #lookupOrAppendAllocation} 相同：本 session 的 COLLAPSING 已經 checked 落盤（journal flushed 已是 schema 4），
      *     初始化的遺失判定依賴這個不變量。</li>
      * </ul>
@@ -590,6 +596,10 @@ public final class CollapseAuthorities {
         if (gate != null) return WriteResult.failed(gate);
         var ledger = projection.current;
         var existing = ledger.find(entry.chamberUuid(), entry.universeId());
+        if (entry.status() == ProjectionLedger.Entry.Status.SUPERSEDED
+                || existing.filter(row -> row.status() == ProjectionLedger.Entry.Status.SUPERSEDED).isPresent()) {
+            return WriteResult.failed(corrupt(new IllegalStateException("projection entry 已是 SUPERSEDED（被同一位置的新艙接管，終態），不能再寫")));
+        }
         if (existing.isPresent()) {
             var previous = existing.get();
             if (!previous.sameSite(entry)) {
@@ -605,6 +615,50 @@ public final class CollapseAuthorities {
         }
         Lookup<ProjectionLedger.Entry> written = checkedWrite(projection, ledger.with(entry));
         return written == null ? WriteResult.of(WriteResult.Status.WRITTEN, entry) : WriteResult.failed(written);
+    }
+
+    /**
+     * M9 T3 的接管寫入（M9 spec 4.3 第 3 步、7.1、[D-8]）：以<b>一筆</b> checked 寫入，把同一位置上其他艙的非 SUPERSEDED 紀錄（一或多筆，由本權威自己從 current
+     * 算出，{@link ProjectionLedger#othersAtSite}）改成 SUPERSEDED（{@code SupersededBy}＝本艙），並讓本艙在這個宇宙的紀錄成為 COMPLETE：沒有紀錄時追加
+     * COMPLETE，已有 PENDING 時原位前進，已是 COMPLETE 時不改。{@code self} 是本艙在目標位置的紀錄，Status 不拘（只取 key 與位置）。
+     * <p>先過與 {@link #writeProjection} 相同的閘門（{@code gate(projection)}），再走同一個 {@code checkedWrite}，所以結果的分類相同：
+     * <ul>
+     * <li>{@code WRITTEN}：寫入並讀回確認，entry 是本艙的 COMPLETE。</li>
+     * <li>閘門：{@code UNCONFIRMED}、{@code CORRUPT}、{@code UNREADABLE}（不寫）；{@code checkedWrite}：檔案在寫入前已消失為 {@code CORRUPT}（遺失），其他寫入或
+     *     讀回失敗為 {@code WRITE_FAILED}（roll-forward：current 保留接管後的內容、標為未確認）。</li>
+     * <li>前置判斷回 {@code CORRUPT}（{@code AUTHORITY_CORRUPT}），不寫、不丟例外：本艙既有紀錄是 SUPERSEDED 或位置不同；傳入的 {@code self} 本身是 SUPERSEDED；
+     *     本艙沒有紀錄而 ledger 已達 {@link ProjectionLedger#MAX_ENTRIES}（不呼叫會丟例外的 ledger 建構子，M9 spec 7.1 的上限）。</li>
+     * </ul>
+     * 呼叫前提（違反時丟 {@link IllegalArgumentException}，不是結果狀態）：role 只有 OVERWORLD；同一位置至少一筆其他艙的非 SUPERSEDED 紀錄（呼叫端在判定可接管之後
+     * 才呼叫）。M9 T3 沒有呼叫者（T12 接上）；成功的結果只帶本艙的 COMPLETE，不帶被接管的列，呼叫端照舊只把成功的結果交給保護索引。
+     */
+    public WriteResult writeTakeover(ProjectionLedger.Entry self) {
+        requireThread();
+        Objects.requireNonNull(self, "self");
+        if (self.role() != DimensionRole.OVERWORLD) throw new IllegalArgumentException("本切片的投影只有 OVERWORLD");
+        Lookup<ProjectionLedger.Entry> gate = gate(projection);
+        if (gate != null) return WriteResult.failed(gate);
+        var ledger = projection.current;
+        if (self.status() == ProjectionLedger.Entry.Status.SUPERSEDED) {
+            return WriteResult.failed(corrupt(new IllegalStateException("接管者自己的 projection entry 不能是 SUPERSEDED")));
+        }
+        var existing = ledger.find(self.chamberUuid(), self.universeId());
+        if (existing.isPresent()) {
+            var previous = existing.get();
+            if (previous.status() == ProjectionLedger.Entry.Status.SUPERSEDED) {
+                return WriteResult.failed(corrupt(new IllegalStateException("本艙在這個宇宙的 projection entry 已是 SUPERSEDED（終態），不能接管")));
+            }
+            if (!previous.sameSite(self)) {
+                return WriteResult.failed(corrupt(new IllegalStateException("既有 projection entry 的 Role／ControllerPos／OutwardFacing 與接管的位置不符")));
+            }
+        } else if (ledger.entries().size() >= ProjectionLedger.MAX_ENTRIES) {
+            return WriteResult.failed(corrupt(new IllegalStateException("projection ledger 已達 " + ProjectionLedger.MAX_ENTRIES + " 筆上限，不能追加接管者的 COMPLETE")));
+        }
+        if (ledger.othersAtSite(self).isEmpty()) throw new IllegalArgumentException("同一位置沒有其他艙的非 SUPERSEDED 紀錄，不是接管");
+        var next = ledger.takeover(self);
+        var complete = next.find(self.chamberUuid(), self.universeId()).orElseThrow();
+        Lookup<ProjectionLedger.Entry> written = checkedWrite(projection, next);
+        return written == null ? WriteResult.of(WriteResult.Status.WRITTEN, complete) : WriteResult.failed(written);
     }
 
     /**

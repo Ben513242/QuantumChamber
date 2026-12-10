@@ -12,6 +12,7 @@ import dev.quantumchamber.universe.UniverseRecord;
 import dev.quantumchamber.universe.UniverseRegistryState;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -51,6 +52,10 @@ import org.slf4j.LoggerFactory;
  * <li><b>更新入口</b>（F4b-2 呼叫 {@link #confirmed}，傳入 checked 寫入的結果，F4b-2 Step 0 Q-m4）：PENDING 確認之後、寫方塊之前登記一次，投影寫入
  *     Controller 時 {@code onBlockAdded} 排入的 refresh 與 load-sync 的 refresh 因此辨識為 PROJECTION（plan Step 1 第 8 組）；COMPLETE 確認之後再登記一次，
  *     這時才轉為受保護（spec §9.3「每次 COMPLETE 時更新」）。開服時的 PENDING entry 也入索引，同樣只用於辨識。Status 只會前進（PENDING→COMPLETE），不倒退。</li>
+ * <li><b>SUPERSEDED</b>（M9 T3，M9 spec 7.1、[D-11]）：被接管的紀錄一律不入索引。排除在<b>收錄時</b>做（{@link #load}、{@link #confirmed}、{@link #reconcileSite}），
+ *     所以快照裡沒有 SUPERSEDED，六個查詢（{@link #protects}、{@link #intersecting}、{@link #uniqueSite}、{@link #projectionController} 與兩個熱路徑入口）不另過濾。</li>
+ * <li><b>site 對齊</b>（M9 T3，M9 spec 4.3 第 0 步、[D-25]）：{@link #reconcileSite} 以已確認 ledger 中同一位置的全部紀錄，在同一次快照替換中取代索引裡同一位置的
+ *     全部紀錄（只登記非 SUPERSEDED 的）；已一致時不建立新的快照。這是索引唯一會移除紀錄的入口。</li>
  * <li><b>熱路徑</b>：{@link #protects} 與 {@link #projectionController} 每次 {@code setBlockState}、每次 Controller 刷新都可能經過，只讀 volatile 的不可變快照，
  *     不讀 PersistentState、不取鎖。健康時任何執行緒都可以呼叫；退化之後 {@link #protects} 另讀 {@link ChamberRegistry}（不是執行緒安全的集合），只在
  *     server thread 安全（F4b-2 Step 0 Q-m2）。更新只在 server thread，以 copy-on-write 發布新的快照。</li>
@@ -189,7 +194,7 @@ public final class ProjectionProtectionIndex {
 
     /**
      * 開服時載入：權威健康時，以 {@code entries}（已確認的 projection entries）建立快照；不健康時退化、不採用任何 ledger 內容。非預期的例外以退化 fail closed。
-     * 每個 instance 只呼叫一次（server thread）。
+     * 每個 instance 只呼叫一次（server thread）。SUPERSEDED（M9 T3）在這裡就排除、不入索引，筆數併進同一則 INFO。
      */
     void load(Supplier<List<ProjectionLedger.Entry>> entries) {
         try {
@@ -198,16 +203,18 @@ public final class ProjectionProtectionIndex {
                 degrade(unhealthy.get());
             } else {
                 var indexed = new ArrayList<Indexed>();
-                int unmapped = 0;
+                int unmapped = 0, superseded = 0;
                 for (var entry : entries.get()) {
+                    if (entry.status() == ProjectionLedger.Entry.Status.SUPERSEDED) { superseded++; continue; }
                     var world = worldKey(entry);
                     if (world.isEmpty()) { unmapped++; continue; }
                     indexed.add(Indexed.of(entry, world.get()));
                 }
                 var next = Snapshot.of(indexed);
                 snapshot = next;
-                LOGGER.info(CollapseService.TICK_LOG_MARKER, "M5 投影保護索引已建立：COMPLETE {} 筆（受保護）、PENDING {} 筆（只辨識），{} 個世界；無法對應世界而略過 {} 筆",
-                        next.count(ProjectionLedger.Entry.Status.COMPLETE), next.count(ProjectionLedger.Entry.Status.PENDING), next.worlds().size(), unmapped);
+                LOGGER.info(CollapseService.TICK_LOG_MARKER,
+                        "M5 投影保護索引已建立：COMPLETE {} 筆（受保護）、PENDING {} 筆（只辨識），{} 個世界；無法對應世界而略過 {} 筆；SUPERSEDED {} 筆（已被接管，不入索引）",
+                        next.count(ProjectionLedger.Entry.Status.COMPLETE), next.count(ProjectionLedger.Entry.Status.PENDING), next.worlds().size(), unmapped, superseded);
             }
         } catch (RuntimeException unexpected) {
             failClosed("建立時發生非預期的例外", unexpected);
@@ -220,6 +227,8 @@ public final class ProjectionProtectionIndex {
      * 沒有 entry，登記它們會讓未確認的投影提早被辨識、甚至受保護，所以丟 {@link IllegalArgumentException}，不改變索引。PENDING 在 checked 寫入確認之後、
      * 寫方塊之前呼叫（寫入時 Controller 的 refresh 辨識為 PROJECTION）；COMPLETE 在 checked 寫入確認之後呼叫，這時這個投影的不變量 cell 才受保護。同一個
      * (chamber, UniverseId) 的 Status 只會前進，已是 COMPLETE 時再登記 PENDING（例如 {@code ALREADY_COMPLETE} 帶回的 entry）維持 COMPLETE。
+     * <p>M9 T3：成功的結果帶著 SUPERSEDED 時不登記、不丟例外，索引不變（SUPERSEDED 一律不入索引）。M9 起 {@code writeProjection} 對 SUPERSEDED 回 CORRUPT、
+     * {@code writeTakeover} 的成功結果只帶本艙的 COMPLETE，所以只有呼叫端寫錯才會走到；不丟例外是為了不讓每個 tick 的呼叫端各記一則帶 stack 的 WARN。
      * @throws IllegalArgumentException 結果不是上述三種成功狀態；同一個 key 的 site（Role、ControllerPos、OutwardFacing）與已登記的不同；或 entry 對應不到任何
      *     世界（本切片只有 OVERWORLD）——ledger 已保證後兩者，違反都是 caller 錯誤
      * @throws IllegalStateException 不在 server thread
@@ -232,6 +241,7 @@ public final class ProjectionProtectionIndex {
             case UNCONFIRMED, WRITE_FAILED, CORRUPT, UNREADABLE -> throw new IllegalArgumentException(
                     "只有已確認的 projection 寫入結果（WRITTEN／UNCHANGED／ALREADY_COMPLETE）可以登記：" + result.status());
         };
+        if (entry.status() == ProjectionLedger.Entry.Status.SUPERSEDED) return;
         var world = worldKey(entry).orElseThrow(() -> new IllegalArgumentException("projection entry 對應不到世界（本切片只有 OVERWORLD）：" + entry));
         var previous = snapshot.byKey().get(new Key(entry.chamberUuid(), entry.universeId()));
         if (previous != null && !previous.entry().sameSite(entry)) {
@@ -240,6 +250,54 @@ public final class ProjectionProtectionIndex {
         if (previous != null && previous.entry().status() == ProjectionLedger.Entry.Status.COMPLETE) return;
         snapshot = snapshot.with(entry, world);
     }
+
+    /**
+     * M9 T3 的 site 對齊（M9 spec 4.3 第 0 步、7.1、[D-25]）：以已確認 ledger 中同一位置（{@code site}）的全部紀錄 {@code confirmedAtSite}（含 SUPERSEDED，
+     * 由這裡過濾），在<b>同一次</b>快照替換中移除索引裡同一位置的全部紀錄、登記其中非 SUPERSEDED 的紀錄。只動同一位置：同一個 Controller 位置但朝向不同、
+     * 或別的世界的同座標，都不是同一位置。被保留的 key 原位保留登記順序，新 key 追加在後。
+     * <ul>
+     * <li>冪等：索引裡同一位置的紀錄已經恰好等於要登記的紀錄時，不建立新的快照，回 false。</li>
+     * <li>熱路徑的讀者只讀 volatile 的快照參考，替換是一次指派，所以看不到「舊的已移除、新的還沒登記」的中間狀態（沒有保護空窗）。</li>
+     * <li>只在 server thread；只在權威健康時呼叫（呼叫端已以 {@link #degradation} 與權威閘門把關，這裡不另看退化）。同一 key 的 Status 只前進的規則由 ledger
+     *     保證（輸入是已確認的 ledger），這裡不另加守門。</li>
+     * </ul>
+     * @return 是否換了快照
+     * @throws IllegalArgumentException {@code site} 對應的世界不是 {@code world}；{@code confirmedAtSite} 有不在 {@code site} 的紀錄或 key 重複；或某個 key 已以
+     *     不同的位置登記。都是 caller 錯誤的早期失敗，索引不變；T12 的呼叫端以 {@code CollapseAuthorities.confirmedProjections} 中同一位置的紀錄、目標宇宙的世界呼叫，
+     *     ledger 保證 key 唯一、同一個 key 的位置不變，所以不會觸發
+     * @throws IllegalStateException 不在 server thread
+     */
+    boolean reconcileSite(RegistryKey<World> world, ProjectionLedger.Site site, List<ProjectionLedger.Entry> confirmedAtSite) {
+        Objects.requireNonNull(world, "world"); Objects.requireNonNull(site, "site"); Objects.requireNonNull(confirmedAtSite, "confirmedAtSite");
+        requireServerThread("reconcileSite");
+        if (!worldKey(site.universeId(), site.role()).equals(Optional.of(world))) {
+            throw new IllegalArgumentException("site 對應的世界不是 " + world.getValue() + "：" + site);
+        }
+        var current = snapshot;
+        var keep = new LinkedHashMap<Key, ProjectionLedger.Entry>();
+        for (var entry : confirmedAtSite) {
+            if (!entry.site().equals(site)) throw new IllegalArgumentException("site 對齊的輸入不在這個位置：" + entry);
+            if (entry.status() == ProjectionLedger.Entry.Status.SUPERSEDED) continue;
+            var key = new Key(entry.chamberUuid(), entry.universeId());
+            if (keep.putIfAbsent(key, entry) != null) throw new IllegalArgumentException("site 對齊的輸入有重複的 key：" + entry);
+            var previous = current.byKey().get(key);
+            if (previous != null && !previous.entry().sameSite(entry)) {
+                throw new IllegalArgumentException("同一個投影的 Role／ControllerPos／OutwardFacing 與已登記的不同：" + previous.entry() + " → " + entry);
+            }
+        }
+        var present = new HashMap<Key, ProjectionLedger.Entry>();
+        var view = current.worlds().get(world);
+        var hits = view == null ? null : view.byChunk().get(ChunkPos.toLong(site.controllerPos().getX() >> 4, site.controllerPos().getZ() >> 4));
+        if (hits != null) {
+            for (var indexed : hits) if (indexed.entry().site().equals(site)) present.put(indexed.key(), indexed.entry());
+        }
+        if (present.equals(keep)) return false;
+        snapshot = current.replaceSite(world, site, keep.values());
+        return true;
+    }
+
+    /** JUnit 用（M9 T3）：目前的快照物件，只拿來以 {@code assertSame} 觀察 {@link #reconcileSite} 有沒有建立新的快照。 */
+    Object currentSnapshot() { return snapshot; }
 
     /**
      * 目前是否退化（F4b-2：退化時新的 PREPARE 進 SEALED）。先依權威健康同步，退化時回 SEALED 的原因（{@code AUTHORITY_CORRUPT} 或
@@ -335,10 +393,13 @@ public final class ProjectionProtectionIndex {
     }
 
     /** entry 的世界：catalog 的 descriptor；沒有時用 M3 的推導（只有 OVERWORLD）；都沒有時為空。 */
-    private Optional<RegistryKey<World>> worldKey(ProjectionLedger.Entry entry) {
-        var fromCatalog = catalogWorld.apply(entry.universeId(), entry.role());
+    private Optional<RegistryKey<World>> worldKey(ProjectionLedger.Entry entry) { return worldKey(entry.universeId(), entry.role()); }
+
+    /** 同上，以 (UniverseId, role)：{@link #reconcileSite} 對空的輸入也要核對 site 的世界。 */
+    private Optional<RegistryKey<World>> worldKey(UniverseId universeId, DimensionRole role) {
+        var fromCatalog = catalogWorld.apply(universeId, role);
         if (fromCatalog.isPresent()) return fromCatalog;
-        return entry.role() == DimensionRole.OVERWORLD ? Optional.of(UniverseKeys.world(entry.universeId(), entry.role())) : Optional.empty();
+        return role == DimensionRole.OVERWORLD ? Optional.of(UniverseKeys.world(universeId, role)) : Optional.empty();
     }
 
     /** 動態 Overworld（{@code quantumchamber:universe/<uuid>/overworld}，M3 的 {@link UniverseKeys#world}）；退化時才查，結果依 key 快取。 */
@@ -415,6 +476,33 @@ public final class ProjectionProtectionIndex {
             var inWorld = keys.values().stream().filter(candidate -> candidate.world().equals(world)).toList();
             var views = new HashMap<>(worlds);
             views.put(world, WorldView.of(inWorld));
+            return new Snapshot(Collections.unmodifiableMap(keys), Map.copyOf(views));
+        }
+
+        /**
+         * M9 T3：以 {@code keep} 取代 {@code world} 裡同一位置（{@code site}）的全部 entry，回傳新的快照；只重建那個世界的檢視。被保留的 key 原位保留登記順序，
+         * 新 key 追加在後；那個世界變成空的時移除它的檢視（與 {@link #of} 一致）。{@code keep} 已不含 SUPERSEDED、都在 {@code site}。
+         */
+        Snapshot replaceSite(RegistryKey<World> world, ProjectionLedger.Site site, Collection<ProjectionLedger.Entry> keep) {
+            var incoming = new LinkedHashMap<Key, Indexed>();
+            for (var entry : keep) {
+                var indexed = Indexed.of(entry, world);
+                incoming.put(indexed.key(), indexed);
+            }
+            var keys = new LinkedHashMap<Key, Indexed>();
+            for (var indexed : byKey.values()) {
+                if (indexed.world().equals(world) && indexed.entry().site().equals(site)) {
+                    var replacement = incoming.remove(indexed.key());
+                    if (replacement != null) keys.put(replacement.key(), replacement);
+                } else {
+                    keys.put(indexed.key(), indexed);
+                }
+            }
+            keys.putAll(incoming);
+            var inWorld = keys.values().stream().filter(candidate -> candidate.world().equals(world)).toList();
+            var views = new HashMap<>(worlds);
+            if (inWorld.isEmpty()) views.remove(world);
+            else views.put(world, WorldView.of(inWorld));
             return new Snapshot(Collections.unmodifiableMap(keys), Map.copyOf(views));
         }
 

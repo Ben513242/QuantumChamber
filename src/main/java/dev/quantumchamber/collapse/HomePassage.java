@@ -53,6 +53,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
@@ -458,7 +459,8 @@ public final class HomePassage {
 
     /**
      * 收斂投影 ledger。未確認的寫入沒有登記到保護索引，而列可能接著收尾，不會再走到 {@link DestinationPreparer#project}；所以由未確認變成已確認時（不論是哪一列收斂的），補登記本列
-     * 目的宇宙的投影。再寫一次 ledger 已有的同一筆，結果是 UNCHANGED，不寫檔。
+     * 目的宇宙的投影。再寫一次 ledger 已有的同一筆，結果是 UNCHANGED，不寫檔。M9 T3：讀到的紀錄是 SUPERSEDED 時略過、寫入結果不成功時不登記
+     * （{@link #convergedRegistration}）。
      */
     private void convergeProjection(HomeSessionRecord row, Row state) {
         var authorities = CollapseAuthorities.get(server);
@@ -470,8 +472,21 @@ public final class HomePassage {
         if (!state.projectionUnconfirmed) return;
         state.projectionUnconfirmed = false;
         if (row.explore().orElseThrow().destination() instanceof Destination.Universe universe)
-            authorities.projection(row.chamberUuid(), universe.id()).value()
-                    .ifPresent(entry -> ProjectionProtectionIndex.get(server).confirmed(authorities.writeProjection(entry)));
+            convergedRegistration(authorities.projection(row.chamberUuid(), universe.id()).value(), authorities::writeProjection)
+                    .ifPresent(result -> ProjectionProtectionIndex.get(server).confirmed(result));
+    }
+
+    /**
+     * M9 T3（M9 spec 7.1、[D-30]、v1.1 技術席 T-M1）：一般門列收斂之後補登記的判斷。讀到的紀錄 {@code read} 不存在或是 SUPERSEDED（被同一位置的新艙接管）時，
+     * 不呼叫 {@code write}、不登記；否則以 {@code write} 再寫一次，只有成功的結果（WRITTEN、UNCHANGED、ALREADY_COMPLETE）交給保護索引，其他結果不登記
+     * （不讓索引對失敗的結果丟例外、每個 tick 記一則帶 stack 的 WARN）。
+     * @return 要交給 {@link ProjectionProtectionIndex#confirmed} 的結果；不登記時為空
+     */
+    static Optional<CollapseAuthorities.WriteResult> convergedRegistration(Optional<ProjectionLedger.Entry> read,
+            Function<ProjectionLedger.Entry, CollapseAuthorities.WriteResult> write) {
+        if (read.isEmpty() || read.get().status() == ProjectionLedger.Entry.Status.SUPERSEDED) return Optional.empty();
+        var result = write.apply(read.get());
+        return result.succeeded() ? Optional.of(result) : Optional.empty();
     }
 
     /**
