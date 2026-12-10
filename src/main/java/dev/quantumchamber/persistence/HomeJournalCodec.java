@@ -146,6 +146,7 @@ final class HomeJournalCodec {
             case ParticipantClosed v -> { e.putUuid("Actor",v.actor()); e.putString("Phase",v.phase().name()); e.putLong("ObservedAtGameTime",v.observedAtGameTime()); }
             case RestartClosed v -> { e.putUuid("StartupInstanceUuid",v.startupInstanceUuid()); e.putLong("ObservedAtGameTime",v.observedAtGameTime()); }
             case RootStop v -> { e.putString("Reason",v.reason().name()); e.putLong("ObservedAtGameTime",v.observedAtGameTime()); }
+            case PrepareTimedOut v -> e.putLong("ObservedAtGameTime",v.observedAtGameTime());
         }
         n.put("Evidence",e); return n;
     }
@@ -160,6 +161,7 @@ final class HomeJournalCodec {
             case "ENTRY_STOPPED" -> { keys(e,"Kind","Signal","ObservedAtGameTime"); yield new EntryStopped(Signal.valueOf(string(e,"Signal")),longValue(e,"ObservedAtGameTime")); }
             case "RESTART_CLOSED" -> { keys(e,"Kind","StartupInstanceUuid","ObservedAtGameTime"); yield new RestartClosed(uuid(e,"StartupInstanceUuid"),longValue(e,"ObservedAtGameTime")); }
             case "ROOT_STOP" -> { keys(e,"Kind","Reason","ObservedAtGameTime"); yield new RootStop(RootReason.valueOf(string(e,"Reason")),longValue(e,"ObservedAtGameTime")); }
+            case "PREPARE_TIMEOUT" -> { keys(e,"Kind","ObservedAtGameTime"); yield new PrepareTimedOut(longValue(e,"ObservedAtGameTime")); }
             default -> throw new IllegalArgumentException("未知結案證據");
         };
         return new Close(CloseReason.valueOf(string(n,"CloseReason")), longValue(n,"ClosedAtGameTime"),DoorGoal.valueOf(string(n,"DoorGoal")),evidence);

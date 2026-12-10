@@ -145,8 +145,9 @@ public final class HomeJournalBudget {
             var held=new Home(selection,0,-1,-1,List.of(),List.of(),Optional.of(root),0,new None(),Optional.empty());
             result.add(row(r,r.participants(),leases,COLLAPSING,held,Optional.empty()));
         }
-        // 清租約後的上界按合法形狀取最大值，不能將 TRR 與全員 Crossed 拼在同一列。
+        // 清租約後的上界按合法形狀取最大值，不能將 TRR 與全員 Crossed 拼在同一列。M7 列走不到 PREPARE_TIMEOUT（M9 spec 7.2、D-5）。
         for(var reason:CloseReason.values()) {
+            if(reason==CloseReason.PREPARE_TIMEOUT) continue;
             boolean stopped=rootReason(reason);
             var stop=stopped ? Optional.of(RootReason.valueOf(reason.name())) : Optional.<RootReason>empty();
             var close=close(r,reason);
@@ -164,7 +165,8 @@ public final class HomeJournalBudget {
         }
     }
     /**
-     * 一般門列：選定代理列唯一的那一筆之後的全部峰值。比 M7 列多 Explore 的選擇、目的地與封存原因；沒有原艙停止，結案原因只有 M8 spec 5.5 的子集。
+     * 一般門列：選定代理列唯一的那一筆之後的全部峰值。比 M7 列多 Explore 的選擇、目的地與封存原因；沒有原艙停止，結案原因只有 M8 spec 5.5 的子集，
+     * 加上 UNIVERSE 列準備中的逾時取消（M9 spec 7.2、D-5）。
      */
     private static void generalShapes(List<HomeSessionRecord> result,HomeSessionRecord r,Explore explore,List<SessionRecoveryRecord.SpaceLease> leases,
             List<SessionRecoveryRecord.Participant> returned) {
@@ -180,12 +182,14 @@ public final class HomeJournalBudget {
             return;
         }
         for(var reason:CloseReason.values()) {
-            if(rootReason(reason)) continue;
+            if(rootReason(reason) || reason==CloseReason.PREPARE_TIMEOUT) continue;
             var h=general(0,1200,cohort,List.of(),close(r,reason));
             result.add(row(r,returned,List.of(),PASSAGE_READY,h,Optional.of(chosen)));
             if(reason==CloseReason.RESTART_CLOSED) result.add(row(r,returned,List.of(),SEALED,h,
                     Optional.of(chosen.withSealedReason(Optional.of(ExploreSeal.AUTHORITY_UNREADABLE)))));
         }
+        // 準備中的逾時取消：全員返還、lease 空、COLLAPSING、timing −1、Crossed 空。比通道開了之後參與者關門的形狀小，不改變峰值。
+        result.add(row(r,returned,List.of(),COLLAPSING,general(-1,-1,List.of(),List.of(),close(r,CloseReason.PREPARE_TIMEOUT)),Optional.of(chosen)));
         for(var seal:ExploreSeal.values()) {
             boolean trr=seal==ExploreSeal.TRANSFER_RECOVERY_REQUIRED;
             var h=general(0,1200,trr?cohort.subList(0,cohort.size()-1):cohort,trr?List.of(cohort.getLast()):List.of(),new None());
@@ -202,6 +206,7 @@ public final class HomeJournalBudget {
             case ENTRY_STOPPED -> new EntryStopped(Signal.DISABLED,0);
             case PARTICIPANT_CLOSED -> new ParticipantClosed(cohort(r).getFirst(),Phase.PASSAGE,0);
             case RESTART_CLOSED -> new RestartClosed(r.sessionUuid(),0);
+            case PREPARE_TIMEOUT -> new PrepareTimedOut(0);
             default -> new RootStop(RootReason.valueOf(reason.name()),0);
         };
         return new Close(reason,1200,reason==CloseReason.PARTICIPANT_CLOSED ? DoorGoal.CLOSE_IF_CLEAR_ELSE_OPEN : DoorGoal.OPEN,ev);
