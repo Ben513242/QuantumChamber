@@ -22,6 +22,47 @@ foreach($row in @(@('gates.ps1',@('Save-Json','Distinct-Count','Batch-Scope','De
     $tokens=$null;$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $row[0]),[ref]$tokens,[ref]$errors);if($errors.Count){throw 'M7_ORACLE_PARSE'}
     foreach($name in $row[1]){$d=@($ast.FindAll({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false));if($d.Count -ne 1){throw 'M7_ORACLE_FUNCTION'};Invoke-Expression $d[0].Extent.Text}
 }
+# 跨午夜（M9 Step0b，使用者 2026-12-10 第 15 題「全部沿用，開工時修跨午夜」與 Step0b「改三支，取消午夜限制」）：log4j 在午夜把 latest.log 輪替成
+# <日期>-<序號>.log.gz，開服時印的 mod 清單會落在輪替檔。沿用 gate-evidence.ps1 的選取（與 m7-home-probe.ps1 的 Read-M7PhaseRuntimeLog 同法）：
+# 啟動前快照 <runtime>/logs（段的 root 全新，實際恆為空）；收尾把 raw/runtime/logs 的 latest.log 與 <日期>-<序號>.log.gz 複製到
+# raw/runtime/current/runtime-logs，由 Save-GateRuntimeLog 寫 runtime-log.json 與 runtime-full.log；Verify-M7 以 Read-GateRuntimeLog 重驗後，
+# mod 清單與 Assert-M6Runtime 都讀 runtime-full.log。沒有 runtime-log.json 的舊 root 不退回只讀 latest.log（M7_RUNTIME_LOG_MISSING）。
+. (Join-Path $PSScriptRoot 'gate-evidence.ps1')
+function Save-M7RuntimeLog([string]$RawRuntime,[AllowEmptyCollection()][object[]]$Before,[Collections.IDictionary]$Identity){
+    try {
+        $current=Join-Path $RawRuntime 'current';$copy=Join-Path $current 'runtime-logs';New-Item -ItemType Directory -Path $copy | Out-Null
+        foreach($file in @(Get-ChildItem -LiteralPath (Join-Path $RawRuntime 'logs') -File -ErrorAction SilentlyContinue)){
+            if($file.Name -ceq 'latest.log' -or $file.Name -cmatch '^\d{4}-\d{2}-\d{2}-\d+\.log\.gz$'){Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $copy $file.Name)}
+        }
+        Save-GateRuntimeLog -Evidence $current -Before $Before -Identity $Identity
+    } catch {throw "M7_RUNTIME_LOG_SAVE：$($_.Exception.Message)"}
+}
+# 讀回並重驗本段的當次日誌：piece 與 runtime-full.log 的 SHA／順序（Read-GateRuntimeLog）、成功的 Minecraft invocation、nonce 與段名，
+# 以及 piece 恰等於 raw/runtime/logs 的 latest.log 與日期輪替檔（同名同 SHA）。回傳串接後的全文。
+function Read-M7RuntimeLog([string]$RawRuntime,[string]$Nonce,[string]$Segment){
+    $current=Join-Path $RawRuntime 'current'
+    try {
+        $text=Read-GateRuntimeLog -Evidence $current
+        $log=Get-Content -LiteralPath (Join-Path $current 'runtime-log.json') -Raw|ConvertFrom-Json -DateKind String
+        $raw=@(@(Get-GateLogSnapshot (Join-Path $RawRuntime 'logs'))|ForEach-Object {$_.name+'|'+$_.sha256}|Sort-Object -CaseSensitive)
+    } catch {throw "M7_RUNTIME_LOG_READ：$($_.Exception.Message)"}
+    if($log.schema -ne 2 -or $log.identity.runtimeLogMode -cne 'minecraft' -or $log.identity.status -cne 'EXIT_ZERO' -or $log.currentLogStatus -cne 'nonempty-current-pieces' -or $log.identity.nonce -cne $Nonce -or $log.identity.segment -cne $Segment){throw 'M7_RUNTIME_LOG_IDENTITY'}
+    $pieces=@(@($log.pieces)|ForEach-Object {$_.name+'|'+$_.sha256}|Sort-Object -CaseSensitive)
+    if(($pieces -join ',') -cne ($raw -join ',')){throw 'M7_RUNTIME_LOG_PIECES'}
+    return $text
+}
+# 節流結束列、M4／M5 observer（Assert-M6Runtime）與 mod 清單；Verify-M7 傳 runtime-full.log，SelfTest 的前提另傳 latest.log。
+function Assert-M7RuntimeLog([string]$Log,[string]$Root){
+    $pace=Assert-M6Runtime $Log $Root
+    $mods=@([regex]::Matches((Get-Content -LiteralPath $Log -Raw),'(?m)^\s*[-|+\\ ]+\s+(?<id>[a-z0-9_-]+)\s+[^\r\n ]+\s*$')|ForEach-Object {$_.Groups['id'].Value})
+    if('quantumchamber-testmod' -cnotin $mods -or 'quantumchamber' -cnotin $mods){throw 'M7_RUNTIME_MODS'}
+    return [pscustomobject]@{pace=$pace;mods=$mods}
+}
+# Verify-M7 與 SelfTest 的合成段共用：先重驗當次日誌，再對 runtime-full.log 做上面的判定。
+function Test-M7RuntimeLog([string]$RawRuntime,[string]$Nonce,[string]$Segment){
+    $null=Read-M7RuntimeLog $RawRuntime $Nonce $Segment
+    return Assert-M7RuntimeLog (Join-Path $RawRuntime 'current/runtime-full.log') $RawRuntime
+}
 if(-not $OutputRoot){$OutputRoot=Join-Path $repo ('.superpowers/m7-'+[guid]::NewGuid().ToString('N'))}
 $OutputRoot=Assert-M6DirectoryPath $OutputRoot
 git -c "safe.directory=$repo" -C $repo check-ignore -q -- ([IO.Path]::GetRelativePath($repo,$OutputRoot).Replace('\','/')+'/x')
@@ -156,7 +197,7 @@ function Assert-M7SavedSummary($Saved,$Proof){
     Exact-M7 $proofNames $savedNames 'M7_SAVED_ARTIFACT'
     foreach($artifact in $Proof.artifacts){$match=@($Saved.artifacts|Where-Object {[IO.Path]::GetFileName($_.path) -ceq [IO.Path]::GetFileName($artifact.path)})[0];foreach($field in @('sha256','entries','testmodHits')){if($match.$field -cne $artifact[$field]){throw 'M7_SAVED_ARTIFACT'}}}
 }
-function Save-M7Inputs([DateTime]$Start,[string]$Runtime){
+function Save-M7Inputs([DateTime]$Start,[string]$Runtime,[AllowEmptyCollection()][object[]]$LogBefore,[string]$Status){
     # Scale 段只收 JUnit XML（同一個 glob：任何殘留的其他 M7 XML 都會被收進來，由 Verify-M7 以數量／fresh／exact 集合拒絕）。
     # Main 以外的 GameTest 段（使用者 2026-11-25「拆成兩段」）只收 GameTest XML 與 runtime：該段不跑 JUnit、不封裝，build 內前一段留下的 JUnit XML 與 JAR 不收。
     $main=$Segment -ceq 'Main';$junitSegment=$main -or -not $gameSegment
@@ -167,13 +208,17 @@ function Save-M7Inputs([DateTime]$Start,[string]$Runtime){
     $records=@();$candidates=@();if($gameSegment){$candidates+=@{kind='gametest';source=(Join-Path $repo 'build/gametest-m7-results.xml');target=(Join-Path $raw 'gametest.xml')}}
     if($junitSegment){foreach($file in @(Get-ChildItem (Join-Path $repo 'build/test-results/test') -Filter 'TEST-dev.quantumchamber.*.M7*.xml' -File -ErrorAction SilentlyContinue)){$candidates+=@{kind='junit';source=$file.FullName;target=(Join-Path $raw ('junit/'+$file.Name))}}}
     if($main){foreach($file in @(Get-ChildItem (Join-Path $repo 'build/libs') -Filter '*.jar' -File -ErrorAction SilentlyContinue|Where-Object {$_.Name -notmatch '-dev[.]jar$'})){$candidates+=@{kind='artifact';source=$file.FullName;target=(Join-Path $raw ('artifacts/'+$file.Name))}}}
+    $runtimeLogError=$null
     if($gameSegment){
         if(Test-Path (Join-Path $Runtime 'logs')){Copy-Item -LiteralPath (Join-Path $Runtime 'logs') -Destination (Join-Path $raw 'runtime') -Recurse}
         foreach($file in @(Get-ChildItem $Runtime -Filter 'm4-boundary-*.json' -File -ErrorAction SilentlyContinue)){Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $raw 'runtime')}
+        # M9 Step0b：本段的當次日誌（raw/runtime/current）；失敗只記在 inputs.json 的 runtimeLogError，由 Verify-M7 以原錯因拒絕，不遮蔽 Gradle 的原失敗。
+        try{Save-M7RuntimeLog (Join-Path $raw 'runtime') $LogBefore ([ordered]@{start=$Start.ToString('o');end=[DateTime]::UtcNow.ToString('o');runtimeLogMode='minecraft';status=$Status;segment=$Segment;nonce=$GameNonce})}
+        catch{$runtimeLogError=$_.Exception.Message}
     }
     foreach($candidate in $candidates){if(Test-Path -LiteralPath $candidate.source -PathType Leaf){Copy-Item -LiteralPath $candidate.source -Destination $candidate.target;$item=Get-Item -LiteralPath $candidate.source;$records+=@{kind=$candidate.kind;relative=[IO.Path]::GetRelativePath($OutputRoot,$candidate.target).Replace('\','/');sha256=(Get-FileHash $candidate.target).Hash;original=$candidate.source;originalWriteUtc=$item.LastWriteTimeUtc.ToString('o');fresh=($item.LastWriteTimeUtc -ge $Start)}}}
     if($gameSegment){foreach($file in @(Get-ChildItem (Join-Path $raw 'runtime') -Recurse -File)){$records+=@{kind='runtime';relative=[IO.Path]::GetRelativePath($OutputRoot,$file.FullName).Replace('\','/');sha256=(Get-FileHash $file.FullName).Hash;original=$Runtime;originalWriteUtc=$file.LastWriteTimeUtc.ToString('o');fresh=($file.LastWriteTimeUtc -ge $Start)}}}
-    $manifest=[ordered]@{schema=1;head=$ExpectedHead;platform=$Platform;actualPlatform=$actualPlatform;segment=$Segment;runtime=$Runtime;nonce=$GameNonce;launchStartUtc=$Start.ToString('o');inputs=$records}
+    $manifest=[ordered]@{schema=1;head=$ExpectedHead;platform=$Platform;actualPlatform=$actualPlatform;segment=$Segment;runtime=$Runtime;nonce=$GameNonce;launchStartUtc=$Start.ToString('o');runtimeLogError=$runtimeLogError;inputs=$records}
     Save-Json (Join-Path $OutputRoot 'inputs.json') $manifest
 }
 function Verify-M7([string]$Root){
@@ -210,9 +255,10 @@ function Verify-M7([string]$Root){
         Exact-M7 $expectedJUnit $cases 'M7_JUNIT_SET'
     }
     if($Segment -ceq 'Scale'){return [ordered]@{schema=1;status='PASS';head=$ExpectedHead;platform=$Platform;actualPlatform=$actualPlatform;scope=$proofScope;junitCases=$cases;inputsSha256=(Get-FileHash (Join-Path $Root 'inputs.json')).Hash}}
-    $runtime=Join-Path $Root 'raw/runtime';$log=Join-Path $runtime 'logs/latest.log';$pace=Assert-M6Runtime $log $runtime
-    $mods=@([regex]::Matches((Get-Content -LiteralPath $log -Raw),'(?m)^\s*[-|+\\ ]+\s+(?<id>[a-z0-9_-]+)\s+[^\r\n ]+\s*$')|ForEach-Object {$_.Groups['id'].Value})
-    if('quantumchamber-testmod' -cnotin $mods -or 'quantumchamber' -cnotin $mods){throw 'M7_RUNTIME_MODS'}
+    # M9 Step0b：mod 清單與 Assert-M6Runtime 改讀本段的當次日誌（runtime-full.log，已由 inputs.json 綁 hash、Read-M7RuntimeLog 重驗），不再只讀 latest.log。
+    if($manifest.PSObject.Properties.Name -ccontains 'runtimeLogError' -and $manifest.runtimeLogError){throw [string]$manifest.runtimeLogError}
+    foreach($name in @('runtime-log.json','runtime-full.log')){if(@($inputs|Where-Object {$_.relative -ceq "raw/runtime/current/$name"}).Count -ne 1){throw "M7_RUNTIME_LOG_MISSING：$name"}}
+    $checked=Test-M7RuntimeLog (Join-Path $Root 'raw/runtime') ([string]$manifest.nonce) $Segment;$pace=$checked.pace;$mods=@($checked.mods)
     if($Segment -cne 'Main'){return [ordered]@{schema=1;status='PASS';head=$ExpectedHead;platform=$Platform;actualPlatform=$actualPlatform;scope=$proofScope;segment=$Segment;gameCases=$expectedGame;pacing=$pace;loadedMods=$mods;inputsSha256=(Get-FileHash (Join-Path $Root 'inputs.json')).Hash}}
     $artifacts=@($inputs|Where-Object {$_.kind -ceq 'artifact'});if(@($artifacts|Where-Object {-not $_.fresh}).Count -or $artifacts.Count -ne 2 -or @($artifacts|Where-Object {$_.relative.EndsWith('-sources.jar',[StringComparison]::Ordinal)}).Count -ne 1){throw 'M7_ARTIFACT_ROLES'}
     foreach($artifact in $artifacts){$zip=[IO.Compression.ZipFile]::OpenRead((Join-Path $Root $artifact.relative));try{$classCount=@($zip.Entries|Where-Object {$_.FullName -cmatch '[.]class$'}).Count;$sourceCount=@($zip.Entries|Where-Object {$_.FullName -cmatch '[.]java$'}).Count;if($artifact.relative.EndsWith('-sources.jar',[StringComparison]::Ordinal)){if($sourceCount -eq 0 -or $classCount -ne 0){throw 'M7_ARTIFACT_ROLES'}}elseif($classCount -eq 0 -or $sourceCount -ne 0){throw 'M7_ARTIFACT_ROLES'}}finally{$zip.Dispose()}}
@@ -231,13 +277,75 @@ function Assert-M7GameSegmentCases([string[]]$Cases){
     }
     foreach($class in $segmentInfo.expectedClasses){if($class -cnotin $present){throw "M7_GAME_SEGMENT_CLASS_MISSING：$class"}}
 }
+# M9 Step0b 的跨日正例與負控：合成 log 放在本次 SelfTest 的 controls 目錄（保留），與 launched／Verify-M7 走同一條
+# Save-M7RuntimeLog／Test-M7RuntimeLog。內容為 [byte[]] 時原樣寫入（模擬損壞的輪替檔）。
+function Write-M7SyntheticLog([string]$Path,$Content){
+    if($Content -is [byte[]]){[IO.File]::WriteAllBytes($Path,$Content);return}
+    $bytes=[Text.UTF8Encoding]::new($false).GetBytes([string]$Content)
+    if($Path.EndsWith('.gz',[StringComparison]::Ordinal)){
+        $output=[IO.File]::Create($Path);$gzip=[IO.Compression.GZipStream]::new($output,[IO.Compression.CompressionMode]::Compress)
+        try{$gzip.Write($bytes,0,$bytes.Length)}finally{$gzip.Dispose();$output.Dispose()}
+    }else{[IO.File]::WriteAllBytes($Path,$bytes)}
+}
+# 一個合成段：Before 是啟動前 logs/ 的檔（名稱→內容），After 是結束時的檔；After 與 Before 同名同內容的檔不重寫（未變檔），Before 有、After 沒有的檔刪除（被輪替走）。
+# 之後比照 Save-M7Inputs 把 logs 複製到 raw/runtime，再走與正式路徑相同的 Save-M7RuntimeLog 與 Test-M7RuntimeLog（Verify-M7 也呼叫它）。回傳 runtime-log.json。
+function Invoke-M7SyntheticRuntime([string]$Base,[string]$Name,[Collections.IDictionary]$Before,[Collections.IDictionary]$After){
+    $logs=Join-Path $Base "$Name/logs";$raw=Join-Path $Base "$Name/raw/runtime"
+    New-Item -ItemType Directory -Path $logs | Out-Null;New-Item -ItemType Directory -Path $raw | Out-Null
+    foreach($key in $Before.Keys){Write-M7SyntheticLog (Join-Path $logs $key) $Before[$key]}
+    $snapshot=@(Get-GateLogSnapshot $logs);$start=[DateTime]::UtcNow
+    foreach($key in @($Before.Keys)){if(-not $After.Contains($key)){Remove-Item -LiteralPath (Join-Path $logs $key)}}
+    foreach($key in $After.Keys){if(-not ($Before.Contains($key) -and $Before[$key] -ceq $After[$key])){Write-M7SyntheticLog (Join-Path $logs $key) $After[$key]}}
+    Copy-Item -LiteralPath $logs -Destination $raw -Recurse
+    Save-M7RuntimeLog $raw $snapshot ([ordered]@{start=$start.ToString('o');end=[DateTime]::UtcNow.ToString('o');runtimeLogMode='minecraft';status='EXIT_ZERO';segment=$Segment;nonce='selftest';synthetic=$true})
+    $null=Test-M7RuntimeLog $raw 'selftest' $Segment
+    return Get-Content -LiteralPath (Join-Path $raw 'current/runtime-log.json') -Raw|ConvertFrom-Json -DateKind String
+}
+# 跨日正例（mod 清單在午夜前的輪替檔、節流結束列在 latest.log；必須 PASS 且選到輪替檔）、只讀 latest.log 的前提，以及四個負控（以具名錯因被拒才算）。
+function Invoke-M7RuntimeLogSelfTest([string]$Controls){
+    $base=Join-Path $Controls 'runtime-log';New-Item -ItemType Directory -Path $base | Out-Null
+    $results=@()
+    $modList="`t- minecraft 1.21`n`t- quantumchamber 0.0.0`n`t- quantumchamber-testmod 0.0.0`n"
+    # prior：前一次開服的 latest（有 mod 清單、沒有節流結束列），開服時輪替成 2026-11-30-1.log.gz；若被誤選，負控會變成 PASS 而被抓到。
+    $prior="[23:57:50] [main/INFO] (FabricLoader/GameProvider) Loading 3 mods:`n$modList[23:57:58] [Server thread/INFO] (Minecraft) Stopping server`n"
+    $dayOne="[23:59:50] [main/INFO] (FabricLoader/GameProvider) Loading 3 mods:`n$modList[23:59:58] [Server thread/INFO] (Minecraft) Starting GameTest server`n"
+    $dayTwo="[00:00:02] [Server thread/INFO] (quantumchamber-testmod) GameTest tick 節流 結束：ticks=20 waited=19 waitedMs=190 elapsedMs=200 tps=100.0 minTickMs=10`n"
+    $before=[ordered]@{'latest.log'=$prior}
+    $reason='';$log=$null;try{$log=Invoke-M7SyntheticRuntime $base 'cross-day' $before ([ordered]@{'2026-11-30-1.log.gz'=$prior;'2026-11-30-2.log.gz'=$dayOne;'latest.log'=$dayTwo})}catch{$reason=$_.Exception.Message}
+    if($reason){throw "M7_SELFTEST runtime-log-cross-day expected= got=$reason"}
+    $selected=@(@($log.pieces)|Where-Object {$_.selected}|ForEach-Object {$_.name});$rotated=@(@($log.pieces)|Where-Object {$_.name -ceq '2026-11-30-1.log.gz'})
+    if(($selected -join ',') -cne '2026-11-30-2.log.gz,latest.log' -or $rotated.Count -ne 1 -or $rotated[0].selected -or $rotated[0].reason -cne 'pre-run-content-rotated'){throw "M7_SELFTEST runtime-log-cross-day 選取不符（selected=$($selected -join ',')）"}
+    $results+=@{case='runtime-log-cross-day';expected='';status='PASS'}
+    # 前提：只讀 latest.log（M9 Step0b 之前的做法）在跨日正例必須以 M7_RUNTIME_MODS 失敗，正例才證明讀到了輪替檔。
+    $raw=Join-Path $base 'cross-day/raw/runtime'
+    $reason='';try{Assert-M7RuntimeLog (Join-Path $raw 'logs/latest.log') $raw|Out-Null}catch{$reason=$_.Exception.Message}
+    if($reason -cne 'M7_RUNTIME_MODS'){throw "M7_SELFTEST runtime-log-latest-only expected=M7_RUNTIME_MODS got=$reason"}
+    $results+=@{case='runtime-log-latest-only';expected='M7_RUNTIME_MODS';status='KILLED'}
+    $cases=[ordered]@{
+        # 啟動前就有的內容（前一次的 latest 在開服時輪替成的 archive）不得被採用：本段自己沒有 mod 清單。
+        'runtime-log-pre-phase-archive'=@('M7_RUNTIME_MODS',$before,[ordered]@{'2026-11-30-1.log.gz'=$prior;'latest.log'=$dayTwo})
+        # 啟動前就存在、未變的舊 archive 不得被採用。
+        'runtime-log-unchanged-archive'=@('M7_RUNTIME_MODS',[ordered]@{'2026-11-29-1.log.gz'=$dayOne},[ordered]@{'2026-11-29-1.log.gz'=$dayOne;'latest.log'=$dayTwo})
+        # 輪替檔損壞（不是 gzip）：當次日誌建不起來。
+        'runtime-log-corrupt-archive'=@('M7_RUNTIME_LOG_SAVE',[ordered]@{},[ordered]@{'2026-11-30-1.log.gz'=[byte[]]@(1,2,3,4);'latest.log'=$dayTwo})
+        # 真的缺 mod 清單：串接後仍是 M7_RUNTIME_MODS。
+        'runtime-log-mods-missing'=@('M7_RUNTIME_MODS',[ordered]@{},[ordered]@{'2026-11-30-1.log.gz'="[23:59:58] [Server thread/INFO] (Minecraft) Starting GameTest server`n";'latest.log'=$dayTwo})
+    }
+    foreach($case in $cases.Keys){
+        $code=$cases[$case][0];$reason='';try{Invoke-M7SyntheticRuntime $base $case $cases[$case][1] $cases[$case][2]|Out-Null}catch{$reason=$_.Exception.Message}
+        if($reason -cnotmatch ('^'+$code+'(：|$)')){throw "M7_SELFTEST $case expected=$code got=$reason"}
+        $results+=@{case=$case;expected=$code;status='KILLED'}
+    }
+    return $results
+}
 function SelfTest-M7([string]$Root){
     $controls=Join-Path $Root ('selftest-'+[guid]::NewGuid().ToString('N'));New-Item -ItemType Directory $controls|Out-Null;$results=@()
     # Scale 段沒有 GameTest／pacing／JAR，反例改在 JUnit XML 與 summary 欄位集合上。
     # GameTest 段（使用者 2026-11-25「拆成兩段」）另有：錯段（換成另一個 GameTest 段）、混入另一段的類別、少一個本段類別、多一個不屬於任何段的 M7 類別、
     # summary 的段名；Main 以外的段另核不得有 JUnit 輸入與 summary 不得夾帶 JUnit 欄位。
     # stale-gametest（T5-5 Step 0，拆段審查 M7）：manifest 的 gametest 輸入標成不是本次寫出（fresh=false），必須 M7_NOT_CURRENT；各段共用 build/gametest-m7-results.xml。
-    $segmentCases=@('wrong-game-segment','foreign-class','class-missing','class-extra','summary-segment','stale-gametest')
+    # runtime-log-missing（M9 Step0b）：inputs.json 拿掉當次日誌的 manifest 記錄，必須 M7_RUNTIME_LOG_MISSING，不得退回只讀 latest.log。
+    $segmentCases=@('wrong-game-segment','foreign-class','class-missing','class-extra','summary-segment','stale-gametest','runtime-log-missing')
     $caseList=if($Segment -ceq 'Scale'){@('positive','junit-drop','junit-skip','wrong-segment','wrong-head','hash','summary-junit-cases','summary-scope','summary-extra-field')}
     elseif($Segment -ceq 'Main'){@('positive','drop','skip','wrong-scope','wrong-segment','wrong-head','hash','summary-game-cases','summary-junit-cases','summary-pacing','summary-artifact')+$segmentCases}
     else{@('positive','drop','skip','wrong-scope','wrong-segment','wrong-head','hash','summary-game-cases','summary-pacing')+$segmentCases+@('junit-present','summary-extra-field')}
@@ -268,6 +376,7 @@ function SelfTest-M7([string]$Root){
             $manifest.inputs=@($manifest.inputs)+@([pscustomobject]@{kind='junit';relative='raw/junit/TEST-dev.quantumchamber.selftest.M7SelfTestTest.xml';sha256=(Get-FileHash $fake).Hash;original='selftest';originalWriteUtc=[DateTime]::UtcNow.ToString('o');fresh=$true})
         }
         if($case -ceq 'stale-gametest'){$staleInput=@($manifest.inputs|Where-Object {$_.kind -ceq 'gametest'})[0];$staleInput.fresh=$false}
+        if($case -ceq 'runtime-log-missing'){$manifest.inputs=@($manifest.inputs|Where-Object {$_.relative -cne 'raw/runtime/current/runtime-log.json'})}
         if($case -ceq 'wrong-segment'){$manifest.segment=$(if($Segment -ceq 'Scale'){'Main'}else{'Scale'})}
         if($case -ceq 'wrong-game-segment'){$manifest.segment=$otherSegment}
         if($case -ceq 'wrong-head'){$manifest.head='0'*40};if($case -ceq 'hash'){$manifest.inputs[0].sha256='0'*64}
@@ -277,8 +386,8 @@ function SelfTest-M7([string]$Root){
             Save-Json (Join-Path $copy 'summary.json') $changed
         }
         # 正例維持原始inputs/XML bytes；只有負例重寫自己的metadata副本。
-        if($case -cin @('drop','skip','wrong-scope','junit-drop','junit-skip','foreign-class','class-missing','class-extra','junit-present','stale-gametest','wrong-segment','wrong-game-segment','wrong-head','hash')){Save-Json (Join-Path $copy 'inputs.json') $manifest}
-        $expected=@{positive='';drop='M7_GAME_SET';skip='M7_GAME_NOT_PASS';'wrong-scope'='M7_GAME_SET';'junit-drop'='M7_JUNIT_SET';'junit-skip'='M7_JUNIT_NOT_PASS';'wrong-segment'='M7_INPUT_IDENTITY';'wrong-game-segment'='M7_INPUT_IDENTITY';'wrong-head'='M7_INPUT_IDENTITY';hash='M7_INPUT_HASH';'foreign-class'="M7_GAME_SEGMENT_FOREIGN：$foreign";'class-missing'="M7_GAME_SEGMENT_CLASS_MISSING：$missingClass";'class-extra'="M7_GAME_SEGMENT_CLASS_EXTRA：$extraCase";'junit-present'='M7_NOT_CURRENT';'stale-gametest'='M7_NOT_CURRENT';'summary-game-cases'='M7_SAVED_GAME_CASES';'summary-junit-cases'='M7_SAVED_JUNIT_CASES';'summary-pacing'='M7_SAVED_PACING';'summary-artifact'='M7_SAVED_ARTIFACT';'summary-scope'='M7_SAVED_SUMMARY';'summary-segment'='M7_SAVED_SUMMARY';'summary-extra-field'='M7_SAVED_SUMMARY'}[$case];$reason='';try{$recomputed=Verify-M7 $copy;$candidate=Get-Content -LiteralPath (Join-Path $copy 'summary.json') -Raw|ConvertFrom-Json;Assert-M7SavedSummary $candidate $recomputed}catch{$reason=$_.Exception.Message}
+        if($case -cin @('drop','skip','wrong-scope','junit-drop','junit-skip','foreign-class','class-missing','class-extra','junit-present','stale-gametest','runtime-log-missing','wrong-segment','wrong-game-segment','wrong-head','hash')){Save-Json (Join-Path $copy 'inputs.json') $manifest}
+        $expected=@{positive='';'runtime-log-missing'='M7_RUNTIME_LOG_MISSING：runtime-log.json';drop='M7_GAME_SET';skip='M7_GAME_NOT_PASS';'wrong-scope'='M7_GAME_SET';'junit-drop'='M7_JUNIT_SET';'junit-skip'='M7_JUNIT_NOT_PASS';'wrong-segment'='M7_INPUT_IDENTITY';'wrong-game-segment'='M7_INPUT_IDENTITY';'wrong-head'='M7_INPUT_IDENTITY';hash='M7_INPUT_HASH';'foreign-class'="M7_GAME_SEGMENT_FOREIGN：$foreign";'class-missing'="M7_GAME_SEGMENT_CLASS_MISSING：$missingClass";'class-extra'="M7_GAME_SEGMENT_CLASS_EXTRA：$extraCase";'junit-present'='M7_NOT_CURRENT';'stale-gametest'='M7_NOT_CURRENT';'summary-game-cases'='M7_SAVED_GAME_CASES';'summary-junit-cases'='M7_SAVED_JUNIT_CASES';'summary-pacing'='M7_SAVED_PACING';'summary-artifact'='M7_SAVED_ARTIFACT';'summary-scope'='M7_SAVED_SUMMARY';'summary-segment'='M7_SAVED_SUMMARY';'summary-extra-field'='M7_SAVED_SUMMARY'}[$case];$reason='';try{$recomputed=Verify-M7 $copy;$candidate=Get-Content -LiteralPath (Join-Path $copy 'summary.json') -Raw|ConvertFrom-Json;Assert-M7SavedSummary $candidate $recomputed}catch{$reason=$_.Exception.Message}
         if($reason -cne $expected){throw "M7_SELFTEST $case expected=$expected got=$reason"};$results+=@{case=$case;expected=$expected;status=$(if($expected){'KILLED'}else{'PASS'})}
     }
     $reason='';try{Assert-M7LiveHead ('0'*40)}catch{$reason=$_.Exception.Message};if($reason -cne 'M7_HEAD_CHANGED'){throw 'M7_SELFTEST live-head-mismatch'};$results+=@{case='live-head-mismatch';expected='M7_HEAD_CHANGED';status='KILLED'}
@@ -339,6 +448,7 @@ function SelfTest-M7([string]$Root){
             if($reason -cne $control.expected){throw "M7_SELFTEST $($control.case) expected=$($control.expected) got=$reason"}
             $results+=@{case=$control.case;expected=$control.expected;status=$(if($control.expected -cin @('SKIP','RUN')){'PASS'}else{'KILLED'})}
         }
+        $results+=@(Invoke-M7RuntimeLogSelfTest $controls)
     }
     Save-Json (Join-Path $controls 'result.json') ([ordered]@{fixture=$true;head=$ExpectedHead;platform=$Platform;segment=$Segment;cases=$results})
     Verify-M7 $Root|Out-Null
@@ -354,6 +464,8 @@ if($launched){
     # JUnit 依該段 exact 集合的 class 篩選（m7-inventory.json）；Windows 經 gates.ps1 的 Invoke-Gradle（總時限 600 秒、idle 90 秒，每段各自計算）。
     # GameTest 段以 -Pm7GameSegment 傳段名（JVM 內依同一份清單選類別）；Main 另跑 JUnit 與兩個 JAR，其他段只跑 runGameTestM7。
     $testFilter=@($testClasses|ForEach-Object {'--tests';$_})
+    # M9 Step0b：啟動前快照 <runtime>/logs（Save-GateRuntimeLog 據此排除啟動前的內容；段的 root 全新，實際為空）。
+    $logBefore=@();if($gameSegment){$logBefore=@(Get-GateLogSnapshot (Join-Path $runtime 'logs'))}
     $start=[DateTime]::UtcNow;$failure=$null
     try{
         if($Segment -ceq 'Scale'){
@@ -364,7 +476,7 @@ if($launched){
         elseif($Segment -ceq 'Main'){& $Gradle test @testFilter runGameTestM7 remapJar remapSourcesJar "-Pm7GameNonce=$GameNonce" "-Pm7Head=$head" "-Pm7GameSegment=$Segment" --rerun-tasks --console=plain *> (Join-Path $OutputRoot 'gradle.log');if($LASTEXITCODE -ne 0){throw "M7_RUNTIME_EXIT $LASTEXITCODE"}}
         else{& $Gradle runGameTestM7 "-Pm7GameNonce=$GameNonce" "-Pm7Head=$head" "-Pm7GameSegment=$Segment" --rerun-tasks --console=plain *> (Join-Path $OutputRoot 'gradle.log');if($LASTEXITCODE -ne 0){throw "M7_RUNTIME_EXIT $LASTEXITCODE"}}
     }catch{$failure=$_}
-    finally{Save-M7Inputs $start $runtime}
+    finally{Save-M7Inputs $start $runtime $logBefore $(if($null -eq $failure){'EXIT_ZERO'}else{'FAIL'})}
     if($failure){Save-Json (Join-Path $OutputRoot 'failure.json') @{head=$ExpectedHead;platform=$Platform;segment=$Segment;status='FAIL';message=$failure.Exception.Message};throw $failure}
     $proof=Verify-M7 $OutputRoot;Assert-M7LiveHead $ExpectedHead;Save-Json (Join-Path $OutputRoot 'summary.json') $proof
 }else{

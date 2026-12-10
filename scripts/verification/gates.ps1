@@ -503,7 +503,7 @@ function Fresh-Game([bool]$full,[string]$scope) {
         } elseif($scope -ceq 'm6') {
             if($server.Count -ne 1){throw 'M6 run 必須恰有一個 server JVM'}
             if(-not $server[0].commandLine.Contains('-Dquantumchamber.gametest.m6Only=true') -or $server[0].commandLine -match '-Dquantumchamber[.]gametest[.](m5Only|legacyOnly)=true'){throw 'M6_SCOPE_MISMATCH：server JVM scope flags 不符'}
-            & (Join-Path $PSScriptRoot 'm6-ci-gametest.ps1') -Platform Windows -VerifyOnly -GameTestXml (Join-Path $gate "result-build/$report") -RuntimeLog (Join-Path $gate 'execution/runtime-logs/latest.log') -RuntimeRoot $run -OutputRoot $gate -Batch $Batch
+            & (Join-Path $PSScriptRoot 'm6-ci-gametest.ps1') -Platform Windows -VerifyOnly -GameTestXml (Join-Path $gate "result-build/$report") -RuntimeLog (Join-Path $gate 'execution/runtime-full.log') -RuntimeRoot $run -OutputRoot $gate -Batch $Batch
             $m6Scope=Get-Content -LiteralPath (Join-Path $gate 'scope.json') -Raw | ConvertFrom-Json
             if($m6Scope.status -ne 'PASS'){throw 'M6_SCOPE_MISMATCH：M6 scope 非 PASS'}
         } else {

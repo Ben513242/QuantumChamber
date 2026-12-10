@@ -104,7 +104,7 @@ if($M7GameTestXml -or $M7SegmentRoots.Count){
     }
     $fixture=Join-Path $root 'fixture';$m7Output=Join-Path $fixture (M7-FixtureOutput $m7Sources[0].segment)
     New-Item -ItemType Directory -Path (Join-Path $fixture 'scripts/verification'),(Join-Path $fixture 'src/testmod'),(Join-Path $fixture 'src/test/java/dev/quantumchamber/persistence') -Force|Out-Null
-    foreach($name in @('m7-ci-gametest.ps1','m7-inventory.json','m6-ci-gametest.ps1','gates.ps1')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $fixture 'scripts/verification')}
+    foreach($name in @('m7-ci-gametest.ps1','m7-inventory.json','m6-ci-gametest.ps1','gates.ps1','gate-evidence.ps1')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $fixture 'scripts/verification')}
     Copy-Item -LiteralPath $SourceRoot -Destination (Join-Path $fixture 'src/testmod/java') -Recurse
     $testBase=Join-Path $repo 'src/test/java'
     foreach($file in Get-ChildItem (Join-Path $testBase 'dev/quantumchamber') -Filter 'M7*Test.java' -Recurse -File){

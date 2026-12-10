@@ -298,7 +298,11 @@ Step 'main-oracle' {
     Write-Output "MAIN_ORACLE=$(Join-Path $main 'main-only-oracle.json')"
 }
 Step 'm3' { & $gates -Mode M3 -Label m3 -EvidenceRoot $runRoot -Gradle $Gradle }
-Step 'recovery' { & (Join-Path $PSScriptRoot 'm4-recovery-probe.ps1') -EvidenceRoot $runRoot -Gradle $Gradle }
+# M9 Step0b：先跑 readback-fault 當次日誌的合成跨日正例與負控（不啟動 Gradle），再跑 25 個 phase。
+Step 'recovery' {
+    & (Join-Path $PSScriptRoot 'm4-recovery-probe.ps1') -SelfTest -EvidenceRoot $runRoot -Gradle $Gradle
+    & (Join-Path $PSScriptRoot 'm4-recovery-probe.ps1') -EvidenceRoot $runRoot -Gradle $Gradle
+}
 Step 'm5-collapse' { & (Join-Path $PSScriptRoot 'm5-collapse-probe.ps1') -EvidenceRoot $runRoot -Gradle $Gradle }
 Step 'm6-native' { & (Join-Path $PSScriptRoot 'm6-universe-probe.ps1') -AllEnabled -EvidenceRoot $runRoot -Gradle $Gradle }
 # M7 T4 B2b-3：Windows 原生 M7 回程終局跨 JVM 鏈，完整 86 列（T4B 起 47 列，T5-5 起多 corridor 族 10 列，T6-7a 起多 transfer 族 7 列，T7-4 起多 entry 族 1 列，M8 T13 起多 explore 族 13 列，M8 T14 起多 explore-trip 族 8 列）一次跑完；
@@ -483,7 +487,7 @@ Step 'summary' {
             $pendingRoot=Split-Path $phase.receipt
             if($receipt.status -cne 'EXPECTED_PENDING_RESTART_REQUIRED' -or -not $receipt.normalStop -or -not $phase.normalStop -or -not $receipt.ownerAbsent -or -not $receipt.lockReleased -or $receipt.gradleExitCode -ne 0 -or $receipt.javaExitCode -ne 0 -or
                  (Hash $phase.receipt) -cne $phase.receiptSha256.ToLowerInvariant() -or $receipt.pid -ne $phase.javaPid -or $receipt.startupNonce -cne $phase.startupNonce -or $receipt.runtimeScope -cne 'testmod-present'){throw 'M4_PENDING_SUMMARY：專用receipt不符'}
-            $required=@('pending-prestop.json','pending-injected-fault.txt','pending-native-refusal.txt','pending-other-refusal.txt','pending-exact-stack.txt','pending-stopped.json','latest.log','events.jsonl','process.json','pending-journal.dat')
+            $required=@('pending-prestop.json','pending-injected-fault.txt','pending-native-refusal.txt','pending-other-refusal.txt','pending-exact-stack.txt','pending-stopped.json','latest.log','runtime-log.json','runtime-full.log','events.jsonl','process.json','pending-journal.dat')
             if((@($receipt.evidence|ForEach-Object {[IO.Path]::GetFileName($_.path)}|Sort-Object) -join ',') -cne (($required|Sort-Object) -join ',')){throw 'M4_PENDING_SUMMARY：原件集合不符'}
             foreach($item in $receipt.evidence){if((Split-Path $item.path) -cne $pendingRoot -or (Hash $item.path) -cne $item.sha256.ToLowerInvariant()){throw 'M4_PENDING_SUMMARY：原件來源/hash不符'}}
             $pre=Read-Json (Join-Path $pendingRoot 'pending-prestop.json')
@@ -500,7 +504,8 @@ Step 'summary' {
                 if($stack -notmatch 'JOURNAL_PENDING_RESTART_REQUIRED' -or $stack -match 'JOURNAL_PENDING_EXACT_ATTEMPT_RESTART_REQUIRED'){throw 'M4_PENDING_SUMMARY：後續拒寫缺失'}
             }
             if((Get-Content -LiteralPath (Join-Path $pendingRoot 'pending-injected-fault.txt') -Raw) -notmatch 'beforeJournalReadback'){throw 'M4_PENDING_SUMMARY：fault來源不符'}
-            $log=Get-Content -LiteralPath (Join-Path $pendingRoot 'latest.log') -Raw
+            # M9 Step0b：讀本 phase 的當次日誌（Read-GateRuntimeLog 重驗 piece 與串接結果），不再只讀 latest.log，跨午夜時午夜前的 ERROR 也看得到。
+            $log=Read-GateRuntimeLog -Evidence $pendingRoot
             $errorRows=@([regex]::Matches($log,'(?m)^.*?/ERROR\].*$')|ForEach-Object Value)
             if($errorRows.Count -ne 2 -or @($errorRows|Where-Object {$_ -notmatch '走廊保留租約等待安全返還：|原生存檔（autosave、/save-all 或停服）的 journal 寫出失敗'}).Count -or
                 @($errorRows|Where-Object {$_ -match '原生存檔（autosave、/save-all 或停服）的 journal 寫出失敗' -and $_ -match '需要重啟伺服器才能收斂'}).Count -ne 1 -or [regex]::Matches($log,'Exception stopping the server').Count -ne 0){throw 'M4_PENDING_SUMMARY：額外ERROR或停服崩潰'}
