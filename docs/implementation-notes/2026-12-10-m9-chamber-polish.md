@@ -2,7 +2,41 @@
 
 本檔記錄 M9 的範圍裁示、Step0 與之後各 task 的實際狀態。「範圍裁示（2026-12-10）」節是 M9 範圍的使用者決策來源，binding spec 依它定義技術契約。沿用 M8 的規則見「沿用 M8 的常駐規則」節與 AGENTS。
 
-## 最新：交接給新對話（2026-12-10）
+## 最新：接手核實、Step0b 收尾與第 22～24 題（2026-12-10，第二個對話）
+
+使用者 2026-12-10 在新對話貼入接手提示詞（上一個對話交給使用者的那份），controller 依序執行。本節記到 Step0b 的四筆 commit push 之前；同 SHA CI 的結果由下一筆文件記錄。
+
+### 接手核實
+- git 與交接相符：本機 `a47ff6f` → `8a1929e` → `52ef854` → `e0e6b3d`；`ls-remote` 的分支是 `52ef854`、main 是 `e0e6b3d`；`git worktree list` 三個（主 checkout `e0e6b3d`、`.worktrees/m6-w10-m5-producer` `a2d2b40`、本工作樹）。唯一的未追蹤檔是 spec v1.0 初稿，SHA-256 與 SDD 備份 `spec/draft-v1.0.md` 相同。
+- 第 21 題原件 `user-m9-ruling-q21-20261210.json` 的 SHA-256 與「範圍裁示」節相符，照錄的三句使用者原話與 controller 讀法逐句相符。讀碼確認 `src/main/resources` 只有 `data/quantumchamber/dimension`、`dimension_type`，沒有 recipe 檔；藥水由 `ModPotions.registerBrewingRecipe` 註冊。
+- 對話暫存檔（使用者勾選「對話暫存檔（0.6 GB，建議）」的後續，見上一個對話的「本對話期間的其他事項」）：上一個對話已刪掉約 623 MB；剩下的舊對話資料夾 `C:\Users\Ben\AppData\Local\Temp\claude\598fb4c5291134e9\95d748e0-1373-4181-bbf5-e22ad2e8294c`（67 個 tasks 輸出檔，約 1.4 MB，當時被佔用）在 2026-12-10 14:1x 刪除，讀回不存在。整個 `598fb4c5291134e9` 讀回約 36 KB：本對話的資料夾，以及兩個和本對話同時建立的空資料夾（可能是其他執行中的工作，沒有動）。
+
+### Step0b 收尾
+- 一席審查（範圍 `52ef854..8a1929e`）：Approved with minor，C0／I0／M6（M9 SDD `step0b/review.md`）。
+  - 審查另做了端到端實測：把真實 EntryTrip 的 log 切成「午夜前的 gz＋午夜後的 latest」跑 `-VerifyOnly -SelfTest`，結果 PASS，pacing、mods、gameCases 都和原 summary 相同；同一份資料把 gz 改成啟動前已存在，以 `M7_RUNTIME_MODS` 拒絕。
+  - 審查確認：`summary.json` 的欄位與計數不變，`m8-accept-check` 的 `-RecoveryPhases 25` 等既有預期仍成立；`gates.ps1:506` 只有 `M6GameTest` 走到，`runtime-full.log` 一定已產生並重驗；盤點的 B1、B2 已消失，B3～B5 仍在。
+  - Minor 的處置（controller 的決定）：M-1（共用 `gate-evidence.ps1` 不驗 gzip 截斷）、M-2（`m6-summary.json` 的 `logSha256` 語意，手動 oracle `m6-refresh-seal-check.ps1` 跨日時會 `LOG_HASH` 失敗）、M-3（長路徑）在 README 補說明；M-1～M-6 都列進本檔技術債表，不改腳本。M-1 的 `gate-evidence.ps1` 不在第 16、20 題允許修改的檔案內。
+- README：`b196b71` 補寫新行為（新小節「完整回歸跨本機午夜：改讀當次日誌（M9 Step0b）」與 5 處加註）；本筆再補審查 Minor 的說明與 fixture 的結果。
+- ci-rule M7 fixture：
+  - 第一次在 HEAD `a47ff6f` 以 `52ef854` 時產生的 root 跑，正例與 drop 負例都以 `M7_INPUT_IDENTITY` FAIL：fixture 把 `GITHUB_SHA` 設成目前 HEAD（`ci-rule-check.ps1:129`），root 的 `head` 不同（`m7-ci-gametest.ps1:226`）。原判保留（root `.superpowers/verification/ci-m9s0b-entrytrip-pos-f294afbf…`、`…-drop-96a4040f…`）。
+  - 之後在 HEAD `b196b71` 新跑一段 EntryTrip（`M7_VERIFIED PASS platform=Windows segment=EntryTrip junit=0 gametest=14 launched=True`，86 秒，root 在 M9 SDD `step0b/fixture-src-b196b71/`），再跑 fixture：正例 `verdict=PASS`（root `ci-m9s0b-b196-pos-1c61f3e8…`，`result.json` SHA-256 `02a65c4d1dec2be07c79589a15e776fa4da2f1fd9bb31d9209563f460df35dc8`）；`-Mutation drop -MutationTarget m7exploresealgametests.permanent_general_seal_releases_root` 以 `M7_GAME_SET` FAIL（root `ci-m9s0b-b196-drop-8b7bd237…`，`result.json` SHA-256 `d93ca4dec7840095b4d9b0606211fde6f1103bb4cae2616e67c77d7c613815df`）。兩個 fixture 的 `scripts/verification/` 都有 `gate-evidence.ps1`。
+  - 必填的 `-GameTestXml`、`-M5GameTestXml`、`-JUnitDir` 在 M7 路徑（`ci-rule-check.ps1:91-147`）不會被讀，傳字面值 `UNUSED-IN-M7-PATH`；和 M8 plan「從完整回歸 root 取」的做法不同（實作者讀碼，controller 核過兩次執行都沒有因此出錯）。
+- 跑 EntryTrip 前核對：`RebootRequired` 不存在（沒有待重開機），沒有 java 程序；Gradle 前設 `GRADLE_OPTS=-Dorg.gradle.vfs.watch=false`。
+- 下一步：`8a1929e`、`a47ff6f`、`b196b71` 與本筆一起 push，讀回同 SHA CI。Windows 各 job 全 success 之後取消「完整回歸不得跨本機午夜」（controller 的決定，見下方「交接給新對話」節的 Step0b 小節），同步改 AGENTS 與本檔。
+
+### 第 22～24 題
+- 原文照錄在「範圍裁示」節第九次。要點：原艙外殼改成新的原創方塊（主動適應的合金），可以在生存取得；舊的基岩外殼原艙要轉換成合金，外觀照概念圖改；投影艙外殼也改成合金，可以更科幻；只有沒通電、沒在使用中的原艙挖得動，挖了掉回方塊，投影艙一律挖不動；回原艙的等待只加提示、不設上限。
+- 起因：controller 讀碼發現原艙外殼判定是原版基岩（`chamber/WorldChamberBlockView.java:19`），門板與 Controller 的 Settings 複製基岩（`registry/ModBlocks.java:14-19`），所以只給門板與 Controller 配方，純生存玩家仍蓋不出艙。
+- 仍待使用者裁示：合金、門板、Controller 的配方與成本（材料、數量、進度門檻）。研究稿 M9 SDD `research/m9-survival-options.md`（進行中）。
+
+### spec fix1（進行中）
+- 新的起草者依兩席審查修改 spec，改成 v1.1；同時加入第 21 題的「玩家可見狀態機」、第 22～24 題。controller 交給起草者的決定（不是使用者裁示）：
+  - 規格席 I-2、spec 16 B.1／B.2 與 17 節第 1 項，改成引用第 17～19 題。
+  - 規格席 I-3＋技術席 M-1：第 11 題所選說明「艙內東西保留；…不會壓死人」適用於所有接管，包括被接管者只有 PENDING 的情況；在舊外殼存在時，第 11 題（較晚的裁示）優先於 M8 R-1。技術上做不到時再問使用者，不自行縮小保證，所以規格席 I-3 不問使用者。
+  - 規格席 M-10：已解除封存列的開服提醒採 INFO 等級（原艙已拆除之後不需要管理員處置，每次開服記 ERROR 會誤導），取代上一個對話「只改字句」的說法。
+  - 技術席 I-2：外觀屬性（燈號、拼板位置）的寫入，排除在「A 的方塊不變」之外，這是第 5 題外觀的必然結果。
+
+## （歷史）交接給新對話（2026-12-10）
 
 使用者 2026-12-10 原話：「這邊背景完成後就要給新對話完整接續要給我提示詞」。本節是交接當下的狀態快照，新對話以本節、AGENTS「目前接手入口」與 `git log` 為準。
 
@@ -135,7 +169,7 @@
 
 ## 範圍裁示（2026-12-10）
 
-起點是使用者 2026-12-10 的原話（原文分兩行）：「main 可以快轉到 e0e6b3d比照之前處理方式」「下一個 milestone 要做什麼 你可以你確認範圍與優先序並完整描述整個進度與詳細玩法」。controller 先做唯讀研究，向使用者說明進度與玩法，之後以 AskUserQuestion 分四次提問；Step0b 盤點之後再問第五次（第 16 題），spec 初稿之後問第六次（第 17～19 題），Step0b 實作之後問第七次（第 20 題）；第 21 題是對話中的原話與確認（第八次）。
+起點是使用者 2026-12-10 的原話（原文分兩行）：「main 可以快轉到 e0e6b3d比照之前處理方式」「下一個 milestone 要做什麼 你可以你確認範圍與優先序並完整描述整個進度與詳細玩法」。controller 先做唯讀研究，向使用者說明進度與玩法，之後以 AskUserQuestion 分四次提問；Step0b 盤點之後再問第五次（第 16 題），spec 初稿之後問第六次（第 17～19 題），Step0b 實作之後問第七次（第 20 題）；第 21 題是對話中的原話與確認（第八次）；第 22～24 題在第二個對話（第九次）。
 
 題目與選項由 controller 撰寫。下面照錄每一題的題目、使用者選的選項標籤與選項說明，以及未選的選項。原文另存 M9 SDD `user-m9-rulings-20261210.json`（gitignored，SHA-256 `718dd09e4f3ceabf974864c4e4d8851af64efb5776f2a51aed84736bf090443c`）。
 
@@ -324,6 +358,26 @@ Step0b 實作者改完四支腳本之後回報：`ci-rule-check.ps1:107` 建 M7 
       - 生存配方：門板（`quantum_bulkhead`）與 Controller（`chamber_controller`）要有生存模式的取得方式。目前沒有定的有：材料、數量、要不要特殊材料或進度門檻，以及一座艙要 25 塊門板加 1 個 Controller 的總成本。新對話先研究現況與選項，再用選項題問使用者。
       - 玩家可見狀態機：binding spec 加一節，內容照上面的讀法；燈號、比較器值與提示字句要和這一節互相對得上。
 
+### 第九次（外殼合金與回家等待；第二個對話）
+
+第 22、23 題是使用者原話，不是選項題；第 24 題是選項題，題目與選項由 controller 撰寫。原文另存 M9 SDD `user-m9-ruling-q22-20261210.json`、`user-m9-ruling-q23-20261210.json`、`user-m9-ruling-q24-20261210.json`。
+
+22. 外殼材質。
+    - 起因（controller 回報的要點，不是逐字原文）：原艙外殼要用原版基岩（`WorldChamberBlockView.java:19`），一座艙約要 192 塊，生存模式拿不到；所以只給門板和 Controller 配方，純生存玩家還是蓋不出艙；這兩種方塊的硬度和基岩一樣，生存挖不動，放錯了也收不回。
+    - 使用者原話：「原艙外殼可以比造你之前建立的原創方塊，你可以理解盒子外層是一種主動適應的合金，用來抵消外界對內部的任何接觸影響來達到量子疊加」。
+    - controller 回覆的讀法：原艙外殼改成新的原創方塊（主動適應的合金），和門板、Controller 一樣是本 mod 自己的方塊，生存模式拿得到；這取代第 5 題「基岩外殼不變」裡外殼材質的部分；艙的大小 7×7×7、形狀、門板與 Controller 的位置都不變。回覆另列了五項待問的細節（見第 23 題的 controller 原問）。
+23. 外殼的細節。
+    - controller 原問的五項：「1. 已經用基岩蓋好的舊艙，要繼續有效、還是要轉換成合金。」「2. 投影艙（穿越後在對面宇宙出現的那座）的外殼，要維持基岩，還是也改成合金。」「3. 生存模式下什麼時候挖得動。初步想法是：只有沒通電、沒在使用中的原艙才挖得動，挖了會掉回方塊；投影艙一律挖不動。」「4. 合金、門板、Controller 的配方，以及蓋一座艙的總成本。」「5. 「回原艙 A」的等待要不要也有 5 分鐘上限（規格席 I-1）。」
+    - 使用者原話（原文分五行）：「對，照這個讀法繼續」「已經用基岩蓋好的舊艙要轉換成合金而且造型也有指示要改」「投影艙（穿越後在對面宇宙出現的那座）的外殼，也改成合金造型你可以科幻一點」「生存模式下什麼時候挖得動。只有沒通電、沒在使用中的原艙才挖得動，挖了會掉回方塊；投影艙一律挖不動。」「回原艙的等待 5 分鐘上限忘記是甚麼意思了」。
+    - controller 的讀法：第 22 題的讀法經使用者確認；舊的基岩外殼原艙轉換成合金，外觀照概念圖改；投影艙外殼也改成合金，造型可以更科幻；只有沒通電、沒在使用中的原艙挖得動、掉回方塊，投影艙一律挖不動。第 4 項（配方與成本）研究後再問；第 5 項 controller 以白話重述後另問（第 24 題）。
+24. 回原艙的等待。
+    - 題目：「回原艙的等待要怎麼處理？情境：你在別的宇宙（投影艙 B）選了走廊的回家門之後，會先回到 B 艙裡，門口變成量子膜，系統在背景確認原艙 A 能不能回（A 那一帶要能載入、A 要通電而且完好、存檔都已確認）。平常很快就好；但如果 A 一直確認不了，玩家就一直站在 B 艙裡等，比較器停在 11，畫面上沒有任何說明。其實關門就能取消，只是沒人告訴你。另外兩種出發（從原艙出發、從投影艙去新宇宙），你已經選了「5 分鐘上限，逾時取消」再加等待提示。」
+    - 使用者選：「只加提示，不設上限（建議）」。
+    - 選項說明：「等待時在畫面下方提示在等什麼，並告訴你「關門可以取消」；不會自動取消，A 一恢復就照常回家。初步判斷不用為這一項改 M7 的保護檔（spec 會核實）。代價：A 若長時間確認不了，要玩家自己關門取消。」
+    - 未選：
+      - 「提示＋5 分鐘上限，比照出發」：「同上加提示；超過 5 分鐘自動取消這趟回家，提示「回家準備逾時，這趟已取消」，門恢復一般開門，要回家得重新關門、再選一次回家門。三種旅程規則一致。代價：M7 的保護檔 HomeClosure 要再多改一種收尾，存檔多一種結案原因，測試也多一些。」
+      - 「維持現狀」：「不加上限也不加提示，和 spec 初稿一樣。玩家不會知道可以關門取消。」
+
 ## 範圍摘要（controller 的整理，以上方原文為準）
 
 M9 做下面幾件事，收尾時出試玩版（第 3 題）；第 6 點是第 21 題追加的。權限不做（第 8、12 題），現況與做法留在本檔「權限：現況與做法」節；離線參與者另開 milestone（第 2 題）。
@@ -332,6 +386,7 @@ M9 做下面幾件事，收尾時出試玩版（第 3 題）；第 6 點是第 2
    - 範圍：從原艙出發的旅程（M5 的列），以及從投影艙出發的一般門旅程（M8 的列）。
    - 上限 5 分鐘。逾時就取消這趟，效果比照參與者自己關門：門恢復一般開門，要再出發得親手重新關門（M7 T4A 的規則）；提示「目的地準備逾時，這趟已取消」。
    - 等待期間提示在等什麼，以及可以關門取消。
+   - 回原艙 A 的旅程（M7 的 HOME 列）：依第 24 題只加等待提示（在等什麼、關門可以取消），不設上限、不自動取消。選項說明寫「初步判斷不用為這一項改 M7 的保護檔」，spec 要核實。
    - 改法要碰 T4 檔：一般門的列要改 `HomeClosure`，並新增一個結案原因。這和 M8 spec D-23「M7 的 `Seal`、`CloseReason` enum 不加值」（:606）與 V01「M7 的 `CloseReason`、`Seal` 值的集合不變」（:683）衝突，M9 spec 要明確取代。存檔因此不能再用 M8 版開。plan 寫好後，要再請使用者確認改法（第 9 題選項說明）。
    - 「PREPARE 無限等待」原本記為已知行為（M5 spec、M7 spec v1.6 E、M8 spec），M9 spec 要明確取代這幾處記載。
 2. 出發被拒的提示（第 10 題）：
@@ -346,7 +401,8 @@ M9 做下面幾件事，收尾時出試玩版（第 3 題）；第 6 點是第 2
    - 依第 17 題，沒有蓋在原位置、原朝向的重建，照舊永久封存；README 與解除提示寫明要原位重建。
    - 投影紀錄檔升版，存檔不能再用 M8 版開。選項說明寫「不碰保護檔」，這是研究稿的推論，spec 與 plan 要核實。
 4. 外觀第一版（第 4～7、13、14 題）：
-   - 範圍：只改門板、控制器與狀態燈。艙的 7×7×7 大小與 1 格基岩外殼不變，舊艙自動換新外觀。
+   - 範圍：門板、控制器與狀態燈，加上外殼（第 22、23 題）。艙的 7×7×7 大小、形狀、門板與 Controller 的位置不變，舊艙自動換新外觀。
+   - 外殼（第 22、23 題，取代第 5 題「基岩外殼不變」的外殼材質部分）：原艙外殼改成新的原創方塊「主動適應的合金」；舊的基岩外殼原艙要轉換成合金，外觀照概念圖改；投影艙外殼也改成合金，造型可以更科幻。轉換的時機與做法由 spec 定。
    - 門板：25 格拼成一整面紫色十字大圖，回家門仍要看得出不同。每格的位置由伺服器寫進方塊狀態，時機是開關門、接上電與投影修復；還沒拼好的門顯示通用面板。
    - 走廊門：側門與回家門都維持單格面板，不發光。
    - 控制器：改成發光的青色。
@@ -354,7 +410,7 @@ M9 做下面幾件事，收尾時出試玩版（第 3 題）；第 6 點是第 2
    - 發光：用明亮材質加方塊光照等級。控制器依燈號發光，熄滅時不發光；門板十字用明亮材質，關著且已拼好的門給中等亮度。不做 Fabric 渲染 API 的自發光。
    - 材質：Claude 依概念圖畫 16×16 像素材質，在測試世界截圖給使用者看，再依意見調整。
 5. 常駐規則全部沿用 M8；M9 開工時修跨午夜限制（第 15 題），範圍依第 16 題擴大為三支腳本加 `gates.ps1` 一行，第 20 題再加 `ci-rule-check.ps1:107`。見「沿用 M8 的常駐規則」節與「下一步」第 2 點。
-6. 生存配方與玩家可見狀態機（第 21 題）：門板與 Controller 要有生存模式的取得方式，細節待新對話研究後問使用者；binding spec 加一節「玩家可見狀態機」，把原艙、投影艙、Dead Chamber 與一趟旅程的狀態、轉移條件，以及每個狀態下的燈號、比較器值與提示字句明確列出。
+6. 生存配方與玩家可見狀態機（第 21～23 題）：合金外殼、門板與 Controller 都要有生存模式的取得方式，配方與成本待研究後問使用者；生存模式下只有沒通電、沒在使用中的原艙挖得動，挖了掉回方塊，投影艙一律挖不動（第 23 題）；binding spec 加一節「玩家可見狀態機」，把原艙、投影艙、Dead Chamber 與一趟旅程的狀態、轉移條件，以及每個狀態下的燈號、比較器值與提示字句明確列出。
 
 controller 的決定（不是使用者裁示）：
 
@@ -412,7 +468,7 @@ controller 的決定（不是使用者裁示）：
 - ⑤ 完整回歸變慢逾時：AGENTS「M8 完整回歸變慢逾時的單次重跑規則」段，每個 M9 code pin 1 次。
 - ⑥ 收斂與節奏：照 M8 的做法（M8 note 的⑤）。
   - 完成定義四件事：
-    - (a) 玩家用正常操作就能遇到並看到 M9 的五件事：準備逾時取消與等待提示、出發被拒的提示、重建後接管舊外殼、新外觀、生存模式取得門板與 Controller（第 21 題追加）；
+    - (a) 玩家用正常操作就能遇到並看到 M9 的五件事：準備逾時取消與等待提示、出發被拒的提示、重建後接管舊外殼、新外觀（含合金外殼，第 22、23 題）、生存模式取得材料並蓋出一座艙（合金外殼、門板、Controller；第 21～23 題追加）；
     - (b) 最終 code pin 的本機 Windows 完整 run-all 自然 `END ALL exit=0`，同 SHA CI 的 Windows 各 job 全 success；
     - (c) 人工 smoke 有結果；
     - (d) main ff-only 與 tag `m9`，實際執行時各自另問。
@@ -436,7 +492,7 @@ controller 的決定（不是使用者裁示）：
 - push 與重跑 CI 避開本機 06:45～08:00（controller 的執行規則）。
 - 長時間回歸啟動前，先核對 Windows Update 有沒有待重開機。這不在第 15 題列出的規則裡，是 controller 的執行規則，出處是 M8 T15 的教訓（AGENTS 歷史 M8 段）。
 - 驗證分段：既有 M7 十段 GameTest 與 `Scale` 照跑。M9 新增的 GameTest 放進所屬類別的段；要新增段時依⑦先問使用者。Windows default GameTest 步驟上限 45 分鐘、Ubuntu 略過沒有本平台案例的段，都照現行設定。
-- 「完整回歸不得跨本機午夜」：仍是 controller 的執行規則。取消的時機見「最新：交接給新對話」節：Step0b 審查清零、同 SHA CI 的 Windows 各 job 全 success 之後（controller 依第 15、16 題的決定）。
+- 「完整回歸不得跨本機午夜」：仍是 controller 的執行規則。取消的時機見「（歷史）交接給新對話」節的 Step0b 小節：Step0b 審查清零、同 SHA CI 的 Windows 各 job 全 success 之後（controller 依第 15、16 題的決定）。
 
 ## 不在 M9 範圍
 
@@ -448,7 +504,7 @@ controller 的決定（不是使用者裁示）：
   - 裝飾方塊、照概念圖改結構（第 5 題未選）；
   - 真正的自發光（第 7 題未選）；
   - 「永久封存」獨立燈號（第 14 題未選）；
-  - 概念圖頂排 Controller 左右兩塊紫色燈條：位在外殼格，外殼維持基岩，所以不做（controller 依概念圖與第 5、14 題的讀法）。
+  - 概念圖頂排 Controller 左右兩塊紫色燈條：位在外殼格。原本因外殼維持基岩而不做（controller 依概念圖與第 5、14 題的讀法）；第 22、23 題之後外殼改成合金，要不要畫進合金的材質，由 spec 與材質截圖確認時再定。
 - 重建的艙繼承舊身分，或新艙不抽舊艙去過的宇宙（第 11 題未選）。
 - M8 note「不在 M8 範圍」節與「M8 已知限制與技術債」表的其他項目。M9 的審查判為 Critical／Important 時才處理。
 
@@ -472,19 +528,27 @@ controller 的決定（不是使用者裁示）：
 
 | 項目 | 類別 | 出處 |
 | --- | --- | --- |
-| （尚無） | | |
+| 跨本機午夜時檢查變弱（B3）：`ci-rule-check.ps1:164` 的 M6 fixture 只放單一 `latest.log`，輪替檔不進 fixture | 驗證腳本 | Step0b 盤點 B3；第 16 題 |
+| 跨本機午夜時檢查變弱（B4）：`build.yml:917` CI `windows-native` 的 M6 GameTest 讀單一 `latest.log`（只在 UTC 午夜、本機 08:00 前後） | CI workflow | Step0b 盤點 B4；第 16 題 |
+| 跨本機午夜時檢查變弱（B5）：`build.yml:929` 同 job 的 M6 精確集合驗證讀單一 `latest.log` | CI workflow | Step0b 盤點 B5；第 16 題 |
+| 共用 `gate-evidence.ps1` 的 `Read-GateLogBytes`（:31-39）不驗 gzip 結尾框架，截斷的輪替檔會被靜默縮短 | 驗證腳本 | Step0b 審查 M-1 |
+| `m6-summary.json` 的 `logSha256` 在 run-all 的 M6 gate 改成 `runtime-full.log` 的 hash；手動 oracle `m6-refresh-seal-check.ps1:28-29` 跨日時會 `LOG_HASH` 失敗（不在 run-all／CI） | 驗證腳本 | Step0b 審查 M-2 |
+| 證據路徑最深約 297 字元（超過 260）；本機 `LongPathsEnabled=1` 沒問題，不支援長路徑的工具（例如退役工作樹時的 `git worktree remove`）可能失敗 | 環境 | Step0b 審查 M-3 |
+| SelfTest 小缺口：`runtimeLogError` 分支沒有案例、損壞輪替檔只比錯因前綴、M4 沒有「未變的舊 archive」案例 | 驗證腳本 | Step0b 審查 M-4 |
+| `Read-M7RuntimeLog` 沒有斷言啟動前快照為空、所有 piece 都被選入（目前靠 hash 鏈保證） | 驗證腳本 | Step0b 審查 M-5 |
+| 讀當次日誌的 helper 已有 4 份幾乎相同的複本 | 驗證腳本 | Step0b 審查 M-6 |
 
 ## 下一步
 
 1. （已完成）Step0 `52ef854` 已 push，同 SHA CI 48475460960 的 Windows 各 job 全 success（見「Step0 的同 SHA CI」）。
-2. Step0b，修跨午夜（第 15、16、20 題；目前狀態見「最新：交接給新對話」節）：
+2. Step0b，修跨午夜（第 15、16、20 題；目前狀態見本檔最上方的「最新」節：審查與 fixture 已完成，待同 SHA CI）：
    - 起因：`scripts/verification/m7-ci-gametest.ps1` 第 213～215 行只讀 `raw/runtime/logs/latest.log` 找 mod 清單；phase 跨過本機午夜時，log4j 會把舊內容輪替成 `.log.gz`，造成 `M7_RUNTIME_MODS` 誤判。
    - 改法：沿用 `gate-evidence.ps1` 與 M7 T7-3 已修的 `m7-home-probe.ps1` 的做法，連同 phase 開始之後輪替出的 `.log.gz` 一起讀。SelfTest 補合成的跨日正例與負控，經一席審查、定向驗證、CI。修改範圍見本點下方，依第 16 題是三支腳本加 `gates.ps1` 一行。
    - 經過：先唯讀盤點 `scripts/verification` 裡其他讀 runtime log 的地方，含同一行呼叫的 `Assert-M6Runtime`；如果完整回歸還有別的腳本會因跨午夜而誤判，修那些腳本就超出第 15 題「只改那支腳本」的範圍，要先問使用者，問之前「不得跨午夜」照舊。先盤點是 controller 的安排，「超出範圍要先問」是 controller 對選項說明的讀法，都不是使用者裁示。
    - 盤點結果（M9 SDD `step0b/inventory.md`）：跨午夜會誤判失敗的有 3 處：`m7-ci-gametest.ps1:213-215`（mod 清單）、`m4-recovery-probe.ps1:86-93`（`readback-fault` phase 讀複製的單一 `latest.log`，要求 exact stack 存在、ERROR 恰兩則）、`run-all.ps1:503-506`（summary 重讀同一份檔）。另有 5 處經 `Assert-M6Runtime` 讀單一 `latest.log`，跨午夜時檢查會變弱：它檢查的兩個標記都在停服時才寫，推論實際風險低。所以只改 `m7-ci-gametest.ps1` 不足以取消午夜限制。controller 因此再問使用者一題，使用者選「改三支，取消午夜限制（建議）」，原文見「範圍裁示」節第 16 題。
-   - Step0b 的範圍：`m7-ci-gametest.ps1`、`m4-recovery-probe.ps1`、`run-all.ps1`，加 `gates.ps1` 一行（第 16 題），再加 `ci-rule-check.ps1:107`（第 20 題）。取消「完整回歸不得跨本機午夜」的時機見「最新：交接給新對話」節。
+   - Step0b 的範圍：`m7-ci-gametest.ps1`、`m4-recovery-probe.ps1`、`run-all.ps1`，加 `gates.ps1` 一行（第 16 題），再加 `ci-rule-check.ps1:107`（第 20 題）。取消「完整回歸不得跨本機午夜」的時機見「（歷史）交接給新對話」節的 Step0b 小節。
    - 變弱的 5 處（盤點的 B1～B5；Ubuntu 的 B6 只列不計）：B1 隨 `m7-ci-gametest.ps1` 的修改消失，B2 由 `gates.ps1` 那一行消除；剩下 fixture 與 workflow 的 B3、B4、B5，共 3 處，列進本檔的技術債表。Step0b 結案時要核實 B1、B2 確實消失。第 16 題選項說明寫「剩下 4 處」，是 controller 撰題時算錯：5 處只扣了 B1，漏扣 `gates.ps1` 那一行消掉的 B2。以盤點的編號為準，剩 3 處。
    - 舊 root 的重放（controller 的決定，不是使用者裁示）：修改之前留下的 M7 root 沒有新的 log manifest。不為了重放舊 root 而加「沒有 manifest 就退回只讀 `latest.log`」的退路，因為那會放寬檢查。定向驗證改為：用修改後的腳本跑一段新的 M7 GameTest，產生新 root，再用 `-VerifyOnly` 重放。
-3. binding spec 起草 → 獨立審查清零 → plan → 獨立審查清零。plan 若列出要改 T4 檔，就在這時問使用者一次（已知會有 `HomeClosure`）。目前 v1.0 初稿兩席審查都未過，見「最新：交接給新對話」節。
+3. binding spec 起草 → 獨立審查清零 → plan → 獨立審查清零。plan 若列出要改 T4 檔，就在這時問使用者一次（已知會有 `HomeClosure`）。v1.0 初稿兩席審查都未過，fix1 進行中，見本檔最上方的「最新」節。
 4. Subagent-Driven Development 實作；外觀材質截圖交使用者確認。
 5. 收尾：人工 smoke、試玩版（第 3 題）、整分支審查、結案文件。main、tag `m9`、工作樹退役各自另問。
