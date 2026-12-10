@@ -290,6 +290,11 @@ class M9BlockStateResourceTest {
             checks.add(() -> assertEquals(NS + "block/chamber_controller_template", lampModel.get("parent").getAsString(), label + " 的 parent"));
             checks.add(() -> assertEquals(texture, lampModel.getAsJsonObject("textures").get("lamp").getAsString(), label + " 的燈條材質"));
         }
+        // 審查 T1 S-M2：Controller template 的面用到 #lamp 與 #base（spec 5.5 固定 texture 變數名）。只看變數、不看幾何（幾何在 T7 截圖確認時可調）：
+        // 少了 #lamp 時 6 種燈號在畫面上一樣，上面子模型的 textures.lamp 仍然成立。
+        Set<String> templateFaces = faceTextures(model("chamber_controller_template"));
+        checks.add(() -> assertTrue(templateFaces.contains("#lamp"), "chamber_controller_template 至少一個面用 #lamp：" + templateFaces));
+        checks.add(() -> assertTrue(templateFaces.contains("#base"), "chamber_controller_template 至少一個面用 #base：" + templateFaces));
         assertAll(checks);
     }
 
@@ -494,6 +499,15 @@ class M9BlockStateResourceTest {
 
     private static String tile(int row, int col) {
         return NS + "block/quantum_door_cross_" + String.format("%02d", row * 5 + col);
+    }
+
+    /** 模型 elements 裡每個面的 {@code texture} 值（例如 {@code #lamp}），不看幾何。沒有 elements 時為空。 */
+    private static Set<String> faceTextures(JsonObject model) {
+        Set<String> result = new TreeSet<>();
+        if (!model.has("elements")) return result;
+        model.getAsJsonArray("elements").forEach(element -> element.getAsJsonObject().getAsJsonObject("faces").entrySet()
+                .forEach(face -> result.add(face.getValue().getAsJsonObject().get("texture").getAsString())));
+        return result;
     }
 
     private static void assertFaces(JsonObject model, Map<String, String> wanted, String label) {

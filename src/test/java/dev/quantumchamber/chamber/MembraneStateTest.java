@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static dev.quantumchamber.testsupport.SourceGuards.javaSources;
+import static dev.quantumchamber.testsupport.SourceGuards.repositoryRoot;
+import static dev.quantumchamber.testsupport.SourceGuards.writeReceiver;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -673,36 +676,7 @@ class MembraneStateTest {
         return stream;
     }
 
-    private static List<Path> javaSources(Path root) throws IOException {
-        List<Path> files = new ArrayList<>();
-        for (String sourceSet : List.of("src/main/java", "src/client/java")) {
-            try (var walk = Files.walk(root.resolve(sourceSet))) {
-                walk.filter(path -> path.toString().endsWith(".java")).sorted().forEach(files::add);
-            }
-        }
-        return files;
-    }
-
-    /**
-     * 位置是 {@code <receiver>.with(…)}、{@code withIfExists(…)} 或 {@code cycle(…)} 的參數時，回傳 receiver 結尾（去掉空白與換行，
-     * 最多 200 字元）；否則（例如 {@code state.get(…)}）回 null。
-     */
-    private static String writeReceiver(String text, int argumentStart) {
-        int cursor = skipWhitespaceBackward(text, argumentStart - 1);
-        if (cursor < 0 || text.charAt(cursor) != '(') return null;
-        cursor = skipWhitespaceBackward(text, cursor - 1);
-        int nameEnd = cursor + 1;
-        while (cursor >= 0 && Character.isJavaIdentifierPart(text.charAt(cursor))) cursor--;
-        if (!Set.of("with", "withIfExists", "cycle").contains(text.substring(cursor + 1, nameEnd))) return null;
-        cursor = skipWhitespaceBackward(text, cursor);
-        if (cursor < 0 || text.charAt(cursor) != '.') return null;
-        return text.substring(Math.max(0, cursor - 200), cursor).replaceAll("\\s+", "");
-    }
-
-    private static int skipWhitespaceBackward(String text, int index) {
-        while (index >= 0 && Character.isWhitespace(text.charAt(index))) index--;
-        return index;
-    }
+    // repositoryRoot、javaSources、writeReceiver 由 testsupport.SourceGuards 提供（M9 T4 Step 0，審查 T1 Q-M7：三個守門類別共用同一份比對邏輯）。
 
     /** {@code new ChamberDoorService().toggle(…)} 的第二個參數（mutator），去掉空白；檔案中必須恰好有一個這樣的呼叫。 */
     private static String toggleMutator(Path root, String relative) throws IOException {
@@ -738,14 +712,6 @@ class MembraneStateTest {
         }
         assertTrue(arguments.size() >= 2, relative + " 的門切換呼叫缺少 mutator 參數");
         return arguments.get(1).replaceAll("\\s+", "");
-    }
-
-    private static Path repositoryRoot() {
-        for (Path cursor = Path.of("").toAbsolutePath(); cursor != null; cursor = cursor.getParent()) {
-            if (Files.isRegularFile(cursor.resolve("settings.gradle"))
-                    && Files.isDirectory(cursor.resolve("src/main/java/dev/quantumchamber"))) return cursor;
-        }
-        throw new IllegalStateException("找不到 repo root：" + Path.of("").toAbsolutePath());
     }
 
     /** 純記憶體的 25 格門；可注入第 N 次寫入失敗，以及特定格的 rollback 被拒。 */

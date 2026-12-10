@@ -1,5 +1,6 @@
 package dev.quantumchamber.registry;
 
+import static dev.quantumchamber.testsupport.SourceGuards.repositoryRoot;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -117,11 +118,4 @@ class M9BlockSettingsTest {
         return text.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("//[^\\r\\n]*", " ");
     }
 
-    private static Path repositoryRoot() {
-        for (Path cursor = Path.of("").toAbsolutePath(); cursor != null; cursor = cursor.getParent()) {
-            if (Files.isRegularFile(cursor.resolve("settings.gradle"))
-                    && Files.isDirectory(cursor.resolve("src/main/java/dev/quantumchamber"))) return cursor;
-        }
-        throw new IllegalStateException("找不到 repo root：" + Path.of("").toAbsolutePath());
-    }
 }
