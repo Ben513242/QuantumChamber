@@ -14,7 +14,8 @@
 - M5 歷史開發 worktree／本次退役目標：`C:/Users/Ben/Documents/minecraft QuantumChamber/.worktrees/m5-collapse`，分支 `feature/m5-collapse`。M5 已合併 main 並建立 tag m5；此目錄依使用者指定不備份退役，不再作為新任務工作區。目錄是否已移除以 `git worktree list` 與實際路徑為準；後續以主 checkout 的已合併 M5 為基準，先確認 M6 範圍，再建立新 worktree，不直接在 main 實作。（M6 範圍已確認，工作樹已建立，見「目前接手入口」。）
 - M6 開發 worktree：`C:/Users/Ben/Documents/minecraft QuantumChamber/.worktrees/m6-universe-generation`，分支 `codex/m6-universe-generation`。M6 已合併 main 並建立 tag `m6`；依「M6／`.worktrees` 退役專屬裁示」，已於 2026-11-12 連同整個 `.worktrees` 不備份刪除，結果見 M7 note「`.worktrees` 退役結果」節。分支 `codex/m6-universe-generation` 在本機與 origin 都保留。
 - M7 開發 worktree：`C:/Users/Ben/Documents/minecraft QuantumChamber/.worktrees/m7-return-home`，分支 `codex/m7-return-home`，2026-11-13 從 main `2255027` 開出。範圍見「目前接手入口」與 `docs/implementation-notes/2026-11-13-m7-return-home.md`。M7 已合併 main 並建立 tag `m7`；依「M7 整合與工作樹退役專屬裁示」，已於 2026-12-05 不備份刪除，結果見 M7 note「最新：M7 整合與工作樹退役（2026-12-05）」節。分支 `codex/m7-return-home` 在本機與 origin 都保留。`.worktrees/m6-w10-m5-producer`（W10 producer）不在退役範圍，仍保留。
-- M8 開發 worktree：`C:/Users/Ben/Documents/minecraft QuantumChamber/.worktrees/m8-continuous-travel`，分支 `codex/m8-continuous-travel`，2026-12-06 從 main `acec10f` 開出。範圍見「目前接手入口」與 `docs/implementation-notes/2026-12-06-m8-continuous-travel.md`。工作樹內的 git 指令不需 `safe.directory`（2026-12-06 實測）。M8 已合併 main 並建立 tag `m8`；依「M8 整合與工作樹退役專屬裁示」，在本筆整合狀態文件 push 之後不備份刪除（`run/` 與 `.superpowers/` 一起刪除，結果由下一個 milestone 開工時的文件記錄）。分支 `codex/m8-continuous-travel` 在本機與 origin 保留。
+- M8 開發 worktree：`C:/Users/Ben/Documents/minecraft QuantumChamber/.worktrees/m8-continuous-travel`，分支 `codex/m8-continuous-travel`，2026-12-06 從 main `acec10f` 開出。範圍見「目前接手入口」與 `docs/implementation-notes/2026-12-06-m8-continuous-travel.md`。工作樹內的 git 指令不需 `safe.directory`（2026-12-06 實測）。M8 已合併 main 並建立 tag `m8`；依「M8 整合與工作樹退役專屬裁示」，已於 2026-12-10 不備份刪除（`run/` 與 `.superpowers/` 一起刪除），結果見 M9 note「M8 工作樹的刪除結果（2026-12-10）」節。分支 `codex/m8-continuous-travel` 在本機與 origin 保留。
+- M9 開發 worktree：`C:/Users/Ben/Documents/minecraft QuantumChamber/.worktrees/m9-chamber-polish`，分支 `codex/m9-chamber-polish`，2026-12-10 從 main `e0e6b3d` 開出。範圍見「目前接手入口」與 `docs/implementation-notes/2026-12-10-m9-chamber-polish.md`。
 - M1–M4 的 worktree `.worktrees/m1-chamber` 已於 2026-10-01 完成外部備份與驗證後刪除；分支 `feature/m1-chamber` 仍在本機與 `origin`。它的 `run/`、`.superpowers/`（含 M1–M4 SDD ledger 與 evidence owner）與 `.tools/` 原本只存在於 repo 外的備份 `C:\Users\Ben\Documents\QC-m1-m4-worktree-backup-20261001\`；這份備份已於 2026-12-10 依使用者勾選刪除（139566 檔、30.88 GB，`MANIFEST-sha256.txt` 的 SHA-256 `6811AB31A7B71D9552373F0E7811DBBCA53835F816A68FD4C79D8A758BA9CF50`；見「M8 整合與工作樹退役專屬裁示」），之後只剩 Git 裡的文字紀錄。
 - 主 checkout 的 git 會報 dubious ownership：對主 checkout 下指令時，每次單獨加 `git -c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber" -C <path> ...`，不要改全域設定。
 - 每個 milestone 要等前一個 milestone ff 進 `main` 並打 tag 之後，才另開新的 worktree 與 branch。
@@ -77,6 +78,9 @@ milestone implementation → automated gates → required manual smoke → task�
 - 清理：之後使用者原話「好，避免一直備份佔用太多空間且佔存檔也都要清掉」；controller 盤點後以 AskUserQuestion（多選）問要刪哪些，使用者勾「對話暫存檔（0.6 GB，建議）」「M1～M4 舊工作樹備份（30.9 GB）」「smoke 用的 release 伺服器（0.5 GB）」（`QC-acceptance-evidence` 底下的 `release-server-2026-12-04-m7`、`release-server-2026-12-09-m8`），沒勾「自己世界的備份（0.1 GB，不建議）」（`QC-acceptance-backup-20260924`，照留），並以文字問「我的理解是你都能理解並重建都在GIT與記憶裡與文件裡所以刪除沒問題對嗎」。controller 的回答：程式、測試、驗證腳本都在 Git 並已 push，結論與摘要在 tracked note；不能還原的是當時的原始執行紀錄（log、收據、世界、SDD ledger），之後的開發不需要；下次架人工 smoke 伺服器要重新下載 Fabric 官方 server launcher（屆時先問）。
 - 執行（2026-12-10）：`197a132` 的 CI 48453800363 attempt 1 全 success 之後，main 以 `--ff-only` 從 `acec10f` 前進到 `197a132` 並 push（讀回相同）；annotated tag `m8` object `ee799b8126c3147df854d52a8a293a56733c99f9`、peeled `197a132`，已 push 並讀回。M1～M4 舊工作樹備份與兩個 release 伺服器資料夾在刪除前核對過路徑唯一、非 reparse（內部也沒有）、沒有程序使用、`session.lock` 都可獨占，已刪除並讀回不存在。
 - 四項都只用這一次；不外推為其他 main 前進、tag、工作樹退役或刪除備份的授權（controller 的讀法）。
+- 之後（2026-12-10）：
+  - M8 工作樹已依上述第三點的授權刪除，結果見 M9 note「M8 工作樹的刪除結果（2026-12-10）」節。做法和選項說明不同：沒有執行 `git worktree remove`，改為先解除 reparse point、再 `Remove-Item`、最後 prune；差異與理由見同一節。
+  - 使用者另以原話「main 可以快轉到 e0e6b3d比照之前處理方式」授權 main 前進到整合紀錄 `e0e6b3d`。`e0e6b3d` 的 CI 48463444243 attempt 1，12 個 job 全 success；之後 main 以 `--ff-only` 從 `197a132` 前進到 `e0e6b3d` 並 push，讀回相同。tag `m8` 不動。這也是一次性授權，已用掉（controller 的讀法）。
 - controller 的做法（不是使用者裁示）：依使用者「避免一直備份佔用太多空間」的原話，之後工作樹退役時以「文字紀錄取代備份後刪除」為建議項，但每次仍各自問。
 
 **M7 結案事後裁示（2026-12-05）**：使用者兩題都選建議項；來源是使用者 2026-12-06 貼入的接手提示詞（該節標題寫明「（2026-12-05，AskUserQuestion）」），照錄於 M8 note「M7 結案的兩項事後裁示（2026-12-05）」節。題目與選項說明原文：
@@ -142,7 +146,21 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-12-10 最新：M8 已完成並整合（main＝`197a132`、tag `m8`），工作樹在本筆整合狀態文件 push 之後退役；下一步是和使用者確認下一個 milestone 的範圍與優先序。** 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：M8 整合與工作樹退役（2026-12-10）」節，以及上方「M8 整合與工作樹退役專屬裁示」。
+**2026-12-10 最新：M9（等待與提示、原地重建、外觀第一版）的範圍已確認，工作樹已開出，Step0（只改文件）進行中；下一步是 Step0b（修跨午夜腳本），之後是 binding spec。** 先讀 [M9 note](docs/implementation-notes/2026-12-10-m9-chamber-polish.md) 全文。
+- 工作區：`.worktrees/m9-chamber-polish`，分支 `codex/m9-chamber-polish`，從 main `e0e6b3d` 開出。M8 已合併（tag `m8` 的 peeled 是 `197a132`）。main 依使用者原話「main 可以快轉到 e0e6b3d比照之前處理方式」，在 `e0e6b3d` 的 CI 48463444243 全 success 之後前進到 `e0e6b3d`（見上方「M8 整合與工作樹退役專屬裁示」的「之後」）。M8 工作樹已刪除。`.worktrees/m6-w10-m5-producer` 保留。
+- 範圍：使用者 2026-12-10 共答 16 題，原文見 M9 note「範圍裁示（2026-12-10）」節。以下要點是 controller 的整理，以 note 原文為準。
+  - M9 做四件事：
+    - 目的地準備的等待上限：5 分鐘，逾時取消；等待中提示在等什麼，以及可以關門取消。
+    - 出發最後一步被拒時的提示。
+    - 原地重建：新艙接管舊艙留下的投影外殼。
+    - 外觀第一版：門板 25 格拼成紫色十字、控制器發光青色、6 種狀態燈。艙的結構與基岩外殼不變；走廊門不拼圖。
+  - 收尾時出試玩版。
+  - 不做的：停用與拆除權限（現況與做法寫在 note，留給以後）；離線參與者另開 milestone。
+- 常駐規則：第 15 題「全部沿用，開工時修跨午夜（建議）」。M8 的常駐規則在 M9 的對應見 M9 note「沿用 M8 的常駐規則」節。跨午夜修正的範圍依第 16 題「改三支，取消午夜限制（建議）」：`m7-ci-gametest.ps1`、`m4-recovery-probe.ps1`、`run-all.ps1`，加 `gates.ps1` 一行。「完整回歸不得跨本機午夜」照舊，等 Step0b 修好、也有跨日正例之後才取消。
+- 已知要改 T4 檔 `HomeClosure`（第 9 題，一般門旅程的逾時取消）。plan 寫好、審查清零之後，實作之前要再請使用者確認改法。
+- 流程：binding spec → 獨立審查清零 → plan → 獨立審查清零 → Subagent-Driven Development。外觀材質要在測試世界截圖，交使用者確認。合併 main、打 tag `m9`、人工代操作、工作樹退役各自另問。
+
+**（歷史）2026-12-10：M8 已完成並整合（main＝`197a132`、tag `m8`），工作樹在本筆整合狀態文件 push 之後退役；下一步是和使用者確認下一個 milestone 的範圍與優先序。**（補記：main 之後前進到 `e0e6b3d`；M8 工作樹已刪除；M9 範圍已確認，見上一段。） 先讀 [M8 note](docs/implementation-notes/2026-12-06-m8-continuous-travel.md)「最新：M8 整合與工作樹退役（2026-12-10）」節，以及上方「M8 整合與工作樹退役專屬裁示」。
 - main 與 tag：`197a132`（T15 結案文件）的同 SHA CI 48453800363 attempt 1 全 success 之後，main 以 `--ff-only` 從 `acec10f` 前進到 `197a132` 並 push；annotated tag `m8` object `ee799b8126c3147df854d52a8a293a56733c99f9`、peeled `197a132`，已 push 並讀回，之後不移動。
 - 本筆整合狀態文件只在 feature 分支；main 是否再前進到本筆，另問使用者（比照 M7）。main 還沒前進到本筆時，從 main 開出的 worktree 讀到的入口是下方 T15 那一段，下一個 milestone 的 Step0 要先把本筆帶進來。
 - 工作樹：`.worktrees/m8-continuous-travel` 依裁示在本筆 push 之後不備份刪除，`run/`（約 81 GB，含人工 smoke 世界 `QC-M8-SP-20261209`，整份複本在 repo 外證據夾）與 `.superpowers/`（約 51 GB，M8 SDD 與驗證 root）一起刪除，以 note 的文字紀錄取代；刪除前要先列出 reparse point 並只解除連結本身（M6 退役時遇過指向使用者目錄的 junction fixture）。實際狀態以 `git worktree list` 與檔案系統為準，刪除結果由下一個 milestone 開工時的文件記錄。`.worktrees/m6-w10-m5-producer`（W10 producer）保留。
