@@ -146,17 +146,26 @@ M4 範圍內不開門、不 collapse、不配置／materialize Universe、不 te
 
 ## 目前接手入口
 
-**2026-12-10 最新：M9（等待與提示、原地重建、外觀第一版）的範圍已確認，工作樹已開出，Step0（只改文件）進行中；下一步是 Step0b（修跨午夜腳本），之後是 binding spec。** 先讀 [M9 note](docs/implementation-notes/2026-12-10-m9-chamber-polish.md) 全文。
+**2026-12-10 最新：M9（等待與提示、原地重建、外觀第一版）交接給新對話。Step0 `52ef854` 已 push，CI Windows 全 success。Step0b 的跨午夜修正 `8a1929e` 已在本機 commit，未審查、未 push。binding spec v1.0 初稿是工作樹的未追蹤檔，兩席審查都未過（規格席 C0／I4／M15、技術席 C1／I3／M10）。** 先讀 [M9 note](docs/implementation-notes/2026-12-10-m9-chamber-polish.md)「最新：交接給新對話（2026-12-10）」節，再讀全文。
+- 新對話的順序（controller 的安排）：
+  1. Step0b 一席審查；補 `scripts/verification/README.md`；跑 ci-rule M7 fixture 正例；修正輪之後 push，讀回 CI。
+  2. spec fix1，由新的起草者依兩份審查修改，並加入第 21 題的「玩家可見狀態機」一節與生存配方。
+     - 問使用者：規格席 I-1（回原艙的 PREPARE 要不要也有 5 分鐘上限與等待提示；審查另提只加提示、不碰 T4 檔的折衷）；規格席 I-3（若把「保留、不致死」限縮成只對 COMPLETE 成立，要一起問）；生存配方的細節（先研究再出選項）。
+     - 兩席派新的審查員窄審。
+  3. spec 採用之後寫 plan。
+  細節見 note 該節。
 - 工作區：`.worktrees/m9-chamber-polish`，分支 `codex/m9-chamber-polish`，從 main `e0e6b3d` 開出。M8 已合併（tag `m8` 的 peeled 是 `197a132`）。main 依使用者原話「main 可以快轉到 e0e6b3d比照之前處理方式」，在 `e0e6b3d` 的 CI 48463444243 全 success 之後前進到 `e0e6b3d`（見上方「M8 整合與工作樹退役專屬裁示」的「之後」）。M8 工作樹已刪除。`.worktrees/m6-w10-m5-producer` 保留。
-- 範圍：使用者 2026-12-10 共答 16 題，原文見 M9 note「範圍裁示（2026-12-10）」節。以下要點是 controller 的整理，以 note 原文為準。
-  - M9 做四件事：
+- 範圍：使用者 2026-12-10 共答 21 題，原文見 M9 note「範圍裁示（2026-12-10）」節。以下要點是 controller 的整理，以 note 原文為準。
+  - M9 做五件事：
     - 目的地準備的等待上限：5 分鐘，逾時取消；等待中提示在等什麼，以及可以關門取消。
     - 出發最後一步被拒時的提示。
     - 原地重建：新艙接管舊艙留下的投影外殼。
     - 外觀第一版：門板 25 格拼成紫色十字、控制器發光青色、6 種狀態燈。艙的結構與基岩外殼不變；走廊門不拼圖。
+    - 生存配方（第 21 題追加）：門板與 Controller 要能在生存模式取得，細節還沒定。
+  - binding spec 加「玩家可見狀態機」一節（第 21 題，使用者確認的讀法）。
   - 收尾時出試玩版。
   - 不做的：停用與拆除權限（現況與做法寫在 note，留給以後）；離線參與者另開 milestone。
-- 常駐規則：第 15 題「全部沿用，開工時修跨午夜（建議）」。M8 的常駐規則在 M9 的對應見 M9 note「沿用 M8 的常駐規則」節。跨午夜修正的範圍依第 16 題「改三支，取消午夜限制（建議）」：`m7-ci-gametest.ps1`、`m4-recovery-probe.ps1`、`run-all.ps1`，加 `gates.ps1` 一行。「完整回歸不得跨本機午夜」照舊，等 Step0b 修好、也有跨日正例之後才取消。
+- 常駐規則：第 15 題「全部沿用，開工時修跨午夜（建議）」。M8 的常駐規則在 M9 的對應見 M9 note「沿用 M8 的常駐規則」節。跨午夜修正的範圍依第 16 題「改三支，取消午夜限制（建議）」：`m7-ci-gametest.ps1`、`m4-recovery-probe.ps1`、`run-all.ps1`，加 `gates.ps1` 一行；第 20 題「允許改這一行（建議）」再加 `ci-rule-check.ps1:107`。「完整回歸不得跨本機午夜」照舊，等 Step0b 審查清零、同 SHA CI 的 Windows 全 success 之後才取消（controller 的決定）。
 - 已知要改 T4 檔 `HomeClosure`（第 9 題，一般門旅程的逾時取消）。plan 寫好、審查清零之後，實作之前要再請使用者確認改法。
 - 流程：binding spec → 獨立審查清零 → plan → 獨立審查清零 → Subagent-Driven Development。外觀材質要在測試世界截圖，交使用者確認。合併 main、打 tag `m9`、人工代操作、工作樹退役各自另問。
 
