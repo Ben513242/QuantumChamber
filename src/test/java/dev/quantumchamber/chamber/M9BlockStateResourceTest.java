@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -30,7 +31,9 @@ import java.util.stream.IntStream;
 import javax.imageio.ImageIO;
 import net.minecraft.Bootstrap;
 import net.minecraft.SharedConstants;
+import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtHelper;
 import net.minecraft.nbt.NbtOps;
@@ -55,6 +58,21 @@ class M9BlockStateResourceTest {
     /** lamp 0～5 的燈條材質名（spec 5.5）。 */
     private static final List<String> LAMP_TEXTURES = List.of("off", "idle", "ready", "active", "passage", "dead");
     private static final Map<Direction, Integer> FACING_Y = Map.of(Direction.NORTH, 0, Direction.EAST, 90, Direction.SOUTH, 180, Direction.WEST, 270);
+    /** 十字上的 9 個 panel（row 或 col 是 2；spec 5.4）。明列，不與 production 用同一個公式推導（審查 T1 Q-M4）。 */
+    private static final Set<Integer> CROSS_PANELS = Set.of(3, 8, 11, 12, 13, 14, 15, 18, 23);
+    /** 原版 1.21 的 vanilla 模型 id 省略 namespace 時是 {@code minecraft}。 */
+    private static final String MINECRAFT = "minecraft:";
+    /**
+     * 測試的 classpath 沒有原版的模型檔。本 mod 模型的 parent 鏈用到的三個原版模型，只取與材質解析有關的 parent、textures 與 elements 的面材質，
+     * 照 1.21 client jar 的 {@code assets/minecraft/models/block/{block,cube,cube_all}.json}（{@code block.json} 只有 gui_light 與 display）。其他原版模型
+     * 出現在 parent 鏈時照樣算缺模型。
+     */
+    private static final Map<String, String> VANILLA_MODELS = Map.of(
+            MINECRAFT + "block/block", "{}",
+            MINECRAFT + "block/cube", "{\"parent\":\"block/block\",\"elements\":[{\"faces\":{\"down\":{\"texture\":\"#down\"},\"up\":{\"texture\":\"#up\"},"
+                    + "\"north\":{\"texture\":\"#north\"},\"south\":{\"texture\":\"#south\"},\"west\":{\"texture\":\"#west\"},\"east\":{\"texture\":\"#east\"}}}]}",
+            MINECRAFT + "block/cube_all", "{\"parent\":\"block/cube\",\"textures\":{\"particle\":\"#all\",\"down\":\"#all\",\"up\":\"#all\",\"north\":\"#all\","
+                    + "\"east\":\"#all\",\"south\":\"#all\",\"west\":\"#all\"}}");
 
     @BeforeAll
     static void bootstrap() {
@@ -116,6 +134,77 @@ class M9BlockStateResourceTest {
                     decodedController, path + "：舊 Controller 讀成 lamp=0，facing 照舊"));
             checks.add(() -> assertEquals(ModBlocks.ADAPTIVE_ALLOY.getDefaultState(), decodedAlloy, path + "：沒有屬性的合金讀成 strip=false"));
             checks.add(() -> assertFalse(decodedAlloy.get(AdaptiveAlloyBlock.STRIP), path + "：strip 預設 false"));
+            // 與預設狀態比對之外，直接斷言新屬性的值（預設值被改壞時上面的比對仍會成立；審查 T1 Q-M8）。
+            checks.add(() -> assertEquals(0, decodedBulkhead.get(QuantumBulkheadBlock.PANEL), path + "：panel 讀成 0"));
+            checks.add(() -> assertEquals(0, decodedController.get(ChamberControllerBlock.LAMP), path + "：lamp 讀成 0"));
+        }
+        assertAll(checks);
+    }
+
+    /** 三種方塊的每個狀態（含非預設的 panel、lamp、strip）經兩條路徑寫出再讀回，都得到同一個狀態（審查 T1 Q-M8）。 */
+    @Test
+    void everyStateRoundTripsThroughNbtHelperAndCodec() {
+        List<String> wrong = new ArrayList<>();
+        int count = 0;
+        for (Block block : List.of(ModBlocks.QUANTUM_BULKHEAD, ModBlocks.CHAMBER_CONTROLLER, ModBlocks.ADAPTIVE_ALLOY)) {
+            for (BlockState state : block.getStateManager().getStates()) {
+                count++;
+                BlockState viaHelper = NbtHelper.toBlockState(Registries.BLOCK.getReadOnlyWrapper(), NbtHelper.fromBlockState(state));
+                if (!state.equals(viaHelper)) wrong.add("NbtHelper：" + state + " → " + viaHelper);
+                BlockState viaCodec = BlockState.CODEC.parse(NbtOps.INSTANCE, BlockState.CODEC.encodeStart(NbtOps.INSTANCE, state).getOrThrow()).getOrThrow();
+                if (!state.equals(viaCodec)) wrong.add("BlockState.CODEC：" + state + " → " + viaCodec);
+            }
+        }
+        assertEquals(520 + 24 + 2, count, "bulkhead、Controller、合金的全部狀態");
+        assertEquals(List.of(), first(wrong), "寫出再讀回不同（共 " + wrong.size() + " 處）");
+    }
+
+    // ---- 門的寫入保留 panel；withPanel 只改 panel（plan Task 1「withOpen／withDoor 不動 panel」；審查 T1 Q-I1） ----
+
+    @Test
+    void withOpenAndWithDoorKeepPanel() {
+        var states = ModBlocks.QUANTUM_BULKHEAD.getStateManager().getStates();
+        assertEquals(520, states.size(), "走訪 bulkhead 的全部狀態");
+        List<String> wrong = new ArrayList<>();
+        for (BlockState state : states) {
+            for (boolean open : new boolean[] {false, true}) keepsPanel(wrong, state, "withOpen " + open, QuantumBulkheadBlock.withOpen(state, open));
+            for (MembraneState membrane : MembraneState.values()) {
+                keepsPanel(wrong, state, "withDoor true " + membrane.asString(), QuantumBulkheadBlock.withDoor(state, true, membrane));
+            }
+            keepsPanel(wrong, state, "withDoor false none", QuantumBulkheadBlock.withDoor(state, false, MembraneState.NONE));
+        }
+        assertEquals(List.of(), first(wrong), "門的寫入改了 panel（共 " + wrong.size() + " 處）");
+    }
+
+    @Test
+    void withPanelChangesOnlyPanelAndRejectsInvalidInput() {
+        var manager = ModBlocks.QUANTUM_BULKHEAD.getStateManager();
+        var states = manager.getStates();
+        assertEquals(520, states.size(), "走訪 bulkhead 的全部狀態");
+        List<String> wrong = new ArrayList<>();
+        for (BlockState state : states) {
+            for (int panel = 0; panel <= 25; panel++) {
+                BlockState written = QuantumBulkheadBlock.withPanel(state, panel);
+                if (!written.isOf(ModBlocks.QUANTUM_BULKHEAD) || written.get(QuantumBulkheadBlock.PANEL) != panel) wrong.add(state + " withPanel " + panel + " → " + written);
+                for (Property<?> property : manager.getProperties()) {
+                    if (property != QuantumBulkheadBlock.PANEL && !sameValue(state, written, property)) wrong.add(state + " withPanel " + panel + " 改了 " + property.getName());
+                }
+            }
+            for (int invalid : new int[] {-1, 26}) {
+                try {
+                    QuantumBulkheadBlock.withPanel(state, invalid);
+                    wrong.add(state + " withPanel " + invalid + " 沒有丟例外");
+                } catch (IllegalArgumentException expected) {
+                    // 預期
+                }
+            }
+        }
+        assertEquals(List.of(), first(wrong), "withPanel 只改 panel、拒絕範圍外的值（共 " + wrong.size() + " 處）");
+        List<Executable> checks = new ArrayList<>();
+        for (BlockState other : List.of(ModBlocks.CHAMBER_CONTROLLER.getDefaultState(), ModBlocks.ADAPTIVE_ALLOY.getDefaultState(), Blocks.BEDROCK.getDefaultState())) {
+            for (int panel : new int[] {0, 1, 25}) {
+                checks.add(() -> assertThrows(IllegalArgumentException.class, () -> QuantumBulkheadBlock.withPanel(other, panel), other + " 不是 bulkhead：withPanel " + panel));
+            }
         }
         assertAll(checks);
     }
@@ -235,7 +324,11 @@ class M9BlockStateResourceTest {
                 if (value.startsWith(NS)) textures.add(value);
             }
         }
-        checks.add(() -> assertTrue(models.contains(NS + "item/adaptive_alloy"), "合金的 item 模型"));
+        // item 模型檔直接以路徑斷言存在（審查 T1 Q-M3：原本的 models.contains 在檢查檔案之前就成立）。
+        for (var item : List.of("adaptive_alloy", "chamber_controller", "quantum_bulkhead")) {
+            String path = "/assets/quantumchamber/models/item/" + item + ".json";
+            checks.add(() -> assertNotNull(M9BlockStateResourceTest.class.getResource(path), "item 模型檔存在：" + path));
+        }
         for (String texture : textures) {
             String path = "/assets/quantumchamber/textures/" + texture.substring(NS.length()) + ".png";
             checks.add(() -> {
@@ -257,6 +350,86 @@ class M9BlockStateResourceTest {
         assertAll(checks);
     }
 
+    /**
+     * blockstate 的每個 variant key 都至少對到一個狀態（審查 T1 Q-M3）：拼錯的屬性名或超出值域的值在 {@link #everyStateMapsToExactlyOneSpecifiedModel}
+     * 只是不匹配，原版載入時卻會記警告。
+     */
+    @Test
+    void everyVariantKeyMatchesAtLeastOneState() throws IOException {
+        List<Executable> checks = new ArrayList<>();
+        for (var entry : Map.of("quantum_bulkhead", ModBlocks.QUANTUM_BULKHEAD, "chamber_controller", ModBlocks.CHAMBER_CONTROLLER,
+                "adaptive_alloy", ModBlocks.ADAPTIVE_ALLOY).entrySet()) {
+            for (String key : variants(entry.getKey()).keySet()) {
+                long matched = entry.getValue().getStateManager().getStates().stream().filter(state -> matches(state, key)).count();
+                checks.add(() -> assertTrue(matched > 0, entry.getKey() + " 的 variant「" + key + "」沒有對到任何狀態"));
+            }
+        }
+        assertAll(checks);
+    }
+
+    /**
+     * 模型的 {@code #變數} 沿 parent 鏈都解析得到材質（審查 T1 Q-M3）：從 blockstate 與 item 直接引用的模型出發（template 本身不單獨顯示，不檢查），
+     * elements 取 parent 鏈上最近一個有 elements 的模型，textures 由子模型覆蓋父模型；每個面的材質與 {@code particle} 都要解析到非 {@code #} 的值。
+     * 原版的 {@code minecraft:block/air} 沒有 elements，不檢查。
+     */
+    @Test
+    void everyTextureVariableResolvesAlongTheParentChain() throws IOException {
+        Set<String> roots = new LinkedHashSet<>();
+        for (var name : List.of("quantum_bulkhead", "chamber_controller", "adaptive_alloy")) {
+            for (var entry : variants(name).entrySet()) {
+                var value = entry.getValue();
+                if (value.isJsonArray()) value.getAsJsonArray().forEach(element -> roots.add(element.getAsJsonObject().get("model").getAsString()));
+                else roots.add(value.getAsJsonObject().get("model").getAsString());
+            }
+        }
+        for (var item : List.of("adaptive_alloy", "chamber_controller", "quantum_bulkhead")) roots.add(NS + "item/" + item);
+        List<Executable> checks = new ArrayList<>();
+        for (String root : roots) {
+            if (qualify(root).equals(MINECRAFT + "block/air")) continue;
+            List<JsonObject> chain = new ArrayList<>();
+            String missing = null;
+            for (String id = qualify(root); id != null; ) {
+                String path = modelPath(id);
+                JsonObject json;
+                if (M9BlockStateResourceTest.class.getResource(path) != null) json = json(path);
+                else if (VANILLA_MODELS.containsKey(id)) json = JsonParser.parseString(VANILLA_MODELS.get(id)).getAsJsonObject();
+                else {
+                    missing = path;
+                    break;
+                }
+                chain.add(json);
+                id = json.has("parent") ? qualify(json.get("parent").getAsString()) : null;
+                if (chain.size() > 16) {
+                    missing = "parent 鏈超過 16 層：" + root;
+                    break;
+                }
+            }
+            if (missing != null) {
+                String reason = missing;
+                checks.add(() -> fail(root + " 的 parent 鏈缺模型：" + reason));
+                continue;
+            }
+            Map<String, String> textureMap = new HashMap<>();
+            for (int index = chain.size() - 1; index >= 0; index--) {
+                if (chain.get(index).has("textures")) {
+                    for (var texture : chain.get(index).getAsJsonObject("textures").entrySet()) textureMap.put(texture.getKey(), texture.getValue().getAsString());
+                }
+            }
+            var elements = chain.stream().filter(json -> json.has("elements") && !json.getAsJsonArray("elements").isEmpty())
+                    .map(json -> json.getAsJsonArray("elements")).findFirst();
+            checks.add(() -> assertTrue(elements.isPresent(), root + " 沿 parent 鏈有 elements"));
+            if (elements.isEmpty()) continue;
+            Set<String> used = new TreeSet<>(List.of("#particle"));
+            elements.get().forEach(element -> element.getAsJsonObject().getAsJsonObject("faces").entrySet()
+                    .forEach(face -> used.add(face.getValue().getAsJsonObject().get("texture").getAsString())));
+            for (String reference : used) {
+                String resolved = resolveTexture(reference, textureMap);
+                checks.add(() -> assertTrue(resolved != null && !resolved.isEmpty() && !resolved.startsWith("#"), root + " 的 " + reference + " 解析不到材質：" + resolved));
+            }
+        }
+        assertAll(checks);
+    }
+
     // ---- 光照的關係（plan [P-5]） ----
 
     @Test
@@ -266,12 +439,15 @@ class M9BlockStateResourceTest {
             int lamp = state.get(ChamberControllerBlock.LAMP);
             checks.add(() -> assertEquals(lamp != 0, state.getLuminance() > 0, state + "：只有熄滅（lamp 0）不發光，其他燈號發光（含 Dead 5）：" + state.getLuminance()));
         }
+        Set<Integer> litPanels = new TreeSet<>();
         for (BlockState state : ModBlocks.QUANTUM_BULKHEAD.getStateManager().getStates()) {
             int panel = state.get(QuantumBulkheadBlock.PANEL);
-            boolean cross = panel != 0 && ((panel - 1) / 5 == 2 || (panel - 1) % 5 == 2);
-            boolean lit = !state.get(QuantumBulkheadBlock.OPEN) && !state.get(QuantumBulkheadBlock.HOME_MARKER) && cross;
+            boolean lit = !state.get(QuantumBulkheadBlock.OPEN) && !state.get(QuantumBulkheadBlock.HOME_MARKER) && CROSS_PANELS.contains(panel);
+            if (state.getLuminance() > 0) litPanels.add(panel);
             checks.add(() -> assertEquals(lit, state.getLuminance() > 0, state + "：只有關門、已拼好、不是回家門、在十字上的 9 格發光：" + state.getLuminance()));
         }
+        checks.add(() -> assertEquals(9, CROSS_PANELS.size(), "十字明列 9 格"));
+        checks.add(() -> assertEquals(new TreeSet<>(CROSS_PANELS), litPanels, "會發光的 panel 恰為十字 9 格 {3,8,11,12,13,14,15,18,23}"));
         for (BlockState state : ModBlocks.ADAPTIVE_ALLOY.getStateManager().getStates()) {
             boolean strip = state.get(AdaptiveAlloyBlock.STRIP);
             checks.add(() -> assertEquals(strip, state.getLuminance() > 0, state + "：一般合金不發光，燈條格發光：" + state.getLuminance()));
@@ -280,6 +456,41 @@ class M9BlockStateResourceTest {
     }
 
     // ---- helpers ----
+
+    /** 失敗清單只列前 20 筆（全部狀態走訪時可能很長）；總數在訊息裡另列。 */
+    private static List<String> first(List<String> wrong) {
+        return wrong.stream().limit(20).toList();
+    }
+
+    private static void keepsPanel(List<String> wrong, BlockState state, String write, BlockState result) {
+        if (!result.isOf(ModBlocks.QUANTUM_BULKHEAD) || !result.get(QuantumBulkheadBlock.PANEL).equals(state.get(QuantumBulkheadBlock.PANEL))) {
+            wrong.add(state + " " + write + " → " + result);
+        }
+    }
+
+    private static <T extends Comparable<T>> boolean sameValue(BlockState a, BlockState b, Property<T> property) {
+        return a.get(property).equals(b.get(property));
+    }
+
+    /** 省略 namespace 的模型 id 補上 {@code minecraft:}（原版 cube_all 的 parent 寫成 {@code block/cube}）。 */
+    private static String qualify(String id) {
+        return id.contains(":") ? id : MINECRAFT + id;
+    }
+
+    private static String modelPath(String id) {
+        int colon = id.indexOf(':');
+        return "/assets/" + id.substring(0, colon) + "/models/" + id.substring(colon + 1) + ".json";
+    }
+
+    /** {@code #變數} 沿合併後的 textures 解析（值可以再指向另一個 {@code #變數}）；解析不到回 null。 */
+    private static String resolveTexture(String reference, Map<String, String> textureMap) {
+        String value = reference;
+        for (int depth = 0; value != null && value.startsWith("#"); depth++) {
+            if (depth > 16) return null;
+            value = textureMap.get(value.substring(1));
+        }
+        return value;
+    }
 
     private static String tile(int row, int col) {
         return NS + "block/quantum_door_cross_" + String.format("%02d", row * 5 + col);

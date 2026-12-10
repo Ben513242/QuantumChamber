@@ -216,7 +216,7 @@ class MembraneStateTest {
     @Test
     void withOpenFalseAlwaysClearsTheMembraneAndOpeningFromClosedIsAPlainOpenDoor() {
         List<Executable> checks = new ArrayList<>();
-        // 走訪笛卡兒積的全部狀態（M7 T5-1 起 20 個），包含只可能由指令寫出的 open=false＋*_x/z。
+        // 走訪笛卡兒積的全部狀態（M7 T5-1 起 20 個，M9 起 520 個），包含只可能由指令寫出的 open=false＋*_x/z。
         for (BlockState state : ModBlocks.QUANTUM_BULKHEAD.getStateManager().getStates()) {
             String label = state.toString();
             BlockState closed = QuantumBulkheadBlock.withOpen(state, false);

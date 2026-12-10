@@ -91,22 +91,28 @@ class M9BlockSettingsTest {
         assertAll(checks);
     }
 
-    /** 原始碼守門：{@code ModBlocks} 與它在 class init 時建立的合金類別不引用 {@code ModItems}（引用會在 static registry freeze 之後才註冊 Item）。 */
+    /**
+     * 原始碼守門：{@code ModBlocks} 與它在 class init 時直接建立的三個方塊類別（合金、Controller、bulkhead）不引用 {@code ModItems}（引用會在 static
+     * registry freeze 之後才註冊 Item）。只守這四個檔的直接引用；這些類別再遞移載入的其他類別不在範圍（審查 T1 Q-M1）。
+     */
     @Test
     void modBlocksDoesNotReferenceModItems() throws IOException {
         Path root = repositoryRoot();
         List<Executable> checks = new ArrayList<>();
         for (String relative : List.of("src/main/java/dev/quantumchamber/registry/ModBlocks.java",
-                "src/main/java/dev/quantumchamber/chamber/AdaptiveAlloyBlock.java")) {
+                "src/main/java/dev/quantumchamber/chamber/AdaptiveAlloyBlock.java",
+                "src/main/java/dev/quantumchamber/chamber/ChamberControllerBlock.java",
+                "src/main/java/dev/quantumchamber/chamber/QuantumBulkheadBlock.java")) {
             String code = withoutComments(Files.readString(root.resolve(relative), StandardCharsets.UTF_8));
             checks.add(() -> assertFalse(MOD_ITEMS.matcher(code).find(), relative + " 的程式碼不得引用 ModItems"));
         }
-        checks.add(() -> assertTrue(Files.readString(root.resolve("src/main/java/dev/quantumchamber/registry/ModBlocks.java"), StandardCharsets.UTF_8)
-                .contains("ADAPTIVE_ALLOY"), "ModBlocks 註冊合金"));
+        // 去掉註解之後比對，註解裡出現這個字不算（審查 T1 Q-M1）。
+        String modBlocks = withoutComments(Files.readString(root.resolve("src/main/java/dev/quantumchamber/registry/ModBlocks.java"), StandardCharsets.UTF_8));
+        checks.add(() -> assertTrue(Pattern.compile("\\bADAPTIVE_ALLOY\\s*=\\s*register\\(").matcher(modBlocks).find(), "ModBlocks 的程式碼註冊合金"));
         assertAll(checks);
     }
 
-    /** 去掉 Java 註解（區塊註解與行註解），只留程式碼；字串內不會出現註解記號（這兩個檔沒有）。 */
+    /** 去掉 Java 註解（區塊註解與行註解），只留程式碼；字串內不會出現註解記號（這四個檔沒有）。 */
     private static String withoutComments(String text) {
         return text.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("//[^\\r\\n]*", " ");
     }

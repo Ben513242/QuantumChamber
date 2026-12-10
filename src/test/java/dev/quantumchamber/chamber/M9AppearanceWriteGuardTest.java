@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 /**
  * M9 外觀屬性的寫入守門（spec 5.2、V18；原始碼守門，比照 {@code MembraneStateTest.everyOpenAndMembraneWriteGoesThroughTheBulkheadGuards}）。
  * T1：{@code PANEL} 只由 {@link QuantumBulkheadBlock#withPanel} 寫（另外只有 bulkhead 建構子的預設狀態）。T4 再加 {@code LAMP} 與寫入旗標。
+ * 原始碼守門只看得到「寫了 PANEL」；{@code withOpen}／{@code withDoor} 從預設狀態重建之類的錯誤，由 {@code M9BlockStateResourceTest#withOpenAndWithDoorKeepPanel} 的行為測試抓。
  */
 class M9AppearanceWriteGuardTest {
     private static final String BULKHEAD = "src/main/java/dev/quantumchamber/chamber/QuantumBulkheadBlock.java";
@@ -35,12 +36,11 @@ class M9AppearanceWriteGuardTest {
             String relative = root.relativize(file).toString().replace('\\', '/');
             String text = Files.readString(file, StandardCharsets.UTF_8);
             List<Integer> references = new ArrayList<>();
-            if (relative.equals(BULKHEAD)) {
+            // 每個檔都抓限定名（{@code QuantumBulkheadBlock.PANEL}，含完整套件名）；參數的開頭是整個限定名的起點，writeReceiver 由這裡往前找 {@code .with(}。
+            // bulkhead 自己的檔（以及 static import 的檔）另外抓裸字 {@code PANEL}（審查 T1 Q-I1：自己檔內兩種寫法都要抓）。裸字樣式排除前面是「.」的位置，兩者不重疊。
+            for (Matcher matcher = qualified.matcher(text); matcher.find(); ) references.add(matcher.start());
+            if (relative.equals(BULKHEAD) || staticImport.matcher(text).find()) {
                 for (Matcher matcher = bare.matcher(text); matcher.find(); ) references.add(matcher.start());
-            } else {
-                // 參數的開頭是整個限定名（{@code QuantumBulkheadBlock.PANEL}）的起點，writeReceiver 由這裡往前找 {@code .with(}。
-                for (Matcher matcher = qualified.matcher(text); matcher.find(); ) references.add(matcher.start());
-                if (staticImport.matcher(text).find()) for (Matcher matcher = bare.matcher(text); matcher.find(); ) references.add(matcher.start());
             }
             for (int reference : references) {
                 if (writeReceiver(text, reference) == null) continue; // 讀取，例如 state.get(PANEL)
