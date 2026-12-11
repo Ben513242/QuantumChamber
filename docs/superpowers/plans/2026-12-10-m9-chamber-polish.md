@@ -5,7 +5,7 @@
 **Goal（目標）**　照 binding spec v1.3 做完 M9 的五件事：舊列與一般門列的準備 5 分鐘逾時取消與等待提示（HOME 列只加提示）、出發被拒的提示、原地重建的新艙接管舊外殼、外觀第一版（門板十字、6 種燈號、合金外殼與依位置的裝飾、能量柱粒子、走廊牆改合金）、合金外殼與門板、Controller 的生存取得與生存挖掘；收尾出試玩版。
 **Architecture（架構）**　先打方塊、journal 與 projection ledger 的資料基礎（不改玩法），再依序接外觀寫入、外殼轉換、生存取得、外殼裝飾與能量柱（T6A），之後插一個材質截圖確認的門檻點，再做提示、逾時、接管與門權威，最後補原生鏈與收尾。外觀維護寫入集中在供電協調器與投影寫入器；一般門列的逾時唯一經 T4 檔 `HomeClosure` 的新事件入口收尾；接管只在 `DestinationPreparer.project` 的新步驟裡發生。
 **Tech Stack（技術基線）**　Minecraft 1.21、Yarn 1.21+build.9、Fabric Loader 0.17.2、Fabric API 0.102.0+1.21、Loom 1.7.4、Java 21、Gradle 8.8、PowerShell 7。
-**對應規格（Spec）**　[binding spec v1.4（已採用，含文末的 v1.3 勘誤節與 v1.4 修訂節）](../specs/2026-12-10-m9-chamber-polish-design.md)，SHA-256 `27594ae3f2e0c767fcd6521436611640b68177a45fda382c3f7d8c79642e70ea`（1730 行；v1.3 勘誤版是 `90da8a85…bfe5f`、1331 行；勘誤之前是 `eb3e77a0…057c`、1312 行）。範圍與使用者裁示的唯一來源是 [M9 note](../../implementation-notes/2026-12-10-m9-chamber-polish.md) 的「範圍裁示（2026-12-10）」第 1～40 題（第 30～36 題是本計畫第 7 節的裁示；第 37～40 題是 spec v1.4 修訂的來源）。
+**對應規格（Spec）**　[binding spec v1.4（已採用，含文末的 v1.3 勘誤節與 v1.4 修訂節）](../specs/2026-12-10-m9-chamber-polish-design.md)，SHA-256 `8efee8d4701b159e973d3d11da53a3cbb67ae58fa1eeeb574f64df480c0f63d2`（1731 行，含 2026-12-11 23:4x 的 V06 勘誤；v1.4 寫入時是 `27594ae3…70ea`、1730 行；v1.3 勘誤版是 `90da8a85…bfe5f`、1331 行；勘誤之前是 `eb3e77a0…057c`、1312 行）。範圍與使用者裁示的唯一來源是 [M9 note](../../implementation-notes/2026-12-10-m9-chamber-polish.md) 的「範圍裁示（2026-12-10）」第 1～40 題（第 30～36 題是本計畫第 7 節的裁示；第 37～40 題是 spec v1.4 修訂的來源）。
 **與 spec 的關係**：下列明列的偏離之外，本計畫與 spec 衝突時以 spec 為準。明列的偏離：
 - [P-3]：spec 指定在 default run、而 default 做不到的子情境改到 M5 run 或 M7 段。斷言一項不少；controller 判定不屬於要問使用者的五類，見 3.1 第 5 點。
 - [P-5]：光照等依材質而定的精確值延到 T7 才斷言。
@@ -185,7 +185,7 @@
   M5 run 與 default run 經 `Fresh-Game`，沒有 idle 檢查（`S/gates.ps1:317`），不需要。GameTest server 的 log 會進 Gradle 的 stdout 是推論（規格席審查讀碼：`Invoke-Gradle` 每讀到一行就更新 `lastActivity`），以第一次跑該案時的 `stdout.log` 確認。
 - **[P-12] 既有測試的 actionbar 過濾一次做完**：spec 第 13 節「濾掉 `message.quantumchamber.m9.` 開頭的 key」在第一個會送 m9 提示的 task（T6）對 T1 盤點出的所有 `overlays()` 精確清單一次套用；過濾只看這個前首碼，m9 之前不存在這種 key，所以提前套用不會藏住差異。
 - **[P-13] UNSTABLE 等待的 GameTest**（V07）：先以既有的再驗修復 fixture 試做，限 60 分鐘；做不出可重複的 fixture，改以 V08 的 JUnit 涵蓋。spec V07 規定理由寫在 plan：這時 controller 同步改本計畫 T9 的案例清單與第 9 節的 V 對應表，寫明理由（spec 允許，規格席 M-5）。
-- **[P-14] V06 (2)「同一 tick 參與者關門與到期」分兩案**：(2a) 參與者先（測試在 tick 內開關門，早於塌縮流程的 END tick，必然先成立）；(2b) 逾時先（以 [P-4] 的接點在推進之後才關門）。spec 寫「恰一個終局，…或…」，兩種順序各驗一次，斷言照原文。
+- **[P-14] V06 (2)「同一 tick 參與者關門與到期」分兩案**：(2a) 參與者先（測試在 tick 內開關門，早於塌縮流程的 END tick，必然先成立）；(2b) 逾時先（以 [P-4] 的接點在推進之後才關門）。spec 寫「恰一個終局，…或…」，兩種順序各驗一次，斷言照原文。（2026-12-11 23:4x：T10 Step 0 讀碼的 (2b) 終態和原字句不同，使用者選「照現行程式，改驗收字句（建議）」，spec V06 (2) 已改；T11 的同類情況照同一個選擇處理，結構不同時再問。原文見 M9 note。）
   - (2b) 的預期終態要先讀碼定下（技術席 PT-M13）：逾時終局之後列已不在，同一 tick 的開關門是一般門切換；此時門可能仍是 sealed 量子膜（`OPEN_AFTER_TERMINAL` 排在之後，`OriginDoors.java:730-731`；新 session 開始時會放棄那次改門，`:863-866`），玩家這一下可能就是「由開切成關」而滿足 latch 的親手關門（推論）。T10、T11 的 Step 0 讀 `OriginDoors.openDoor`、待套用門的處理與 latch 的清除點（一般門列讀 `HomeClosure.converge` 與 B latch），寫下這一案的門、latch 與「出發或不出發」的斷言。結論若與 spec V06 的「一般開門（逾時先）」不同，依 [R⑦] 先問使用者，不自行改斷言。
 - **[P-15] T7 只有圖素與模型幾何時走一席審查**（1.3 第三列）：blockstate、模型與材質只在 client 載入，server 端的行為、存檔與 GameTest 都不受影響；最終 code pin 的完整回歸（完成定義 (b)）照跑，材質另有使用者確認（G01）。光照值、名稱或 N 有改時含 Java 或 lang，照 production 門檻。note「流程」節只分兩類，這是本計畫加的第三類（規格席 P-M9）。
 
