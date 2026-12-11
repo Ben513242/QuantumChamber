@@ -477,7 +477,10 @@ function Fresh-Game([bool]$full,[string]$scope) {
         Copy-Build (Join-Path $gate 'prior-build')
         $tasks=if($full){@('clean','test',$task,'build','--rerun-tasks')}else{@($task,'--rerun-tasks')}
         $runStart=[DateTime]::UtcNow
-        $result=@(Invoke-Gradle $tasks (Join-Path $gate 'execution') $run '' $(if($scope -ceq 'm6'){180}else{1200}))[-1]
+        # 使用者 2026-12-10 第 33 題「CI 與本機都改成 35 分（建議）」：非 M6 的總時限 1200 → 2100 秒（35 分；同一個值給 Full、GameTest、Legacy、M4NormalGameTest、
+        # M5GameTest 五個 mode，M6GameTest 的 180 不變；五個 mode 共用這個值、一起變，是 controller 的落實，不是使用者裁示）。任一步超過約 1600 秒先停下報使用者
+        # （scripts/verification/README.md「M9 T4：M5 GameTest 步驟與本機 `Fresh-Game` 的上限改 35 分」節）。
+        $result=@(Invoke-Gradle $tasks (Join-Path $gate 'execution') $run '' $(if($scope -ceq 'm6'){180}else{2100}))[-1]
         Copy-Build (Join-Path $gate 'result-build')
         if($result -ne 0){throw "GameTest gate exit=$result"}
         # 只認本次 run 寫出的 XML，不讀上一次留下的舊檔。

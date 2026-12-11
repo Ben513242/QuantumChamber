@@ -904,9 +904,11 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 20
         run: ./gradlew.bat runGameTestM4Normal --no-daemon
+      # 使用者 2026-12-10 第 33 題「CI 與本機都改成 35 分（建議）」：M9 預估新增約 40 個 M5 GameTest，重新估算一般約 935～1005 秒、慢的 runner 約 1290～1390 秒（慢的情況會超過 20 分），上限 20 → 35 分；
+      # 超過約 1600 秒先停下報使用者（job 90 分不變）。本機 gates.ps1 的 Fresh-Game 同步由 1200 改成 2100 秒。
       - name: Windows 原生 M5 GameTest
         if: ${{ !cancelled() }}
-        timeout-minutes: 20
+        timeout-minutes: 35
         run: ./gradlew.bat runGameTestM5 --no-daemon
       - name: Windows M6 JUnit 與獨立 GameTest
         if: ${{ !cancelled() }}

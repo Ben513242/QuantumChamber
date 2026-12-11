@@ -1390,3 +1390,12 @@ M9 plan Task 4（spec 5.2、5.3、[D-14]～[D-18]；V18～V21）。外觀維護�
   - `M5GameTestSupport.expectedPanel(frame, x, y)`：test 自己由世界座標推得的門板位置（不讀 production 的 `DoorPanels`）。`panelMismatches`、`panelsNot`、`lamp` 是對應的讀取 helper。
   - 既有測試的精確替換（spec 第 13 節）：`M5GameTestSupport.projectionTarget` 的門格帶 `expectedPanel`、`projectionMismatches` 的 Controller 只比方塊與 `FACING`；`M7HomePassageSupport.chamberSnapshot` 先經 `M5GameTestSupport.withoutAppearance`（Controller 的 `lamp`、bulkhead 的 `panel`、合金的 `strip` 設成預設值，只這三個屬性、只這三種方塊）；`M5UniverseProjectionGameTests` 的 `staleControllerHasAnIdentity` 改用 `sameIgnoringAppearance`。三個屬性的值另由 V19、V20 的具名斷言核對。
 - 原始碼守門的共用工具在 `src/test/java/dev/quantumchamber/testsupport/SourceGuards.java`（T4 Step 0，審查 T1 Q-M7）：`MembraneStateTest`、`M9AppearanceWriteGuardTest`、`M9BlockSettingsTest` 共用 repo 根目錄、原始碼清單、寫入 receiver、方法範圍；T4 另加 `blankComments`（註解換成等長空白，位置不變）與 `calls`（方法呼叫的參數）。
+
+### M9 T4：M5 GameTest 步驟與本機 `Fresh-Game` 的上限改 35 分（使用者 2026-12-10 第 33 題）
+
+使用者第 33 題選「CI 與本機都改成 35 分（建議）」（M9 note 第十二次；選項說明：只改兩個數字，一席審查；任一邊超過約 1600 秒先停下問使用者）。M9 預估新增約 40 個 M5 GameTest，重新估算後這一步一般約 935～1005 秒、慢的 runner 約 1290～1390 秒（plan 6.2；題目寫約 1290），慢的情況會超過原本的 20 分。
+
+- CI：`.github/workflows/build.yml` 的 `windows-native`「Windows 原生 M5 GameTest」step 的 `timeout-minutes` 20 → 35（2100 秒）。job 的 90 分與其他 step 不變。
+- 本機：`gates.ps1` 的 `Fresh-Game` 交給 `Invoke-Gradle` 的總時限 1200 → 2100 秒。這是同一個字面值，給經 `Fresh-Game` 的五個 mode：`Full`、`GameTest`（default）、`Legacy`、`M4NormalGameTest`、`M5GameTest`（它們的 scope 都不是 `m6`，所以一起變）；`M6GameTest` 的 180 秒不變。非 M6 時沒有 idle 檢查（照舊）。共用值一起改是 plan 採用時 controller 的決定，已告知使用者（plan 1.5）。
+- 回報線：本機任一 `Fresh-Game` 步驟、CI 的 M5 GameTest 步驟超過約 1600 秒（35 分的約 75%），先停下報使用者；再改上限是放寬時限，要先問使用者。
+- 生效時點：CI 的 35 分從本 commit 的同 SHA CI 起生效；本機的 2100 秒從本 commit 之後第一次跑 `Fresh-Game` 起生效（預計 M9 T5）。T4 在本 commit 之前跑的完整回歸以 1200 秒跑。
