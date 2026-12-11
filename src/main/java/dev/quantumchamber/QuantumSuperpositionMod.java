@@ -41,6 +41,8 @@ public final class QuantumSuperpositionMod implements ModInitializer {
         // M9 spec 6.1.7 閘門 3：生存挖完的閘門（PlayerBlockBreakEvents.BEFORE；開始挖的閘門在上面的 AttackBlockCallback 裡）。
         dev.quantumchamber.chamber.SurvivalMining.initialize();
         ChamberControllerLoadSyncQueue.initialize();
+        // M9 spec 3.3：出發被拒提示的去重紀錄不持久化，SERVER_STOPPED 時清空。
+        dev.quantumchamber.chamber.StartRejectionNotices.initialize();
         ServerLifecycleEvents.SERVER_STARTED.register(server -> SessionRecoveryState.get(server).requireHealthy());
         dev.quantumchamber.corridor.SessionSpaceProtection.initialize();
         dev.quantumchamber.superposition.SuperpositionSessionManager.initialize();

@@ -9,7 +9,7 @@ import org.slf4j.LoggerFactory;
  * M9 的 actionbar 提示（spec 第 10 節、plan [P-6]）：key 一律是 {@value #PREFIX} 開頭的 translatable，不帶參數、UUID 或 schema（兩份 locale 同 key，JUnit
  * {@code M9LangTest} 與 {@code M7HomeFeedbackTest} 核）。送出集中在 {@link #actionbar}：玩家是 null 或送出丟出時不做事（只記 DEBUG），提示不影響流程（比照
  * {@code M7HomeFeedback.actionbar}）。{@code M7HomeFeedback} 與它的 key 不動。
- * <p>T6 先有放置與生存挖掘被拒的三則（spec 6.1.7、[D-37]、[D-40]、[D-44]）；等待、逾時與出發被拒的提示由之後的 task 加。
+ * <p>T6 先有放置與生存挖掘被拒的三則（spec 6.1.7、[D-37]、[D-40]、[D-44]）；T8 加出發被拒的五則（spec 3.2，經 {@link StartRejection}）；等待與逾時的提示由之後的 task 加。
  */
 public final class M9Feedback {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
@@ -25,7 +25,17 @@ public final class M9Feedback {
         /** 原版維度裡開始挖、或挖完（閘門 3 照字面，任何維度）合金、艙門、控制器而定義不成立（spec 6.1.7 閘門 2、3，[D-40]）。 */
         MINE_REFUSED("mine_refused"),
         /** 平行宇宙或走廊裡開始挖合金、艙門、控制器（spec 6.1.7 閘門 2，[D-44]）。 */
-        MINE_REFUSED_PROJECTION("mine_refused_projection");
+        MINE_REFUSED_PROJECTION("mine_refused_projection"),
+        /** 出發被拒：參與者還在另一趟旅程中（spec 3.2）。 */
+        START_REJECTED_PARTICIPANT_BUSY("start_rejected.participant_busy"),
+        /** 出發被拒：平台或磁碟不支援（spec 3.2）。 */
+        START_REJECTED_PLATFORM_UNSUPPORTED("start_rejected.platform_unsupported"),
+        /** 出發被拒：旅行資料暫時讀不到（spec 3.2）。 */
+        START_REJECTED_DATA_UNAVAILABLE("start_rejected.data_unavailable"),
+        /** 出發被拒：走廊容量已滿（spec 3.2）。 */
+        START_REJECTED_CORRIDOR_FULL("start_rejected.corridor_full"),
+        /** 出發被拒：旅程紀錄寫不進去（spec 3.2）。 */
+        START_REJECTED_JOURNAL_UNAVAILABLE("start_rejected.journal_unavailable");
 
         private final String key;
 

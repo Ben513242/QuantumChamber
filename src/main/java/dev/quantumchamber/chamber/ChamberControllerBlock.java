@@ -123,6 +123,9 @@ public final class ChamberControllerBlock extends BlockWithEntity implements Blo
         // M8 T15（人工 smoke H05）：這次親手關門時 session manager 已送出在地提示（chamber_busy；M8 spec D-26 的 dead_chamber、entry_unverified），就不再送艙體狀態的
         // 字句，否則提示會被蓋掉。只有同一位玩家、同一個 tick 剛送出的提示才成立；開門與沒有提示的關門，下面的字句不變。
         if (ChamberSessions.gateway().consumeClosedDoorNotice(serverWorld, player)) return ActionResult.SUCCESS;
+        // M9 spec 3.3（[D-27]）：門切換的延後刷新在同一個 tick 出發被拒時，不送艙體字句（例如「條件已齊，等待啟動。」，會把被拒提示蓋掉）；這位玩家沒有由協調器收到時，
+        // 改對他送一則被拒提示。
+        if (StartRejectionNotices.controllerClicked(serverWorld, pos, player)) return ActionResult.SUCCESS;
         if (world.getBlockEntity(pos) instanceof ChamberControllerBlockEntity controller) {
             Text message = !controller.wasPowered() ? Text.literal("艙門已切換；目前未供電。")
                     : switch (controller.chamberState()) {

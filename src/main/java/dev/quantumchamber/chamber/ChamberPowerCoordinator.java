@@ -49,9 +49,12 @@ public final class ChamberPowerCoordinator {
         var target = new RefreshTarget(world, controllerPos.toImmutable());
         var refreshing = REFRESHING.get();
         if (!refreshing.add(target)) return;
+        // M9 spec 3.3：一次刷新沒有走到 start 時清掉出發被拒提示的去重紀錄（StartRejectionNotices）。
+        StartRejectionNotices.beginRefresh(world, controllerPos);
         try {
             refreshNow(world, controllerPos);
         } finally {
+            StartRejectionNotices.endRefresh(world, controllerPos);
             refreshing.remove(target);
             if (refreshing.isEmpty()) REFRESHING.remove();
         }
@@ -170,7 +173,8 @@ public final class ChamberPowerCoordinator {
                         return observed[0] = ChamberSessions.localPresence(world,controller.getPos());
                     }
                     @Override public ChamberSessionGateway.StartResult start(List<UUID> participants) {
-                        return gateway.start(world, controller, participants);
+                        // M9 spec 3.3：被拒時依原因提示艙內參與者（只讀；回傳值照舊）。
+                        return StartRejectionNotices.observe(world, controller, participants, () -> gateway.start(world, controller, participants));
                     }
                     @Override public boolean returnToOrigin() { return gateway.returnToOrigin(world, controller); }
                 });
@@ -421,7 +425,10 @@ public final class ChamberPowerCoordinator {
                 @Override public boolean latched() { return controller.rearmRequiresPlayerClose(); }
                 @Override public boolean activationBlocked() { return controller.activationBlocked(); }
                 @Override public ArmAttemptResult readiness() { return new ChamberActivationService().evaluateEntryReadiness(world, controller); }
-                @Override public ChamberSessionGateway.StartResult start(List<UUID> participants) { return entryStart(world, controller, participants); }
+                @Override public ChamberSessionGateway.StartResult start(List<UUID> participants) {
+                    // M9 spec 3.3：同原艙；testmod 攔 entryStart 時 gateway 沒有記下原因，不提示。
+                    return StartRejectionNotices.observe(world, controller, participants, () -> entryStart(world, controller, participants));
+                }
                 @Override public boolean returnToEntry() { return entryReturn(world, controller); }
             });
             ENTRY_FAILURES.remove(key);

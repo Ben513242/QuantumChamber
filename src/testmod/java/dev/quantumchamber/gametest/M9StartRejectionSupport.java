@@ -102,34 +102,35 @@ final class M9StartRejectionSupport {
      * 每位參與者恰收到一則 {@code key}（那個 tick 的排程刷新若先送了，強制刷新不再送，合起來仍是一則）。之後執行 {@code then}（在第 200 tick 的 callback 裡）。
      */
     static void dedupe(Watch w, String key, String label, Runnable then) {
-        var server = w.world().getServer();
-        int sent = server.getTicks();
-        long base = w.c().getTick();
-        for (long t = base + 1; t < base + 199; t++) {
-            w.at(t, () -> {
-                w.requireNone(label + "（上一則之後第 " + (server.getTicks() - sent) + " tick）");
-                w.requireReady(label + "（上一則之後第 " + (server.getTicks() - sent) + " tick）");
-            });
-        }
-        w.at(base + 199, () -> {
-            requireElapsed(w, sent, 199, label);
-            w.requireNone(label + "（第 199 tick，刷新之前）");
-            w.refresh();
-            w.requireNone(label + "（第 199 tick 的刷新）");
-            w.requireReady(label + "（第 199 tick）");
-        });
-        w.at(base + 200, () -> {
-            requireElapsed(w, sent, 200, label);
-            w.refresh();
-            w.requireEach(key, label + "（第 200 tick 的刷新）");
-            w.requireReady(label + "（第 200 tick）");
-            then.run();
-        });
+        quiet(w, w.c().getTick() + 1, w.world().getServer().getTicks(), key, label, then);
     }
 
-    private static void requireElapsed(Watch w, int sent, int expected, String label) {
-        int elapsed = w.world().getServer().getTicks() - sent;
-        if (elapsed != expected) throw new GameTestException("M9_REJECT_TICK_DRIFT（" + label + "）：test tick 與 server tick 沒有對齊：期待距上一則 " + expected + "，實得 " + elapsed);
+    /**
+     * {@link #dedupe} 的逐 tick 監看：每個 callback 只排下一個 tick（不一次排 200 個：原版 {@code GameTestState} 在逐一執行排程時，同一輪大量新增會讓 hash map 重排，
+     * 正在執行的那一個可能被再執行一次）。距上一則的 server tick 數由 callback 當下讀，不靠 test tick 推算。
+     */
+    private static void quiet(Watch w, long tick, int sent, String key, String label, Runnable then) {
+        w.at(tick, () -> {
+            int elapsed = w.world().getServer().getTicks() - sent;
+            if (elapsed < 199) {
+                w.requireNone(label + "（上一則之後第 " + elapsed + " tick）");
+                w.requireReady(label + "（上一則之後第 " + elapsed + " tick）");
+                quiet(w, tick + 1, sent, key, label, then);
+            } else if (elapsed == 199) {
+                w.requireNone(label + "（第 199 tick，刷新之前）");
+                w.refresh();
+                w.requireNone(label + "（第 199 tick 的刷新）");
+                w.requireReady(label + "（第 199 tick）");
+                quiet(w, tick + 1, sent, key, label, then);
+            } else if (elapsed == 200) {
+                w.refresh();
+                w.requireEach(key, label + "（第 200 tick 的刷新）");
+                w.requireReady(label + "（第 200 tick）");
+                then.run();
+            } else {
+                throw new GameTestException("M9_REJECT_TICK_DRIFT（" + label + "）：逐 tick 監看跳過了第 199、200 tick：距上一則 " + elapsed);
+            }
+        });
     }
 
     /**

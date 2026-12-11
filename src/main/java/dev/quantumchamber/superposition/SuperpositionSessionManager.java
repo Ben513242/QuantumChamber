@@ -421,6 +421,17 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         closedDoorNoticeTick=-1;
         return sent;
     }
+    /** M9（spec 3.2、3.3、[D-7]）：{@link #start}／{@link #startHome} 回 REJECTED 的同一步記下的原因（{@link #consumeStartRejection} 讀一次）。只在原 server thread 讀寫。 */
+    private final StartRejectionHandoff startRejection=new StartRejectionHandoff();
+    /** M9（spec 3.3）：這座 Controller 最近一次被拒時記下的原因，讀一次就清。去重與送出在供電協調器（{@code StartRejectionNotices}）。 */
+    @Override public Optional<StartRejection> consumeStartRejection(ServerWorld world,ChamberControllerBlockEntity controller) {
+        return startRejection.consume(world.getRegistryKey(),controller.getPos());
+    }
+    /** 記下被拒原因、回 REJECTED（M9 spec 3.2 的五類；回傳值與副作用同原本的 {@code return StartResult.REJECTED}）。 */
+    private StartResult rejected(ServerWorld world,ChamberControllerBlockEntity controller,StartRejection reason) {
+        startRejection.put(world.getRegistryKey(),controller.getPos(),reason);
+        return StartResult.REJECTED;
+    }
     /**
      * 這次關門構成投影艙的出發嘗試、卻因身分而不能出發時的原因（M7 T7-2 報告 D4；M8 spec 第 6 節、D-26），否則 null。出發嘗試是：動態世界、投影索引認得這個 Controller、
      * 它是 PROJECTION、有電，而且資格預覽通過（{@link ChamberActivationService#evaluateEntryReadiness}：結構完整、封艙、艙內全員有藥效）。門開著或艙內沒有人時的關門都不算。
@@ -522,7 +533,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         if(owner==null || owner!=server || !owner.isOnThread() || requested.isEmpty() || requested.size()>25
                 || new HashSet<>(requested).size()!=requested.size()) return StartResult.REJECTED;
         if(controller.rearmRequiresPlayerClose()) return StartResult.REJECTED;
-        if(!checkpointCapable()) return StartResult.REJECTED;
+        if(!checkpointCapable()) return rejected(entry,controller,StartRejection.PLATFORM_UNSUPPORTED);
         var check=homeEntryCheck(entry,controller,requested);
         if(check==null) return StartResult.REJECTED;
         var chamber=check.endpoint().chamberUuid();
@@ -540,17 +551,19 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
     /**
      * B 的資格與投影權威（spec §4.1 第 1～3 步；不含 latch 與平台檢查，那兩項只在 {@link #startHome} 的固定順序裡）。不合格或讀不到時回 null，沒有副作用。
      * 資格預覽用 {@link ChamberActivationService#evaluateEntryReadiness}（controller C2：既有的 {@code evaluateReadiness} 不改、仍拒絕 PROJECTION）。
+     * <p>M9（spec 3.2、[D-7]）：journal 不健康與參與者忙碌分別記下被拒原因（{@link #startHome} 拿到 null 就回 REJECTED）；其他不合格回 null、不記。判斷次序與回傳值不變。
      */
     private HomeEntryCheck homeEntryCheck(ServerWorld entry,ChamberControllerBlockEntity controller,List<UUID> requested) {
         try {
-            journal.requireHealthy();
+            try { journal.requireHealthy(); }
+            catch(RuntimeException unhealthy) { startRejection.put(entry.getRegistryKey(),controller.getPos(),StartRejection.JOURNAL_UNAVAILABLE); return null; }
             if(controller.activationBlocked()) return null;
             var endpoint=dev.quantumchamber.collapse.HomeEndpointAuthority.resolveEntry(entry,controller).orElse(null);
             if(endpoint==null || exactEntry(endpoint)!=entry) return null;
             var preview=new ChamberActivationService().evaluateEntryReadiness(entry,controller);
             if(!preview.accepted() || !new HashSet<>(preview.participantUuids()).equals(new HashSet<>(requested))
                     || !ChamberActivationService.entryPowered(entry,controller.getPos())) return null;
-            if(!journal.participantsAvailable(requested)) return null;
+            if(!journal.participantsAvailable(requested)) { startRejection.put(entry.getRegistryKey(),controller.getPos(),StartRejection.PARTICIPANT_BUSY); return null; }
             var root=new ChamberOriginAuthority(endpoint.chamberUuid(),net.minecraft.world.World.OVERWORLD.getValue(),
                     dev.quantumchamber.universe.DimensionRole.OVERWORLD,endpoint.controllerPos(),endpoint.facing(),ChamberInstanceKind.ORIGIN);
             return new HomeEntryCheck(endpoint,root);
@@ -622,15 +635,20 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         HomeSessionRecord.Explore explore;
         QuantumEffectTransaction effects;
         CorridorPageManager.PreparedMappings prepared;
+        // M9（spec 3.2、[D-7]）：這個 try 的三步各自對應被拒原因（候選 context → DATA_UNAVAILABLE、快照 → 不提示、走廊 → CORRIDOR_FULL）；次序與處置不變。
+        StartRejection refusal=StartRejection.DATA_UNAVAILABLE;
         try {
             explore=new HomeSessionRecord.Explore(SuperpositionSession.freezeCandidateContext(owner,
                     new dev.quantumchamber.candidate.SourceFamilyRef.Catalog(endpoint.universeId(),dev.quantumchamber.universe.DimensionRole.OVERWORLD),
                     dev.quantumchamber.candidate.M6CandidatePolicySelector.forProjectionDeparture(owner)),
                     List.of(),new dev.quantumchamber.candidate.CandidateSelection.Selectable(),new HomeSessionRecord.Destination.None(),Optional.empty());
+            refusal=null;
             effects=new QuantumEffectTransaction(requested.stream().map(id -> owner.getPlayerManager().getPlayer(id)).toList());
+            refusal=StartRejection.CORRIDOR_FULL;
             prepared=pages.reserveHomeInitial(sid,check.root(),endpoint,entry,Set.of(0L),HomeDoorLayout.Mode.HOME_WITH_CANDIDATES);
         } catch(IOException | RuntimeException refused) {
             // reserveHomeInitial 失敗時自己歸還，所以這裡沒有 reservation。
+            if(refusal!=null) startRejection.put(entry.getRegistryKey(),controller.getPos(),refusal);
             rejectHomeStart(owner,chamber,sid,"HOME 入場的候選 context、快照或走廊 reservation 被拒",refused);
             return null;
         }
@@ -649,6 +667,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             var cause=admitted.failure().orElseGet(() -> new IllegalStateException(admitted.status().name()));
             if(!homeResidue(sid)) {
                 pages.abandonHomeReservation(sid);
+                startRejection.put(entry.getRegistryKey(),controller.getPos(),StartRejection.JOURNAL_UNAVAILABLE);
                 rejectHomeStart(owner,chamber,sid,reason,cause);
                 return null;
             }
@@ -1341,19 +1360,19 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         if(!preview.accepted() || !new HashSet<>(preview.participantUuids()).equals(new HashSet<>(requested))
                 || !source.isReceivingRedstonePower(controller.getPos())) return StartResult.REJECTED;
         // 任何 authority 建立或 reservation 前先做跨 session 玩家預檢；DORMANT receipt 只封鎖自己的 Chamber。
-        if(!journal.participantsAvailable(requested)) return StartResult.REJECTED;
+        if(!journal.participantsAvailable(requested)) return rejected(source,controller,StartRejection.PARTICIPANT_BUSY);
         // 原生玩家 checkpoint 是提交 SUPERPOSITION 與安全返還的必要條件；平台或存檔 volume 不支援時，在凍結 candidate context、
         // reservation、效果快照或任何玩家移動之前受控拒絕，不能讓玩家進走廊後卡在 RETURNING。
-        if(!checkpointCapable()) return StartResult.REJECTED;
+        if(!checkpointCapable()) return rejected(source,controller,StartRejection.PLATFORM_UNSUPPORTED);
         var frame=new ChamberFrame(controller.getPos(),controller.getCachedState().get(ChamberControllerBlock.FACING));
         dev.quantumchamber.candidate.CandidatePolicySnapshot candidateContext;
         try { candidateContext=SuperpositionSession.freezeCandidateContext(server,source); }
-        catch(IOException | RuntimeException unhealthy) { return StartResult.REJECTED; }
+        catch(IOException | RuntimeException unhealthy) { return rejected(source,controller,StartRejection.DATA_UNAVAILABLE); }
         var effects=new QuantumEffectTransaction(requested.stream().map(playerId -> server.getPlayerManager().getPlayer(playerId)).toList());
         var pages=CorridorPageManager.forServer(server);
         CorridorPageManager.PreparedMappings prepared;
         try { prepared=pages.reserveInitial(id,chamber,frame.outwardFacing(),Set.of(0L),SessionSemantics.LATERAL_BUFF_MAINTAINED); }
-        catch(IllegalArgumentException | IllegalStateException capacity) { return StartResult.REJECTED; }
+        catch(IllegalArgumentException | IllegalStateException capacity) { return rejected(source,controller,StartRejection.CORRIDOR_FULL); }
         var origin=new ChamberOriginAuthority(chamber,source.getRegistryKey().getValue(),
                 dev.quantumchamber.universe.DimensionRole.fromVanillaKey(source.getRegistryKey()).orElseThrow(),
                 frame.controllerPos(),frame.outwardFacing(),ChamberInstanceKind.ORIGIN);
@@ -1366,7 +1385,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         try { journal.put(initial); journal.flush(server); }
         catch(RuntimeException failure) {
             // 初始 ARMING 未 checked：沒有上一份 flushed authority，只能 CAS 移除並取消零 geometry reservation。
-            if(abandonInitial(runtime,failure)) return StartResult.REJECTED;
+            if(abandonInitial(runtime,failure)) return rejected(source,controller,StartRejection.JOURNAL_UNAVAILABLE);
             fail(runtime,failure); settleUncheckedInitial(runtime); return StartResult.STAGING;
         }
         var previous=abandonWarnings.remove(chamber);
