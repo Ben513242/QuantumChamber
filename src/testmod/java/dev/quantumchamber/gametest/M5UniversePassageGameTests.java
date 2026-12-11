@@ -1643,15 +1643,18 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         });
     }
 
-    /** M9 T9：從下一個 tick 起每個 tick 讀 {@code log}、以授權寫入把 {@code cell} 改成 AIR，讀到 server tick 不小於 {@code until} 之後（同一個 callback，已改過）執行 {@code then}。 */
+    /**
+     * M9 T9：這個 tick 起每個 tick 以授權寫入把 {@code cell} 改成 AIR（同一個 tick 的塌縮流程就看到改動），並從下一個 tick 起每個 tick 讀 {@code log}；讀到 server tick 不小於
+     * {@code until} 之後（那個 tick 不再改動）執行 {@code then}。
+     */
     private static void damageEachTick(TestContext context, M2CorridorGameTests.TestHooks hooks, ServerWorld world, BlockPos cell, M9PrepareWaitSupport.Log log, int until,
             Runnable then) {
+        ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(cell, Blocks.AIR.getDefaultState()));
         M9PrepareWaitSupport.next(context, hooks).after(() -> {
             int now = context.getWorld().getServer().getTicks();
             log.poll(now);
-            if (now >= until) { then.run(); return; }
-            ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(cell, Blocks.AIR.getDefaultState()));
-            damageEachTick(context, hooks, world, cell, log, until, then);
+            if (now >= until) then.run();
+            else damageEachTick(context, hooks, world, cell, log, until, then);
         });
     }
 

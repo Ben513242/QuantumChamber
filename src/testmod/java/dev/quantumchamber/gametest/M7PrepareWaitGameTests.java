@@ -178,7 +178,8 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
 
     /**
      * HOME 列 PAUSED：A 準備票第一張不 FULL（{@code blockRootFull} 擋 1 張），之後重取 FULL、第一次 COLLAPSING→PASSAGE_READY 的寫出受控失敗（{@code Writes.failReady}）：READY_PAUSED
-     * 期間（200 ticks）B 門交還一般開門、不送。提交失敗之前的時點都是 {@code home_wait.root}；失敗之後到 READY 再過一個時點都沒有提示。之後收尾。
+     * 期間（200 ticks）B 門交還一般開門、不送。提交失敗之前的時點都是 {@code home_wait.root}；退避期內沒有提示（不補送）。退避期過後票的租期已過，回到 HOME_CHECK_WAIT、
+     * 重取之後 READY（這段期間照常送 ROOT，不另斷言）；READY 之後再過一個時點都沒有提示。之後收尾。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_home_no_wait_prompt_while_paused_windows", tickLimit = 2400)
     public void m7_home_m9_home_no_wait_prompt_while_paused_windows(TestContext c) {
@@ -196,7 +197,7 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
                 int slots = Math.max(0, (failed - 2 - since) / 200);
                 c.assertTrue(slots >= 1, "M9_T9_FIXTURE（" + label + "）：提交失敗之前至少經過一個時點：since=" + since + " failed=" + failed);
                 M9PrepareWaitSupport.requireSlots(log, List.of(d.p.f.players.getFirst()), List.of(), since, since, M9PrepareWaitSupport.ROOT, slots, failed, label + "：提交失敗之前");
-                M7HomeClosureGameTests.until(c, label + "/ready", 400, () -> {
+                M7HomeClosureGameTests.until(c, label + "/ready", 900, () -> {
                     log.poll(d.server.getTicks());
                     return M7HomePassageSupport.ready(d.row(), d.journal, d.sid);
                 }, d.step(() -> {
@@ -204,7 +205,8 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
                     int next = since + 200 * ((ready - since) / 200 + 1);
                     M9PrepareWaitSupport.pollUntil(c, d::nextTick, log, next + 2, () -> {
                         c.assertTrue(ready - failed >= 195 && d.writes.readyAttempts == 2, "M9_T9_FIXTURE（" + label + "）：退避期過後才重試成功：failed=" + failed + " ready=" + ready);
-                        M9PrepareWaitSupport.requireNone(log, List.of(d.p.f.players.getFirst()), failed, next + 3, label + "：READY_PAUSED 期間的時點不送、之後不補送");
+                        M9PrepareWaitSupport.requireNone(log, List.of(d.p.f.players.getFirst()), failed, failed + 200, label + "：READY_PAUSED 期間的時點不送");
+                        M9PrepareWaitSupport.requireNone(log, List.of(d.p.f.players.getFirst()), ready + 2, next + 3, label + "：READY 之後");
                         d.closeOut(label, d::finish);
                     });
                 }), d.step(() -> { throw new GameTestException("M9_T9_FIXTURE（" + label + "）：退避之後沒有 READY：row=" + d.row()); }));
@@ -341,15 +343,18 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
         return placed;
     }
 
-    /** 從下一個 tick 起每個 tick 讀 {@code log}、以授權寫入把 {@code cell} 改成 AIR；讀到 server tick 不小於 {@code until} 之後（不再改動）執行 {@code then}。 */
+    /**
+     * 這個 tick 起每個 tick 以授權寫入把 {@code cell} 改成 AIR（同一個 tick 的塌縮流程就看到改動），並從下一個 tick 起每個 tick 讀 {@code log}；讀到 server tick 不小於
+     * {@code until} 之後（那個 tick 不再改動）執行 {@code then}。
+     */
     private static void damageEachTick(HomeEntry e, net.minecraft.server.world.ServerWorld world, net.minecraft.util.math.BlockPos cell, M9PrepareWaitSupport.Log log,
             int until, Runnable then) {
+        dev.quantumchamber.chamber.ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(cell, net.minecraft.block.Blocks.AIR.getDefaultState()));
         e.nextTick(() -> {
             int now = e.server.getTicks();
             log.poll(now);
-            if (now >= until) { then.run(); return; }
-            dev.quantumchamber.chamber.ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(cell, net.minecraft.block.Blocks.AIR.getDefaultState()));
-            damageEachTick(e, world, cell, log, until, then);
+            if (now >= until) then.run();
+            else damageEachTick(e, world, cell, log, until, then);
         });
     }
 

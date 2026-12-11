@@ -393,8 +393,7 @@ final class OriginDoors {
             var sid = view.sessionUuid();
             var track = service.tracks.get(sid);
             // F5-1 fix round 1（S-m2／Q-m2）：提交 PASSAGE_READY 失敗之後的退避期內（readyPaused）PREPARE 不擁有原艙門，與被拒而待重試的 SEALED 寫入、隔離相同。
-            boolean owns = track != null && track.preparing && !track.readyPaused(service.now) && track.pendingSeal == null
-                    && !service.journal.quarantinedSessions().contains(sid);
+            boolean owns = track != null && service.prepareOwnsDoor(sid, track);
             boolean universe = view.state().collapseState() && view.collapse().destination() instanceof CollapseDestination.Universe;
             // F5-2（n-2）：SEALED(TRR) 的寫入被拒、通道在記憶體內關閉的期間，門已是一般開門，照一般門的邏輯（比照 PREPARE 被拒時 owns=false）。
             boolean passageClosedInMemory = track != null && track.pendingRecovery != null;

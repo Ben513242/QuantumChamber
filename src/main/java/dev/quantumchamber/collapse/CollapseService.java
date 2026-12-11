@@ -598,7 +598,7 @@ public final class CollapseService {
             return;
         }
         if (!preloaded) {
-            prepareWait(view, progress, "預載目的世界（chunk 還沒全部 FULL）");
+            prepareWait(view, track, progress, WaitReason.PRELOAD_NOT_FULL, "預載目的世界（chunk 還沒全部 FULL）");
             return;
         }
         if (progress.preloadedAt < 0) {
@@ -615,7 +615,7 @@ public final class CollapseService {
      */
     private void project(SessionRecoveryRecord view, Track track, Prepare progress, ServerWorld world, UniverseId id, ProjectionProtectionIndex index) {
         switch (preparer.project(CollapseTarget.of(view), track.projection, progress.projection, world, index)) {
-            case DestinationPreparer.Step.Waiting waiting -> prepareWait(view, progress, waiting.what());
+            case DestinationPreparer.Step.Waiting waiting -> prepareWait(view, track, progress, waiting.reason(), waiting.what());
             case DestinationPreparer.Step.Sealed sealed -> seal(view, track, sealed.reason(), sealed.cause());
             case DestinationPreparer.Step.Prepared done -> prepared(view, track, progress, done.mode(), done.written(), world, id);
         }
@@ -656,7 +656,7 @@ public final class CollapseService {
         if (!track.backoff.ready(now)) return;
         switch (preparer.readiness(CollapseTarget.of(view), world)) {
             case DestinationPreparer.Readiness.Waiting waiting -> {
-                prepareWait(view, progress, waiting.what());
+                prepareWait(view, track, progress, waiting.reason(), waiting.what());
                 return;
             }
             case DestinationPreparer.Readiness.Sealed sealed -> {
@@ -743,8 +743,12 @@ public final class CollapseService {
         return PassageTransferPolicy.preloadChunks(frame);
     }
 
-    /** PREPARE 的等待（§9.1）：下一個 tick 再試；從進入 PREPARE 起超過 {@value #WAIT_WARN_TICKS} ticks 還沒準備完成時記一次 WARN，然後繼續等。 */
-    private void prepareWait(SessionRecoveryRecord view, Prepare progress, String what) {
+    /**
+     * PREPARE 的等待（§9.1）：下一個 tick 再試；從進入 PREPARE 起超過 {@value #WAIT_WARN_TICKS} ticks 還沒準備完成時記一次 WARN，然後繼續等。M9 T9（spec 2.5）：時點到了而且
+     * PREPARE 擁有原艙門（{@link #prepareOwnsDoor}）時，對艙內的原參與者送 {@code reason} 那一類的等待提示（{@link PrepareWaitNotices}）。
+     */
+    private void prepareWait(SessionRecoveryRecord view, Track track, Prepare progress, WaitReason reason, String what) {
+        PrepareWaitNotices.send(server, progress.since, now, prepareOwnsDoor(view.sessionUuid(), track), reason.category(), () -> inside(view));
         if (!waitWarning(progress.since, now, progress.waitWarned)) return;
         progress.waitWarned = true;
         LOGGER.warn(LOG_MARKER, "PREPARE 持續等待超過 {} ticks（不進 SEALED、不重抽，繼續等待）：session={} chamber={} 目的地={} 正在等：{}，自 tick {}", WAIT_WARN_TICKS,
@@ -1025,6 +1029,14 @@ public final class CollapseService {
     void terminalFailed(SessionRecoveryRecord record, Track track, String what, TerminalResult result) {
         warn(record.sessionUuid(), what, result.failure().orElseThrow(), result.status().name(), "之後依退避重試");
         track.backoff.failed(now);
+    }
+
+    /**
+     * PREPARE 擁有原艙門（F5-1 fix round 1，S-m2／Q-m2：提交 PASSAGE_READY 失敗之後的退避期內、被拒而待重試的 SEALED 寫入、隔離中都不擁有）。原艙門的攔截
+     * （{@link OriginDoors}）與等待提示（M9 T9，spec 2.5）共用。
+     */
+    boolean prepareOwnsDoor(UUID sid, Track track) {
+        return track.preparing && !track.readyPaused(now) && track.pendingSeal == null && !journal.quarantinedSessions().contains(sid);
     }
 
     /** 原參與者中在線、存活、非旁觀、位於來源 world 而且 bbox 完整在來源艙 interior 內的人（只在這裡使用；F5-1 fix round 1，quality Q-m7 改回 private）。 */

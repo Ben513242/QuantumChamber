@@ -9,7 +9,8 @@ import org.slf4j.LoggerFactory;
  * M9 的 actionbar 提示（spec 第 10 節、plan [P-6]）：key 一律是 {@value #PREFIX} 開頭的 translatable，不帶參數、UUID 或 schema（兩份 locale 同 key，JUnit
  * {@code M9LangTest} 與 {@code M7HomeFeedbackTest} 核）。送出集中在 {@link #actionbar}：玩家是 null 或送出丟出時不做事（只記 DEBUG），提示不影響流程（比照
  * {@code M7HomeFeedback.actionbar}）。{@code M7HomeFeedback} 與它的 key 不動。
- * <p>T6 先有放置與生存挖掘被拒的三則（spec 6.1.7、[D-37]、[D-40]、[D-44]）；T8 加出發被拒的五則（spec 3.2，經 {@link StartRejection}）；等待與逾時的提示由之後的 task 加。
+ * <p>T6 先有放置與生存挖掘被拒的三則（spec 6.1.7、[D-37]、[D-40]、[D-44]）；T8 加出發被拒的五則（spec 3.2，經 {@link StartRejection}）；T9 加準備的等待提示五則
+ * （spec 2.5，經 {@code WaitReason.Category}）；逾時與接管的提示由之後的 task 加。
  */
 public final class M9Feedback {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
@@ -35,7 +36,17 @@ public final class M9Feedback {
         /** 出發被拒：走廊容量已滿（spec 3.2）。 */
         START_REJECTED_CORRIDOR_FULL("start_rejected.corridor_full"),
         /** 出發被拒：旅程紀錄寫不進去（spec 3.2）。 */
-        START_REJECTED_JOURNAL_UNAVAILABLE("start_rejected.journal_unavailable");
+        START_REJECTED_JOURNAL_UNAVAILABLE("start_rejected.journal_unavailable"),
+        /** 準備的等待：載入（spec 2.5 的 LOADING）。 */
+        PREPARE_WAIT_LOADING("prepare_wait.loading"),
+        /** 準備的等待：目的地的艙位有人（OCCUPIED）。 */
+        PREPARE_WAIT_OCCUPIED("prepare_wait.occupied"),
+        /** 準備的等待：確認旅行資料（CONFIRMING；舊列、一般門列、HOME 列）。 */
+        PREPARE_WAIT_CONFIRMING("prepare_wait.confirming"),
+        /** 準備的等待：目的地的艙體一直被改動（UNSTABLE）。 */
+        PREPARE_WAIT_UNSTABLE("prepare_wait.unstable"),
+        /** HOME 列的等待：確認原艙能不能回（ROOT）。 */
+        HOME_WAIT_ROOT("home_wait.root");
 
         private final String key;
 

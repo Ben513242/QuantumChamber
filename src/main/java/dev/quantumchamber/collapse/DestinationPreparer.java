@@ -55,9 +55,9 @@ final class DestinationPreparer {
 
     /** {@link #project} 這個 tick 的結果。 */
     sealed interface Step {
-        /** 下一個 tick 再試；{@code what} 是正在等的事（併入呼叫端 §9.1 的 600 ticks WARN）。 */
-        record Waiting(String what) implements Step {
-            public Waiting { Objects.requireNonNull(what, "what"); }
+        /** 下一個 tick 再試；{@code reason} 是這個等待產生點（M9 T9：等待提示的類別），{@code what} 是正在等的事（併入呼叫端 §9.1 的 600 ticks WARN）。 */
+        record Waiting(WaitReason reason, String what) implements Step {
+            public Waiting { Objects.requireNonNull(reason, "reason"); Objects.requireNonNull(what, "what"); }
         }
 
         /** 投影已完成：這一段的寫法與寫入的格數。 */
@@ -76,9 +76,9 @@ final class DestinationPreparer {
         /** 目的端的前置條件都成立，可以提交 PASSAGE_READY。 */
         record Ready() implements Readiness { }
 
-        /** 下一個 tick 再試；{@code what} 是正在等的事。 */
-        record Waiting(String what) implements Readiness {
-            public Waiting { Objects.requireNonNull(what, "what"); }
+        /** 下一個 tick 再試；{@code reason} 是這個等待產生點（M9 T9：等待提示的類別），{@code what} 是正在等的事。 */
+        record Waiting(WaitReason reason, String what) implements Readiness {
+            public Waiting { Objects.requireNonNull(reason, "reason"); Objects.requireNonNull(what, "what"); }
         }
 
         /** 進 SEALED 的原因與 root cause；journal 由呼叫端寫入。 */
@@ -195,7 +195,7 @@ final class DestinationPreparer {
         if (known.status() == CollapseAuthorities.Lookup.Status.UNCONFIRMED) {
             // F4b-2 fix round 1（quality Q-M1，controller 裁定）：未確認的寫入可能是別的 session 的；收斂之前只重試收斂、不做新決策（spec §6 收斂規則第 2 點），
             // 也不進 SEALED。只有本 session 自己的 checked 寫入失敗才進 SEALED（下面的 PENDING 與 COMPLETE）。
-            return new Step.Waiting("projection ledger 有尚未確認的寫入（收斂之前不做新決策）");
+            return new Step.Waiting(WaitReason.LEDGER_UNCONFIRMED, "projection ledger 有尚未確認的寫入（收斂之前不做新決策）");
         }
         if (!known.succeeded()) {
             return new Step.Sealed(known.sealedReason().orElseThrow(), known.failure().orElseThrow());
@@ -207,7 +207,7 @@ final class DestinationPreparer {
                             + frame.controllerPos().toShortString() + " 卻已有 Controller（spec §6.5 的實體交叉檢查）：不寫 PENDING、不清 interior"));
                 }
                 case NOT_LOADED -> {
-                    return new Step.Waiting("投影 Controller 位置的 chunk 不是 FULL");
+                    return new Step.Waiting(WaitReason.CONTROLLER_CHUNK_NOT_FULL, "投影 Controller 位置的 chunk 不是 FULL");
                 }
                 case ABSENT -> { }
             }
@@ -234,7 +234,7 @@ final class DestinationPreparer {
             // 所以看預載範圍，不只看 volume。重做（Controller 已在）與修復不等（R-1 第 9 點）。
             boolean arriving = ProjectionWriter.arriving(world, frame, mode);
             if (arriving && !ChunkSaveCheckpoint.ready(world, Set.copyOf(PassageTransferPolicy.preloadChunks(frame)))) {
-                return new Step.Waiting("目的世界的 entity storage 尚未完整載入（投影第一次出現之前）");
+                return new Step.Waiting(WaitReason.ENTITY_STORAGE_NOT_LOADED, "目的世界的 entity storage 尚未完整載入（投影第一次出現之前）");
             }
             var first = ProjectionWriter.write(world, frame, mode);
             // 寫入之前不在、寫入之後在，就是第一次出現：在判斷寫入結果之前處置，所以「寫完才失敗」也只處置這一次（之後重試看到 Controller 已在，是重做）。不往外丟。
@@ -261,7 +261,7 @@ final class DestinationPreparer {
         }
         var chunks = volumeChunks(frame);
         if (!ChunkSaveCheckpoint.ready(world, chunks)) {
-            return new Step.Waiting("目的 chunks 的原生存檔 checkpoint 未就緒（chunk 或 entity storage 尚未完整載入）");
+            return new Step.Waiting(WaitReason.CHECKPOINT_NOT_READY, "目的 chunks 的原生存檔 checkpoint 未就緒（chunk 或 entity storage 尚未完整載入）");
         }
         // checkpoint 之前先再驗（F4b-2 fix round 1，quality Q-I1）：修復了任何一格、或被擋住，都不存檔、下一個 tick 再驗，所以不變量 cell 一直被改動
         // （或有人站在要修復的格上）時不會每個 tick 都做一次 checkpoint（ChunkSaveCheckpoint 的呼叫端契約）。
@@ -309,7 +309,7 @@ final class DestinationPreparer {
      */
     Readiness readiness(CollapseTarget target, ServerWorld world) {
         if (!preload(target.sessionUuid(), world, target.frame())) {
-            return new Readiness.Waiting("PASSAGE_READY 的前置條件：預載目的世界（chunk 還沒全部 FULL）");
+            return new Readiness.Waiting(WaitReason.READY_PRELOAD_NOT_FULL, "PASSAGE_READY 的前置條件：預載目的世界（chunk 還沒全部 FULL）");
         }
         var id = target.destination().id();
         var authorities = CollapseAuthorities.get(server);
@@ -317,7 +317,7 @@ final class DestinationPreparer {
         for (var authority : CollapseService.readyAuthorities(created)) {
             authorities.convergeIfNeeded(authority);
             if (authorities.unconfirmed(authority)) {
-                return new Readiness.Waiting("PASSAGE_READY 的前置條件：" + authority + " 有尚未確認的寫入（收斂之前不提交）");
+                return new Readiness.Waiting(WaitReason.READY_AUTHORITY_UNCONFIRMED, "PASSAGE_READY 的前置條件：" + authority + " 有尚未確認的寫入（收斂之前不提交）");
             }
         }
         var projection = authorities.projection(target.chamberUuid(), id);
@@ -330,14 +330,14 @@ final class DestinationPreparer {
         }
         if (!created) {
             return switch (DestinationResolver.forServer(server).resolve(target)) {
-                case ResolveResult.Wait wait -> new Readiness.Waiting("PASSAGE_READY 之前 EXISTING 的重驗：" + wait.reason());
+                case ResolveResult.Wait wait -> new Readiness.Waiting(WaitReason.EXISTING_REVALIDATION, "PASSAGE_READY 之前 EXISTING 的重驗：" + wait.reason());
                 case ResolveResult.Sealed sealed -> new Readiness.Sealed(sealed.reason(), sealed.failure());
                 case ResolveResult.Resolved ignored -> new Readiness.Ready();
             };
         }
         var discovered = authorities.discovery(id);
         if (discovered.status() == CollapseAuthorities.Lookup.Status.WAIT) {
-            return new Readiness.Waiting("PASSAGE_READY 的前置條件：discovery 有尚未確認的寫入（收斂之前不提交）");
+            return new Readiness.Waiting(WaitReason.DISCOVERY_UNCONFIRMED, "PASSAGE_READY 的前置條件：discovery 有尚未確認的寫入（收斂之前不提交）");
         }
         if (!discovered.succeeded()) {
             return new Readiness.Sealed(discovered.sealedReason().orElseThrow(), discovered.failure().orElseThrow());
@@ -365,7 +365,7 @@ final class DestinationPreparer {
             LOGGER.info(LOG_MARKER, "投影的不變量 cell 在寫入之後被改動，已修復 {} 格；要等再驗沒有改動才做 checkpoint，之後才寫 COMPLETE（修復時不寫）、準備完成"
                     + "（這一段 PREPARE 只記一次）：session={} chamber={}", written, target.sessionUuid(), target.chamberUuid());
         }
-        return new Step.Waiting("投影的不變量 cell 在第一次寫入之後一直被改動（每次再驗都要修復，checkpoint 要等再驗沒有改動才做）");
+        return new Step.Waiting(WaitReason.INVARIANT_UNSTABLE, "投影的不變量 cell 在第一次寫入之後一直被改動（每次再驗都要修復，checkpoint 要等再驗沒有改動才做）");
     }
 
     /**
@@ -375,9 +375,14 @@ final class DestinationPreparer {
     private static Step stopped(ProjectionWriter.Result result) {
         return switch (writeStep(result.status())) {
             case PROCEED -> null;
-            case WAIT -> new Step.Waiting(waitingFor(result));
+            case WAIT -> new Step.Waiting(waitingReason(result), waitingFor(result));
             case SEAL -> new Step.Sealed(SealedReason.PROJECTION_FAILED, result.failure().orElseThrow());
         };
+    }
+
+    /** 投影寫入時的等待產生點（M9 T9，spec 2.5：BLOCKED_BY_PLAYER 是 OCCUPIED，NOT_LOADED 是 LOADING）。 */
+    private static WaitReason waitingReason(ProjectionWriter.Result result) {
+        return result.status() == ProjectionWriter.Status.BLOCKED_BY_PLAYER ? WaitReason.WRITER_BLOCKED_BY_PLAYER : WaitReason.WRITER_NOT_LOADED;
     }
 
     /** 投影寫入時要等的事（WARN 的字句）。 */

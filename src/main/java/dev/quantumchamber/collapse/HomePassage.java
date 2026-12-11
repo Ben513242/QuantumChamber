@@ -423,13 +423,20 @@ public final class HomePassage {
             seal(row, state, seal.get(), check.status(), now);
             return;
         }
-        if (!leaseFull(row, state, now)) return;
+        if (!leaseFull(row, state, now)) {
+            homeWait(row, state, now, check.status(), false, null);
+            return;
+        }
         var root = HomeEndpointAuthority.checkRoot(server, row.rootAnchor(), false);
         switch (root) {
             case READY -> {
                 if (check.status() == EntryStatus.VALID) commitReady(row, state, journal, pages, now);
+                else homeWait(row, state, now, check.status(), true, root);
             }
-            case UNKNOWN, LOW -> rootUnknown(row, state, now, root);
+            case UNKNOWN, LOW -> {
+                rootUnknown(row, state, now, root);
+                homeWait(row, state, now, check.status(), true, root);
+            }
             case DISABLED, INVALID_STRUCTURE, DESTROYED, IDENTITY_MISMATCH -> rootEvent(row, state, root);
         }
     }
@@ -529,7 +536,7 @@ public final class HomePassage {
         switch (step.step()) {
             case LEAVE -> leavePrepare(row, state, now);
             case PAUSED -> releaseDoor(row, state, now);
-            case WAIT -> { }
+            case WAIT -> waitPrompt(row, state, now, WaitReason.STATION_AUTHORITY.category());
             case SEAL -> seal(row, state, step.seal().orElseThrow(), step.check().status(), now);
             case DESTINATION -> destination(row, state, journal, pages, now);
         }
@@ -588,11 +595,13 @@ public final class HomePassage {
             }
             if (!preloaded) {
                 destinationWait(row, state, now, "預載目的世界（chunk 還沒全部 FULL）");
+                waitPrompt(row, state, now, WaitReason.PRELOAD_NOT_FULL.category());
                 return;
             }
             switch (destinations.project(target, state.projection, state.segment, world, index)) {
                 case DestinationPreparer.Step.Waiting waiting -> {
                     destinationWait(row, state, now, waiting.what());
+                    waitPrompt(row, state, now, waiting.reason().category());
                     return;
                 }
                 case DestinationPreparer.Step.Sealed sealed -> {
@@ -607,10 +616,26 @@ public final class HomePassage {
             }
         }
         switch (destinations.readiness(target, world)) {
-            case DestinationPreparer.Readiness.Waiting waiting -> destinationWait(row, state, now, waiting.what());
+            case DestinationPreparer.Readiness.Waiting waiting -> {
+                destinationWait(row, state, now, waiting.what());
+                waitPrompt(row, state, now, waiting.reason().category());
+            }
             case DestinationPreparer.Readiness.Sealed sealed -> sealDestination(row, state, sealed.reason(), sealed.cause(), now);
             case DestinationPreparer.Readiness.Ready ignored -> commitReady(row, state, journal, pages, now);
         }
+    }
+
+    /**
+     * M9 T9（spec 2.5、[D-6]）：PREPARE 這個 tick 停在 {@code category} 那一類的等待。時點到了而且 PREPARE 擁有當站的門（{@link #owns(Row, int)}）時，對艙內的原參與者送等待提示
+     * （{@link PrepareWaitNotices}）。
+     */
+    private void waitPrompt(HomeSessionRecord row, Row state, int now, WaitReason.Category category) {
+        PrepareWaitNotices.send(server, state.prepareSince, now, owns(state, now), category, () -> inside(row));
+    }
+
+    /** M9 T9（spec 2.5 的 HOME 表、[D-28]）：HOME 列 PREPARE 這個 tick 的等待類別（{@link HomeWait#classify}）；是等待時送提示（{@link #waitPrompt}）。 */
+    private void homeWait(HomeSessionRecord row, Row state, int now, EntryStatus entry, boolean leaseFull, RootStatus root) {
+        HomeWait.classify(entry, leaseFull, state.checkWaiting, root).ifPresent(category -> waitPrompt(row, state, now, category));
     }
 
     /** 目的端的等待：下一個 tick 再試；同一段等待超過 {@link CollapseService#WAIT_WARN_TICKS} ticks 記一次 WARN。 */
@@ -650,6 +675,7 @@ public final class HomePassage {
     /** 進入 PREPARE（閘門剛成立）：開始這一段準備的簿記，B 門由 PREPARE 擁有。 */
     private void enterPrepare(HomeSessionRecord row, Row state) {
         state.stage = Stage.PREPARE;
+        state.prepareSince = server.getTicks();
         state.checkWaiting = false;
         state.releasing = false;
         state.sealedLogged = state.openLogged = state.rootEventLogged = false;
@@ -667,6 +693,7 @@ public final class HomePassage {
      */
     private void leavePrepare(HomeSessionRecord row, Row state, int now) {
         state.stage = Stage.WAITING;
+        state.prepareSince = -1;
         state.checkWaiting = false;
         // T6-4（T6-3 品質 M-1／規格 M-2）：readyPaused 跨過 leavePrepare 保留（比照 M5 readyRetryPending）：READY 被拒之後的退避期內離開又回到 PREPARE，仍不擁有門。
         state.wait.end();
@@ -2142,6 +2169,8 @@ public final class HomePassage {
         final Map<String, String> warnings = new HashMap<>();
         /** T6-3：COLLAPSING 已清理之後的階段（{@link Stage}）。 */
         Stage stage = Stage.NONE;
+        /** M9 T9（spec 2.2、2.5）：這一段 PREPARE 開始的 server tick（{@link HomePassage#enterPrepare} 設、{@link HomePassage#leavePrepare} 清成 -1）；等待提示的時點以它為基準。 */
+        int prepareSince = -1;
         /** PREPARE 中、A 準備票逾時、取不到或 UNKNOWN 之後（HOME_CHECK_WAIT）；取得新票時清除。 */
         boolean checkWaiting;
         /** A 準備票（2.8）與取得當下的 server tick（等於 {@code HomeRootTickets} 的租期起點）。 */
