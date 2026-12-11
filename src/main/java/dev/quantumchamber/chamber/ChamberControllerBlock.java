@@ -28,11 +28,20 @@ public final class ChamberControllerBlock extends BlockWithEntity implements Blo
     public static final DirectionProperty FACING = Properties.HORIZONTAL_FACING;
     /**
      * M9 燈號（spec 5.3、1.5.1）：0 熄滅、1 待機、2 就緒、3 旅程中、4 通道開、5 Dead Chamber。舊存檔沒有這個屬性，讀入時是預設的 0。
-     * 只影響模型與光照；比較器仍讀 block entity 的 {@code ChamberState}。原版 {@code IntProperty}（spec [D-16]）。
+     * 只影響模型與光照；比較器仍讀 block entity 的 {@code ChamberState}。原版 {@code IntProperty}（spec [D-16]）。值的意義與上限在 {@link ChamberLamp}；
+     * 只由 {@code ChamberPowerCoordinator.writeLamp} 寫（{@code M9AppearanceWriteGuardTest} 守門）。
      */
-    public static final IntProperty LAMP = IntProperty.of("lamp", 0, 5);
-    /** lamp 0～5 的光照（spec 5.4 初值；T7 截圖確認時可調）：熄滅不發光，其他依序 6、9、12、15，Dead Chamber 3。 */
+    public static final IntProperty LAMP = IntProperty.of("lamp", ChamberLamp.OFF, ChamberLamp.DEAD);
+    /**
+     * lamp 0～5 的光照（spec 5.4 初值；T7 截圖確認時可調）：熄滅不發光，其他依序 6、9、12、15，Dead Chamber 3。長度必須等於 {@link #LAMP} 的值數（審查 T1 Q-M5）：
+     * 下方的 static 區塊在 class 載入時就核對，不等到算光照時才丟陣列越界。
+     */
     private static final int[] LAMP_LUMINANCE = {0, 6, 9, 12, 15, 3};
+
+    static {
+        if (LAMP_LUMINANCE.length != LAMP.getValues().size())
+            throw new IllegalStateException("LAMP_LUMINANCE 的長度 " + LAMP_LUMINANCE.length + " 必須等於 lamp 的值數 " + LAMP.getValues().size());
+    }
     private static final int REFRESH_DELAY_TICKS = 20;
     private static final ChamberRedstoneService REDSTONE = new ChamberRedstoneService();
 

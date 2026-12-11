@@ -94,7 +94,8 @@ class M9BlockSettingsTest {
 
     /**
      * 原始碼守門：{@code ModBlocks} 與它在 class init 時直接建立的三個方塊類別（合金、Controller、bulkhead）不引用 {@code ModItems}（引用會在 static
-     * registry freeze 之後才註冊 Item）。只守這四個檔的直接引用；這些類別再遞移載入的其他類別不在範圍（審查 T1 Q-M1）。
+     * registry freeze 之後才註冊 Item）。只守列出的檔的直接引用；這些類別再遞移載入的其他類別不在範圍（審查 T1 Q-M1）。M9 T4 起 bulkhead 與 Controller 的屬性值域與光照
+     * 引用 {@code DoorPanels}、{@code ChamberLamp}（光照在註冊方塊、建立 block state 時就會算），所以這兩個檔也列入。
      */
     @Test
     void modBlocksDoesNotReferenceModItems() throws IOException {
@@ -103,7 +104,9 @@ class M9BlockSettingsTest {
         for (String relative : List.of("src/main/java/dev/quantumchamber/registry/ModBlocks.java",
                 "src/main/java/dev/quantumchamber/chamber/AdaptiveAlloyBlock.java",
                 "src/main/java/dev/quantumchamber/chamber/ChamberControllerBlock.java",
-                "src/main/java/dev/quantumchamber/chamber/QuantumBulkheadBlock.java")) {
+                "src/main/java/dev/quantumchamber/chamber/QuantumBulkheadBlock.java",
+                "src/main/java/dev/quantumchamber/chamber/DoorPanels.java",
+                "src/main/java/dev/quantumchamber/chamber/ChamberLamp.java")) {
             String code = withoutComments(Files.readString(root.resolve(relative), StandardCharsets.UTF_8));
             checks.add(() -> assertFalse(MOD_ITEMS.matcher(code).find(), relative + " 的程式碼不得引用 ModItems"));
         }
@@ -113,7 +116,7 @@ class M9BlockSettingsTest {
         assertAll(checks);
     }
 
-    /** 去掉 Java 註解（區塊註解與行註解），只留程式碼；字串內不會出現註解記號（這四個檔沒有）。 */
+    /** 去掉 Java 註解（區塊註解與行註解），只留程式碼；字串內不會出現註解記號（列出的檔都沒有）。 */
     private static String withoutComments(String text) {
         return text.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("//[^\\r\\n]*", " ");
     }

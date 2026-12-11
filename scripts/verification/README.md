@@ -1374,3 +1374,19 @@ pwsh -NoProfile -File scripts/verification/m8-accept-check.ps1 -RunRoot <RUN_ROO
   - `native.count`、`native.rows`、`native.phases`、`native.negativeChecks`、`native.head`：恰一行 `M7_HOME_VERIFIED_COMPLETE PASS`（`m7-home-native` step 以 `-SelfTest` 驗證時印出），數字與 HEAD 相符。`m7native=` 只有列數，所以 phase 數與負控數看這一行。
 - 輸出：每個項目一行 `ACCEPT_ITEM <OK|FAIL> <項目> expected=… actual=…`。全部相符時最後一行是 `ACCEPT_FAILS=0`、exit 0；否則是 `ACCEPT_FAILS=<n> <項目,…>`、exit 1。run-all 中途失敗（沒有 `SUMMARY` 或 `END ALL`）或 root 不對時，也以具名項目失敗，不會因為讀不到而通過。
 - 舊值負控：同一個 root 換成上一片的值，必須恰以對應的項目失敗。例如 `-Rows 64 -Phases 128 -NegCount 607`（M7 T6 的值）是 `ACCEPT_FAILS=4 summary.m7native,native.rows,native.phases,native.negativeChecks`。
+
+## M9 T4：門板拼圖與 Controller 燈號（預期數字與測試接點）
+
+M9 plan Task 4（spec 5.2、5.3、[D-14]～[D-18]；V18～V21）。外觀維護寫入（門板 `panel`、Controller `lamp`）集中在 `ChamberPowerCoordinator`（燈號唯一寫入點 `writeLamp`、投影分支的外觀維護 `maintainProjectionAppearance`）、`WorldChamberDoorAdapter`（整面門切換之後補拼板）與 `ProjectionWriter`（門目標帶位置、Controller 只比方塊與 `FACING`）。位置公式與 chamber 端的寫入旗標在 `DoorPanels`，燈號對照在 `ChamberLamp`。
+
+- 預期數字（T4 之後；以實測為準，實測不同時結案報告寫明差異）：
+  - default GameTest：166 → 172（`M1ChamberGameTests` 加 6 案：`m9_unregistered_toggle_assembles_cross`、`m9_registered_origin_panels_after_refresh`、`m9_corridor_doors_and_entrance_keep_panel_zero`、`m9_origin_lamp_sequence_to_armed`、`m9_lamp_flags_do_not_pulse_observer`、`m9_lamp_change_completes_reconciliation_same_refresh`；每案一個 batch，batch 名稱等於方法名稱）。
+  - M5 GameTest：60 → 64（`M5UniverseProjectionGameTests` 加 `m9_first_write_panels`、`m9_m8_projection_repair_with_pause`、`m9_lamp_change_then_repair_writes_zero`；`M5UniversePassageGameTests` 加 `m9_origin_lamp_passage`；batch 是 `m5_universe_m9_<方法名稱去掉 m9_>`，各自 catalog 增量 1）。
+  - M7 `Entry` 段：23 → 25（`M7HomeEntryGameTests` 加 `m9_projection_lamp_dead_and_unverified`、`m9_projection_lamp_sealed_occupied`，batch `m7_home_m9_<案>_windows`，只在 Windows；`m7-inventory.json` 的 `windows.gametest` 178 → 180）。Windows 的 M7 GameTest 合計 231 → 233（`portable.gametest` 53 不變）。
+  - JUnit：加 `M9DoorPanelFormulaTest`（2）、`M9LampMappingTest`（2），`M9AppearanceWriteGuardTest` 加 2（`lampOnlyAtLampWritePoint`、`appearanceWritesUseChamberFlags`），共 +6；不進 M7 inventory（plan [P-2]）。
+  - accept-check：`-Rows 86 -Phases 172 -NegCount 826 -M7Game 'Main:36,Corridor:36,Select:28,Passage:24,HomeDoor:23,Entry:25,EntryTrip:14,ExploreSelect:22,ExploreDoor:15,ExploreTrip:10' -RecoveryPhases 25 -CollapsePhases 69 -JUnit <實測>`。M7 原生列不變（86 列、172 phase），M5 collapse 不變（69 phase）。
+- 測試接點（plan [P-4]，只在 testmod）：
+  - `M9TestHooks.pauseProjectionAppearance(context, world, controllerPos, hooks)`：暫停協調器對這座投影（世界＋投影 Controller 位置）的外觀維護（T4 是門板拼圖，T5 起另含外殼轉換與燈條；燈號照寫）。`ProjectionAppearancePauseMixin`（登記在 `src/testmod/resources/quantumchamber-test.mixins.json`）在 `ChamberPowerCoordinator.maintainProjectionAppearance` 的 HEAD 依它取消，`require=1`、`allow=1`。安裝規則比照 `M5GameTestSupport.installHook`：先在 hooks 登記恢復，再登記 TestListener（tickLimit 逾時也恢復，記 `M9_TEST_HOOK_RESIDUE` WARN），最後才暫停；同一座投影已暫停時丟出、不覆蓋。
+  - `M5GameTestSupport.expectedPanel(frame, x, y)`：test 自己由世界座標推得的門板位置（不讀 production 的 `DoorPanels`）。`panelMismatches`、`panelsNot`、`lamp` 是對應的讀取 helper。
+  - 既有測試的精確替換（spec 第 13 節）：`M5GameTestSupport.projectionTarget` 的門格帶 `expectedPanel`、`projectionMismatches` 的 Controller 只比方塊與 `FACING`；`M7HomePassageSupport.chamberSnapshot` 先經 `M5GameTestSupport.withoutAppearance`（Controller 的 `lamp`、bulkhead 的 `panel`、合金的 `strip` 設成預設值，只這三個屬性、只這三種方塊）；`M5UniverseProjectionGameTests` 的 `staleControllerHasAnIdentity` 改用 `sameIgnoringAppearance`。三個屬性的值另由 V19、V20 的具名斷言核對。
+- 原始碼守門的共用工具在 `src/test/java/dev/quantumchamber/testsupport/SourceGuards.java`（T4 Step 0，審查 T1 Q-M7）：`MembraneStateTest`、`M9AppearanceWriteGuardTest`、`M9BlockSettingsTest` 共用 repo 根目錄、原始碼清單、寫入 receiver、方法範圍；T4 另加 `blankComments`（註解換成等長空白，位置不變）與 `calls`（方法呼叫的參數）。

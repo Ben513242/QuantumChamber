@@ -307,8 +307,9 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             universe.setBlockState(frame.controllerPos(), stale);
             var staleController = Objects.requireNonNull(M5GameTestSupport.controller(universe, frame), "既有 Controller 的 block entity");
             staleController.setChamberUuid(UUID.randomUUID());
+            // M9 T4（spec 第 13 節的精確替換）：Controller 只比忽略 panel、lamp 的方塊狀態；燈號的值另由 V20 的具名斷言核對。
             witness.put("staleControllerHasAnIdentity", staleController.chamberUuid() != null
-                    && universe.getBlockState(frame.controllerPos()).equals(M5GameTestSupport.projectionTarget(frame, 3, 6, 0)));
+                    && M5GameTestSupport.sameIgnoringAppearance(universe.getBlockState(frame.controllerPos()), M5GameTestSupport.projectionTarget(frame, 3, 6, 0)));
             // 旁觀者 S 也在 volume 內：重做時旁觀者不擋（第一次寫入的案在 T12A 之後看不出這一點，改由這裡守住）。
             var watching = new ConnectedGameTestPlayer(context.getWorld());
             hooks.add(watching::close);
@@ -1687,9 +1688,11 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
 
     /**
      * V19（[D-18]）：燈號改變之後，修復與 checkpoint 之後的再驗都不寫 Controller。D1 準備完成之後，以紅石塊在投影 Controller 上方（艙外，local (3,7,0)）供電並刷新：
-     * 投影已核實、同艙忙（D1 開著）→ 燈號 3（不是寫入器的 0）。之後一格外殼損壞成 AIR、以終局 API 移除 D1；D2 選中 EXISTING U，P 由艙外進入：修復恰寫那 1 格
-     * （「投影=REPAIR（寫入 1 格）」，燈號不同的 Controller 不算），checkpoint 恰一次，checkpoint 前後的再驗都沒有再修復（沒有「已修復」的 INFO）；READY 時燈號仍不是 0、
-     * 門板等於公式，再修復一次寫 0 格。不暫停協調器（拼板由誰補都合規，只斷言 panel 等於公式）。D2 沒有 WARN／ERROR。catalog 增量 1。
+     * 投影已核實、同艙忙（D1 開著）→ 燈號 3（不是寫入器的 0）。同一個 tick（沒有協調介入）以 REPAIR 修復一次：寫 0 格、燈號不變（寫入器不比 Controller 的 lamp）。
+     * 之後一格外殼損壞成 AIR、以終局 API 移除 D1；D2 選中 EXISTING U，P 由艙外進入：修復恰寫那 1 格（「投影=REPAIR（寫入 1 格）」），checkpoint 恰一次，checkpoint
+     * 前後的再驗都沒有再修復（沒有「已修復」的 INFO）；門板等於公式，再修復一次寫 0 格。D2 的燈號不斷言：再訪的 COLLAPSING 期間協調器把這座投影算成未核實，燈號在
+     * 寫入器修復之前就回到 0（T4 階段二實測，再訪的第一個 tick 就是 0），所以「寫入器保留燈號」只能在 D1 期間的那一次修復核對。不暫停協調器（拼板由誰補都合規，只斷言
+     * panel 等於公式）。D2 沒有 WARN／ERROR。catalog 增量 1。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_lamp_change_then_repair_writes_zero", tickLimit = 1400)
     public void m9_lamp_change_then_repair_writes_zero(TestContext context) {
@@ -1707,6 +1710,11 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                 universe.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState());
                 ChamberControllerBlock.refreshState(universe, frame.controllerPos());
                 witness.put("lampChangedBeforeTheRevisit", M5GameTestSupport.lamp(universe, frame) > 0);
+                // plan Task 4「燈號改變後修復寫 0 格」：燈號改變之後立刻修復（同一個 tick，協調器沒有機會改燈號）。
+                var lampBefore = M5GameTestSupport.lamp(universe, frame);
+                var direct = ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.REPAIR);
+                witness.put("lampChangeRepairWritesZero", direct.status() == ProjectionWriter.Status.WRITTEN && direct.written() == 0
+                        && M5GameTestSupport.lamp(universe, frame) == lampBefore);
                 var hole = local(frame, 0, 3, 3);
                 ChamberProtectionService.get().authorizedMutation(() -> universe.setBlockState(hole, Blocks.AIR.getDefaultState()));
                 cleanupFixtures(server, List.of(sid1));
@@ -1720,7 +1728,6 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                     witness.put("repairWroteOnlyTheDamagedShell", prepared(capture, sid2).getFirst().message().contains("投影=REPAIR（寫入 1 格）"));
                     witness.put("oneCheckpoint", probe.calls().size() == 1 && probe.calls().getFirst().observed().equals("COLLAPSING"));
                     witness.put("noRepairAfterTheCheckpoint", repairedInfos(capture, sid2) == 0);
-                    witness.put("lampKeptByTheWriter", M5GameTestSupport.lamp(universe, frame) > 0);
                     witness.put("panelsFollowTheFormula", M5GameTestSupport.panelMismatches(universe, frame).isEmpty());
                     var again = ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.REPAIR);
                     witness.put("repairAgainWritesZero", again.status() == ProjectionWriter.Status.WRITTEN && again.written() == 0);

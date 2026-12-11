@@ -439,12 +439,22 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
      * exact live world（比照 {@link #homeEntryCheck}；只讀呼叫 {@code HomeEndpointAuthority}）。不在原 server thread、尚未 attach 或讀取丟出時回 false。
      */
     @Override public boolean entryVerified(ServerWorld world,ChamberControllerBlockEntity controller) {
+        return entryStatus(world,controller)==EntryVerdict.VERIFIED;
+    }
+    /**
+     * M9（spec 5.3、plan [P-6]）：一次 {@code HomeEndpointAuthority.entryRoot} 核對同時算出已核實（同 {@link #entryVerified} 的條件：投影端點合法、原艙已登記，而且它的世界就是
+     * 該宇宙目前的 exact live world）與 Dead Chamber（投影已核實、原艙已拆除；與 {@code HomeEndpointAuthority.deadChamber} 相同，不看 exact live world）。不在原 server thread、
+     * 尚未 attach 或讀取丟出時回 UNVERIFIED。
+     */
+    @Override public EntryVerdict entryStatus(ServerWorld world,ChamberControllerBlockEntity controller) {
         var owner=world.getServer();
-        if(owner==null || owner!=server || !owner.isOnThread()) return false;
+        if(owner==null || owner!=server || !owner.isOnThread()) return EntryVerdict.UNVERIFIED;
         try {
-            var endpoint=dev.quantumchamber.collapse.HomeEndpointAuthority.resolveEntry(world,controller).orElse(null);
-            return endpoint!=null && exactEntry(endpoint)==world;
-        } catch(RuntimeException unreadable) { return false; }
+            var entry=dev.quantumchamber.collapse.HomeEndpointAuthority.entryRoot(world,controller).orElse(null);
+            if(entry==null) return EntryVerdict.UNVERIFIED;
+            if(entry.dead()) return EntryVerdict.DEAD;
+            return entry.registered() && exactEntry(entry.endpoint())==world ? EntryVerdict.VERIFIED : EntryVerdict.UNVERIFIED;
+        } catch(RuntimeException unreadable) { return EntryVerdict.UNVERIFIED; }
     }
     @Override public boolean exploreTrip(ServerWorld world,net.minecraft.util.math.BlockPos pos) {
         if(world.getServer()!=server || !world.getServer().isOnThread()) return false;

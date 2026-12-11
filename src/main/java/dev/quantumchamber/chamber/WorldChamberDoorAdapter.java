@@ -43,11 +43,28 @@ final class WorldChamberDoorAdapter {
                     frame,
                     controllerPos -> ChamberControllerBlock.refreshState(world, controllerPos),
                     nowOpen -> { if (!nowOpen && !player.isSpectator()) playerClosed(world, frame, player); });
-            if (toggled) setActivationBlocked(world, frame, false);
+            if (toggled) {
+                setActivationBlocked(world, frame, false);
+                assemblePanels(world, view, frame);
+            }
             return toggled ? Result.TOGGLED : Result.REJECTED;
         } catch (IllegalStateException failure) {
             blockActivation(world, frame, failure);
             return Result.ROLLBACK_FAILED;
+        }
+    }
+
+    /**
+     * M9 spec 5.2 第 1 點（[D-15]）：玩家整面門切換成功之後，在同一個延後刷新的範圍內補一趟拼板（{@link DoorPanels#assemble}：只改 {@code panel}、只寫與目標不同的格）。
+     * 只在原版維度與動態宇宙世界（{@link DoorPanels#assemblesIn}；走廊世界一律不拼，走廊入口艙的 {@code panel} 才恆為 0）、結構有效的艙（含未登記）。門切換的 mutator 字面不改
+     * （{@code MembraneStateTest} 守門），所以另起這一趟。拼板丟出的例外只記 WARN：門已切換，不能當成門交易的 rollback 失敗（外層的 catch 會把 IllegalStateException 當成
+     * rollback 失敗並禁止啟動）。
+     */
+    private static void assemblePanels(ServerWorld world, WorldChamberBlockView view, ChamberFrame frame) {
+        try {
+            if (DoorPanels.assemblesIn(world) && new ChamberDetector().validate(view, frame).valid()) DoorPanels.assemble(world, frame);
+        } catch (RuntimeException failure) {
+            LOGGER.warn("整面門切換之後的門板拼圖沒有寫成（門已切換，不影響這次開關門），frame {}：{}", frame, failure.getMessage(), failure);
         }
     }
 

@@ -5,6 +5,7 @@ import dev.quantumchamber.chamber.ChamberControllerBlockEntity;
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberGeometry;
 import dev.quantumchamber.chamber.ChamberProtectionService;
+import dev.quantumchamber.chamber.DoorPanels;
 import dev.quantumchamber.chamber.MembraneState;
 import dev.quantumchamber.chamber.QuantumBulkheadBlock;
 import dev.quantumchamber.registry.ModBlocks;
@@ -30,7 +31,10 @@ import net.minecraft.util.math.Box;
  * server thread 呼叫。
  * <ul>
  * <li><b>目標方塊</b>：shell（7×7×7 的邊界）為 bedrock；local (3,6,0) 為 Controller，{@code FACING}＝outwardFacing，block entity 是方塊新建的預設值，不複製
- *     來源艙的身分欄位；門板 25 格（local x、y 1..5，z 0）為 bulkhead，{@code open=true}、{@code membrane=none}。第一次寫入另把 interior 5×5×5 清成 AIR。</li>
+ *     來源艙的身分欄位；門板 25 格（local x、y 1..5，z 0）為 bulkhead，{@code open=true}、{@code membrane=none}，M9 起另帶門板位置 {@code panel}（{@link DoorPanels#panel}，
+ *     spec 5.2）。第一次寫入另把 interior 5×5×5 清成 AIR。</li>
+ * <li><b>Controller 的比對</b>（M9 spec [D-18]）：Controller 格只比方塊與 {@code FACING}，不比燈號 {@code lamp}（供電協調在投影寫入之後改燈號；若照舊逐格 {@code equals}，
+ *     修復與 checkpoint 前後的再驗會一直把燈號改回 0、一直做 checkpoint）。其他格（含門格的 {@code panel}）照舊逐格 {@code equals}。</li>
  * <li><b>兩種模式</b>（{@link Mode}）：第一次寫入（ledger 為 PENDING）寫完整的 7×7×7；修復（COMPLETE，EXISTING 再次造訪）只寫不變量 cell（shell、Controller、
  *     門）中與目標不同的格，不碰 interior，保留之前玩家在投影艙內的修改，門因此回到開啟。兩種模式都只寫與目標不同的格；第一次寫入時，Controller 的位置上
  *     若已有 Controller（例如寫到一半 crash 之後的 PENDING），先清成 AIR 再寫，讓 block entity 一定是新建的預設值。</li>
@@ -157,7 +161,8 @@ public final class ProjectionWriter {
     }
 
     /**
-     * 這個模式要驗證的每一格與它的目標狀態，依 local 座標固定的順序：第一次寫入是整個 7×7×7（interior 為 AIR），修復只有不變量 cell（shell、Controller、門）。
+     * 這個模式要驗證的每一格與它的目標狀態，依 local 座標固定的順序：第一次寫入是整個 7×7×7（interior 為 AIR），修復只有不變量 cell（shell、Controller、門）。門格的目標帶
+     * M9 的門板位置（spec 5.2）；Controller 的目標燈號是預設的 0，但比對時不看燈號（{@link #matches}）。
      */
     static Map<BlockPos, BlockState> targets(ChamberFrame frame, Mode mode) {
         var controller = ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, frame.outwardFacing());
@@ -173,7 +178,7 @@ public final class ProjectionWriter {
             if (x == ChamberGeometry.CONTROLLER_LOCAL_POS.getX() && y == ChamberGeometry.CONTROLLER_LOCAL_POS.getY() && z == ChamberGeometry.CONTROLLER_LOCAL_POS.getZ()) {
                 target = controller;
             } else if (z == 0 && x > 0 && x < last && y > 0 && y < last) {
-                target = door;
+                target = QuantumBulkheadBlock.withPanel(door, DoorPanels.panel(frame.outwardFacing(), x, y));
             } else {
                 target = shell ? bedrock : air;
             }
@@ -182,11 +187,22 @@ public final class ProjectionWriter {
         return result;
     }
 
-    /** 這一格這次要不要寫：與目標不同；第一次寫入時，Controller 位置上已有的 Controller 也要重寫（block entity 一定是新建的預設值）。 */
+    /** 這一格這次要不要寫：與目標不同（{@link #matches}）；第一次寫入時，Controller 位置上已有的 Controller 也要重寫（block entity 一定是新建的預設值）。 */
     private static boolean needsWrite(ServerWorld world, ChamberFrame frame, Mode mode, BlockPos pos, BlockState target) {
-        var current = world.getBlockState(pos);
-        if (!current.equals(target)) return true;
+        if (!matches(frame, pos, world.getBlockState(pos), target)) return true;
         return mode == Mode.FIRST_WRITE && pos.equals(frame.controllerPos());
+    }
+
+    /**
+     * 這一格是否已是目標（M9 spec [D-18]）：Controller 格只比方塊與 {@code FACING}（燈號由供電協調維護，不是寫入器的目標）；其他格逐格 {@code equals}（門格含 {@code panel}，
+     * 外殼與 interior 照舊）。
+     */
+    private static boolean matches(ChamberFrame frame, BlockPos pos, BlockState current, BlockState target) {
+        if (pos.equals(frame.controllerPos())) {
+            return current.isOf(ModBlocks.CHAMBER_CONTROLLER) && target.isOf(ModBlocks.CHAMBER_CONTROLLER)
+                    && current.get(ChamberControllerBlock.FACING) == target.get(ChamberControllerBlock.FACING);
+        }
+        return current.equals(target);
     }
 
     /** 寫一格：先清空既有 block entity 的內容（容器不噴出物品），再以 {@link #FLAGS} 寫入；回傳這一格是否改變。 */
@@ -203,7 +219,7 @@ public final class ProjectionWriter {
     private static List<BlockPos> mismatched(ServerWorld world, ChamberFrame frame, Mode mode, Map<BlockPos, BlockState> targets) {
         var result = new ArrayList<BlockPos>();
         targets.forEach((pos, target) -> {
-            boolean ok = world.getBlockState(pos).equals(target);
+            boolean ok = matches(frame, pos, world.getBlockState(pos), target);
             if (ok && pos.equals(frame.controllerPos())) {
                 ok = world.getBlockEntity(pos) instanceof ChamberControllerBlockEntity controller && !controller.isRemoved()
                         && (mode == Mode.REPAIR || controller.chamberUuid() == null);

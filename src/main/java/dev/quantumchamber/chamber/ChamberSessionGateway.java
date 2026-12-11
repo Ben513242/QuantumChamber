@@ -14,6 +14,11 @@ public interface ChamberSessionGateway {
      */
     enum Presence { NONE, ARMING, ACTIVE, RETURNING, UNKNOWN, COLLAPSE, PASSAGE, BUSY }
     enum StartResult { ARMED_ONLY, STAGING, STARTED, REJECTED }
+    /**
+     * M9（spec 5.3、plan [P-6]）：投影 Controller 的端點核對結果。VERIFIED＝{@link #entryVerified} 成立；DEAD＝投影本身已核實、但原艙 A 已拆除（Dead Chamber，M8 spec 第 6 節）；
+     * 其餘（讀不到、不確定、身分不符、未核實）一律 UNVERIFIED。
+     */
+    enum EntryVerdict { VERIFIED, DEAD, UNVERIFIED }
 
     Presence presence(MinecraftServer server, UUID chamberUuid);
     default Presence localPresence(ServerWorld world, net.minecraft.util.math.BlockPos pos) {
@@ -34,6 +39,19 @@ public interface ChamberSessionGateway {
      * 未核實（比較器 0）。讀不到、不在原 server thread 或不確定時一律回 false。
      */
     default boolean entryVerified(ServerWorld world, ChamberControllerBlockEntity controller) { return false; }
+
+    /**
+     * M9（spec 5.3、plan [P-6]）：這座投影 Controller 的端點核對，一次算出已核實、Dead Chamber 或未核實。供電協調的投影分支每次刷新只呼叫一次，核實、燈號的 Dead 判定與
+     * 外觀維護共用這個結果。預設由 {@link #entryVerified} 推得、不會回 DEAD；正式實作以一次 {@code HomeEndpointAuthority} 核對算出三者。讀不到或不確定時一律 UNVERIFIED。
+     */
+    default EntryVerdict entryStatus(ServerWorld world, ChamberControllerBlockEntity controller) {
+        return entryVerified(world, controller) ? EntryVerdict.VERIFIED : EntryVerdict.UNVERIFIED;
+    }
+
+    /** M9（spec 5.3）：這座投影 Controller 是 Dead Chamber（投影已核實、原艙已拆除）。只讀 registry，不載入 A。預設等於 {@link #entryStatus} 是 DEAD。 */
+    default boolean deadChamber(ServerWorld world, ChamberControllerBlockEntity controller) {
+        return entryStatus(world, controller) == EntryVerdict.DEAD;
+    }
 
     /**
      * M8 T10（M8 spec 第 10 節、D-16）：{@code pos} 的投影 Controller 目前的旅程是一般門的（不是回程）。只看列的種類，不看通道是否還開著；只用來選提示的字句。讀不到或不確定時一律回 false。

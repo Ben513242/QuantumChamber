@@ -50,10 +50,10 @@ public final class QuantumBulkheadBlock extends Block implements FluidFillable {
      */
     public static final BooleanProperty HOME_MARKER = BooleanProperty.of("home_marker");
     /**
-     * M9 門板拼圖的位置（spec 5.2）：0＝未拼好，1～25＝位置（1＋row×5＋col）。舊存檔沒有這個屬性，讀入時是預設的 0。只由 {@link #withPanel} 寫
-     * （{@code M9AppearanceWriteGuardTest} 守門）；{@link #withOpen}／{@link #withDoor} 不改它。
+     * M9 門板拼圖的位置（spec 5.2）：0＝未拼好，1～25＝位置（1＋row×5＋col，{@link DoorPanels#panel}）。舊存檔沒有這個屬性，讀入時是預設的 0。只由 {@link #withPanel} 寫
+     * （{@code M9AppearanceWriteGuardTest} 守門）；{@link #withOpen}／{@link #withDoor} 不改它。值域的上限是 {@link DoorPanels#CELLS}（審查 T1 Q-M5：不另寫 25）。
      */
-    public static final IntProperty PANEL = IntProperty.of("panel", 0, 25);
+    public static final IntProperty PANEL = IntProperty.of("panel", 0, DoorPanels.CELLS);
     /** 關門、已拼好、不是回家門、位置在十字上（row 或 col 是 2）的門格的光照（spec 5.4 初值；T7 截圖確認時可調）。 */
     private static final int CROSS_LUMINANCE = 7;
 
@@ -79,16 +79,17 @@ public final class QuantumBulkheadBlock extends Block implements FluidFillable {
      */
     public static BlockState withPanel(BlockState state, int panel) {
         requireBulkhead(state);
-        if (panel < 0 || panel > 25) throw new IllegalArgumentException("panel 必須在 0～25：" + panel);
+        if (panel < 0 || panel > DoorPanels.CELLS) throw new IllegalArgumentException("panel 必須在 0～" + DoorPanels.CELLS + "：" + panel);
         return state.with(PANEL, panel);
     }
 
-    /** 依狀態的光照（M9 spec 5.4；{@code ModBlocks} 的 luminance）：只有關門、不是回家門、已拼好而且在十字上（row 或 col 是 2）的 9 格發光。 */
+    /**
+     * 依狀態的光照（M9 spec 5.4；{@code ModBlocks} 的 luminance）：只有關門、不是回家門、已拼好而且在十字上（row 或 col 是 2，{@link DoorPanels#onCross}）的 9 格發光。
+     * row／col 的推算只有 {@link DoorPanels} 一份（審查 T1 Q-M4 的建議）。
+     */
     public static int luminance(BlockState state) {
-        int panel = state.get(PANEL);
-        if (state.get(OPEN) || state.get(HOME_MARKER) || panel == 0) return 0;
-        int row = (panel - 1) / 5, col = (panel - 1) % 5;
-        return row == 2 || col == 2 ? CROSS_LUMINANCE : 0;
+        if (state.get(OPEN) || state.get(HOME_MARKER)) return 0;
+        return DoorPanels.onCross(state.get(PANEL)) ? CROSS_LUMINANCE : 0;
     }
 
     /**

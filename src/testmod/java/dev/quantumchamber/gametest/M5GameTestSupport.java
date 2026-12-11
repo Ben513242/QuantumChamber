@@ -1063,22 +1063,33 @@ final class M5GameTestSupport {
     /**
      * spec §9.2 的投影在區域座標 (x, y, z)（0..6）的目標方塊，由 test 依 spec 自己寫出（不讀 production 的 {@code ProjectionWriter}）：local (3,6,0) 是
      * {@code FACING}＝outwardFacing 的 Controller，門板 25 格是 {@code open=true}、{@code membrane=none} 的 bulkhead，其餘 shell 是 bedrock，interior 是 AIR。
+     * M9 T4（spec 第 13 節的精確替換，V19）：門格另帶門板位置 {@code panel}＝{@link #expectedPanel}（test 自己由世界座標推得）。Controller 的燈號由供電協調維護、
+     * 不是寫入的目標，比對只看方塊與 {@code FACING}（{@link #projectionMismatches}；spec [D-18]）。外殼的合金與燈條由 T5 改。
      */
     static BlockState projectionTarget(ChamberFrame frame, int x, int y, int z) {
         if (x == 3 && y == 6 && z == 0) return ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, frame.outwardFacing());
         if (z == 0 && x > 0 && x < 6 && y > 0 && y < 6) {
-            return ModBlocks.QUANTUM_BULKHEAD.getDefaultState().with(QuantumBulkheadBlock.OPEN, true).with(QuantumBulkheadBlock.MEMBRANE, MembraneState.NONE);
+            return QuantumBulkheadBlock.withPanel(ModBlocks.QUANTUM_BULKHEAD.getDefaultState().with(QuantumBulkheadBlock.OPEN, true)
+                    .with(QuantumBulkheadBlock.MEMBRANE, MembraneState.NONE), expectedPanel(frame, x, y));
         }
         return ChamberGeometry.isShellCell(x, y, z) ? Blocks.BEDROCK.getDefaultState() : Blocks.AIR.getDefaultState();
     }
 
-    /** 投影的 7×7×7 中不符合 {@link #projectionTarget} 的格（{@code shellOnly} 時只看不變量 cell）；全部符合時為空。 */
+    /**
+     * 投影的 7×7×7 中不符合 {@link #projectionTarget} 的格（{@code shellOnly} 時只看不變量 cell）；全部符合時為空。M9 T4（spec 第 13 節的精確替換、[D-18]）：Controller 格只比
+     * 方塊與 {@code FACING}（燈號的值另以具名斷言核對，V20），其他格照舊逐格 {@code equals}。
+     */
     static List<BlockPos> projectionMismatches(ServerWorld world, ChamberFrame frame, boolean shellOnly) {
         var result = new ArrayList<BlockPos>();
         for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) {
             if (shellOnly && !ChamberGeometry.isShellCell(x, y, z)) continue;
             var pos = ChamberGeometry.localToWorld(frame, x, y, z);
-            if (!world.getBlockState(pos).equals(projectionTarget(frame, x, y, z))) result.add(pos);
+            var actual = world.getBlockState(pos);
+            var target = projectionTarget(frame, x, y, z);
+            boolean ok = x == 3 && y == 6 && z == 0
+                    ? actual.isOf(ModBlocks.CHAMBER_CONTROLLER) && actual.get(ChamberControllerBlock.FACING) == target.get(ChamberControllerBlock.FACING)
+                    : actual.equals(target);
+            if (!ok) result.add(pos);
         }
         return result;
     }

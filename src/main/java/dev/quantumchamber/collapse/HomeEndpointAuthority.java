@@ -23,7 +23,7 @@ public final class HomeEndpointAuthority {
     private HomeEndpointAuthority() {}
 
     public static Optional<EntryEndpoint> resolveEntry(ServerWorld world, ChamberControllerBlockEntity controller) {
-        return existingEntry(world,controller).filter(endpoint -> registeredRoot(world.getServer(),root(endpoint)));
+        return entryRoot(world,controller).filter(EntryRoot::registered).map(EntryRoot::endpoint);
     }
 
     /**
@@ -31,7 +31,23 @@ public final class HomeEndpointAuthority {
      * 只讀 registry，不載入 A。
      */
     public static boolean deadChamber(ServerWorld world, ChamberControllerBlockEntity controller) {
-        return existingEntry(world,controller).filter(endpoint -> rootRecord(() -> ChamberRegistryState.get(world.getServer()),root(endpoint))==RootRecord.DEAD).isPresent();
+        return entryRoot(world,controller).filter(EntryRoot::dead).isPresent();
+    }
+
+    /**
+     * {@link #entryRoot} 的結果：已核實的投影端點，以及原艙 A 在 registry 的紀錄是已登記（{@code registered}）或已拆除（{@code dead}）；兩者都不是時是讀不到或身分不符。
+     */
+    public record EntryRoot(EntryEndpoint endpoint, boolean registered, boolean dead) { }
+
+    /**
+     * M9（spec 5.3、plan [P-6]）：一次核對投影端點（{@link #existingEntry}）與原艙 A 的 registry 紀錄，供同一次供電協調的核實（{@link #resolveEntry}）與 Dead Chamber
+     * （{@link #deadChamber}）判定共用。投影未核實時為空。只讀 registry，不載入 A。
+     */
+    public static Optional<EntryRoot> entryRoot(ServerWorld world, ChamberControllerBlockEntity controller) {
+        return existingEntry(world,controller).map(endpoint -> {
+            var record=rootRecord(() -> ChamberRegistryState.get(world.getServer()),root(endpoint));
+            return new EntryRoot(endpoint,record==RootRecord.REGISTERED,record==RootRecord.DEAD);
+        });
     }
 
     private static ChamberOriginAuthority root(EntryEndpoint endpoint) {

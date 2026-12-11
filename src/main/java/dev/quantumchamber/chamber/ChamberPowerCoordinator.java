@@ -23,6 +23,17 @@ public final class ChamberPowerCoordinator {
      * {@code ServerWorld}（動態宇宙卸載或同一個 JVM 關掉世界之後不留住世界物件）；原因只用例外類別名（訊息可能每次不同）。
      */
     private static final java.util.Map<EntryFailureKey, String> ENTRY_FAILURES = new java.util.HashMap<>();
+    /**
+     * M9 T4：外觀維護寫入（拼板、燈號）失敗的 WARN 去重（這座 Controller 的哪一種寫入 → 最近一次的例外類別名）；成功一次就移除。key 不持有世界物件（同 {@link #ENTRY_FAILURES}），
+     * 只在 server thread 使用。
+     */
+    private static final java.util.Map<AppearanceFailureKey, String> APPEARANCE_FAILURES = new java.util.HashMap<>();
+    /**
+     * M9 T4（spec 5.3「同一次刷新的核實與 Dead 判定共用一次端點核對」、plan [P-6]）：投影分支這一次刷新的端點核對。{@link #refreshNow} 設定、{@link #refreshEntry} 讀取；
+     * {@code refreshEntry} 的簽章不變（testmod 的 {@code M7EntryCoordinatorMixin} 以原簽章攔它計數），所以經這個 ThreadLocal 交給它。巢狀刷新另一座 Controller 時保存、
+     * 還原前一個值。只在 server thread 使用。
+     */
+    private static final ThreadLocal<EntryCheck> ENTRY_CHECK = new ThreadLocal<>();
     private final ChamberActivationService activation = new ChamberActivationService();
 
     public void refresh(ServerWorld world, BlockPos controllerPos) {
@@ -67,11 +78,30 @@ public final class ChamberPowerCoordinator {
                 controller.setInstanceKind(ChamberInstanceKind.PROJECTION);
                 controller.markDirty();
             }
-            changeState(world, controller, refreshEntry(world, controller, powered));
+            // M9 T4（plan [P-6]）：這一次刷新的端點核對只做一次，refreshEntry 的核實、燈號的 Dead 判定與外觀維護共用。
+            var entry = new EntryCheck(world, controller);
+            var previous = ENTRY_CHECK.get();
+            ENTRY_CHECK.set(entry);
+            ChamberState next;
+            try {
+                next = refreshEntry(world, controller, powered);
+            } finally {
+                if (previous == null) ENTRY_CHECK.remove();
+                else ENTRY_CHECK.set(previous);
+            }
+            changeState(world, controller, next);
+            var projection = new ChamberFrame(controllerPos, block.get(ChamberControllerBlock.FACING));
+            // M9 spec 5.2 第 2(b) 點：已核實或 Dead Chamber、結構有效、bounds 已載入的投影補寫門板位置（外觀維護集中在 maintainProjectionAppearance，testmod 可暫停）。
+            appearance(world, controllerPos, "門板拼圖", () -> {
+                if (entry.verifiedOrDead() && boundsLoaded(world, projection)
+                        && new ChamberDetector().validate(new WorldChamberBlockView(world), projection).valid()) maintainProjectionAppearance(world, projection);
+            });
+            // M9 spec 5.3：燈號寫在 changeState 之後；Dead 只在 next＝INVALID 時看。
+            writeLamp(world, controller, ChamberLamp.lamp(next, next == ChamberState.INVALID && entry.dead()));
             return;
         }
         if (role.isEmpty() || controller.instanceKind() != ChamberInstanceKind.ORIGIN) {
-            changeState(world, controller, ChamberState.INVALID);
+            settle(world, controller, ChamberState.INVALID);
             return;
         }
         var state = ChamberRegistryState.get(world.getServer());
@@ -82,25 +112,29 @@ public final class ChamberPowerCoordinator {
         if ((controller.chamberUuid() != null && (existing == null || !controller.chamberUuid().equals(existing.chamberUuid())))
                 || (existing != null && (controller.chamberUuid() == null || existing.destroyed()
                 || existing.instanceKind() != ChamberInstanceKind.ORIGIN))) {
-            changeState(world, controller, ChamberState.INVALID);
+            settle(world, controller, ChamberState.INVALID);
             return;
         }
         // 停電返還不依賴 shell 完整；只有新註冊及資格掃描需要整個 bounds 已載入。
         boolean loaded = boundsLoaded(world, frame);
         if (existing == null) {
             if (!powered || !loaded || !new ChamberDetector().validate(new WorldChamberBlockView(world), frame).valid()) {
-                changeState(world, controller, ChamberState.INVALID);
+                settle(world, controller, ChamberState.INVALID);
                 return;
             }
             var registration = registry.registerOrigin(world.getRegistryKey().getValue(), role.get(), frame);
             if (registration.status() != ChamberRegistrationResult.Status.CREATED) {
-                changeState(world, controller, ChamberState.INVALID);
+                settle(world, controller, ChamberState.INVALID);
                 return;
             }
             controller.setChamberUuid(registration.chamberUuid());
             controller.markDirty();
             registry.setPowerState(registration.chamberUuid(), ChamberPowerState.POWERED);
         }
+        // M9 spec 5.2 第 2(a) 點：已登記（含本次剛登記）、bounds 已載入、結構有效的原艙補寫門板位置（只改 panel，不影響門的開關與量子膜）。
+        appearance(world, controllerPos, "門板拼圖", () -> {
+            if (loaded && new ChamberDetector().validate(new WorldChamberBlockView(world), frame).valid()) DoorPanels.assemble(world, frame);
+        });
         var gateway = ChamberSessions.gateway();
         // 這一次協調最後讀到的 presence（讀取丟出或回 null 時是 null）：量子膜的正規化沿用它，不再讀一次（F6-0，F5-2 quality Nit）。
         ChamberSessionGateway.Presence[] observed = {null};
@@ -132,6 +166,54 @@ public final class ChamberPowerCoordinator {
                         .filter(record -> record.chamberUuid().equals(controller.chamberUuid())).isPresent()) {
             ChamberProtectionService.get().completeReconciliation(registry, controller.chamberUuid());
             if (loaded) normalizeOwnerlessMembrane(world, frame, controller.chamberUuid(), observed[0]);
+        }
+        // M9 spec 5.3、[D-17]：燈號寫在保護協調與量子膜正規化之後。上面的事後核對拿的是開頭讀下的 block，燈號若先寫，核對會失敗、保護協調不完成。
+        writeLamp(world, controller, ChamberLamp.lamp(next, false));
+    }
+
+    /** M9 T4：只算得出 INVALID 的分支（{@code changeState} 之後寫燈號 0；spec 5.3 的 :74、:85、:92、:97）。 */
+    private static void settle(ServerWorld world, ChamberControllerBlockEntity controller, ChamberState next) {
+        changeState(world, controller, next);
+        writeLamp(world, controller, ChamberLamp.lamp(next, false));
+    }
+
+    /**
+     * M9 spec 5.3、[D-17]：燈號的唯一寫入點（{@code M9AppearanceWriteGuardTest} 守門）。目前方塊的 {@code lamp} 與 {@code lamp} 不同才寫一次，與 ChamberState 有沒有改變無關；
+     * 同方塊換狀態，block entity 保留、cachedState 跟著更新（原版 {@code WorldChunk.setBlockState}）。以 {@link DoorPanels#FLAGS} 寫：不通知鄰格、不做形狀更新，
+     * 貼著 Controller 的 observer 不會觸發、相鄰紅石線不重算；比較器仍讀 block entity 的 ChamberState。在 {@code authorizedMutation(world, pos, …)} 內寫（已登記原艙
+     * 與 COMPLETE 投影的 Controller 受保護）。Controller 已移除、換了 block entity 或不是 Controller 時不寫。寫入丟出時只記 WARN（{@link #appearance}），不擋協調。
+     */
+    private static void writeLamp(ServerWorld world, ChamberControllerBlockEntity controller, int lamp) {
+        var pos = controller.getPos();
+        appearance(world, pos, "燈號", () -> {
+            if (controller.isRemoved() || controller.getWorld() != world || world.getBlockEntity(pos) != controller) return;
+            var current = world.getBlockState(pos);
+            if (!current.isOf(ModBlocks.CHAMBER_CONTROLLER) || current.get(ChamberControllerBlock.LAMP) == lamp) return;
+            ChamberProtectionService.get().authorizedMutation(world, pos, () -> world.setBlockState(pos, current.with(ChamberControllerBlock.LAMP, lamp), DoorPanels.FLAGS));
+        });
+    }
+
+    /**
+     * M9 plan [P-4]：協調器投影分支的外觀維護寫入集中在這裡（T4：門板拼圖；T5 起另含外殼轉換與燈條；不含燈號）。呼叫端已確認投影已核實或是 Dead Chamber、bounds 已載入、
+     * 結構有效。testmod 的 {@code ProjectionAppearancePauseMixin} 在開頭依座標取消它（V19、V26 的「暫停協調器對投影的外觀維護」），所以簽章固定。
+     */
+    private static void maintainProjectionAppearance(ServerWorld world, ChamberFrame frame) {
+        DoorPanels.assemble(world, frame);
+    }
+
+    /**
+     * 外觀維護寫入（{@code kind}：門板拼圖或燈號）：丟出的例外只記 WARN（以 Controller 的位置、寫入的種類與例外類別去重，成功一次就清），不往外丟，供電協調照常完成
+     * （刷新在 Controller 的排程刻與 neighbor update 裡，丟出會讓 server 停止）。
+     */
+    private static void appearance(ServerWorld world, BlockPos controllerPos, String kind, Runnable write) {
+        var key = new AppearanceFailureKey(world.getRegistryKey(), controllerPos.toImmutable(), kind);
+        try {
+            write.run();
+            APPEARANCE_FAILURES.remove(key);
+        } catch (RuntimeException failure) {
+            var reason = failure.getClass().getName();
+            if (!reason.equals(APPEARANCE_FAILURES.put(key, reason)))
+                LOGGER.warn("艙體的外觀維護寫入失敗（{}），不影響這次協調、下一次刷新再試：world={} pos={}", kind, world.getRegistryKey().getValue(), controllerPos, failure);
         }
     }
 
@@ -287,11 +369,13 @@ public final class ChamberPowerCoordinator {
      */
     private static ChamberState refreshEntry(ServerWorld world, ChamberControllerBlockEntity controller, boolean powered) {
         var key = new EntryFailureKey(world.getRegistryKey(), controller.getPos().toImmutable());
+        // M9 T4（plan [P-6]）：refreshNow 交下的這一次刷新的端點核對；沒有交下（或不是這座 Controller）時自己建一份。
+        var shared = ENTRY_CHECK.get();
+        var entry = shared != null && shared.controller == controller ? shared : new EntryCheck(world, controller);
         try {
-            var gateway = ChamberSessions.gateway();
             var next = reconcileEntry(powered, new EntryActions() {
                 @Override public ChamberSessionGateway.Presence presence() { return ChamberSessions.localPresence(world, controller.getPos()); }
-                @Override public boolean verified() { return gateway.entryVerified(world, controller); }
+                @Override public boolean verified() { return entry.verified(); }
                 @Override public boolean retryRequiresReclose() { return controller.candidateRetryRequiresLow(); }
                 @Override public void clearRetry() { controller.clearCandidateRetryRequiresLow(); }
                 @Override public boolean latched() { return controller.rearmRequiresPlayerClose(); }
@@ -460,8 +544,52 @@ public final class ChamberPowerCoordinator {
         ChamberSessionGateway.StartResult start(List<UUID> participants);
         boolean returnToEntry();
     }
+    /**
+     * M9 T4（spec 5.3、plan [P-6]）：投影分支一次刷新的端點核對（{@link ChamberSessionGateway#entryStatus}），第一次需要時才查、之後沿用，所以每次刷新至多查一次。
+     * 查詢丟出的例外也沿用：{@link #verified} 照舊丟出（{@link #refreshEntry} 依原規則記 WARN、回 ARMED），{@link #dead} 與 {@link #verifiedOrDead} 視為未核實。
+     */
+    private static final class EntryCheck {
+        private final ServerWorld world;
+        final ChamberControllerBlockEntity controller;
+        private ChamberSessionGateway.EntryVerdict verdict;
+        private RuntimeException failure;
+
+        EntryCheck(ServerWorld world, ChamberControllerBlockEntity controller) {
+            this.world = world;
+            this.controller = controller;
+        }
+
+        private ChamberSessionGateway.EntryVerdict verdict() {
+            if (failure != null) throw failure;
+            if (verdict == null) {
+                try {
+                    verdict = Objects.requireNonNull(ChamberSessions.gateway().entryStatus(world, controller), "entryStatus");
+                } catch (RuntimeException unreadable) {
+                    failure = unreadable;
+                    throw unreadable;
+                }
+            }
+            return verdict;
+        }
+
+        /** 已核實（{@code refreshEntry} 的 {@code verified()}）；查詢丟出時照樣丟出。 */
+        boolean verified() { return verdict() == ChamberSessionGateway.EntryVerdict.VERIFIED; }
+
+        /** Dead Chamber（燈號 5 的判定）；查詢丟出時視為不是。 */
+        boolean dead() { return safe() == ChamberSessionGateway.EntryVerdict.DEAD; }
+
+        /** 外觀維護的條件：已核實或 Dead Chamber（spec 5.2 第 2(b) 點）；查詢丟出時視為未核實。 */
+        boolean verifiedOrDead() { return safe() != ChamberSessionGateway.EntryVerdict.UNVERIFIED; }
+
+        private ChamberSessionGateway.EntryVerdict safe() {
+            try { return verdict(); }
+            catch (RuntimeException unreadable) { return ChamberSessionGateway.EntryVerdict.UNVERIFIED; }
+        }
+    }
     private static final class Deferred { final Set<RefreshTarget> pending = new LinkedHashSet<>(); }
     private record RefreshTarget(ServerWorld world, BlockPos pos) { }
     /** T7-2（Q-M2）：{@link #ENTRY_FAILURES} 的 key（維度 key 與座標，不持有世界物件）。 */
     private record EntryFailureKey(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, BlockPos pos) { }
+    /** M9 T4：{@link #APPEARANCE_FAILURES} 的 key（維度 key、座標與寫入的種類，不持有世界物件）。 */
+    private record AppearanceFailureKey(net.minecraft.registry.RegistryKey<net.minecraft.world.World> world, BlockPos pos, String kind) { }
 }
