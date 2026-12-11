@@ -2,6 +2,7 @@ package dev.quantumchamber.gametest;
 
 import dev.quantumchamber.chamber.*;
 import dev.quantumchamber.registry.ModBlocks;
+import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.test.TestContext;
 import net.minecraft.util.math.BlockPos;
@@ -23,10 +24,23 @@ public final class ChamberGameTestBuilder {
         return build(context,open,facing,missingShell,false,offset);
     }
 
+    /** M9 T5（spec 6.1.5、V25）：外殼以 {@code shell} 蓋（例如 M8 以前的基岩艙，驗轉換），其餘同 {@link #build}。 */
+    public static ChamberFrame buildWithShell(TestContext context,boolean open,Direction facing,BlockState shell) {
+        return build(context,open,facing,false,true,BlockPos.ORIGIN,shell);
+    }
+
+    /** 同 {@link #buildWithShell}，但同 {@link #buildForSession} 不標記 M1 foundation。 */
+    public static ChamberFrame buildForSessionWithShell(TestContext context,boolean open,Direction facing,BlockState shell) {
+        return build(context,open,facing,false,false,BlockPos.ORIGIN,shell);
+    }
+
     private static ChamberFrame build(TestContext context,boolean open,Direction facing,boolean missingShell,boolean foundation) {
         return build(context,open,facing,missingShell,foundation,BlockPos.ORIGIN);
     }
     private static ChamberFrame build(TestContext context,boolean open,Direction facing,boolean missingShell,boolean foundation,BlockPos offset) {
+        return build(context,open,facing,missingShell,foundation,offset,Blocks.BEDROCK.getDefaultState());
+    }
+    private static ChamberFrame build(TestContext context,boolean open,Direction facing,boolean missingShell,boolean foundation,BlockPos offset,BlockState shellState) {
         BlockPos anchor = switch (facing) {
             case NORTH -> CONTROLLER;
             case SOUTH -> new BlockPos(7, 7, 10);
@@ -44,7 +58,7 @@ public final class ChamberGameTestBuilder {
                         BlockPos pos = frame.controllerPos().offset(facing.rotateYCounterclockwise(), x - 3)
                                 .add(0, y - 6, 0).offset(facing.getOpposite(), z);
                         boolean shell = x == 0 || x == 6 || y == 0 || y == 6 || z == 0 || z == 6;
-                        var state = shell ? Blocks.BEDROCK.getDefaultState() : Blocks.AIR.getDefaultState();
+                        var state = shell ? shellState : Blocks.AIR.getDefaultState();
                         if (z == 0 && x > 0 && x < 6 && y > 0 && y < 6) {
                             state = ModBlocks.QUANTUM_BULKHEAD.getDefaultState().with(QuantumBulkheadBlock.OPEN, open);
                         }

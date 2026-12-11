@@ -1166,6 +1166,112 @@ final class M5GameTestSupport {
         return withoutAppearance(actual).equals(withoutAppearance(expected));
     }
 
+    // ---- M9 外殼合金（T5：spec 6.1.5、6.1.6、[D-35]；V24～V26）。外殼格、燈條格與合金目標由 test 自己由 local 座標推得，不讀 production 的 ShellTargets。 ----
+
+    /** 一座艙的外殼格數（7×7×7 的邊界 218 格扣掉門板 25 格與 Controller 1 格）。 */
+    static final int SHELL_CELLS = 192;
+
+    /** local (x, y, z) 是外殼格：7×7×7 的邊界，而且不是門板（local x、y 1～5，z 0）、不是 Controller（local (3,6,0)）。 */
+    static boolean shellCell(int x, int y, int z) {
+        if (!ChamberGeometry.isShellCell(x, y, z)) return false;
+        if (z == 0 && x >= 1 && x <= 5 && y >= 1 && y <= 5) return false;
+        return !(x == 3 && y == 6 && z == 0);
+    }
+
+    /** local (x, y, z) 是燈條格：Controller 左右兩格 local (2,6,0)、(4,6,0)（spec [D-35]）。 */
+    static boolean stripCell(int x, int y, int z) {
+        return y == 6 && z == 0 && (x == 2 || x == 4);
+    }
+
+    /** 外殼格 local (x, y, z) 的合金目標：燈條格 {@code strip=true}，其餘 {@code strip=false}。 */
+    static BlockState alloyTarget(int x, int y, int z) {
+        return ModBlocks.ADAPTIVE_ALLOY.getDefaultState().with(dev.quantumchamber.chamber.AdaptiveAlloyBlock.STRIP, stripCell(x, y, z));
+    }
+
+    /** 這座艙的燈條格（世界座標，由 local (2,6,0)、(4,6,0) 經 {@link ChamberGeometry#localToWorld} 換算）。 */
+    static Set<BlockPos> expectedStripCells(ChamberFrame frame) {
+        return Set.of(ChamberGeometry.localToWorld(frame, 2, 6, 0), ChamberGeometry.localToWorld(frame, 4, 6, 0));
+    }
+
+    /** 192 格外殼中不等於 {@link #alloyTarget} 的格（{@code 座標=實際}，最多列 8 格，最後一項是總數）；全部是目標時為空。 */
+    static List<String> shellMismatches(ServerWorld world, ChamberFrame frame) {
+        var result = new ArrayList<String>();
+        int count = 0;
+        for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) {
+            if (!shellCell(x, y, z)) continue;
+            var pos = ChamberGeometry.localToWorld(frame, x, y, z);
+            var state = world.getBlockState(pos);
+            if (state.equals(alloyTarget(x, y, z))) continue;
+            if (++count <= 8) result.add(x + "," + y + "," + z + "=" + state);
+        }
+        if (count > 0) result.add("共 " + count + " 格");
+        return result;
+    }
+
+    /** 192 格外殼中是基岩的格數。 */
+    static int bedrockShellCells(ServerWorld world, ChamberFrame frame) {
+        int count = 0;
+        for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++)
+            if (shellCell(x, y, z) && world.getBlockState(ChamberGeometry.localToWorld(frame, x, y, z)).isOf(Blocks.BEDROCK)) count++;
+        return count;
+    }
+
+    /** 192 格外殼中 {@code strip=true} 的合金格（世界座標）。 */
+    static Set<BlockPos> stripCells(ServerWorld world, ChamberFrame frame) {
+        var result = new java.util.HashSet<BlockPos>();
+        for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) {
+            if (!shellCell(x, y, z)) continue;
+            var pos = ChamberGeometry.localToWorld(frame, x, y, z);
+            var state = world.getBlockState(pos);
+            if (state.isOf(ModBlocks.ADAPTIVE_ALLOY) && state.get(dev.quantumchamber.chamber.AdaptiveAlloyBlock.STRIP)) result.add(pos);
+        }
+        return Set.copyOf(result);
+    }
+
+    /**
+     * 以授權寫入（不通知鄰格、不做形狀更新，所以不觸發協調）把 {@code bedrock} 的外殼格（local 座標）放回基岩、把 {@code plain} 的格改成一般合金（{@code strip=false}）：
+     * 模擬 M8 以前蓋的外殼、轉換中當機留下的混合外殼，或燈條格被改成一般合金。
+     */
+    static void revertShell(ServerWorld world, ChamberFrame frame, List<BlockPos> bedrock, List<BlockPos> plain) {
+        ChamberProtectionService.get().authorizedMutation(() -> {
+            for (var local : bedrock) world.setBlockState(ChamberGeometry.localToWorld(frame, local.getX(), local.getY(), local.getZ()),
+                    Blocks.BEDROCK.getDefaultState(), Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
+            for (var local : plain) world.setBlockState(ChamberGeometry.localToWorld(frame, local.getX(), local.getY(), local.getZ()),
+                    ModBlocks.ADAPTIVE_ALLOY.getDefaultState(), Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
+        });
+    }
+
+    /** {@link #revertShell} 之後還沒被轉：{@code bedrock} 的格仍是基岩、{@code plain} 的格仍是一般合金（{@code strip=false}）。 */
+    static boolean reverted(ServerWorld world, ChamberFrame frame, List<BlockPos> bedrock, List<BlockPos> plain) {
+        for (var local : bedrock)
+            if (!world.getBlockState(ChamberGeometry.localToWorld(frame, local.getX(), local.getY(), local.getZ())).isOf(Blocks.BEDROCK)) return false;
+        for (var local : plain)
+            if (!world.getBlockState(ChamberGeometry.localToWorld(frame, local.getX(), local.getY(), local.getZ())).equals(ModBlocks.ADAPTIVE_ALLOY.getDefaultState())) return false;
+        return true;
+    }
+
+    /** {@link #legacyShell} 放回基岩的四格（local）：兩側牆、地板各一格，以及燈條格 (4,6,0)。 */
+    static final List<BlockPos> LEGACY_BEDROCK = List.of(new BlockPos(0, 3, 3), new BlockPos(6, 3, 3), new BlockPos(3, 0, 3), new BlockPos(4, 6, 0));
+    /** {@link #legacyShell} 改成一般合金的燈條格（local (2,6,0)）。 */
+    static final List<BlockPos> LEGACY_PLAIN = List.of(new BlockPos(2, 6, 0));
+
+    /** 已轉好的外殼放回四格基岩（含一個燈條格）、另一個燈條格改成一般合金（{@link #revertShell}）：之後的協調該轉時恰寫 5 格。 */
+    static void legacyShell(ServerWorld world, ChamberFrame frame) {
+        revertShell(world, frame, LEGACY_BEDROCK, LEGACY_PLAIN);
+    }
+
+    /** {@link #legacyShell} 的格都還沒被轉。 */
+    static boolean legacyKept(ServerWorld world, ChamberFrame frame) {
+        return reverted(world, frame, LEGACY_BEDROCK, LEGACY_PLAIN);
+    }
+
+    /** 192 格外殼全部放回基岩（授權寫入、不做形狀更新）：M8 以前寫的投影或蓋的原艙。 */
+    static void bedrockShell(ServerWorld world, ChamberFrame frame) {
+        var all = new ArrayList<BlockPos>();
+        for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) if (shellCell(x, y, z)) all.add(new BlockPos(x, y, z));
+        revertShell(world, frame, all, List.of());
+    }
+
     // ---- PREPARE（F4b-2） ----
 
     /** production 預載 ticket 的名稱（spec §9.1；以字面值比對，不讀 production 的常數）。 */

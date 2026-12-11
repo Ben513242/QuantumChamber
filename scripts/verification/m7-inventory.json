@@ -310,6 +310,8 @@
       "quantumchamber:m1_empty|m7rearmgametests.prepare_participant_close_requires_player_reclose_windows",
       "quantumchamber:m1_empty|m7rearmgametests.passage_participant_close_requires_player_reclose_windows",
       "quantumchamber:m1_empty|m7sealreleasegametests.rebuilt_chamber_prepare_participant_close_still_cancels_windows",
+      "quantumchamber:m1_empty|m7sealreleasegametests.m9_home_seal_release_converts_busy",
+      "quantumchamber:m1_empty|m7sealreleasegametests.m9_stale_off_sealed_not_converted",
       "quantumchamber:m1_empty|m7homecorridorgametests.home_entry_commits_superposition_with_entry_b",
       "quantumchamber:m1_empty|m7homecorridorgametests.cancel_or_restart_returns_to_b",
       "quantumchamber:m1_empty|m7homecorridorgametests.start_home_refuses_latched_entry",

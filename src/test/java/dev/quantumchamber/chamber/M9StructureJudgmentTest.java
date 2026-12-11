@@ -8,8 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.quantumchamber.registry.ModBlocks;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiFunction;
 import net.minecraft.Bootstrap;
 import net.minecraft.SharedConstants;
@@ -24,7 +26,7 @@ import org.junit.jupiter.api.function.Executable;
 /**
  * M9 T1（spec 6.1.3、V24 的判定部分）：外殼格永久接受基岩與自適應合金（不論 {@code strip}、不論在不在燈條格），可以混；其他任何方塊都是
  * SHELL_MISSING；門板與 Controller 位置的判定不變。艙體以真實的方塊狀態組成，經 {@link WorldChamberBlockView#cellOf} 對到判定用的格，再交
- * {@link ChamberDetector}。
+ * {@link ChamberDetector}。T5：燈條格的位置（{@link ShellTargets}）。
  */
 class M9StructureJudgmentTest {
     private final ChamberDetector detector = new ChamberDetector();
@@ -104,6 +106,38 @@ class M9StructureJudgmentTest {
                         "任何 panel 的關門都是關門"),
                 () -> assertEquals(ChamberCell.BULKHEAD_OPEN, WorldChamberBlockView.cellOf(QuantumBulkheadBlock.withPanel(
                         QuantumBulkheadBlock.withOpen(ModBlocks.QUANTUM_BULKHEAD.getDefaultState(), true), 25)), "任何 panel 的開門都是開門"));
+    }
+
+    /**
+     * M9 T5（V24 的燈條位置，spec 6.1.5、[D-35]）：四個朝向，外殼目標（{@link ShellTargets#target}）恰為 192 格合金，其中 {@code strip=true} 的恰是 Controller 沿門平面
+     * 左右相鄰的兩格（期望由 Controller 的世界座標往門平面左右各一格推得，不經 local 座標）；門板與 Controller 不是外殼格。
+     */
+    @Test
+    void stripTargetsAreTheTwoControllerNeighbours() {
+        List<Executable> checks = new ArrayList<>();
+        for (Direction facing : Direction.Type.HORIZONTAL) {
+            ChamberFrame frame = new ChamberFrame(new BlockPos(-12, 70, 33), facing);
+            Set<BlockPos> strips = new HashSet<>();
+            int shells = 0;
+            for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) {
+                boolean door = z == 0 && x >= 1 && x <= 5 && y >= 1 && y <= 5;
+                boolean controller = x == 3 && y == 6 && z == 0;
+                boolean shell = ChamberGeometry.isShellCell(x, y, z) && !door && !controller;
+                int lx = x, ly = y, lz = z;
+                checks.add(() -> assertEquals(shell, ShellTargets.isShell(lx, ly, lz), facing + " local (" + lx + "," + ly + "," + lz + ") 是不是外殼格"));
+                if (!shell) continue;
+                shells++;
+                BlockState target = ShellTargets.target(x, y, z);
+                checks.add(() -> assertTrue(target.isOf(ModBlocks.ADAPTIVE_ALLOY), facing + " local (" + lx + "," + ly + "," + lz + ") 的目標是合金：" + target));
+                if (target.get(AdaptiveAlloyBlock.STRIP)) strips.add(ChamberGeometry.localToWorld(frame, x, y, z));
+            }
+            int counted = shells;
+            checks.add(() -> assertEquals(192, counted, facing + " 外殼 192 格"));
+            Direction along = facing.rotateYCounterclockwise();
+            Set<BlockPos> neighbours = Set.of(frame.controllerPos().offset(along), frame.controllerPos().offset(along.getOpposite()));
+            checks.add(() -> assertEquals(neighbours, strips, facing + " strip=true 的目標恰是 Controller 左右兩格"));
+        }
+        assertAll(checks);
     }
 
     /** 一座艙的 7×7×7 方塊狀態：外殼由 {@code shell}（外殼格的序號、位置）決定，門板 25 格、Controller、interior 空氣。 */

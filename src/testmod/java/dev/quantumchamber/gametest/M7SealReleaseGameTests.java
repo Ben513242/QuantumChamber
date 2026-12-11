@@ -464,6 +464,156 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
         });
     }
 
+    // ---------------------------------------------------------------- M9 T5：永久封存解除之後的外殼轉換（spec 6.1.5 的 (4b)；V25）
+    // default run 不配置宇宙，HOME 列與一般門列的封存放在這裡（Corridor 段；plan [P-3]）。外殼的格與目標由 test 自己推得（M5GameTestSupport.legacyShell、shellMismatches）。
+    // 只在 Windows（plan [P-2]）。
+
+    /**
+     * M9 V25（[D-33]、[Ctl-fix2-2]，技術席 T-M2）：同艙另一端的 HOME 列佔住 A（presence BUSY）。fixture 同 {@link #home_permanent_seal_allows_root_removal_after_disable}
+     * （{@code M7HomeClosureGameTests.Projection}，只讀使用；A 沒有供電）。A 斷電核對為 OFF 之後：
+     * <ol>
+     * <li>HOME 列還在進行（DORMANT，不是永久封存；規格席 P-M6）：外殼放回四格基岩、一格燈條改成一般合金（{@code legacyShell}）→ 刷新不轉。</li>
+     * <li>HOME 列 checked 進入永久封存（ENTRY_AUTHORITY_INVALID），A 仍啟用：刷新不轉（還沒解除）。</li>
+     * <li>停用（斷電本來就成立）→ 解除的那一次協調：power state OFF、比較器 0，同一次刷新外殼轉成合金、燈條恰兩格；HOME 核對（{@code checkRoot}）與 B 的 Dead Chamber 判定在
+     *     這次刷新前後相同。HOME 列不變。</li>
+     * </ol>
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_home_seal_release_converts_busy_windows", tickLimit = 600)
+    public void m9_home_seal_release_converts_busy(TestContext context) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var p = new M7HomeClosureGameTests.Projection(context, hooks);
+        var sid = UUID.randomUUID();
+        var server = p.f.server;
+        var registry = ChamberRegistryState.get(server).registry();
+        var lifecycle = new ChamberLifecycleService(registry);
+        Runnable cleanup = () -> {
+            try {
+                lifecycle.setEnabled(p.chamber, true);
+                var journal = SessionRecoveryState.get(server);
+                if (journal.allSessions().containsKey(sid) || journal.allFlushedSessions().containsKey(sid)) M4CandidateTestAccess.removeMeasuredForTeardown(server, sid);
+            } finally { p.close(); }
+        };
+        try {
+            var world = context.getWorld(); var journal = SessionRecoveryState.get(server);
+            var witness = new LinkedHashMap<String, Boolean>();
+            var pos = p.frame.controllerPos();
+            // A 斷電核對為 OFF（還沒有任何旅程）。
+            new ChamberPowerCoordinator().refresh(world, pos);
+            new ChamberPowerCoordinator().refresh(world, pos);
+            context.assertTrue(power(registry, p.chamber) == ChamberPowerState.OFF, "M9_T5_PRECONDITION：A 已斷電協調為 OFF");
+            var dormant = p.dormant(sid, 61);
+            context.assertTrue(gate().localPresence(world, pos) == dev.quantumchamber.chamber.ChamberSessionGateway.Presence.BUSY,
+                    "M9_T5_PRECONDITION：同艙另一端的 HOME 列佔住 A（presence BUSY）");
+            // 1. HOME 列還在進行：不轉。
+            M5GameTestSupport.legacyShell(world, p.frame);
+            ChamberControllerBlock.refreshState(world, pos);
+            witness.put("busyTripNotConverted", M5GameTestSupport.legacyKept(world, p.frame) && M7RearmGameTests.comparator(world, p.frame) == 11);
+            // 2. HOME 列 checked 進入永久封存：MEASURED→COLLAPSING（restore）→SEALED(ENTRY_AUTHORITY_INVALID)（roll-forward）；A 仍啟用：不轉。
+            var h = dormant.home();
+            long now = server.getOverworld().getTime();
+            var collapsing = new HomeSessionRecord(sid, dormant.chamberUuid(), dormant.rootAnchor(), dormant.entryEndpoint(), dormant.participants(), List.of(),
+                    dev.quantumchamber.superposition.SessionState.COLLAPSING, new HomeSessionRecord.Home(h.selection(), now, -1, -1, List.of(), List.of(), Optional.empty(), -1,
+                    new HomeSessionRecord.None(), Optional.empty()));
+            context.assertTrue(journal.commitHomeRestore(server, dormant, collapsing).committed(), "checked HOME COLLAPSING");
+            var sealed = new HomeSessionRecord(sid, dormant.chamberUuid(), dormant.rootAnchor(), dormant.entryEndpoint(), dormant.participants(), List.of(),
+                    dev.quantumchamber.superposition.SessionState.SEALED, new HomeSessionRecord.Home(h.selection(), now, -1, -1, List.of(), List.of(), Optional.empty(), -1,
+                    new HomeSessionRecord.None(), Optional.of(HomeSessionRecord.Seal.ENTRY_AUTHORITY_INVALID)));
+            context.assertTrue(journal.commitHomeRollForward(server, collapsing, sealed).committed(), "checked HOME SEALED(ENTRY_AUTHORITY_INVALID)");
+            context.assertTrue(gate().permanentlySealedOnly(server, p.chamber) && gate().localPresence(world, pos) == dev.quantumchamber.chamber.ChamberSessionGateway.Presence.BUSY,
+                    "M9_T5_PRECONDITION：只剩 HOME 列的永久封存（presence BUSY）");
+            ChamberControllerBlock.refreshState(world, pos);
+            witness.put("sealedEnabledNotConverted", M5GameTestSupport.legacyKept(world, p.frame) && M7RearmGameTests.comparator(world, p.frame) == 11);
+            // 3. 停用：解除的那一次協調就轉；HOME 核對與 Dead Chamber 判定不變。
+            var bController = (dev.quantumchamber.chamber.ChamberControllerBlockEntity) p.b.getBlockEntity(pos);
+            context.assertTrue(lifecycle.setEnabled(p.chamber, false) && !world.isReceivingRedstonePower(pos), "管理員停用 A（A 沒有供電）");
+            var rootBefore = dev.quantumchamber.collapse.HomeEndpointAuthority.checkRoot(server, p.root, false);
+            boolean deadBefore = dev.quantumchamber.collapse.HomeEndpointAuthority.deadChamber(p.b, bController);
+            ChamberControllerBlock.refreshState(world, pos);
+            witness.put("releasedToOff", power(registry, p.chamber) == ChamberPowerState.OFF && M7RearmGameTests.comparator(world, p.frame) == 0);
+            witness.put("convertedSameRefresh", M5GameTestSupport.shellMismatches(world, p.frame).isEmpty()
+                    && M5GameTestSupport.stripCells(world, p.frame).equals(M5GameTestSupport.expectedStripCells(p.frame)));
+            var rootAfter = dev.quantumchamber.collapse.HomeEndpointAuthority.checkRoot(server, p.root, false);
+            boolean deadAfter = dev.quantumchamber.collapse.HomeEndpointAuthority.deadChamber(p.b, bController);
+            witness.put("homeCheckAndDeadUnchanged", rootBefore == rootAfter && deadBefore == deadAfter && !deadAfter);
+            witness.put("homeRowUnchanged", sealed.equals(journal.allSessions().get(sid)) && sealed.equals(journal.allFlushedSessions().get(sid)));
+            var shell = M5GameTestSupport.shellMismatches(world, p.frame);
+            cleanup.run();
+            context.assertTrue(!witness.containsValue(false), "M9_HOME_SEAL_RELEASE：HOME 列的永久封存解除的那一次協調就轉：" + witness + " root=" + rootBefore + "/" + rootAfter
+                    + " dead=" + deadBefore + "/" + deadAfter + " shell=" + shell);
+            context.complete();
+        } catch (RuntimeException | Error failure) {
+            try { cleanup.run(); } catch (RuntimeException | Error suppressed) { failure.addSuppressed(suppressed); }
+            hooks.releaseAfter(failure);
+            throw failure;
+        }
+    }
+
+    /**
+     * M9 V25（v1.2 技術席 T2-M1、PT-M3）：registry 留著旅程開始之前的 OFF，A 停用而且載入時有電：外殼不變、停在 A8。fixture：{@code M7HomeCorridorGameTests.HomeEntry}（A 沒有供電、
+     * 投影艙 B）。同一個 tick 內依序（A 在這段期間沒有任何一次協調，與 A 的 chunk 卸載時相同）：
+     * <ol>
+     * <li>A 斷電核對到 OFF（presence NONE，保護解除）。</li>
+     * <li>從 B 經一般門出發的列（{@code M7ExploreFixture.collapsing}，以 A 為原艙；暫占撤銷 A 在記憶體裡的核對結果）checked 進入永久封存（EXISTING_INELIGIBLE）：presence BUSY、
+     *     只剩永久封存，registry 仍是旅程開始之前的 OFF。</li>
+     * <li>A 的外殼放回舊格（{@code legacyShell}）、停用、在 Controller 前方接上電（不送鄰格更新，所以都不觸發協調）。</li>
+     * <li>A 之後的第一次協調（載入同步與這裡呼叫的是同一個刷新）：停用而且有電 → 不解除、外殼不變，A8（比較器 11、燈號 3、power state 不再是 OFF）。這是唯一分得出「讀即時
+     *     電位」與「讀 registry 的 OFF」的變體（{@code ChamberPowerCoordinator.releasesPermanentSeal}）；仍啟用的變體兩者都不轉。</li>
+     * <li>對照：斷電（停用、實際 LOW、只剩永久封存）→ 解除的那一次協調就轉（一般門列的封存也一樣）。</li>
+     * </ol>
+     * 只在 Windows（plan [P-2]）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_stale_off_sealed_not_converted_windows", tickLimit = 1800)
+    public void m9_stale_off_sealed_not_converted(TestContext c) {
+        var label = "m9_stale_off_sealed_not_converted";
+        var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> M7ExploreDoorGameTests.whenReady(e, label, 0, () -> {
+            var a = e.a;
+            var pos = e.frame.controllerPos();
+            var registry = ChamberRegistryState.get(e.server).registry();
+            var lifecycle = new ChamberLifecycleService(registry);
+            var powerPos = pos.offset(e.frame.outwardFacing());
+            var interior = dev.quantumchamber.chamber.ChamberGeometry.localToWorld(e.frame, 3, 1, 3);
+            int quiet = net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE;
+            e.hooks.add(() -> lifecycle.setEnabled(e.chamber, true));
+            e.hooks.add(() -> a.setBlockState(powerPos, Blocks.AIR.getDefaultState(), quiet));
+            var witness = new LinkedHashMap<String, Boolean>();
+            // 1. A 斷電核對到 OFF。
+            c.assertTrue(!a.isReceivingRedstonePower(pos), "M9_T5_PRECONDITION：A 沒有供電");
+            ChamberControllerBlock.refreshState(a, pos);
+            ChamberControllerBlock.refreshState(a, pos);
+            c.assertTrue(power(registry, e.chamber) == ChamberPowerState.OFF && ChamberProtectionService.get().mayMutate(a, interior),
+                    "M9_T5_PRECONDITION：A 斷電核對到 OFF（保護解除）：power=" + power(registry, e.chamber));
+            // 2. 一般門列以 A 為原艙，checked 進入永久封存。
+            var row = M7ExploreFixture.collapsing(e, 191, e.server.getOverworld().getTime());
+            var sealed = M7ExploreFixture.sealed(e, row, dev.quantumchamber.persistence.HomeSessionRecord.ExploreSeal.EXISTING_INELIGIBLE);
+            c.assertTrue(gate().localPresence(a, pos) == dev.quantumchamber.chamber.ChamberSessionGateway.Presence.BUSY && gate().permanentlySealedOnly(e.server, e.chamber)
+                            && power(registry, e.chamber) == ChamberPowerState.OFF && !ChamberProtectionService.get().mayMutate(a, interior),
+                    "M9_T5_PRECONDITION：一般門列的永久封存佔住 A（BUSY、只剩永久封存），registry 仍是旅程開始之前的 OFF，記憶體裡的核對已撤銷");
+            // 3. 放回舊格、停用、接上電（都不觸發協調）。
+            M5GameTestSupport.legacyShell(a, e.frame);
+            c.assertTrue(lifecycle.setEnabled(e.chamber, false), "管理員停用 A");
+            a.setBlockState(powerPos, Blocks.REDSTONE_BLOCK.getDefaultState(), quiet);
+            witness.put("staleOffBeforeTheRefresh", power(registry, e.chamber) == ChamberPowerState.OFF && a.isReceivingRedstonePower(pos)
+                    && !registry.records().get(e.chamber).enabled());
+            // 4. A 之後的第一次協調：停用而且有電 → 不轉，停在 A8。
+            ChamberControllerBlock.refreshState(a, pos);
+            witness.put("shellUnchanged", M5GameTestSupport.legacyKept(a, e.frame));
+            witness.put("heldAtA8", M7RearmGameTests.comparator(a, e.frame) == 11 && M5GameTestSupport.lamp(a, e.frame) == 3
+                    && power(registry, e.chamber) != ChamberPowerState.OFF);
+            // 5. 對照：斷電 → 解除的那一次協調就轉。
+            a.setBlockState(powerPos, Blocks.AIR.getDefaultState(), quiet);
+            ChamberControllerBlock.refreshState(a, pos);
+            witness.put("releasedAndConvertedSameRefresh", power(registry, e.chamber) == ChamberPowerState.OFF && M7RearmGameTests.comparator(a, e.frame) == 0
+                    && M5GameTestSupport.shellMismatches(a, e.frame).isEmpty() && M5GameTestSupport.stripCells(a, e.frame).equals(M5GameTestSupport.expectedStripCells(e.frame)));
+            witness.put("sealedRowUnchanged", sealed.equals(e.homeRow()));
+            c.assertTrue(!witness.containsValue(false), "M9_STALE_OFF：registry 留著旅程開始之前的 OFF、A 停用而且有電時不轉：" + witness
+                    + " shell=" + M5GameTestSupport.shellMismatches(a, e.frame));
+            M4CandidateTestAccess.removeMeasuredForTeardown(e.server, sealed.sessionUuid());
+            M7HomeClosureGameTests.until(c, label + "/discarded", 20, () -> e.homeRow() == null && !gate().globalChamberBusy(e.server, e.chamber), e.step(e::finish),
+                    e.timeout(label + "/discarded"));
+        }));
+    }
+
     /** {@code first} 在 {@code journal.flushedRecords()} 的走訪順序排在 {@code second} 之前（{@code OriginDoors.sessionAt} 走訪的就是這份 map）。 */
     private static boolean visitedFirst(SessionRecoveryState journal, UUID first, UUID second) {
         for (var record : journal.flushedRecords().values()) {

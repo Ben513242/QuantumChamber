@@ -1668,6 +1668,275 @@ public final class M1ChamberGameTests implements FabricGameTest {
         });
     }
 
+    // ---------------------------------------------------------------- M9 T5：外殼合金轉換（spec 6.1.5；V24、V25）
+    // 外殼格、燈條格與合金目標一律由 test 自己由 local 座標推得（M5GameTestSupport.shellCell、stripCell、alloyTarget），不讀 production 的 ShellTargets。
+    // default run 不配置宇宙：presence COLLAPSE、舊列與 HOME 列、一般門列的永久封存在 M5 run 與 Corridor 段（plan [P-3]）。每案一個 batch（plan [P-2]）。
+
+    /**
+     * V25：以基岩蓋（M8 以前的艙）、供電登記。登記的那一次刷新（放紅石塊的鄰格更新同步協調）外殼 192 格都是合金，燈條格恰兩格（Controller 左右）{@code strip=true}、
+     * 其餘 {@code strip=false}；門（開關、量子膜、回家標記；不看 T4 同一次刷新補寫的 {@code panel}）、Controller（不看燈號）與 interior 都不變；記一則 INFO（艙體 UUID、
+     * 寫入 192 格），之後再刷新不再寫、不再記。轉好之後經世界的 {@code WorldChamberBlockView.cellAt} 判定：兩個燈條格都是外殼格、整座艙結構有效（T1 規格席 S-M1）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_bedrock_origin_converts_on_registration", tickLimit = 100)
+    public void m9_bedrock_origin_converts_on_registration(TestContext context) {
+        var frame = ChamberGameTestBuilder.buildWithShell(context, false, Direction.NORTH, Blocks.BEDROCK.getDefaultState());
+        var world = context.getWorld();
+        context.waitAndRun(2, () -> {
+            try (var capture = new LogCapture("quantumchamber")) {
+                context.assertTrue(M5GameTestSupport.bedrockShellCells(world, frame) == M5GameTestSupport.SHELL_CELLS, "前提：192 格外殼都是基岩");
+                var before = notShell(world, frame);
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+                var uuid = ChamberGameTestBuilder.controller(context).chamberUuid();
+                context.assertTrue(uuid != null, "供電之後登記");
+                assertShellConverted(context, world, frame, "登記的那一次刷新");
+                var after = notShell(world, frame);
+                context.assertTrue(before.equals(after), "M9_SHELL_TOUCHED_OTHERS：外殼轉換不碰門、Controller、interior：" + changed(before, after));
+                var infos = conversionInfos(capture, uuid);
+                context.assertTrue(infos.size() == 1 && infos.getFirst().contains("寫入 192 格"), "M9_SHELL_INFO：轉換完成記一則 INFO（艙體、格數）：" + infos);
+                ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                context.assertTrue(conversionInfos(capture, uuid).size() == 1, "M9_SHELL_INFO_REPEATED：已轉好的艙再刷新不寫、不記：" + conversionInfos(capture, uuid));
+                assertShellCellsInWorld(context, world, frame, "轉好之後");
+            } finally {
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR);
+            }
+            context.complete();
+        });
+    }
+
+    /**
+     * V25：玩家以一般合金新蓋的艙（燈條格放的也是 {@code strip=false}）。登記之前沒有燈條；登記的那一次刷新把 Controller 左右兩格改成 {@code strip=true}（其餘不變，
+     * INFO 記寫入 2 格）。燈條格經世界的 {@code cellAt} 判定為外殼格（T1 規格席 S-M1）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_alloy_origin_gets_strips_on_registration", tickLimit = 100)
+    public void m9_alloy_origin_gets_strips_on_registration(TestContext context) {
+        var frame = ChamberGameTestBuilder.buildWithShell(context, false, Direction.NORTH, ModBlocks.ADAPTIVE_ALLOY.getDefaultState());
+        var world = context.getWorld();
+        context.waitAndRun(2, () -> {
+            try (var capture = new LogCapture("quantumchamber")) {
+                ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                context.assertTrue(ChamberGameTestBuilder.controller(context).chamberUuid() == null && M5GameTestSupport.stripCells(world, frame).isEmpty()
+                        && M5GameTestSupport.bedrockShellCells(world, frame) == 0, "M9_STRIP_BEFORE_REGISTRATION：未登記的艙沒有燈條：" + M5GameTestSupport.stripCells(world, frame));
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+                var uuid = ChamberGameTestBuilder.controller(context).chamberUuid();
+                context.assertTrue(uuid != null, "供電之後登記");
+                assertShellConverted(context, world, frame, "登記的那一次刷新");
+                var infos = conversionInfos(capture, uuid);
+                context.assertTrue(infos.size() == 1 && infos.getFirst().contains("寫入 2 格"), "M9_SHELL_INFO：只補寫兩個燈條格：" + infos);
+                assertShellCellsInWorld(context, world, frame, "補寫燈條之後");
+            } finally {
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR);
+            }
+            context.complete();
+        });
+    }
+
+    /**
+     * V25（spec 6.1.3、6.1.5「當機與部分完成」）：已登記的艙外殼一半是基岩（模擬轉換到一半當機；含燈條格 local (4,6,0)），另一個燈條格 local (2,6,0) 仍是 {@code strip=true}。
+     * 這個混合外殼經世界的 {@code cellAt} 判定有效（基岩、一般合金、燈條合金都是外殼格；T1 規格席 S-M1），Controller 仍是待機；下一次刷新補完（192 格都是目標，記第二則 INFO、
+     * 寫入的格數等於放回的基岩數），待機不變。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_mixed_shell_valid_and_completed_next_refresh", tickLimit = 100)
+    public void m9_mixed_shell_valid_and_completed_next_refresh(TestContext context) {
+        var frame = ChamberGameTestBuilder.buildWithShell(context, false, Direction.NORTH, ModBlocks.ADAPTIVE_ALLOY.getDefaultState());
+        var world = context.getWorld();
+        context.waitAndRun(2, () -> {
+            try (var capture = new LogCapture("quantumchamber")) {
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+                var uuid = ChamberGameTestBuilder.controller(context).chamberUuid();
+                context.assertTrue(uuid != null, "供電之後登記");
+                assertShellConverted(context, world, frame, "登記的那一次刷新");
+                state(context, ChamberState.IDLE, 3);
+                var half = new ArrayList<BlockPos>();
+                int index = 0;
+                for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) {
+                    if (!M5GameTestSupport.shellCell(x, y, z)) continue;
+                    boolean keepStrip = x == 2 && y == 6 && z == 0, forceStrip = x == 4 && y == 6 && z == 0;
+                    if (!keepStrip && (forceStrip || index % 2 == 0)) half.add(new BlockPos(x, y, z));
+                    index++;
+                }
+                M5GameTestSupport.revertShell(world, frame, half, List.of());
+                context.assertTrue(M5GameTestSupport.bedrockShellCells(world, frame) == half.size()
+                                && M5GameTestSupport.stripCells(world, frame).equals(java.util.Set.of(ChamberGeometry.localToWorld(frame, 2, 6, 0))),
+                        "前提：外殼混合（基岩 " + half.size() + " 格、燈條 local (2,6,0) 仍是 strip=true）");
+                var view = new WorldChamberBlockView(world);
+                var strip = ChamberGeometry.localToWorld(frame, 2, 6, 0);
+                var bedrockStrip = ChamberGeometry.localToWorld(frame, 4, 6, 0);
+                context.assertTrue(view.cellAt(strip) == ChamberCell.BEDROCK && view.cellAt(bedrockStrip) == ChamberCell.BEDROCK,
+                        "M9_MIXED_CELL：燈條合金與基岩經世界的 cellAt 都是外殼格：" + view.cellAt(strip) + " " + view.cellAt(bedrockStrip));
+                var result = new ChamberDetector().validate(view, frame);
+                context.assertTrue(result.valid(), "M9_MIXED_INVALID：基岩與合金混合的外殼有效：" + result.failures());
+                state(context, ChamberState.IDLE, 3);
+                ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                assertShellConverted(context, world, frame, "下一次刷新");
+                state(context, ChamberState.IDLE, 3);
+                var infos = conversionInfos(capture, uuid);
+                context.assertTrue(infos.size() == 2 && infos.getLast().contains("寫入 " + half.size() + " 格"),
+                        "M9_SHELL_INFO：補完時再記一則，格數等於放回的基岩數（" + half.size() + "）：" + infos);
+            } finally {
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR);
+            }
+            context.complete();
+        });
+    }
+
+    /**
+     * V25：未登記的艙不轉；已登記但結構不完整（A0r）的艙不轉、不補缺格。同一座以基岩蓋的艙：沒有電時刷新不登記、192 格仍是基岩；供電登記的那一次刷新就轉（對照）。之後一格外殼
+     * 挖成空氣、另一格放回基岩（有電，A0r：INVALID、比較器 0）→ 刷新：基岩不轉、空氣不補。把缺的格補回（合金）之後下一次刷新才轉，回到待機。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_unregistered_and_incomplete_not_converted", tickLimit = 100)
+    public void m9_unregistered_and_incomplete_not_converted(TestContext context) {
+        var frame = ChamberGameTestBuilder.buildWithShell(context, false, Direction.NORTH, Blocks.BEDROCK.getDefaultState());
+        var world = context.getWorld();
+        var hole = ChamberGeometry.localToWorld(frame, 0, 3, 3);
+        var old = ChamberGeometry.localToWorld(frame, 6, 3, 3);
+        context.waitAndRun(2, () -> {
+            try {
+                ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                context.assertTrue(ChamberGameTestBuilder.controller(context).chamberUuid() == null, "沒有電：不登記");
+                context.assertTrue(M5GameTestSupport.bedrockShellCells(world, frame) == M5GameTestSupport.SHELL_CELLS,
+                        "M9_UNREGISTERED_CONVERTED：未登記的艙不轉：基岩 " + M5GameTestSupport.bedrockShellCells(world, frame) + " 格");
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+                context.assertTrue(ChamberGameTestBuilder.controller(context).chamberUuid() != null, "供電之後登記");
+                assertShellConverted(context, world, frame, "登記的那一次刷新（對照）");
+                M5GameTestSupport.revertShell(world, frame, List.of(new BlockPos(6, 3, 3)), List.of());
+                ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(hole, Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS | Block.FORCE_STATE));
+                ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                context.assertTrue(world.getBlockState(old).isOf(Blocks.BEDROCK) && world.getBlockState(hole).isAir(),
+                        "M9_INCOMPLETE_CONVERTED：結構不完整時不轉、不補：" + world.getBlockState(old) + " " + world.getBlockState(hole));
+                state(context, ChamberState.INVALID, 0);
+                ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(hole, ModBlocks.ADAPTIVE_ALLOY.getDefaultState(),
+                        Block.NOTIFY_LISTENERS | Block.FORCE_STATE));
+                ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                assertShellConverted(context, world, frame, "補回缺格之後的下一次刷新");
+                state(context, ChamberState.IDLE, 3);
+            } finally {
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR);
+            }
+            context.complete();
+        });
+    }
+
+    /**
+     * V25（技術席 PT-M6）：旅程中（presence ACTIVE，gateway 換成 test 的 {@link LampGateway}）不轉、燈條也不補：外殼在登記的那一次刷新就轉好，所以 ACTIVE 期間以授權寫入放回
+     * 一格基岩（local (0,3,3)）、把燈條格 local (2,6,0) 改成 {@code strip=false}，刷新兩次之後兩格都不變。之後在一次真正的轉換中（presence 回到 NONE 的那一次刷新），從轉換的那個
+     * tick 到之後 4 個 tick 每 tick 讀兩個貼著外殼、面向這兩格的 observer（艙外）：脈衝 0 次（{@code POWERED} 與排程的 tick 都沒有）；這次刷新把兩格轉回目標。外殼以
+     * {@code FORCE_STATE} 寫入、不做形狀更新，observer 才不會觸發（原版推論）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_active_trip_not_converted_and_no_observer_pulse", tickLimit = 200)
+    public void m9_active_trip_not_converted_and_no_observer_pulse(TestContext context) {
+        var frame = ChamberGameTestBuilder.buildForSessionWithShell(context, true, Direction.NORTH, ModBlocks.ADAPTIVE_ALLOY.getDefaultState());
+        var world = context.getWorld();
+        var pos = frame.controllerPos();
+        var oldLocal = new BlockPos(0, 3, 3);
+        var stripLocal = new BlockPos(2, 6, 0);
+        var oldCell = ChamberGeometry.localToWorld(frame, 0, 3, 3);
+        var stripCell = ChamberGeometry.localToWorld(frame, 2, 6, 0);
+        var along = frame.outwardFacing().rotateYCounterclockwise();
+        // 艙外、貼著外殼：側牆那格的外側（面向 +local x，即 along），燈條格的門面前方（面向艙內）。
+        var shellObserver = oldCell.offset(along.getOpposite());
+        var stripObserver = stripCell.offset(frame.outwardFacing());
+        var observers = List.of(shellObserver, stripObserver);
+        var gateway = new LampGateway();
+        Runnable restore = useGateway(context, gateway);
+        Runnable cleanup = () -> { restore.run(); context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR); };
+        context.waitAndRun(2, () -> {
+            try {
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+                context.assertTrue(ChamberGameTestBuilder.controller(context).chamberUuid() != null, "供電之後登記");
+                assertShellConverted(context, world, frame, "登記的那一次刷新（presence NONE）");
+                gateway.presence = ChamberSessionGateway.Presence.ACTIVE;
+                ChamberControllerBlock.refreshState(world, pos);
+                state(context, ChamberState.ARMED, 11);
+                world.setBlockState(shellObserver, Blocks.OBSERVER.getDefaultState().with(ObserverBlock.FACING, along));
+                world.setBlockState(stripObserver, Blocks.OBSERVER.getDefaultState().with(ObserverBlock.FACING, frame.outwardFacing().getOpposite()));
+            } catch (RuntimeException | Error failure) { cleanup.run(); throw failure; }
+            int placed = Math.toIntExact(context.getTick());
+            M5GameTestSupport.whenTicks(context, placed + 1, 60, () -> observers.stream().allMatch(observer -> !world.getBlockState(observer).get(ObserverBlock.POWERED)
+                    && !world.getBlockTickScheduler().isQueued(observer, Blocks.OBSERVER)), settled -> {
+                try {
+                    M5GameTestSupport.revertShell(world, frame, List.of(oldLocal), List.of(stripLocal));
+                    ChamberControllerBlock.refreshState(world, pos);
+                    ChamberControllerBlock.refreshState(world, pos);
+                    context.assertTrue(M5GameTestSupport.reverted(world, frame, List.of(oldLocal), List.of(stripLocal)),
+                            "M9_SHELL_CONVERTED_DURING_TRIP：presence ACTIVE 時不轉、燈條也不補：" + world.getBlockState(oldCell) + " " + world.getBlockState(stripCell));
+                    state(context, ChamberState.ARMED, 11);
+                } catch (RuntimeException | Error failure) { cleanup.run(); throw failure; }
+                var pulses = new ArrayList<String>();
+                shellObserverStep(context, frame, gateway, observers, settled + 1, 0, pulses, cleanup, () -> {
+                    try {
+                        context.assertEquals(pulses, List.of(), "M9_SHELL_PULSED_OBSERVER：外殼轉換不得讓貼著外殼的 observer 觸發");
+                        assertShellConverted(context, world, frame, "presence 回到 NONE 的那一次刷新");
+                    } finally { cleanup.run(); }
+                    context.complete();
+                });
+            }, () -> "M9_T5_PRECONDITION：observer 靜止：" + observers.stream().map(observer -> world.getBlockState(observer).toString()).toList(), null);
+        });
+    }
+
+    /**
+     * {@link #m9_active_trip_not_converted_and_no_observer_pulse} 的觀察窗口第 {@code step} 個 tick（{@code start + step}）：先讀兩個 observer（反映之前的 tick），step 0 讀完之後把
+     * presence 改回 NONE、刷新一次（真正的轉換）；step 1～4 是轉換之後的 4 個 tick。每個 tick 只排一個 callback。
+     */
+    private static void shellObserverStep(TestContext context, ChamberFrame frame, LampGateway gateway, List<BlockPos> observers, int start, int step,
+            List<String> pulses, Runnable cleanup, Runnable done) {
+        context.runAtTick(start + step, () -> {
+            try {
+                var world = context.getWorld();
+                for (var observer : observers)
+                    if (world.getBlockState(observer).get(ObserverBlock.POWERED) || world.getBlockTickScheduler().isQueued(observer, Blocks.OBSERVER))
+                        pulses.add("step " + step + " " + observer.toShortString() + "：" + world.getBlockState(observer));
+                if (step == 0) {
+                    gateway.presence = ChamberSessionGateway.Presence.NONE;
+                    ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                }
+            } catch (RuntimeException | Error failure) {
+                cleanup.run();
+                throw failure;
+            }
+            if (step < 4) shellObserverStep(context, frame, gateway, observers, start, step + 1, pulses, cleanup, done);
+            else done.run();
+        });
+    }
+
+    /** 192 格外殼都是合金目標，{@code strip=true} 的恰是 Controller 左右兩格（test 自己推得）。 */
+    private static void assertShellConverted(TestContext context, ServerWorld world, ChamberFrame frame, String step) {
+        var mismatches = M5GameTestSupport.shellMismatches(world, frame);
+        context.assertTrue(mismatches.isEmpty(), "M9_SHELL_NOT_CONVERTED（" + step + "）：外殼 192 格是合金、燈條格 strip=true：" + mismatches);
+        context.assertTrue(M5GameTestSupport.stripCells(world, frame).equals(M5GameTestSupport.expectedStripCells(frame)),
+                "M9_STRIPS_WRONG（" + step + "）：燈條恰是 Controller 左右兩格：" + M5GameTestSupport.stripCells(world, frame));
+    }
+
+    /** T1 規格席 S-M1：世界裡的燈條格（{@code strip=true} 合金）經 {@code WorldChamberBlockView.cellAt} 是外殼格，整座艙經它判定結構有效。 */
+    private static void assertShellCellsInWorld(TestContext context, ServerWorld world, ChamberFrame frame, String step) {
+        var view = new WorldChamberBlockView(world);
+        for (var strip : M5GameTestSupport.expectedStripCells(frame))
+            context.assertTrue(view.cellAt(strip) == ChamberCell.BEDROCK, "M9_STRIP_NOT_SHELL（" + step + "）：" + strip.toShortString() + " 的 cellAt=" + view.cellAt(strip));
+        var result = new ChamberDetector().validate(view, frame);
+        context.assertTrue(result.valid(), "M9_CONVERTED_INVALID（" + step + "）：" + result.failures());
+    }
+
+    /** 7×7×7 中外殼以外的 151 格（門 25、Controller、interior 125），門與 Controller 去掉 {@code panel}、{@code lamp}（{@code M5GameTestSupport.withoutAppearance}）。 */
+    private static java.util.Map<BlockPos, net.minecraft.block.BlockState> notShell(ServerWorld world, ChamberFrame frame) {
+        var cells = new java.util.LinkedHashMap<BlockPos, net.minecraft.block.BlockState>();
+        for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) {
+            if (M5GameTestSupport.shellCell(x, y, z)) continue;
+            var pos = ChamberGeometry.localToWorld(frame, x, y, z);
+            cells.put(pos, M5GameTestSupport.withoutAppearance(world.getBlockState(pos)));
+        }
+        return cells;
+    }
+
+    /** 兩份 {@link #notShell} 之間不同的格（最多 8 格）。 */
+    private static List<String> changed(java.util.Map<BlockPos, net.minecraft.block.BlockState> before, java.util.Map<BlockPos, net.minecraft.block.BlockState> after) {
+        return before.keySet().stream().filter(pos -> !before.get(pos).equals(after.get(pos))).limit(8)
+                .map(pos -> pos.toShortString() + "：" + before.get(pos) + "→" + after.get(pos)).toList();
+    }
+
+    /** 這座原艙的外殼轉換 INFO（「外殼轉成自適應合金」、含艙體 UUID）的訊息。 */
+    private static List<String> conversionInfos(LogCapture capture, UUID chamber) {
+        return capture.matching(org.apache.logging.log4j.Level.INFO, "外殼轉成自適應合金", chamber.toString()).stream().map(LogCapture.Entry::message).toList();
+    }
+
     /** 燈號、ChamberState 與比較器（{@link #state}）。 */
     private static void lampAndState(TestContext context, ChamberFrame frame, int lamp, ChamberState state, int signal, String step) {
         context.assertEquals(M5GameTestSupport.lamp(context.getWorld(), frame), lamp, "M9_LAMP：" + step + " 的燈號");
