@@ -2273,6 +2273,240 @@ public final class M2CorridorGameTests implements FabricGameTest {
             fixture.trustedTeardown(tick+1,context::complete);
         });
     }
+    // ---------------------------------------------------------------- M9 T8：原艙出發被拒的提示（spec 3、V09、[D-27]；共用步驟在 M9StartRejectionSupport）
+
+    /**
+     * PARTICIPANT_BUSY，照 H03 的情境以真旅程造出（Step 0）：Z 艙兩人出發，乙斷線、Z 斷電 → RETURNING，甲由真 backend 送回 Z、乙離線未返還（RETURNING 佔用全員）。
+     * H03 的前提：甲被送回之後仍有 QuantumState（一般語意的返還是 KEEP_CURRENT）。甲走進另一座原艙 A（在 Z 上方 12 格），A 上電：資格預覽通過、出發被拒，甲恰收到一則
+     * 參與者忙碌的提示；之後 199 ticks 內不再送、第 200 tick 的刷新再送；比較器始終 7、燈號 2。乙重新連線、Z 的旅程收尾之後，A 照常出發、紀錄清除；A 斷電返還。
+     */
+    @GameTest(templateName="quantumchamber:m1_empty",batchId="m9_reject_participant_busy",tickLimit=100000)
+    public void m9_reject_participant_busy(TestContext context) {
+        var label="m9_reject_participant_busy";
+        if(!Platform.isWindows()) { M9StartRejectionSupport.platformSkip(context,label); return; }
+        var z=new NativeEntry(context,2);
+        NativeEntry a;
+        try { a=new NativeEntry(context,0,Direction.NORTH,true,new BlockPos(0,12,0)); }
+        catch(RuntimeException | Error failure) { z.close(); throw failure; }
+        var hooks=new TestHooks();
+        ConnectedGameTestPlayer[] rejoined={null};
+        hooks.add(() -> { if(rejoined[0]!=null) rejoined[0].close(); });
+        hooks.add(a::close);
+        var step=M9StartRejectionSupport.defaultStep(context,z,hooks);
+        var world=context.getWorld();
+        var zWatch=new M9StartRejectionSupport.Watch(context,world,z.frame,List.of(),step);
+        context.waitAndRun(2,step.apply(z::power));
+        M9StartRejectionSupport.until(zWatch,3,4000,"M9_REJECT_FIXTURE：Z 艙沒有入場",z::activeReady,() -> {
+            var first=z.players.getFirst();
+            var player=first.player();
+            var second=z.players.remove(1);
+            var profile=second.player().getGameProfile();
+            var absent=profile.getId();
+            second.disconnect();
+            z.power();
+            M9StartRejectionSupport.until(zWatch,context.getTick()+1,4000,"M9_REJECT_FIXTURE：甲沒有被送回 Z 艙",() -> z.record()!=null && z.record().state()==SessionState.RETURNING
+                    && z.record().participants().stream().anyMatch(person -> person.playerUuid().equals(player.getUuid()) && person.returned()),() -> {
+                var zChamber=z.record().chamberUuid();
+                context.assertTrue(z.record().participants().stream().anyMatch(person -> person.playerUuid().equals(absent) && !person.returned())
+                        && !SessionRecoveryState.get(z.server).participantsAvailable(List.of(player.getUuid())),"M9_REJECT_FIXTURE：乙離線未返還，Z 的旅程仍佔用甲");
+                context.assertTrue(player.hasStatusEffect(ModEffects.QUANTUM_STATE),"H03_PREMISE：甲被送回之後仍有 QuantumState（A 的資格預覽才會通過）");
+                var spot=Vec3d.ofBottomCenter(dev.quantumchamber.chamber.ChamberGeometry.localToWorld(a.frame,3,1,3));
+                context.assertTrue(new dev.quantumchamber.transfer.SessionTransferService().move(player,world,spot,Vec3d.ZERO,0,0),"M9_REJECT_FIXTURE：甲走進 A 艙");
+                player.setVelocity(Vec3d.ZERO);
+                try { first.confirmTeleport(); } catch(IllegalStateException none) { /* 沒有待確認的原生傳送封包 */ }
+                var w=new M9StartRejectionSupport.Watch(context,world,a.frame,List.of(first),step);
+                w.drain();
+                a.power();
+                w.requireEach(M9StartRejectionSupport.PARTICIPANT_BUSY,label+"（第一次被拒）");
+                w.requireReady(label+"（第一次被拒）");
+                M9StartRejectionSupport.dedupe(w,M9StartRejectionSupport.PARTICIPANT_BUSY,label,() -> {
+                    rejoined[0]=new ConnectedGameTestPlayer(world,profile);
+                    M9StartRejectionSupport.until(w,context.getTick()+1,4000,"M9_REJECT_FIXTURE：乙重新連線之後 Z 的旅程沒有收尾",() -> z.record()==null
+                            && dev.quantumchamber.chamber.ChamberSessions.gateway().presence(z.server,zChamber)==dev.quantumchamber.chamber.ChamberSessionGateway.Presence.NONE,() -> {
+                        M9StartRejectionSupport.resolved(w,() -> { },label);
+                        var departed=a.record();
+                        context.assertTrue(departed!=null && (departed.state()==SessionState.ARMING || departed.state()==SessionState.SUPERPOSITION),
+                                "M9_REJECT_RESOLVED_NOT_DEPARTED（"+label+"）：Z 的旅程不再佔用甲之後，A 照常出發："+departed);
+                        a.power();
+                        M9StartRejectionSupport.until(w,context.getTick()+1,4000,"M9_REJECT_TEARDOWN：A 斷電之後沒有收尾",() -> a.record()==null
+                                && dev.quantumchamber.chamber.ChamberSessions.gateway().presence(a.server,departed.chamberUuid())==dev.quantumchamber.chamber.ChamberSessionGateway.Presence.NONE
+                                && dev.quantumchamber.chamber.ChamberProtectionService.get().mayMutate(world,a.frame.controllerPos()),() -> {
+                            context.assertTrue(player.getServerWorld()==world && dev.quantumchamber.chamber.ChamberOccupantService.contains(
+                                    dev.quantumchamber.chamber.ChamberGeometry.interiorBox(a.frame),player.getBoundingBox()),"甲由 A 的旅程送回 A 艙內");
+                            hooks.release();
+                            z.close();
+                            context.complete();
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    /** PLATFORM_UNSUPPORTED：{@code CheckpointPlatformFault}（{@code startClaimed} 的 {@code checkpointCapable}）。 */
+    @GameTest(templateName="quantumchamber:m1_empty",batchId="m9_reject_platform_unsupported",tickLimit=100000)
+    public void m9_reject_platform_unsupported(TestContext context) {
+        rejectCategory(context,"m9_reject_platform_unsupported",M9StartRejectionSupport.PLATFORM_UNSUPPORTED,(fixture,hooks) -> {
+            var fault=CheckpointPlatformFault.simulateUnsupported(fixture.server);
+            hooks.add(fault::close);
+            return fault::close;
+        },false);
+    }
+
+    /** DATA_UNAVAILABLE：discovery 讀不到（{@code freezeCandidateContext}）。 */
+    @GameTest(templateName="quantumchamber:m1_empty",batchId="m9_reject_data_unavailable",tickLimit=100000)
+    public void m9_reject_data_unavailable(TestContext context) {
+        rejectCategory(context,"m9_reject_data_unavailable",M9StartRejectionSupport.DATA_UNAVAILABLE,(fixture,hooks) -> {
+            var fault=M5GameTestSupport.installCheckedReadFault(context,dev.quantumchamber.candidate.UniverseDiscoveryState.FILE_NAME,0,Integer.MAX_VALUE,hooks);
+            return () -> M5TestHooks.CHECKED_READ_FAULT.remove(fault);
+        },true);
+    }
+
+    /** CORRIDOR_FULL：走廊容量 fixture（{@code reserveInitial} 被拒）。 */
+    @GameTest(templateName="quantumchamber:m1_empty",batchId="m9_reject_corridor_full",tickLimit=100000)
+    public void m9_reject_corridor_full(TestContext context) {
+        rejectCategory(context,"m9_reject_corridor_full",M9StartRejectionSupport.CORRIDOR_FULL,(fixture,hooks) -> M9TestHooks.fillCorridor(context,hooks),true);
+    }
+
+    /** JOURNAL_UNAVAILABLE：初始 ARMING 的寫出在 flush 開頭失敗，{@code abandonInitial} 成立（沒有殘留）。 */
+    @GameTest(templateName="quantumchamber:m1_empty",batchId="m9_reject_journal_unavailable",tickLimit=100000)
+    public void m9_reject_journal_unavailable(TestContext context) {
+        rejectCategory(context,"m9_reject_journal_unavailable",M9StartRejectionSupport.JOURNAL_UNAVAILABLE,(fixture,hooks) -> {
+            var fault=new M5GameTestSupport.FlushFault(fixture.server,"M9 T8 GameTest 受控：原艙初始 ARMING 的 journal 寫出失敗",Integer.MAX_VALUE,
+                    journal -> journal.records().values().stream().anyMatch(record -> record.chamberUuid().equals(fixture.controller().chamberUuid())
+                            && record.state()==SessionState.ARMING && !journal.flushedRecords().containsKey(record.sessionUuid())));
+            M5GameTestSupport.installFlushProbe(context,fault,hooks);
+            return fault::disarm;
+        },true);
+    }
+
+    /**
+     * 原艙五類共用（spec V09）：{@code induce} 造出原因（回傳解除的動作）；艙內兩人、門關著，上電的那一次刷新（登記並協調）出發被拒，各恰一則 {@code key}；之後 199 ticks 內不再送、
+     * 第 200 tick 的刷新再送；{@code change} 時疊上平台不支援（排在資料、走廊、紀錄三類之前），立即改送平台的提示、拿掉之後立即改回；解除原因之後出發成功（checked ARMING 或已入場）、
+     * 紀錄清除；比較器始終 7、燈號 2。最後斷電，由真 backend 收尾。
+     */
+    private static void rejectCategory(TestContext context,String label,String key,java.util.function.BiFunction<NativeEntry,TestHooks,Runnable> induce,boolean change) {
+        if(!Platform.isWindows()) { M9StartRejectionSupport.platformSkip(context,label); return; }
+        var fixture=new NativeEntry(context,2);
+        var hooks=new TestHooks();
+        var step=M9StartRejectionSupport.defaultStep(context,fixture,hooks);
+        context.waitAndRun(2,step.apply(() -> {
+            var resolve=induce.apply(fixture,hooks);
+            var w=new M9StartRejectionSupport.Watch(context,context.getWorld(),fixture.frame,List.copyOf(fixture.players),step);
+            w.drain();
+            fixture.power();
+            w.requireEach(key,label+"（第一次被拒）");
+            w.requireReady(label+"（第一次被拒）");
+            M9StartRejectionSupport.dedupe(w,key,label,() -> {
+                if(change) {
+                    CheckpointPlatformFault[] platform={null};
+                    M9StartRejectionSupport.categoryChange(w,key,M9StartRejectionSupport.PLATFORM_UNSUPPORTED,() -> {
+                        platform[0]=CheckpointPlatformFault.simulateUnsupported(fixture.server);
+                        hooks.add(platform[0]::close);
+                    },() -> platform[0].close(),label);
+                }
+                M9StartRejectionSupport.resolved(w,resolve,label);
+                var departed=fixture.record();
+                context.assertTrue(departed!=null && (departed.state()==SessionState.ARMING || departed.state()==SessionState.SUPERPOSITION),
+                        "M9_REJECT_RESOLVED_NOT_DEPARTED（"+label+"）：解除原因之後出發成功："+departed);
+                fixture.trustedTeardown((int)context.getTick()+1,context::complete,hooks);
+            });
+        }));
+    }
+
+    /** 經 Controller 關門 (a)：按的人是艙內參與者（[D-27]）。 */
+    @GameTest(templateName="quantumchamber:m1_empty",batchId="m9_reject_controller_click_by_participant",tickLimit=100000)
+    public void m9_reject_controller_click_by_participant(TestContext context) { rejectByControllerClick(context,"m9_reject_controller_click_by_participant",true); }
+
+    /** 經 Controller 關門 (b)：按的人在艙外，不是參與者（[D-27]）。 */
+    @GameTest(templateName="quantumchamber:m1_empty",batchId="m9_reject_controller_click_from_outside",tickLimit=100000)
+    public void m9_reject_controller_click_from_outside(TestContext context) { rejectByControllerClick(context,"m9_reject_controller_click_from_outside",false); }
+
+    /**
+     * 經 Controller 關門（[D-27]，spec 3.3）：參與者親手開門、上電（門開著，資格預覽不通過、不呼叫 start），再由 {@code clicker} 按 Controller 關門；同一 tick 延後刷新出發被拒
+     * （平台不支援）。艙內兩人各恰一則平台的提示、沒有艙體字句（例如「條件已齊，等待啟動。」）；參與者自己按時由協調器送（onUse 不再送），艙外的 operator 按時由 onUse
+     * 對他送一則。比較器 7、燈號 2。最後斷電、拿掉平台模擬。
+     */
+    private static void rejectByControllerClick(TestContext context,String label,boolean participant) {
+        if(!Platform.isWindows()) { M9StartRejectionSupport.platformSkip(context,label); return; }
+        var fixture=new NativeEntry(context,2);
+        var hooks=new TestHooks();
+        hooks.add(fixture::close);
+        var step=M9StartRejectionSupport.defaultStep(context,fixture,hooks);
+        context.waitAndRun(2,step.apply(() -> {
+            var world=context.getWorld();
+            var fault=CheckpointPlatformFault.simulateUnsupported(fixture.server);
+            hooks.add(fault::close);
+            context.assertTrue(M7HomePassageSupport.useDoor(world,fixture.frame,fixture.players.getFirst().player()) && M7HomePassageSupport.plainDoor(world,fixture.frame,true),
+                    "M9_REJECT_FIXTURE：參與者親手開門");
+            fixture.power();
+            context.assertTrue(M7HomePassageSupport.comparator(world,fixture.frame)!=7,"M9_REJECT_FIXTURE：門開著時資格預覽不通過、不呼叫 start："+M7HomePassageSupport.comparator(world,fixture.frame));
+            var w=new M9StartRejectionSupport.Watch(context,world,fixture.frame,List.copyOf(fixture.players),step);
+            var clicker=participant ? fixture.players.getFirst() : fixture.operator;
+            w.drain();
+            M5GameTestSupport.hud(fixture.operator);
+            context.assertTrue(M5GameTestSupport.interact(world,fixture.frame.controllerPos(),clicker.player()).isAccepted() && M7HomePassageSupport.plainDoor(world,fixture.frame,false),
+                    "按 Controller 關門（"+label+"）");
+            M9StartRejectionSupport.requireClickPrompts(w,clicker,participant,M9StartRejectionSupport.PLATFORM_UNSUPPORTED,label);
+            fixture.power();
+            context.waitAndRun(1,step.apply(() -> {
+                hooks.release();
+                context.complete();
+            }));
+        }));
+    }
+
+    /**
+     * 只讀（spec 3.4、V09）：走廊容量不足（原艙最深的被拒點：暫占、預覽、參與者、平台、凍結候選 context 都走過）時上電，先在提示開著時取一次快照（每位參與者各恰一則），
+     * 斷電之後以 testmod 開關關掉提示的送出、同一情境再上電取一次（一則都沒有）。兩次的 start 回傳（REJECTED）、比較器、燈號、journal（current 與 flushed）、registry 紀錄、
+     * 暫占／runtime、走廊 reservation 與 lease、來源票逐項相同。
+     */
+    @GameTest(templateName="quantumchamber:m1_empty",batchId="m9_reject_prompts_are_read_only",tickLimit=100000)
+    public void m9_reject_prompts_are_read_only(TestContext context) {
+        var label="m9_reject_prompts_are_read_only";
+        if(!Platform.isWindows()) { M9StartRejectionSupport.platformSkip(context,label); return; }
+        var fixture=new NativeEntry(context,2);
+        var hooks=new TestHooks();
+        hooks.add(fixture::close);
+        var step=M9StartRejectionSupport.defaultStep(context,fixture,hooks);
+        context.waitAndRun(2,step.apply(() -> {
+            M9TestHooks.fillCorridor(context,hooks);
+            var w=new M9StartRejectionSupport.Watch(context,context.getWorld(),fixture.frame,List.copyOf(fixture.players),step);
+            w.drain();
+            fixture.power();
+            w.requireEach(M9StartRejectionSupport.CORRIDOR_FULL,label+"（提示開著）");
+            var shown=readOnlySnapshot(fixture);
+            fixture.power();
+            context.waitAndRun(2,step.apply(() -> {
+                M9TestHooks.silenceStartRejectionPrompts(context,hooks);
+                w.drain();
+                fixture.power();
+                w.requireNone(label+"（提示關掉）");
+                var silent=readOnlySnapshot(fixture);
+                context.assertTrue(shown.equals(silent),"M9_REJECT_PROMPT_NOT_READ_ONLY：提示的送出不影響 start 的回傳、journal、registry、暫占與走廊：開著="+shown+" 關掉="+silent);
+                fixture.power();
+                context.waitAndRun(1,step.apply(() -> {
+                    hooks.release();
+                    context.complete();
+                }));
+            }));
+        }));
+    }
+
+    /** 只讀案的快照：比較器、燈號、journal 的 current 與 flushed、這座艙的 registry 紀錄、暫占／runtime／走廊／票（最後才直接呼叫一次正式 start，取它的回傳）。 */
+    private static List<Object> readOnlySnapshot(NativeEntry fixture) {
+        var world=fixture.context.getWorld();
+        var controller=fixture.controller();
+        var journal=SessionRecoveryState.get(fixture.server);
+        var registry=dev.quantumchamber.chamber.ChamberRegistryState.get(fixture.server).registry();
+        var state=new java.util.ArrayList<Object>(List.of(M7HomePassageSupport.comparator(world,fixture.frame),
+                world.getBlockState(fixture.frame.controllerPos()).get(dev.quantumchamber.chamber.ChamberControllerBlock.LAMP),
+                Map.copyOf(journal.records()),Map.copyOf(journal.flushedRecords()),String.valueOf(registry.records().get(controller.chamberUuid())),
+                M4CandidateDoorGameTests.runtimeOwnership(fixture)));
+        state.add(dev.quantumchamber.chamber.ChamberSessions.gateway().start(world,controller,fixture.players.stream().map(connection -> connection.player().getUuid()).toList()));
+        return state;
+    }
+
     /** 真backend的來源fixture；不改global gateway、不假返還或清除durable pending。 */
     static final class NativeEntry implements AutoCloseable {
         final TestContext context;

@@ -52,6 +52,30 @@ class M9LangTest {
         assertAll(checks);
     }
 
+    /** M9 T8（spec 第 10 節、3.2）：出發被拒的五則提示，兩份 locale 都有，zh_tw 與 en_us 逐字等於 spec（★ 只是 spec 標「取自選項說明」的記號，不在字句裡）。 */
+    @Test
+    void startRejectedMessagesInBothLocales() throws IOException {
+        JsonObject zh = lang("zh_tw");
+        JsonObject en = lang("en_us");
+        var texts = java.util.List.of(
+                java.util.List.of("message.quantumchamber.m9.start_rejected.participant_busy", "有參與者還在另一趟旅程中", "A participant is still on another trip."),
+                java.util.List.of("message.quantumchamber.m9.start_rejected.platform_unsupported", "存檔所在的磁碟不支援量子旅行（需要 Windows 本機 NTFS），不能出發。",
+                        "This save's drive does not support quantum travel (a local Windows NTFS drive is required)."),
+                java.util.List.of("message.quantumchamber.m9.start_rejected.data_unavailable", "旅行資料暫時無法讀取（例如正在重新載入設定），請稍後再試。",
+                        "Travel data is temporarily unavailable (for example, settings are reloading). Try again later."),
+                java.util.List.of("message.quantumchamber.m9.start_rejected.corridor_full", "走廊容量已滿，稍後再試", "The corridor is full. Try again later."),
+                java.util.List.of("message.quantumchamber.m9.start_rejected.journal_unavailable", "旅程紀錄暫時寫不進去，請稍後再試。",
+                        "The trip record cannot be written right now. Try again later."));
+        var checks = new java.util.ArrayList<org.junit.jupiter.api.function.Executable>();
+        for (var text : texts) {
+            String key = text.get(0);
+            checks.add(() -> assertTrue(zh.has(key) && en.has(key), "兩份 locale 都有 " + key));
+            checks.add(() -> assertEquals(text.get(1), zh.has(key) ? zh.get(key).getAsString() : null, "zh_tw 逐字等於 spec 第 10 節：" + key));
+            checks.add(() -> assertEquals(text.get(2), en.has(key) ? en.get(key).getAsString() : null, "en_us 等於 spec 第 10 節：" + key));
+        }
+        assertAll(checks);
+    }
+
     private static JsonObject lang(String locale) throws IOException {
         String path = "/assets/quantumchamber/lang/" + locale + ".json";
         try (InputStream stream = M9LangTest.class.getResourceAsStream(path)) {

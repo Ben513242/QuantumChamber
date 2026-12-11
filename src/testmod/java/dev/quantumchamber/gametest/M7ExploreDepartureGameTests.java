@@ -746,4 +746,167 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
             then.run();
         });
     }
+
+    // ---------------------------------------------------------------- M9 T8：投影艙出發被拒的提示（spec 3、V09、[D-27]）
+
+    /** 投影艙 B 的觀察對象：B 的 Controller 與艙內兩位參與者，callback 以 {@code HomeEntry.step} 包住。 */
+    private static M9StartRejectionSupport.Watch watch(HomeEntry e) {
+        return new M9StartRejectionSupport.Watch(e.c, e.b, e.frame, List.copyOf(e.f.players), e::step);
+    }
+
+    /**
+     * 五類共用（spec V09）：{@code induce} 造出原因（回傳解除的動作），B 上電的那一次刷新出發被拒，艙內兩位參與者各恰一則 {@code key}；之後 199 ticks 內不再送、第 200 tick
+     * 的刷新再送；{@code change} 時疊上平台不支援（投影艙的平台檢查排在其他原因之前），立即改送平台的提示、拿掉之後立即改回；解除原因之後出發（checked ARMING）、紀錄清除；
+     * 比較器始終 7、燈號 2。最後 B 斷電返還。
+     */
+    private static void rejectCategory(TestContext c, String label, String key, java.util.function.BiFunction<HomeEntry, M2CorridorGameTests.TestHooks, Runnable> induce,
+            boolean change) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new HomeEntry(c, 2, hooks, false);
+        e.guard(() -> ready(e, label, () -> {
+            var resolve = induce.apply(e, hooks);
+            var w = watch(e);
+            w.drain();
+            power(e.b, e.frame, true);
+            w.requireEach(key, label + "（第一次被拒）");
+            w.requireReady(label + "（第一次被拒）");
+            M9StartRejectionSupport.dedupe(w, key, label, () -> {
+                if (change) {
+                    CheckpointPlatformFault[] platform = {null};
+                    M9StartRejectionSupport.categoryChange(w, key, M9StartRejectionSupport.PLATFORM_UNSUPPORTED, () -> {
+                        platform[0] = CheckpointPlatformFault.simulateUnsupported(e.server);
+                        hooks.add(platform[0]::close);
+                    }, () -> platform[0].close(), label);
+                }
+                M9StartRejectionSupport.resolved(w, resolve, label);
+                var sid = e.requireArming("M9_REJECT_RESOLVED_NOT_DEPARTED（" + label + "）").sessionUuid();
+                e.lowCancel(sid, label, e::finish);
+            });
+        }));
+    }
+
+    /** {@code player} 被另一座艙的旅程佔用：塌縮 fixture（COLLAPSING、他尚未返還、塌縮流程暫停；M5§5 的 occupies）。回傳移除 fixture 的動作；hooks 釋放時也移除。 */
+    private static Runnable occupy(HomeEntry e, M2CorridorGameTests.TestHooks hooks, UUID player) {
+        var owned = new java.util.ArrayList<UUID>();
+        hooks.add(() -> M5GameTestSupport.cleanupFixtures(e.server, owned));
+        var far = e.frame.controllerPos().add(4000, 0, 4000);
+        M5GameTestSupport.collapseFixtureOwnedBy(e.server, M4CandidateTestAccess.origin(UUID.randomUUID(), far), Map.of(player, false),
+                List.of(new SessionRecoveryRecord.SpaceLease(10021, new BlockBox(1000, 80, 1000, 1006, 86, 1006))), false, SessionState.COLLAPSING, true, owned);
+        e.c.assertTrue(!e.journal.participantsAvailable(List.of(player)), "M9_REJECT_FIXTURE：另一座艙的旅程佔用參與者");
+        return () -> M5GameTestSupport.cleanupFixtures(e.server, owned);
+    }
+
+    /** PARTICIPANT_BUSY：一位參與者仍被另一座艙的旅程佔用（{@code homeEntryCheck} 的 {@code participantsAvailable}）。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_projection_reject_participant_busy_windows", tickLimit = 2400)
+    public void m7_home_m9_projection_reject_participant_busy_windows(TestContext c) {
+        rejectCategory(c, "m7_home_m9_projection_reject_participant_busy_windows", M9StartRejectionSupport.PARTICIPANT_BUSY,
+                (e, hooks) -> occupy(e, hooks, e.player(0).getUuid()), false);
+    }
+
+    /** PLATFORM_UNSUPPORTED：{@code CheckpointPlatformFault}（{@code startHome} 的 {@code checkpointCapable}）。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_projection_reject_platform_unsupported_windows", tickLimit = 2400)
+    public void m7_home_m9_projection_reject_platform_unsupported_windows(TestContext c) {
+        rejectCategory(c, "m7_home_m9_projection_reject_platform_unsupported_windows", M9StartRejectionSupport.PLATFORM_UNSUPPORTED, (e, hooks) -> {
+            var fault = CheckpointPlatformFault.simulateUnsupported(e.server);
+            hooks.add(fault::close);
+            return fault::close;
+        }, false);
+    }
+
+    /** DATA_UNAVAILABLE：discovery 讀不到（{@code admitHomeStart} 的 {@code freezeCandidateContext}；投影艙不需要設定 context，{@code /reload} 失敗照樣出發）。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_projection_reject_data_unavailable_windows", tickLimit = 2400)
+    public void m7_home_m9_projection_reject_data_unavailable_windows(TestContext c) {
+        rejectCategory(c, "m7_home_m9_projection_reject_data_unavailable_windows", M9StartRejectionSupport.DATA_UNAVAILABLE, (e, hooks) -> {
+            var fault = M5GameTestSupport.installCheckedReadFault(e.c, dev.quantumchamber.candidate.UniverseDiscoveryState.FILE_NAME, 0, Integer.MAX_VALUE, hooks);
+            return () -> M5TestHooks.CHECKED_READ_FAULT.remove(fault);
+        }, true);
+    }
+
+    /** CORRIDOR_FULL：走廊容量 fixture（{@code reserveHomeInitial} 被拒）。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_projection_reject_corridor_full_windows", tickLimit = 2400)
+    public void m7_home_m9_projection_reject_corridor_full_windows(TestContext c) {
+        rejectCategory(c, "m7_home_m9_projection_reject_corridor_full_windows", M9StartRejectionSupport.CORRIDOR_FULL,
+                (e, hooks) -> M9TestHooks.fillCorridor(e.c, hooks), true);
+    }
+
+    /** JOURNAL_UNAVAILABLE：初始 ARMING 的寫出在 flush 開頭失敗、journal 還原、沒有殘留（{@code admitHome} 未 checked）。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_projection_reject_journal_unavailable_windows", tickLimit = 2400)
+    public void m7_home_m9_projection_reject_journal_unavailable_windows(TestContext c) {
+        rejectCategory(c, "m7_home_m9_projection_reject_journal_unavailable_windows", M9StartRejectionSupport.JOURNAL_UNAVAILABLE, (e, hooks) -> {
+            var fault = new M5GameTestSupport.FlushFault(e.server, "M9 T8 GameTest 受控：投影艙初始 ARMING 的 journal 寫出失敗", Integer.MAX_VALUE,
+                    journal -> journal.allSessions().values().stream().anyMatch(row -> row instanceof HomeSessionRecord home && home.chamberUuid().equals(e.chamber)
+                            && home.state() == SessionState.ARMING && !journal.allFlushedSessions().containsKey(home.sessionUuid())));
+            M5GameTestSupport.installFlushProbe(e.c, fault, hooks);
+            return fault::disarm;
+        }, true);
+    }
+
+    /**
+     * 經 Controller 關門（[D-27]，spec 3.3）：B 斷電時參與者親手開門、B 上電（門開著，資格預覽不通過、不呼叫 start），再由 {@code clicker} 按 B 的 Controller 關門；
+     * 同一 tick 延後刷新出發被拒（平台不支援）。艙內兩位參與者各恰一則平台的提示、沒有艙體字句；參與者自己按時由協調器送（onUse 不再送），艙外的人（operator，不是參與者）
+     * 按時由 onUse 對他送一則。比較器 7、燈號 2。最後 B 斷電、拿掉平台模擬。
+     */
+    private static void rejectByControllerClick(TestContext c, String label, boolean participant) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new HomeEntry(c, 2, hooks, false);
+        e.guard(() -> ready(e, label, () -> {
+            var fault = CheckpointPlatformFault.simulateUnsupported(e.server);
+            hooks.add(fault::close);
+            c.assertTrue(useDoor(e.b, e.frame, e.player(0)) && plainDoor(e.b, e.frame, true), "M9_REJECT_FIXTURE：參與者親手開門");
+            power(e.b, e.frame, true);
+            c.assertTrue(comparator(e.b, e.frame) != 7, "M9_REJECT_FIXTURE：門開著時資格預覽不通過、不呼叫 start：" + comparator(e.b, e.frame));
+            var w = watch(e);
+            var clicker = participant ? e.f.players.getFirst() : e.f.operator;
+            w.drain();
+            M5GameTestSupport.hud(e.f.operator);
+            c.assertTrue(M5GameTestSupport.interact(e.b, e.frame.controllerPos(), clicker.player()).isAccepted() && plainDoor(e.b, e.frame, false),
+                    "按 B 的 Controller 關門（" + label + "）");
+            M9StartRejectionSupport.requireClickPrompts(w, clicker, participant, M9StartRejectionSupport.PLATFORM_UNSUPPORTED, label);
+            power(e.b, e.frame, false);
+            e.nextTick(() -> {
+                fault.close();
+                e.finish();
+            });
+        }));
+    }
+
+    /** 經 Controller 關門 (a)：按的人是艙內參與者。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_projection_reject_controller_click_participant_windows", tickLimit = 1200)
+    public void m7_home_m9_projection_reject_controller_click_participant_windows(TestContext c) {
+        rejectByControllerClick(c, "m7_home_m9_projection_reject_controller_click_participant_windows", true);
+    }
+
+    /** 經 Controller 關門 (b)：按的人在艙外（不是參與者）。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_projection_reject_controller_click_outside_windows", tickLimit = 1200)
+    public void m7_home_m9_projection_reject_controller_click_outside_windows(TestContext c) {
+        rejectByControllerClick(c, "m7_home_m9_projection_reject_controller_click_outside_windows", false);
+    }
+
+    /**
+     * 兩個原因同時成立（參與者忙碌＋平台不支援；Step 0 記下的現行次序：{@code startHome} 的平台檢查排在 {@code homeEntryCheck} 的參與者檢查之前）：送出的是第一個原因
+     * PLATFORM_UNSUPPORTED。拿掉平台模擬、強制刷新：立即改送 PARTICIPANT_BUSY（類別改變）。移除佔用之後出發、紀錄清除；B 斷電返還。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_projection_reject_first_reason_windows", tickLimit = 1200)
+    public void m7_home_m9_projection_reject_first_reason_windows(TestContext c) {
+        var label = "m7_home_m9_projection_reject_first_reason_windows";
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new HomeEntry(c, 2, hooks, false);
+        e.guard(() -> ready(e, label, () -> {
+            var release = occupy(e, hooks, e.player(0).getUuid());
+            var fault = CheckpointPlatformFault.simulateUnsupported(e.server);
+            hooks.add(fault::close);
+            var w = watch(e);
+            w.drain();
+            power(e.b, e.frame, true);
+            w.requireEach(M9StartRejectionSupport.PLATFORM_UNSUPPORTED, label + "（兩個原因同時成立：送第一個原因）");
+            w.requireReady(label + "（兩個原因）");
+            fault.close();
+            w.refresh();
+            w.requireEach(M9StartRejectionSupport.PARTICIPANT_BUSY, label + "（拿掉平台模擬之後：立即改送參與者忙碌）");
+            w.requireReady(label + "（只剩參與者忙碌）");
+            M9StartRejectionSupport.resolved(w, release, label);
+            var sid = e.requireArming("M9_REJECT_RESOLVED_NOT_DEPARTED（" + label + "）").sessionUuid();
+            e.lowCancel(sid, label, e::finish);
+        }));
+    }
 }

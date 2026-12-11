@@ -70,6 +70,12 @@ public interface ChamberSessionGateway {
      */
     default boolean consumeClosedDoorNotice(ServerWorld world, net.minecraft.entity.player.PlayerEntity player) { return false; }
 
+    /**
+     * M9（spec 3.3、[D-7]）：這座 Controller 最近一次 {@link #start} 回 REJECTED 時記下的原因（{@link StartRejection} 的五類；其餘拒絕點、或不是 REJECTED 時沒有）。
+     * 讀一次就清；供電協調器在呼叫 {@code start} 之前與回來之後立刻讀（{@code StartRejectionNotices.observe}）。{@link StartResult} 不改；testmod 以鉤子取代 {@code start} 時回空，不提示。
+     */
+    default java.util.Optional<StartRejection> consumeStartRejection(ServerWorld world, ChamberControllerBlockEntity controller) { return java.util.Optional.empty(); }
+
     /** 正常返回代表exact原艙已設未知preset專用旗標；非正式adapter不得假ack。 */
     default void onUnknownSourcePreset(MinecraftServer server, dev.quantumchamber.persistence.SessionRecoveryRecord checked) {
         throw new UnsupportedOperationException("session gateway 未接未知來源preset拒絕通知");
