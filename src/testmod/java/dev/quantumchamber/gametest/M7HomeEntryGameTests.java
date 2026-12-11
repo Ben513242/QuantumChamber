@@ -1043,11 +1043,11 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
             witness.put("verifiedUnpoweredLampZero", lamp(p.b, p.frame) == 0 && comparator(p.b, p.frame) == 0);
             // T4 兩席審查（規格 S-I1、品質 Q-I1）：協調器替投影補拼板（spec 5.2 第 2(b) 點）與暫停接點（plan [P-4]）。
             // (1) 已核實：改回 0 → 刷新 → 補回公式。
-            c.assertTrue(resetPanels(p.b, p.frame), "M9_T4_PRECONDITION：B 的 25 格改回 panel=0");
+            c.assertTrue(M5GameTestSupport.resetPanels(p.b, p.frame), "M9_T4_PRECONDITION：B 的 25 格改回 panel=0");
             ChamberControllerBlock.refreshState(p.b, pos);
             witness.put("verifiedReassembles", M5GameTestSupport.panelMismatches(p.b, p.frame).isEmpty());
             // (2) 暫停：再改回 0、暫停 → 刷新 → 仍是 0（燈號照寫，這裡仍是 0）。
-            c.assertTrue(resetPanels(p.b, p.frame), "M9_T4_PRECONDITION：B 的 25 格再改回 panel=0");
+            c.assertTrue(M5GameTestSupport.resetPanels(p.b, p.frame), "M9_T4_PRECONDITION：B 的 25 格再改回 panel=0");
             var resume = M9TestHooks.pauseProjectionAppearance(c, p.b, pos, hooks);
             ChamberControllerBlock.refreshState(p.b, pos);
             witness.put("pausedKeepsPanelsZero", M5GameTestSupport.panelsNot(p.b, p.frame, 0).isEmpty());
@@ -1143,17 +1143,6 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
             hooks.releaseAfter(failure);
             throw failure;
         }
-    }
-
-    /**
-     * 投影 {@code frame} 的 25 格門以授權寫入改回 {@code panel=0}（M8 時期寫的投影；{@code NOTIFY_LISTENERS | FORCE_STATE}，比照 M5 的暫停案）。回傳 25 格是否都已是 0。
-     */
-    private static boolean resetPanels(ServerWorld world, ChamberFrame frame) {
-        ChamberProtectionService.get().authorizedMutation(() -> {
-            for (var cell : M5GameTestSupport.door(frame)) world.setBlockState(cell, dev.quantumchamber.chamber.QuantumBulkheadBlock.withPanel(world.getBlockState(cell), 0),
-                    net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE);
-        });
-        return M5GameTestSupport.panelsNot(world, frame, 0).isEmpty();
     }
 
     /** {@code world} 在 {@code frame} 的 Controller 方塊的燈號（不是 Controller 時 −1）。 */

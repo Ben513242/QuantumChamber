@@ -1469,8 +1469,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
                         "M9_PANEL_NOT_ASSEMBLED：登記的那一次協調補寫 25 格：" + M5GameTestSupport.panelMismatches(world, frame));
                 context.assertEquals(M5GameTestSupport.lamp(world, frame), 1, "A 的燈號：待機（1）");
                 state(context, ChamberState.IDLE, 3);
-                resetPanels(world, frame);
-                context.assertTrue(M5GameTestSupport.panelsNot(world, frame, 0).isEmpty(), "前提：已登記的艙改回 panel=0");
+                context.assertTrue(M5GameTestSupport.resetPanels(world, frame), "前提：已登記的艙改回 panel=0");
                 ChamberControllerBlock.refreshState(world, frame.controllerPos());
                 context.assertTrue(M5GameTestSupport.panelMismatches(world, frame).isEmpty(),
                         "M9_PANEL_NOT_ASSEMBLED：下一次協調補寫 25 格：" + M5GameTestSupport.panelMismatches(world, frame));
@@ -1679,16 +1678,6 @@ public final class M1ChamberGameTests implements FabricGameTest {
     private static void staleLamp(ServerWorld world, BlockPos pos, int lamp) {
         ChamberProtectionService.get().authorizedMutation(world, pos, () -> world.setBlockState(pos,
                 world.getBlockState(pos).with(ChamberControllerBlock.LAMP, lamp), Block.NOTIFY_LISTENERS | Block.FORCE_STATE));
-    }
-
-    /** 把 25 格門的 panel 改回 0（授權寫入、不做形狀更新），模擬 M8 以前留下的舊門。 */
-    private static void resetPanels(ServerWorld world, ChamberFrame frame) {
-        ChamberProtectionService.get().authorizedMutation(() -> {
-            for (int y = 1; y <= 5; y++) for (int x = 1; x <= 5; x++) {
-                var cell = ChamberGeometry.localToWorld(frame, x, y, 0);
-                world.setBlockState(cell, QuantumBulkheadBlock.withPanel(world.getBlockState(cell), 0), Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
-            }
-        });
     }
 
     /** 有限等待（比照 {@code M2CorridorGameTests} 的 whenUntil：牆鐘 60 秒、tick 90000）：每個 tick 檢查一次，成立時執行 {@code ready}；逾時以斷言失敗。 */

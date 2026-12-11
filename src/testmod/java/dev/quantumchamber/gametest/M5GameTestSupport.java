@@ -1133,6 +1133,17 @@ final class M5GameTestSupport {
         return result;
     }
 
+    /**
+     * 把 25 格門的 {@code panel} 改回 0（授權寫入、不做形狀更新，所以不觸發協調）：模擬 M8 以前寫的門或投影。回傳 25 格是否都已是 {@code panel=0}。M9 T5 Step 0
+     * （T4 規格席的觀察）：原本 {@code M1ChamberGameTests}、{@code M7HomeEntryGameTests}、{@code M5UniverseProjectionGameTests}（兩處）各寫一份，收成這一份。
+     */
+    static boolean resetPanels(ServerWorld world, ChamberFrame frame) {
+        ChamberProtectionService.get().authorizedMutation(() -> {
+            for (var cell : door(frame)) world.setBlockState(cell, QuantumBulkheadBlock.withPanel(world.getBlockState(cell), 0), Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
+        });
+        return panelsNot(world, frame, 0).isEmpty();
+    }
+
     /** {@code world} 在 {@code frame} 的 Controller 方塊的燈號（不是 Controller 時 −1）。 */
     static int lamp(ServerWorld world, ChamberFrame frame) {
         var state = world.getBlockState(frame.controllerPos());
