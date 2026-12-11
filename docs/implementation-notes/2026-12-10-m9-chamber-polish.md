@@ -2,6 +2,50 @@
 
 本檔記錄 M9 的範圍裁示、Step0 與之後各 task 的實際狀態。「範圍裁示（2026-12-10）」節是 M9 範圍的使用者決策來源，binding spec 依它定義技術契約。沿用 M8 的規則見「沿用 M8 的常駐規則」節與 AGENTS。
 
+## 使用者裁示：輕量驗證與開發節奏（2026-12-11 16:4x）
+
+這一節取代本檔「沿用 M8 的常駐規則」「流程」兩節，以及 plan 第 1 節與各 Task 的重型驗證門檻；功能範圍與 spec 的玩家可見驗收不變。AGENTS.md 已依第 2 節第 2 項精簡，舊版原封移到 `docs/archive/AGENTS-m0-m8-history.md`。
+
+使用者原文（照錄）：
+
+> 【使用者正式裁示：M9 即刻起切換為輕量驗證與開發節奏】你評估後等背景agent與任務進行中慢慢使用新流程
+>
+> 以下裁示立即生效，覆寫既有 `AGENTS.md` 與 M9 實作紀錄中的重型常駐驗證規則（目標是把日常 Task 回饋壓回分鐘級，不再讓驗證流程拖垮開發）：
+>
+> #### 1. 立即調整的執行規則（自當前 Task 收尾與起生效）
+> 1. **停止每片跑本機完整回歸（`run-all.ps1`）**：
+>    - **Tier 1（一般 Task：T6、T7、T8、T9 等外觀／配方／提示／一般玩法）**：本機只需通過 `.\gradlew.bat test`（全套 JUnit）＋受影響的單一 GameTest 類別／段即可 commit 與 push，**禁止**執行 2.5 小時的 `run-all.ps1`。
+>    - **Tier 2（分支整合）**：交由 CI 驗證，本機不重複跑相同測試。
+>    - **Tier 3（完整回歸＋全套跨 JVM 探針）**：延後到 **M9 全部功能（T14）完成、準備進 T15 收尾合併 `main` 前，統一跑一次即可**。
+> 2. **依風險分級審查與測試**：
+>    - **一般 Task（T6～T9）**：正常補齊單元測試／GameTest，**取消人工逐列 mutation**、**取消兩席並行審查（改為一席審查即結案）**、**禁止再新增綁死實作細節的原始碼正則守門測試（如 `SourceGuards` 類）**。
+>    - **高風險 Task（T10～T14：準備逾時、修改 `HomeClosure`、原地重建接管與跨重啟）**：維持完整邊界測試與兩席審查；僅對「可能造成壞檔、吞物或死鎖」的核心分支做少量定向負控，不對低風險邏輯做全面 mutation。
+> 3. **驗證腳本與文件瘦身**：
+>    - 測試結果一律以 **Gradle exit code 與標準 JUnit/GameTest XML** 為準；**禁止**再新增或擴充 PowerShell 驗證腳本的 `-SelfTest`、log 輪替鑑識、hash 證據鏈或負控 fixture。
+>    - 每個 Task 結案紀錄壓在 **10 行以內**（改動摘要、跑了哪個 Tier、已知遺留），不再另派子代理起草與審查長篇結案文件。
+> 4. **程式碼健康原則**：
+>    - 新增邏輯優先抽成獨立小類別，不再持續堆疊進破千行大檔（`HomePassage`、`CorridorPageManager`、`SuperpositionSessionManager`）。
+>
+> #### 2. 需優先完成的兩項輕量化前置（可用獨立小 commit 處理，不走重型門檻）
+> 1. **`.github/workflows/build.yml` 分流**：
+>    - 加上 `workflow_dispatch`（帶 `run_heavy_probes` 布林輸入，預設 `true`）。
+>    - 讓 4 個重型 job（`m7-validation`、`m6-native`、`m7-home-native`、`m7-home-native-aggregate`）僅在 `refs/heads/main`、`refs/tags/*` 或手動 `workflow_dispatch` 時觸發；開發分支 `push`／`pull_request` 只跑快速建置與核心測試。
+> 2. **`AGENTS.md` 歸檔瘦身**：
+>    - 將原 280 KB `AGENTS.md` 的 M0～M8 歷史紀錄原封移至 `docs/archive/AGENTS-m0-m8-history.md`，根目錄改為精簡版（只保留專案基線、現行入口、上述 Tier 1～3 驗證分級、必須問使用者的紅線與常用指令）。
+>
+> #### 3. 仍維持必須停下來問我的紅線（不變）
+> - 修改已定案的 binding spec 或玩家可見玩法規則。
+> - 新增存檔 Schema 變更或修改未經核准的保護檔（`HomeClosure`、`HomeRootFence`、`HomeRootTickets`；T11 已核准部分除外）。
+> - T7 材質截圖確認、合併 `main`、建立 `m9` tag、刪除 worktree 或外部備份。
+>
+> 請簡短確認已切換至新節奏，先完成第 2 節的兩項輕量化前置（或收完當前正在跑的 T5 步驟後立刻處理），接著依新節奏繼續推進 M9。
+
+controller 的讀法與過渡（不是使用者裁示）：
+- T5 在裁示之前已依舊流程結案，不重做。T6 正在階段二，從收到通知起改用 Tier 1：還沒做的 mutation 不做；plan 列的三個原始碼正則守門（`M9ClientAttackTest#clientBranchOnlyReturnsThroughPureFunction`、`#serverJudgementAfterGuard`、`M9SurvivalMiningRuleTest#controllerBreakOnlyViaDismantleOrigin`）取消；本機驗證是 `gradlew.bat test` 加受影響的 GameTest；一席審查。
+- 既有的原始碼守門（例如 `M9AppearanceWriteGuardTest`）照留，只做必要的精確替換。
+- 重型 CI 只在 `main`、tag 與手動 dispatch 跑；controller 在 T10～T14 這類高風險片之後、以及 Tier 3 之前手動觸發。
+- 已起草並兩席清零的 spec v1.4 修訂（第 37～40 題）照寫入，那是範圍修訂、不是結案文件；寫入後不另派文件審查。plan 的 T6A 改寫成輕量格式。
+
 ## 最新：T4 結案（2026-12-11）
 
 T4（門板拼圖與 Controller 燈號）走 production 門檻。使用者 2026-12-11 07:0x「T3 好了直接接 T4」、10:2x「T4 好了直接接 T5。盒子造型在哪個階段做」；controller 照 22:15 的無人值守讀法做（見「（歷史）T1～T3 結案」節）。T4 期間沒有遇到需要裁示的事；上限的 CI commit 是使用者第 33 題已裁示的。
@@ -633,6 +677,8 @@ controller 的決定（不是使用者裁示）：
 
 ## 沿用 M8 的常駐規則（第 15 題「全部沿用，開工時修跨午夜（建議）」；跨午夜的範圍見第 16 題）
 
+（2026-12-11 起：驗證與審查的門檻改依本檔「使用者裁示：輕量驗證與開發節奏」節；本節其餘內容保留為歷史。）
+
 以下是 M8 note「沿用 M7 的常駐規則」節各點在 M9 的對應。對應方式與 M8 專屬字眼的換算，是 controller 依第 15 題寫的，不是使用者逐條裁示。各規則的原文在 AGENTS「目前接手入口」下方的各常駐規則段、M7 note 與 M8 note。
 
 - ① 只以 Windows 驗證：AGENTS「Windows 優先驗證（使用者 2026-11-24）」段原樣沿用。結案只要求本機 Windows 的門檻與 CI 的 Windows 各 job success；Ubuntu 的結果照錄一行，不採計、不修。
@@ -684,6 +730,8 @@ controller 的決定（不是使用者裁示）：
 - M8 note「不在 M8 範圍」節與「M8 已知限制與技術債」表的其他項目。M9 的審查判為 Critical／Important 時才處理。
 
 ## 流程
+
+（2026-12-11 起：驗證與審查的門檻改依本檔「使用者裁示：輕量驗證與開發節奏」節；本節其餘內容保留為歷史。）
 
 依第 15 題「照 M8 的做法」，沿用 M8 note「流程」節（controller 的讀法）：
 
