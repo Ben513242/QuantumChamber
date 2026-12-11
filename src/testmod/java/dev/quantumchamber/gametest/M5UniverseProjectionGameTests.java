@@ -1641,9 +1641,9 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
 
     /**
      * V19（M8 時期的投影，[D-18]）：D1（DORMANT NEW）把原艙投影到宇宙 U、準備完成（COMPLETE）。以 testmod 接點（{@code M9TestHooks.pauseProjectionAppearance}）暫停協調器對這座投影的
-     * 外觀維護（燈號照寫），再把門板 25 格改回 {@code panel=0}（M8 時期寫的投影）。暫停之前投影已核實（T5 Step 0：沒有這個前提，暫停的證據沒有意義）。
+     * 外觀維護（燈號照寫），再把門板 25 格改回 {@code panel=0}（M8 時期寫的投影）。
      * 暫停接點生效的直接證據（T4 規格席 S-M2）：這時刷新一次 Controller，25 格仍是
-     * {@code panel=0}（不暫停時協調器會補回公式，見 {@link #m9_lamp_change_then_repair_writes_zero}）。之後以終局 API 移除 D1。同一座原艙寫入選中 EXISTING U 的 D2，P 由艙外進入：修復恰寫 25 格
+     * {@code panel=0}（不暫停時協調器會補回公式，見 {@link #m9_lamp_change_then_repair_writes_zero}），而且這次刷新之後投影已核實（T5 Step 0：沒有這個前提，暫停的證據沒有意義）。之後以終局 API 移除 D1。同一座原艙寫入選中 EXISTING U 的 D2，P 由艙外進入：修復恰寫 25 格
      * （「投影=REPAIR（寫入 25 格）」），READY 之前原生存檔 checkpoint 恰一次（當下 D2 仍是 COLLAPSING），之後 25 格等於公式；再修復一次寫 0 格。D2 沒有 WARN／ERROR。
      * catalog 增量 1（只有 D1 的 U）。
      */
@@ -1658,15 +1658,16 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> !prepared(capture, sid1).isEmpty(), first -> {
-                // T5 Step 0（T4 規格席的觀察）：暫停的證據要有意義，暫停之前投影必須已核實（比照 m9_lamp_change_then_repair_writes_zero 的 entryVerifiedAtReset）。
-                witness.put("entryVerifiedBeforePause", dev.quantumchamber.chamber.ChamberSessions.gateway().entryStatus(universe, M5GameTestSupport.controller(universe, frame))
-                        == dev.quantumchamber.chamber.ChamberSessionGateway.EntryVerdict.VERIFIED);
                 // 先暫停協調器對這座投影的外觀維護（燈號照寫），再把門板改回 M8 時期的 panel=0：之後只有修復會補拼板。
                 M9TestHooks.pauseProjectionAppearance(context, universe, frame.controllerPos(), hooks);
                 witness.put("m8ProjectionPanelsZero", M5GameTestSupport.resetPanels(universe, frame));
                 // T4 規格席 S-M2：暫停接點生效的直接證據。暫停中刷新一次，協調器的投影外觀維護被取消，25 格仍是 panel=0。
                 ChamberControllerBlock.refreshState(universe, frame.controllerPos());
                 witness.put("pausedRefreshKeepsPanelsZero", M5GameTestSupport.panelsNot(universe, frame, 0).isEmpty());
+                // T5 Step 0（T4 規格席的觀察；比照 m9_lamp_change_then_repair_writes_zero 的 entryVerifiedAtReset）：暫停的證據要有意義，那一次刷新時投影必須已核實。
+                // 剛寫出、協調器還沒刷新過的投影由 gateway 核對是未核實（T5 實測），所以在暫停中的刷新之後、同一個 tick（端點核對的輸入沒有變）核對。
+                witness.put("entryVerifiedWhilePaused", dev.quantumchamber.chamber.ChamberSessions.gateway().entryStatus(universe, M5GameTestSupport.controller(universe, frame))
+                        == dev.quantumchamber.chamber.ChamberSessionGateway.EntryVerdict.VERIFIED);
                 cleanupFixtures(server, List.of(sid1));
                 moveOutside(p, frame);
                 var second = origin.own(M5GameTestSupport.existingReceipt(server, M4CandidateTestAccess.origin(chamber, frame.controllerPos()),
