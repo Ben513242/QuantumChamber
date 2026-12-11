@@ -47,12 +47,12 @@ public final class SurvivalMining {
     }
 
     /** 定義第 2 點：合金、艙門或控制器（基岩維持原版）。 */
-    public static boolean isChamberBlock(BlockState state) {
+    static boolean isChamberBlock(BlockState state) {
         return state.isOf(ModBlocks.ADAPTIVE_ALLOY) || state.isOf(ModBlocks.QUANTUM_BULKHEAD) || state.isOf(ModBlocks.CHAMBER_CONTROLLER);
     }
 
     /** 定義第 3 點：原版維度（主世界、地獄、終界；{@code DimensionRole.fromVanillaKey} 有值）。 */
-    public static boolean vanillaDimension(World world) {
+    static boolean vanillaDimension(World world) {
         return DimensionRole.fromVanillaKey(world.getRegistryKey()).isPresent();
     }
 
@@ -60,7 +60,7 @@ public final class SurvivalMining {
      * 閘門 1（維度閘門）：三種方塊的 {@code calcBlockBreakingDelta}。{@code world} 不是平行宇宙或走廊時回原版算出的 {@code vanilla}，否則回 0。{@code world} 不是 {@link World}
      * 時以玩家所在的世界判斷。client 與 server 以同一個維度 key 算出同樣的結果。
      */
-    public static float gatedBreakingDelta(BlockView world, PlayerEntity player, float vanilla) {
+    static float gatedBreakingDelta(BlockView world, PlayerEntity player, float vanilla) {
         World where = world instanceof World w ? w : player.getWorld();
         return vanillaDimension(where) ? vanilla : 0.0F;
     }
@@ -69,7 +69,7 @@ public final class SurvivalMining {
      * 放置閘門（spec 6.1.7「放置」、[D-37]）：三種方塊的 {@code getPlacementState}。原版維度回 true（照常放）；其他維度回 false（{@code getPlacementState} 回 null，放置失敗、
      * 物品不消耗；所有遊戲模式），server 端對放置的玩家送 {@code m9.place_refused}。投影寫入與指令走 {@code setBlockState}，不經這裡。
      */
-    public static boolean placementAllowed(ItemPlacementContext context) {
+    static boolean placementAllowed(ItemPlacementContext context) {
         if (vanillaDimension(context.getWorld())) return true;
         if (!context.getWorld().isClient && context.getPlayer() instanceof ServerPlayerEntity player) M9Feedback.actionbar(player, M9Feedback.Message.PLACE_REFUSED);
         return false;

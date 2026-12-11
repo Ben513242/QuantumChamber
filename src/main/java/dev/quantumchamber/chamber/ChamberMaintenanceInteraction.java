@@ -59,7 +59,7 @@ public final class ChamberMaintenanceInteraction {
         // 一律交給 SurvivalMining.onAttack；Controller 不再一律回 DISMANTLE_REQUIRES_CREATIVE（之後那一行只剩旁觀會走到）。
         var target = world.getBlockState(pos);
         if (!player.isCreative() && !player.isSpectator() && SurvivalMining.isChamberBlock(target)) return SurvivalMining.onAttack(serverWorld, pos, target, player);
-        if (!world.getBlockState(pos).isOf(ModBlocks.CHAMBER_CONTROLLER)) return ActionResult.PASS;
+        if (!target.isOf(ModBlocks.CHAMBER_CONTROLLER)) return ActionResult.PASS;
         var role = DimensionRole.fromVanillaKey(world.getRegistryKey());
         var state = ChamberRegistryState.get(serverWorld.getServer());
         var entity = world.getBlockEntity(pos);
@@ -84,7 +84,7 @@ public final class ChamberMaintenanceInteraction {
     }
 
     /**
-     * M9 V32（spec 6.1.7 第 4 點、[D-43]）：client 端的攻擊判斷（純函式；client 分支只經這裡回傳，{@code M9ClientAttackTest} 以原始碼守門）。輸入只有遊戲模式、是否旁觀、
+     * M9 V32（spec 6.1.7 第 4 點、[D-43]）：client 端的攻擊判斷（純函式；client 分支只經這裡回傳，由 {@code M9ClientAttackTest} 的行為案驗證）。輸入只有遊戲模式、是否旁觀、
      * 方塊種類與 client 端看到的 Controller 資料：
      * <ul>
      * <li>不是三種方塊：PASS（照原版）。</li>
