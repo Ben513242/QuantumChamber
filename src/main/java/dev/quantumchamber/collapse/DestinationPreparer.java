@@ -380,9 +380,16 @@ final class DestinationPreparer {
         };
     }
 
-    /** 投影寫入時的等待產生點（M9 T9，spec 2.5：BLOCKED_BY_PLAYER 是 OCCUPIED，NOT_LOADED 是 LOADING）。 */
+    /**
+     * 投影寫入時的等待產生點（M9 T9，spec 2.5：BLOCKED_BY_PLAYER 是 OCCUPIED，NOT_LOADED 是 LOADING）。窮舉 switch（M9 T10 Step 0，T9 審查 M-3）：{@link #writeStep} 只有 WAIT
+     * 才走到這裡；多一種等待的寫入狀態時，編譯就會要求在這裡決定它的類別。
+     */
     private static WaitReason waitingReason(ProjectionWriter.Result result) {
-        return result.status() == ProjectionWriter.Status.BLOCKED_BY_PLAYER ? WaitReason.WRITER_BLOCKED_BY_PLAYER : WaitReason.WRITER_NOT_LOADED;
+        return switch (result.status()) {
+            case BLOCKED_BY_PLAYER -> WaitReason.WRITER_BLOCKED_BY_PLAYER;
+            case NOT_LOADED -> WaitReason.WRITER_NOT_LOADED;
+            case WRITTEN, VERIFY_FAILED, WRITE_FAILED -> throw new IllegalStateException("不是等待的投影寫入狀態：" + result.status());
+        };
     }
 
     /** 投影寫入時要等的事（WARN 的字句）。 */

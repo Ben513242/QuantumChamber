@@ -1584,7 +1584,9 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                         context.assertTrue(authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER), "M9_T9_FIXTURE：到第二個時點投影 ledger 仍未確認：hits=" + fault.hits());
                         M9PrepareWaitSupport.requireSlots(log, List.of(origin.connection), List.of(outsider), since, established, M9PrepareWaitSupport.CONFIRMING, 2, first + 203,
                                 "舊列 CONFIRMING");
-                        var loading = log.of(origin.connection).stream().filter(seen -> seen.key().equals(M9PrepareWaitSupport.LOADING)).toList();
+                        // T10 Step 0（T9 修正輪 1 窄審 F1-M1）：只數時點 200 讀到的那幾則；CI 慢、原因在第 400 tick 之後才成立時，時點 400 的 LOADING 也合法，不算進來。
+                        var loading = log.of(origin.connection).stream().filter(seen -> seen.key().equals(M9PrepareWaitSupport.LOADING)
+                                && (seen.tick() - since == 200 || seen.tick() - since == 201)).toList();
                         context.assertTrue(loading.size() == 1 && (loading.getFirst().tick() - since == 200 || loading.getFirst().tick() - since == 201),
                                 "M9_WAIT_PROMPT_WRONG（舊列 CONFIRMING）：原因成立之前，時點 200 恰有一則 " + M9PrepareWaitSupport.LOADING + "（段開始 tick " + since + "）：" + loading);
                         whenTicks(context, polled + 1, 800, M9PrepareWaitSupport.polling(log, server, () -> !authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER)), converged -> {

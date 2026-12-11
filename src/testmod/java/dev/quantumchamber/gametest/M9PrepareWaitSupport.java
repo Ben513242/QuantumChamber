@@ -54,7 +54,10 @@ final class M9PrepareWaitSupport {
         return prepare == null ? -1 : (int) M4CandidateTestAccess.get(prepare, "preloadedAt");
     }
 
-    /** 一般門列與 HOME 列這一段 PREPARE 開始的 server tick（{@code HomePassage.Row.prepareSince}，反射、只讀）；沒有簿記或不在 PREPARE 時 -1。 */
+    /**
+     * 一般門列與 HOME 列這一段 PREPARE 開始的 server tick（{@code HomePassage.Row.prepareSince}，反射、只讀）；沒有簿記時 -1。只在列處於 PREPARE 期間讀才有意義：
+     * {@code enterPrepare} 設、{@code leavePrepare} 清成 -1，但列進 PASSAGE、NONE、SEALED 時不清，可能留著上一段的值（T9 審查 M-2）。
+     */
     @SuppressWarnings("unchecked")
     static int homeSince(MinecraftServer server, UUID sid) {
         var service = ((Map<MinecraftServer, ?>) M4CandidateTestAccess.get(CollapseService.class, "INSTANCES")).get(server);
@@ -179,6 +182,23 @@ final class M9PrepareWaitSupport {
         }
         requireNone(log, outsiders, Integer.MIN_VALUE, before, label + "（艙外的參與者）");
         return 200 * first;
+    }
+
+    /**
+     * {@code players} 在 server tick [{@code from}, {@code before}) 讀到的 M9 提示（可以沒有）都是 {@code key}、都落在時點上（段開始後 200k 或 200k＋1 讀到）、同一個時點至多一則
+     * （T10 Step 0：等待的長度依機器快慢不定時，不寫死則數）。
+     */
+    static void requireOnlyOnSlots(Log log, List<ConnectedGameTestPlayer> players, int since, int from, int before, String key, String label) {
+        for (var player : players) {
+            var slots = new java.util.HashSet<Integer>();
+            for (var seen : log.of(player)) {
+                if (seen.tick() < from || seen.tick() >= before) continue;
+                int offset = seen.tick() - since;
+                if (!seen.key().equals(key) || offset < 200 || offset % 200 > 1 || !slots.add(offset / 200))
+                    throw new GameTestException("M9_WAIT_PROMPT_WRONG（" + label + "）：" + player.player().getName().getString() + " 在 tick " + from + "～" + before
+                            + " 只能在時點上收到 " + key + "（段開始 tick " + since + "）：" + seen + "；全部：" + log.of(player));
+            }
+        }
     }
 
     /** {@code players} 在 server tick [{@code from}, {@code before}) 讀到的 M9 提示是空的。 */

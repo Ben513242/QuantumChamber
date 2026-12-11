@@ -296,7 +296,10 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
                         int ready = d.server.getTicks();
                         int next = since + 200 * ((ready - since) / 200 + 1);
                         M9PrepareWaitSupport.pollUntil(c, d::nextTick, log, next + 2, () -> {
-                            M9PrepareWaitSupport.requireNone(log, List.of(d.p.f.players.getFirst()), since + 203, next + 3, label + "：READY 之後");
+                            // T10 Step 0（T9 審查 M-5）：比照 HOME PAUSED，不隱含 READY 在第 400 tick 之前；READY 之前仍在等的時點只能是 ROOT，READY 之後沒有提示。
+                            M9PrepareWaitSupport.requireOnlyOnSlots(log, List.of(d.p.f.players.getFirst()), since, since + 203, ready + 2, M9PrepareWaitSupport.ROOT,
+                                    label + "：READY 之前");
+                            M9PrepareWaitSupport.requireNone(log, List.of(d.p.f.players.getFirst()), ready + 2, next + 3, label + "：READY 之後");
                             d.closeOut(label, d::finish);
                         });
                     }), d.step(() -> { throw new GameTestException("M9_T9_FIXTURE（" + label + "）：退避之後沒有 READY：row=" + d.row()); }));
@@ -376,12 +379,19 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
         M7ExploreFixture.awaitGone(e, sid, destination, label, e::finish);
     }
 
-    /** HOME 列參與者親手關 B 的門：凍結 PARTICIPANT_CLOSED（或已收尾移除），之後收尾。 */
+    /**
+     * HOME 列參與者親手關 B 的門：凍結 PARTICIPANT_CLOSED；若同一個呼叫裡已收尾移除，改核對收據的結案原因（T10 Step 0，T9 審查 M-5：不接受「列不在」本身當成證據）。之後收尾。
+     */
     private static void participantCloses(M7HomePassageSupport.Dormant d, String label) {
         d.c.assertTrue(M7HomePassageSupport.useDoor(d.p.b, d.p.frame, d.player()), "PARTICIPANT_CLOSE_REFUSED（" + label + "）：參與者關門由終局 owner 處理");
         var current = d.journal.allSessions().get(d.sid);
-        d.c.assertTrue(current == null || current instanceof HomeSessionRecord h && h.home().closeIntent() instanceof Close k && k.reason() == CloseReason.PARTICIPANT_CLOSED,
-                "HOME_WAIT_CLOSE_NOT_PARTICIPANT（" + label + "）：HOME 列 PREPARE 期間參與者關門是 PARTICIPANT_CLOSED：row=" + current);
+        HomeSessionRecord closed = current instanceof HomeSessionRecord h ? h : null;
+        if (current == null) {
+            try { closed = d.p.receipts().lookup(d.sid).orElse(null); }
+            catch (java.io.IOException failure) { throw new GameTestException("HOME_WAIT_CLOSE_NOT_PARTICIPANT（" + label + "）：收據讀取失敗：" + failure); }
+        }
+        d.c.assertTrue(closed != null && closed.home().closeIntent() instanceof Close k && k.reason() == CloseReason.PARTICIPANT_CLOSED,
+                "HOME_WAIT_CLOSE_NOT_PARTICIPANT（" + label + "）：HOME 列 PREPARE 期間參與者關門是 PARTICIPANT_CLOSED（列或已移除時的收據）：row=" + current + " closed=" + closed);
         d.closeOut(label, d::finish);
     }
 }
