@@ -64,7 +64,7 @@ class M9CorridorShellTest {
             String label = combo + " " + facing + " " + pages + " front=" + front + " rear=" + rear;
             MappingView view = M7ExploreDoorLayoutTest.view(CorridorLayout.plan(pages, 576).getFirst(), facing, 0);
             Map<BlockPos, BlockState> cells = build(view, front, rear, combo);
-            int bedrock = 0, pageShells = 0, walledDoors = 0;
+            int bedrock = 0, pageShells = 0, walledDoors = 0, pageWrongCount = 0;
             for (var state : cells.values()) if (state.isOf(Blocks.BEDROCK)) bedrock++;
             int noBedrock = bedrock;
             checks.add(() -> assertEquals(0, noBedrock, label + "：任何輸出都沒有基岩"));
@@ -84,11 +84,14 @@ class M9CorridorShellTest {
                 if (!shell) continue;
                 if (doorCell) walledDoors++;
                 pageShells++;
-                if (!plain.equals(actual)) pageWrong.add("x=" + x + " y=" + y + " z=" + z + "=" + actual);
+                if (!plain.equals(actual)) {
+                    if (pageWrong.size() < 5) pageWrong.add("x=" + x + " y=" + y + " z=" + z + "=" + actual);
+                    pageWrongCount++;
+                }
             }
-            int shells = pageShells, walls = walledDoors;
+            int shells = pageShells, walls = walledDoors, wrongCount = pageWrongCount;
             checks.add(() -> assertTrue(shells > 0, label + "：有走廊頁的外殼格"));
-            checks.add(() -> assertEquals(List.of(), first(pageWrong), label + "：走廊頁的外殼是一般合金（共 " + pageWrong.size() + " 格不符）"));
+            checks.add(() -> assertEquals(List.of(), pageWrong, label + "：走廊頁的外殼是一般合金（共 " + wrongCount + " 格不符）"));
             if (combo.mode() == Mode.HOME_ONLY) checks.add(() -> assertTrue(walls > 0, label + "：HOME_ONLY 改為牆的側門格是一般合金"));
             if (!entrance) continue;
             var entranceFrame = CorridorGeometry.entrance(view, combo.semantics());
@@ -101,14 +104,12 @@ class M9CorridorShellTest {
                 var actual = cells.get(ChamberSpaceCoordinates.block(entranceFrame, x, y, z));
                 if (!want.equals(actual)) entranceWrong.add("x=" + x + " y=" + y + " z=" + z + " 期待 " + want + " 實得 " + actual);
             }
-            checks.add(() -> assertEquals(List.of(), first(entranceWrong), label + "：入口艙的外殼照表（共 " + entranceWrong.size() + " 格不符）"));
+            // 失敗清單只留前 5 筆（總數另列在訊息裡）；lambda 不抓整份清單，避免 192 種組合的失敗字串一起留在記憶體。
+            var entranceFirst = List.copyOf(entranceWrong.subList(0, Math.min(5, entranceWrong.size())));
+            int entranceCount = entranceWrong.size();
+            checks.add(() -> assertEquals(List.of(), entranceFirst, label + "：入口艙的外殼照表（共 " + entranceCount + " 格不符）"));
         }
         assertAll(checks);
-    }
-
-    /** 失敗清單只列前 5 筆（總數另列在訊息裡）。 */
-    private static List<String> first(List<String> wrong) {
-        return wrong.stream().limit(5).toList();
     }
 
     private static Map<BlockPos, BlockState> build(MappingView view, boolean front, boolean rear, Combo combo) {
