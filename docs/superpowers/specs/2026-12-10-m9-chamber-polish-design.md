@@ -1,8 +1,8 @@
-# M9 等待與提示、原地重建、外觀與外殼合金、生存取得：binding spec（v1.3，已採用）
+# M9 等待與提示、原地重建、外觀與外殼合金、生存取得：binding spec（v1.4，已採用）
 
 日期：2026-12-10。基準工作樹：`codex/m9-chamber-polish`，從 main `e0e6b3d` 開出；程式與 main `e0e6b3d`／`197a132` 相同（之後的 commit `52ef854`、`8a1929e`、`a47ff6f` 只改文件與驗證腳本）。
-狀態：v1.3，2026-12-10 採用。兩席審查清零：規格席 v1.2 窄審 Approved with minor（C0／I0／M2，兩項 Minor 已在 v1.3 修正，不送複審），技術席 v1.3 窄審 Approved（C0／I0／M0）。目前沒有任何實作或測試結果；本文的「推論」都是讀碼推得，沒有實跑。
-範圍唯一來源：[M9 note](../../implementation-notes/2026-12-10-m9-chamber-polish.md) 的「範圍裁示（2026-12-10）」第 1～29 題原文（第 22～24 題在 note 的「第九次」，25～27 在「第十次」，28、29 在「第十一次」）；「範圍摘要」「權限：現況與做法」「沿用 M8 的常駐規則」「不在 M9 範圍」「流程」各節是 controller 的整理與決定。
+狀態：v1.4，2026-12-11 採用（文末「修訂（2026-12-11，使用者第 37～40 題）」節；兩席初審各 C0／I1／M12，修正輪 1 之後窄審規格席 C0／I0／M2、技術席 C0／I0／M1，Minor 已在寫入時修正）。v1.3 於 2026-12-10 採用。兩席審查清零：規格席 v1.2 窄審 Approved with minor（C0／I0／M2，兩項 Minor 已在 v1.3 修正，不送複審），技術席 v1.3 窄審 Approved（C0／I0／M0）。目前沒有任何實作或測試結果；本文的「推論」都是讀碼推得，沒有實跑。
+範圍唯一來源：[M9 note](../../implementation-notes/2026-12-10-m9-chamber-polish.md) 的「範圍裁示（2026-12-10）」第 1～29 題原文（第 22～24 題在 note 的「第九次」，25～27 在「第十次」，28、29 在「第十一次」；第 37～40 題在「第十三次」，v1.4 加入）；「範圍摘要」「權限：現況與做法」「沿用 M8 的常駐規則」「不在 M9 範圍」「流程」各節是 controller 的整理與決定。
 本文沒有寫到要改的 M2～M8 契約，一律維持原樣；要改的都列在第 15 節。唯讀研究稿是 M9 SDD `research/m9-design-options.md` 與 `research/m9-survival-options.md`（後者以「研究稿二」稱之），本文引用前已逐點核對程式（不一致處見第 16 節 B.10）；研究稿二標 javap 或原版推論的，本文保留標記。程式行號以本工作樹為準，`src/main/java/dev/quantumchamber/` 前綴省略。
 
 變更紀錄：
@@ -11,6 +11,17 @@
 - v1.2（2026-12-10，fix2）：處理 v1.1 規格席（C0／I1／M8）與技術席（C0／I1／M5）兩份窄審的每一項，並落實 controller 對 fix2 的六項決定（[Ctl-fix2-1]～[Ctl-fix2-6]，第 16 節 A.30～A.35）。
 - v1.3（2026-12-10，fix3）：處理 v1.2 技術席窄審（C0／I1／M2）與規格席窄審（C0／I0／M2）的每一項。技術席 v1.3 窄審 Approved（C0／I0／M0），本版採用（controller 依使用者 2026-12-10 原話「審查清零就採用 spec 寫 plan」）。採用時只改了檔頭的狀態與本筆紀錄。
 - v1.3 勘誤（2026-12-10，plan 審查後；使用者第 36 題同意）：文末新增「勘誤（2026-12-10，plan 審查後；使用者第 36 題同意）」節，E-1 改寫 V29 的凋零那一句，第 14 節與 README 的已知限制各加一句。V29、第 14 節與第 12 節的本文不改（不讓既有行號位移），以勘誤節為準。除本筆紀錄與文末新增的勘誤節之外，本文沒有其他改動。
+- v1.4（2026-12-11）：依使用者第 37～40 題加外殼依位置裝飾、能量柱、走廊改合金；文末新增「修訂（2026-12-11，使用者第 37～40 題）」節，本文配合改的句子見「v1.4 相對 v1.3 的修改（摘要）」。
+
+### v1.4 相對 v1.3 的修改（摘要）
+
+- **外殼依位置裝飾**（[Q38]）：合金以 `deco`（0～9）與 `facing` 取代 `strip`（合金狀態 2 → 40）；58 個裝飾格（正面：Controller 燈條、門框直燈條、門框燈點；艙內：地板十字與中心、內壁光柱、通風口、格柵、天花板核心），只換上色面的圖，光條類光照 7；寫入沿用外殼轉換（6.1.5、6.1.6），checkpoint 次數不變（文末修訂節 R-2～R-6）。
+- **能量柱**（[Q39]）：燈號 3、4 時，原艙與投影艙的 Controller 排程刻（每 20 ticks）在艙心 local (3,2..4,3) 送紫色 `DUST` 粒子，每次至多 12 個；不放方塊（R-8）。
+- **走廊改合金**（[Q40]）：走廊頁一般合金、入口艙套用艙的裝飾，門維持單格面板；舊走廊不轉（R-7）。
+- **[Q37]**：維持 7×7×7；9×9×9 的外層由玩家自己蓋，列已知限制與選做的 H09（R-1、R-10、R-11）。
+- **驗收**：V05、V17～V19、V23～V27、V31 改寫，新增 V33、V34、H09；既有測試的精確替換見 R-13；流程依使用者 2026-12-11 輕量裁示（R-10 末）。
+- **本文配合改的句子**：第 0 節 [Qn] 與檔頭 :5 的來源；1.1 的合金、裝飾格、外殼轉換、外觀維護寫入；1.2；1.4；1.5.2 的外殼表與 A10；1.5.3；1.5.5；5.1、5.4、5.5、5.6、5.7；6.1.2、6.1.3、6.1.5、6.1.6；7.3；第 8 節 D-18、D-31、D-33 的 `strip` 字句、D-35、D-38、D-41 標註取代、表末指向 R-15；11.1 的 V05、V17～V19、V23～V27、V31 與新增 V33、V34；11.2 的 H05、H06、H08、G01 與新增 H09；11.3 的 (a)；第 12～15 節的對應列與指向文末新節的列；第 16 節 A.19 的走廊一句。其他句子不改，與文末修訂節衝突時以修訂節為準。
+- 審查：規格席初審 C0／I1／M12、技術席初審 C0／I1／M12；修正輪 1 之後窄審規格席 C0／I0／M2、技術席 C0／I0／M1，窄審的 Minor 在寫入時修正。controller 的決定 C-1～C-17、N-1～N-5 照錄於 R-16。逐項處置見 M9 SDD `spec-amend/`。
 
 ### v1.3 相對 v1.2 的修改（摘要）
 
@@ -47,7 +58,7 @@
 
 ## 0. 來源標記
 
-- `[Qn]`：M9 note「範圍裁示（2026-12-10）」第 n 題（1～29；第 22～24 題在 note 的「第九次」，25～27 在「第十次」，28、29 在「第十一次」）。第 22～29 題照錄如下；note 的紀錄與 M9 SDD 的原文檔（`user-m9-ruling-q22／q23／q24／q25-27／q28-29-20261210.json`）逐字相符（v1.1 規格席已核）；兩者不一致時以 note 為準：
+- `[Qn]`：M9 note「範圍裁示（2026-12-10）」第 n 題（1～29 與 37～40；第 22～24 題在 note 的「第九次」，25～27 在「第十次」，28、29 在「第十一次」，37～40 在「第十三次」）。第 22～29 題照錄如下（第 37～40 題照錄於文末「修訂（2026-12-11，使用者第 37～40 題）」節的 R-0）；note 的紀錄與 M9 SDD 的原文檔（`user-m9-ruling-q22／q23／q24／q25-27／q28-29-20261210.json`）逐字相符（v1.1 規格席已核）；兩者不一致時以 note 為準：
   - `[Q22]`（使用者原話，不是選項題）：「原艙外殼可以比造你之前建立的原創方塊，你可以理解盒子外層是一種主動適應的合金，用來抵消外界對內部的任何接觸影響來達到量子疊加」。controller 回覆的讀法（note 照錄）：原艙外殼改成新的原創方塊（主動適應的合金），和門板、Controller 一樣是本 mod 自己的方塊，生存模式拿得到；這取代第 5 題「基岩外殼不變」裡外殼材質的部分；艙的大小 7×7×7、形狀、門板與 Controller 的位置都不變。
   - `[Q23]`（使用者原話，原文分五行）：「對，照這個讀法繼續」「已經用基岩蓋好的舊艙要轉換成合金而且造型也有指示要改」「投影艙（穿越後在對面宇宙出現的那座）的外殼，也改成合金造型你可以科幻一點」「生存模式下什麼時候挖得動。只有沒通電、沒在使用中的原艙才挖得動，挖了會掉回方塊；投影艙一律挖不動。」「回原艙的等待 5 分鐘上限忘記是甚麼意思了」。最後一行由 controller 以白話重述後另問（第 24 題）。
   - `[Q24]`（AskUserQuestion；題目與選項由 controller 撰寫）：題目「回原艙的等待要怎麼處理？情境：你在別的宇宙（投影艙 B）選了走廊的回家門之後，會先回到 B 艙裡，門口變成量子膜，系統在背景確認原艙 A 能不能回（A 那一帶要能載入、A 要通電而且完好、存檔都已確認）。平常很快就好；但如果 A 一直確認不了，玩家就一直站在 B 艙裡等，比較器停在 11，畫面上沒有任何說明。其實關門就能取消，只是沒人告訴你。另外兩種出發（從原艙出發、從投影艙去新宇宙），你已經選了「5 分鐘上限，逾時取消」再加等待提示。」使用者選「只加提示，不設上限（建議）」，選項說明：「等待時在畫面下方提示在等什麼，並告訴你「關門可以取消」；不會自動取消，A 一恢復就照常回家。初步判斷不用為這一項改 M7 的保護檔（spec 會核實）。代價：A 若長時間確認不了，要玩家自己關門取消。」未選：「提示＋5 分鐘上限，比照出發」「維持現狀」。
@@ -86,11 +97,11 @@
 | site 對齊 | 以已確認的 projection ledger 中同一位置的紀錄（不含 SUPERSEDED），取代保護索引中同一位置的紀錄（4.3 第 0 步，[D-25]）。 |
 | 門板位置（panel） | bulkhead 的新方塊狀態屬性，0＝未拼好，1～25＝在 5×5 門板中的位置（5.2）。 |
 | 燈號（lamp） | Controller 的新方塊狀態屬性，0～5 對應 6 種燈號（5.3，[Q14]）。 |
-| 合金 | 新方塊 `quantumchamber:adaptive_alloy`（zh_tw「自適應合金」、en_us「Adaptive Alloy」，材質截圖確認時可改名），[Q22] 的「主動適應的合金」：原艙與投影艙的外殼（6.1；投影與原艙同一種，[Q29]）。 |
+| 合金 | 新方塊 `quantumchamber:adaptive_alloy`（zh_tw「自適應合金」、en_us「Adaptive Alloy」，材質截圖確認時可改名），[Q22] 的「主動適應的合金」：原艙、投影艙與走廊（走廊頁、入口艙）的外殼（6.1、文末修訂 R-7；投影與原艙同一種，[Q29]）；方塊狀態 `deco`、`facing` 表示依位置的裝飾（文末修訂 R-2）。 |
 | 外殼格 | 7×7×7 的邊界扣掉門板 25 格與 Controller 1 格，共 192 格（6.1.1）。結構判定在外殼格永久逐格接受基岩與合金（6.1.3）。 |
-| 燈條格（strip） | 外殼格中 Controller 左右的兩格，local (2,6,0) 與 (4,6,0)（[Q28]）。合金的方塊狀態屬性 `strip` 為 true 的格畫紫色燈條（6.1.2）。 |
-| 外殼轉換 | 供電協調器或投影寫入器把外殼格中的基岩換成合金，並讓燈條格的 `strip` 等於位置的目標（6.1.5、6.1.6）。 |
-| 外觀維護寫入 | 供電協調器（與投影寫入器）對艙寫的 `lamp`、`panel`、`strip` 與外殼轉換；不屬於旅程對 A 的寫入（第 15 節）。 |
+| 裝飾格（deco） | 外殼格中依位置畫裝飾圖的格（58 格，文末修訂 R-3），含 Controller 左右兩格的燈條（`deco=1`，[Q28]）。合金的方塊狀態 `deco`（種類）與 `facing`（朝向）。 |
+| 外殼轉換 | 供電協調器或投影寫入器把外殼格中的基岩換成合金，並讓每一格的 `deco`、`facing` 等於位置的目標（6.1.5、6.1.6、文末修訂 R-3）。 |
+| 外觀維護寫入 | 供電協調器（與投影寫入器）對艙寫的 `lamp`、`panel` 與外殼轉換（含裝飾）；不屬於旅程對 A 的寫入（第 15 節）。 |
 | 可挖 | 生存模式的玩家用鐵鎬以上的鎬子挖得動、掉回方塊；條件見 6.1.7。 |
 
 ### 1.2 玩家看得到的行為
@@ -101,9 +112,9 @@
 | 等待提示 | 準備超過 10 秒還沒好時，艙內的參與者每 10 秒看到一次「在等什麼」與「關門可以取消這趟」。回原艙 A 的旅程（HOME 列）也有等待提示，但不會自動取消。 | [Q9]、[Q24]、[D-6]、[D-28] |
 | 出發被拒 | 條件都齊卻被系統拒絕（例如有參與者還在另一趟旅程、走廊容量已滿）時，艙內參與者看到原因，同一原因約每 10 秒一次；經 Controller 關門的人當下就看到原因；比較器仍是 7，出發邏輯不變。 | [Q10]、第 3 節 |
 | 原地重建 | 在原艙的同一位置、同一朝向重蓋的艙（新 UUID），抽到舊艙去過的宇宙時，接管那裡的舊外殼：不封存；艙內的東西保留；不致死（只有站在要修的外殼、Controller、門格上的人會讓接管等待）；之後那座投影艙可以再出發、可以回家。沒有蓋在原位置、原朝向的重建，照舊永久封存。 | [Q11]、[Q17]～[Q19]、第 4 節 |
-| 外觀 | 艙門拼好時是一整面紫色十字大圖，控制器是發光的青色並有 6 種燈號；外殼是合金，控制器左右兩格合金畫發光的紫色燈條；原艙與投影艙同一種合金；走廊門與回家門維持單格面板、不發光；7×7×7 的大小與形狀不變，舊艙自動換新外觀。 | [Q4]～[Q7]、[Q13]、[Q14]、[Q22]、[Q23]、[Q28]、[Q29]、第 5 節、6.1；燈條發光是起草者的提案 [D-41] |
+| 外觀 | 艙門拼好時是一整面紫色十字大圖，控制器是發光的青色並有 6 種燈號；外殼是合金，依位置帶裝飾：正面有控制器兩側燈條、門框直燈條與燈點，艙內有地板十字光與中心、內壁光柱、通風口、格柵、天花板核心，光條類發光；旅程中與通道開時艙心有紫色能量柱粒子；走廊牆也是合金（入口艙帶裝飾）；原艙與投影艙同一種合金；走廊門與回家門維持單格面板、不發光；7×7×7 的大小與形狀不變，舊艙自動換新外觀。 | [Q4]～[Q7]、[Q13]、[Q14]、[Q22]、[Q23]、[Q28]、[Q29]、[Q37]～[Q40]、第 5 節、6.1、文末修訂 R-1；燈條發光是起草者的提案 [D-41] |
 | 生存取得 | 合金、艙門、控制器都能在工作台合成（[Q25] 的中等配方）；配方隨時能用，配方書在拿到紫水晶碎片或合金時出現（[Q26]）。 | [Q21]、[Q25]、[Q26]、6.1.4 |
-| 外殼合金與轉換 | 原艙與投影艙的外殼是合金；已用基岩蓋好的舊艙在閒置時（永久封存的艙在解除之後）自動轉成合金，舊投影在被造訪或載入時轉成合金；控制器兩側的燈條隨轉換一起出現。 | [Q22]、[Q23]、[Q28]、6.1.5、6.1.6 |
+| 外殼合金與轉換 | 原艙與投影艙的外殼是合金；已用基岩蓋好的舊艙在閒置時（永久封存的艙在解除之後）自動轉成合金，舊投影在被造訪或載入時轉成合金；依位置的裝飾隨轉換一起出現。 | [Q22]、[Q23]、[Q28]、6.1.5、6.1.6 |
 | 生存挖掘 | 只有沒通電、沒在使用中的原艙挖得動（合金、艙門、控制器，用鐵鎬以上），挖了掉回方塊；挖控制器就是拆除。未登記的艙、零散放的這三種方塊、已拆除原艙留下的合金與艙門也挖得動。投影艙與走廊一律挖不動，挖時看到「挖不動」的提示。這三種方塊不能放在平行宇宙與走廊，創造模式也一樣。 | [Q23]；後兩句與「未登記也挖得動」是 controller 的決定（[Ctl-fix1-15]、[Ctl-fix2-3]、[Ctl-fix2-4]）；「挖時看到挖不動的提示」是起草者選的新 key，controller 已採用（[D-44]）；6.1.7 |
 | 權限 | 不做（任何人仍可停用別人的原艙；全員創造的伺服器上任何人都能拆別人已斷電的原艙；多人伺服器上任何人都能挖走別人沒通電、閒置的艙）；README 補寫成已知限制。 | [Q8]、[Q12]、[Q27]、6.2 |
 
@@ -121,8 +132,8 @@
 - 停用與拆除權限（[Q8]、[Q12]、[Q27]，6.2）；離線參與者（[Q2]）。
 - 另外三種沒有上限的等待（[Q10] 未選）：兩次 `/reload` 重疊後新宇宙一直等到重開服（RESOLVE 等待）、回程檢查票的無限退避（T4 檔 `HomeRootTickets`）、收尾時當站投影艙不完整讓整座艙一直忙碌。
 - HOME 列的準備（回原艙 A）不設上限、不自動取消（[Q24] 所選「只加提示，不設上限（建議）」）；它的等待提示見 2.5。
-- 外觀：走廊門拼大圖（[Q13] 未選）、裝飾方塊與改結構（[Q5] 未選）、真正的自發光（[Q7] 未選）、「永久封存」獨立燈號（[Q14] 未選）。依位置變化的外殼裝飾只做 Controller 左右兩格的燈條（[Q28] 所選「只做控制器兩側燈條（建議）」，[D-35]）；門框旁的燈條與角落燈點不做（[Q28] 未選）。投影艙另一種樣子不做（[Q29] 未選）。
-- 走廊（走廊頁與走廊入口艙）的外殼維持基岩（[Ctl-fix1-15]，6.1.6）。
+- 外觀：走廊門拼大圖（[Q13] 未選）、裝飾方塊與改結構（[Q5] 未選）、真正的自發光（[Q7] 未選）、「永久封存」獨立燈號（[Q14] 未選）。依位置變化的外殼裝飾照文末修訂 R-3（[Q38]，取代 [Q28] 的「只做控制器兩側燈條」）；走廊頁的裝飾不做（[Q40] 未選）；佔格的裝飾方塊、中央實體柱與天花板凹槽不做（[Q5] 未選、[Q39]「只用粒子」）；裝飾的光照不隨狀態變化（文末修訂 R-1）；正式的 9×9×9 不做（[Q37]）。投影艙另一種樣子不做（[Q29] 未選）。
+- （v1.4 刪除：走廊改成合金，[Q40]，文末修訂 R-7。）
 - 配方的硬門檻與「量子艙」成就分頁（[Q26] 未選）。
 - 重建的艙繼承舊身分，或新艙不抽舊艙去過的宇宙（[Q11] 未選）。
 - M8 note「不在 M8 範圍」與「M8 已知限制與技術債」表的其他項目，除非 M9 的審查判為 Critical／Important。
@@ -174,9 +185,9 @@
 
 | 外殼 | 條件 | 轉換 |
 | --- | --- | --- |
-| 全合金、燈條齊 | 已登記而且已轉換（Controller 左右兩格 `strip=true`，其餘 `strip=false`） | — |
-| 全合金、燈條不齊 | 玩家用合金新蓋、還沒登記（放下的合金都是 `strip=false`）；或燈條格被挖掉補回 | 同下一列的條件成立時補寫 `strip` |
-| 基岩或混合 | M8 以前蓋的、創造模式用基岩蓋的、轉換中當機留下的混合 | 已登記、結構完整、bounds 已載入，而且（presence NONE、power state OFF 或 POWERED）或（M7 v1.6 D 解除的即時條件成立：實際電位 LOW、已停用、只剩已確認的永久封存；presence 是 COLLAPSE 或 BUSY）時，協調器在 `reconcile` 之前把基岩格換成合金、燈條格寫成 `strip=true`（6.1.5）；A6～A8 期間不轉；A9（M7 v1.6 D 解除之後，舊列、HOME 列、一般門列的封存都一樣）結構完整時會轉；A0r 不轉 |
+| 全合金、裝飾齊 | 已登記而且已轉換（192 格等於文末修訂 R-3 的表） | — |
+| 全合金、裝飾不齊 | 玩家用合金新蓋、還沒登記（放下的合金都是 `deco=0`）；或裝飾格被挖掉補回 | 同下一列的條件成立時補寫裝飾 |
+| 基岩或混合 | M8 以前蓋的、創造模式用基岩蓋的、轉換中當機留下的混合 | 已登記、結構完整、bounds 已載入，而且（presence NONE、power state OFF 或 POWERED）或（M7 v1.6 D 解除的即時條件成立：實際電位 LOW、已停用、只剩已確認的永久封存；presence 是 COLLAPSE 或 BUSY）時，協調器在 `reconcile` 之前把外殼寫成文末修訂 R-3 的表（6.1.5）；A6～A8 期間不轉；A9（M7 v1.6 D 解除之後，舊列、HOME 列、一般門列的封存都一樣）結構完整時會轉；A0r 不轉 |
 
 原艙的轉移（條件都讀碼或依 6.1）：
 
@@ -198,12 +209,12 @@
 | A9 | A9（結構不完整） | 同上；封存列仍在，所以重新供電或啟用時回到 A8（不是 A0r）。 | 方塊掉落 |
 | A0r | A0r | 供電：保護恢復，燈號 0、比較器 0；挖與補都被擋下（研究稿二 7.3）。 | 挖時 `m9.mine_refused`；補格沒有 M9 提示 |
 | A0r | A2 或 A3 | 沒電、核對到 OFF 之後把缺的格補回（合金、艙門或基岩；6.1.3）：結構完整；之後供電照 A2／A3 → A4、A5。 | — |
-| A2、A3、A9、A0r（OFF、已核對） | A10 | 創造模式攻擊 Controller（`ChamberMaintenanceInteraction.java:40-74`）；或生存模式挖 Controller（6.1.7：走 `dismantleOrigin`，Controller 掉回方塊、不帶 block entity 的資料）。拆除之後這座艙在所有宇宙的投影都是 Dead Chamber（M8 第 6 節）。燈條格的合金挖下來是一般合金（6.1.2）。 | 生存：Controller 掉落；創造：`maintenance.dismantled` |
+| A2、A3、A9、A0r（OFF、已核對） | A10 | 創造模式攻擊 Controller（`ChamberMaintenanceInteraction.java:40-74`）；或生存模式挖 Controller（6.1.7：走 `dismantleOrigin`，Controller 掉回方塊、不帶 block entity 的資料）。拆除之後這座艙在所有宇宙的投影都是 Dead Chamber（M8 第 6 節）。裝飾格的合金挖下來是一般合金（6.1.2、文末修訂 R-9）。 | 生存：Controller 掉落；創造：`maintenance.dismantled` |
 | A10 | A0～ | 在原地同位置、同朝向重建：新 UUID；之後到舊艙去過的宇宙會接管舊外殼（第 4 節，1.5.3 的 B8）。 | — |
 
 #### 1.5.3 投影艙 B（含 Dead Chamber 與被接管的舊外殼）
 
-投影艙的狀態由 `ChamberPowerCoordinator.reconcileEntry`（`:325-355`）決定；「已核實」是 `entryVerified`（投影已核實、原艙仍登記，`HomeEndpointAuthority.resolveEntry`，`collapse/HomeEndpointAuthority.java:25-27`）。投影艙在任何狀態都挖不動（[Q23]；6.1.7 的維度閘門：平行宇宙裡這三種方塊在生存模式連裂痕都不出現），生存模式的玩家每次開始挖都看到 `m9.mine_refused_projection`「投影艙與走廊的方塊挖不動。」（[D-44]、[Ctl-fix2-3]）。外殼：新寫入與修復寫合金（Controller 左右兩格是燈條，[Q28]；與原艙同一種合金，[Q29]）；舊的基岩投影在載入時（已核實或 Dead）或下一次被造訪修復時轉成合金（6.1.6）。
+投影艙的狀態由 `ChamberPowerCoordinator.reconcileEntry`（`:325-355`）決定；「已核實」是 `entryVerified`（投影已核實、原艙仍登記，`HomeEndpointAuthority.resolveEntry`，`collapse/HomeEndpointAuthority.java:25-27`）。投影艙在任何狀態都挖不動（[Q23]；6.1.7 的維度閘門：平行宇宙裡這三種方塊在生存模式連裂痕都不出現），生存模式的玩家每次開始挖都看到 `m9.mine_refused_projection`「投影艙與走廊的方塊挖不動。」（[D-44]、[Ctl-fix2-3]）。外殼：新寫入與修復寫帶裝飾的合金（文末修訂 R-3；與原艙同一種合金，[Q29]）；舊的基岩投影在載入時（已核實或 Dead）或下一次被造訪修復時轉成合金（6.1.6）。
 
 | ID | 玩家可見狀態 | 內部對應（讀碼） | 燈號 | 比較器 | 提示 |
 | --- | --- | --- | --- | --- | --- |
@@ -230,7 +241,7 @@
 | B8 | Y 的 B2～B6 | Y 的修復與 checkpoint 完成、READY；之後這座艙是 Y 的已核實投影，原本困在裡面的人可以從這裡出發、選 HOME 回到 Y 的原艙（[Q19] 所選說明「接管之後就能用這座投影艙回到新原艙」）。 |
 | B8 | B0 或 B5 | Y 的這趟在接管寫入確認之後被取消（關門、逾時）：接管已成立（ledger 是 Y 的 COMPLETE）；外殼結構完整時是 Y 的已核實投影，否則未核實，下次 Y 再來時修復（4.4）。 |
 | B0 | B2～B5 | 核實條件恢復（例如 ledger 收斂、索引重建於開服）。 |
-| 任何（已核實或 B1，已載入、結構有效、COMPLETE） | 同一狀態 | 外殼轉換：基岩格換成合金、燈條格寫成 `strip=true`（6.1.6），燈號與比較器不變。 |
+| 任何（已核實或 B1，已載入、結構有效、COMPLETE） | 同一狀態 | 外殼轉換：寫成文末修訂 R-3 的表（6.1.6），燈號與比較器不變。 |
 
 #### 1.5.4 一趟旅程（出發艙 E＝原艙 A 或投影艙 B）
 
@@ -268,9 +279,9 @@
 
 #### 1.5.5 外殼的玩家可見差異（摘要）
 
-- 原艙與投影艙的外殼是同一種合金（[Q29]）；Controller 左右兩格是發光的紫色燈條（[Q28]），未登記的艙在登記之前沒有燈條。
+- 原艙與投影艙的外殼是同一種合金（[Q29]）；外殼依位置帶裝飾（文末修訂 R-3，[Q38]），光條類發光；未登記的艙在登記之前沒有裝飾。燈號 3、4 時艙心有能量柱粒子（文末修訂 R-8，[Q39]）。
 - 永久封存仍佔住的原艙（A8）維持原本的外殼（基岩就是基岩），M7 v1.6 D 解除（A9）之後轉成合金（6.1.5，[Ctl-fix1-20]）。
-- 沒再去過、沒載入的投影一直是基岩；走廊維持基岩（6.1.6）。
+- 沒再去過、沒載入的投影一直是基岩；走廊頁是一般合金、入口艙帶裝飾（文末修訂 R-7）。
 
 ## 2. 目的地準備的等待上限與等待提示
 
@@ -529,9 +540,9 @@ HOME 列 PREPARE 的等待來源（讀碼，`collapse/HomePassage.java:387-434`�
 
 ### 5.1 範圍
 
-- 改：艙門 bulkhead 的拼圖模型與光照、Controller 的模型、燈號與光照；外殼改成合金（材質、模型、轉換見 6.1）。
+- 改：艙門 bulkhead 的拼圖模型與光照、Controller 的模型、燈號與光照；外殼改成合金（材質、模型、轉換見 6.1）；外殼依位置的裝飾、能量柱、走廊的合金見文末修訂 R-3～R-8。
 - 不改：7×7×7 的大小與形狀、門板與 Controller 的位置（local (1..5,1..5,0) 與 (3,6,0)，`chamber/ChamberGeometry.java`）、門板與 Controller 的方塊 ID、碰撞與外框、量子膜模型、block entity NBT。結構判定只看方塊種類與開關（`chamber/WorldChamberBlockView.java:17-25`、`chamber/ChamberDetector.java:7-33`）；外殼格接受基岩與合金（6.1.3），本節的新屬性不改變判定。
-- 走廊門（側門、回家門）與走廊入口艙維持單格面板、不發光（[Q13]）；走廊的外殼維持基岩（6.1.6）。回家門仍用既有的青色單格面板（`models/block/quantum_bulkhead_home.json`），所以看得出不同（第 16 節 B.3）。
+- 走廊門（側門、回家門）與走廊入口艙維持單格面板、不發光（[Q13]）；走廊頁的外殼是一般合金、入口艙的外殼帶裝飾，門維持單格面板（文末修訂 R-7）。回家門仍用既有的青色單格面板（`models/block/quantum_bulkhead_home.json`），所以看得出不同（第 16 節 B.3）。
 
 ### 5.2 門板拼圖（[D-14]、[D-15]）
 
@@ -587,8 +598,7 @@ HOME 列 PREPARE 的等待來源（讀碼，`collapse/HomePassage.java:387-434`�
   | Controller | lamp 0／1／2／3／4／5 | 0／6／9／12／15／3 |
   | bulkhead | `open=false`、`home_marker=false`、`panel` 在十字上（row＝2 或 col＝2，共 9 格） | 7 |
   | bulkhead | 其他（含開門、量子膜、未拼好、回家門、走廊門） | 0 |
-  | 合金 | `strip=false` | 0（6.1.2） |
-  | 合金 | `strip=true`（燈條格，每座艙 2 格） | 7（[D-41]） |
+  | 合金 | 依 `deco`（文末修訂 R-4 的表） | 0 或 7（[D-47]） |
 
 - 「控制器依燈號發光（熄滅時不發光）；門板的十字用明亮材質，關著且已拼好的門給中等亮度，截圖後你可以再調。」（[Q14] 題目原文）；[Q7] 選項說明原文「用亮色材質，再讓門板中心與控制器發出光照（照亮周圍）」。光照值在材質截圖確認時可依使用者意見調整（5.6），不改屬性或對應結構。
 - 不做 Fabric 渲染 API 的自發光（[Q7]）。
@@ -599,25 +609,25 @@ HOME 列 PREPARE 的等待來源（讀碼，`collapse/HomePassage.java:387-434`�
 blockstate（`src/main/resources/assets/quantumchamber/blockstates/`）：
 - `quantum_bulkhead.json`：`home_marker=false,open=false,panel=0` → 既有 `quantum_bulkhead`（通用面板，不改）；`home_marker=false,open=false,panel=n`（n＝1～25）→ `quantum_bulkhead_cross_n`；`home_marker=true,open=false` → 既有 `quantum_bulkhead_home`；`membrane=none,open=true` → `minecraft:block/air`；四種量子膜照舊（含 `y` 旋轉）。每個狀態恰好對到一個 variant。
 - `chamber_controller.json`：`facing=*,lamp=k` 共 24 個 variant，k 對到 `chamber_controller_<燈號名>`，`y` 旋轉沿既有（north 0、east 90、south 180、west 270）。
-- `adaptive_alloy.json`（新）：`strip=false` → 一個 variant 陣列，以原版的隨機 variant 在 `adaptive_alloy_1`～`_N`（N＝2～4，截圖確認時定）之間錯開；`strip=true` → `adaptive_alloy_strip`（6.1.2，[D-35]）。每個狀態恰好對到一個 variant（或一個隨機 variant 陣列）。
+- `adaptive_alloy.json`（新）：`deco=0` → 一個 variant 陣列，以原版的隨機 variant 在 `adaptive_alloy_1`～`_N`（N＝2～4，截圖確認時定）之間錯開；`deco=1～9` → 文末修訂 R-4 的模型、依 `facing` 旋轉（`floor_cross` 另有 R-4 預先允許的替代對應）。每個狀態恰好對到一個 variant（或一個隨機 variant 陣列）。
 
 模型（`models/block/`）：
 - `quantum_bulkhead_cross_template.json`（新）：完整方塊，南、西面 `#a`，北、東面 `#b`，上下 `#base`（合金材質），全部帶 cullface。
 - `quantum_bulkhead_cross_1.json`～`_25.json`（新）：parent 為上面的 template，`a`＝tile(row, col)、`b`＝tile(row, 4−col)。
 - `chamber_controller_template.json`（新）：底材是合金材質、青色正面；燈條以 `#lamp` 畫在正面左右（[Q14] 題目「例如左右兩條燈」）。底面（開門時從門口仰看得到的那一面，貼著門板最上排的中間格）可另畫 `#lamp`，截圖確認時決定要不要（技術席 M-3：往艙內的那一面貼著天花板外殼格，被剔除、看不到，不畫）。
 - `chamber_controller.json`（既有路徑，改內容為 lamp 0「熄滅」，item 模型照舊引用它；它目前的 `base`、`particle` 引用 `minecraft:block/bedrock`，改成合金材質）、`chamber_controller_idle.json`、`_ready.json`、`_active.json`、`_passage.json`、`_dead.json`（新）。
-- `adaptive_alloy_1.json`～`_N.json`（新，`minecraft:block/cube_all`）；`adaptive_alloy_strip.json`（新）：完整方塊，北、南、東、西四個側面 `#strip`、上下 `#base`（合金材質），全部帶 cullface。燈條格只有朝外的那一面露在外面（左右是外殼格與 Controller、往艙內是天花板外殼格，都會剔除；推論），所以四個側面都畫燈條也只看得到朝外的那一面，不需要朝向屬性（[D-35]；以材質截圖確認）；item 模型 `models/item/adaptive_alloy.json`（新，引用一般合金）。
+- `adaptive_alloy_1.json`～`_N.json`（新，`minecraft:block/cube_all`）；`adaptive_alloy_strip.json` 與其他 8 個裝飾模型、3 個模板見文末修訂 R-4（只有上色面畫裝飾，[D-46]）；item 模型 `models/item/adaptive_alloy.json`（新，引用一般合金）。
 - 不改：`quantum_bulkhead.json`、`quantum_bulkhead_home.json`、`quantum_bulkhead_membrane.json`、門板與 Controller 的 item 模型。
 
 材質（`textures/block/`，16×16 PNG，Claude 依 `docs/mc量子盒構造1～4.png` 繪製，[Q6]）：
 - `quantum_door_cross_00.png`～`_24.png`：tile(row, col) 的檔名序號為 row×5＋col。
 - `chamber_controller_face.png`（青色正面）、`chamber_lamp_off.png`、`chamber_lamp_idle.png`、`chamber_lamp_ready.png`、`chamber_lamp_active.png`、`chamber_lamp_passage.png`、`chamber_lamp_dead.png`。
 - `adaptive_alloy_1.png`～`_N.png`：深灰、黑底，延續概念圖的雜點質感，加上「科幻一點」的面板接縫、倒角邊與少量青色燈點（研究稿二第 10 節；[Q23]「造型也有指示要改」）；一般合金不發光，亮的部分只靠材質本身的亮色。原艙與投影艙共用這一組材質（[Q29] 所選「和原艙同一種，合金本身畫得科幻（建議）」）。
-- `adaptive_alloy_strip.png`：概念圖控制器左右的紫色燈條（[Q28]），明亮材質；方塊本身發光（[D-41]）。
+- `adaptive_alloy_strip.png`：概念圖控制器左右的紫色燈條（[Q28]），明亮材質；方塊本身發光（[D-41]）。其他 8 張裝飾材質見文末修訂 R-4。
 - 既有 `quantum_membrane.png` 不改。
 - 不做投影專用的合金變體（[Q29]）。截圖確認時使用者若改要另一種樣子，依 [R⑦] 改 spec 先問（[Q29] 選項說明「截圖確認時你要另一種樣子，可以再改」）。
 
-檔名、state→模型的對應與上列模型的 texture 變數名由本文固定；圖素、模型的幾何細節（含 Controller 底面要不要畫燈、合金變化圖的張數 N）與光照值在 5.6 的門檻內可調。要增刪其他檔案或改對應，依 [R⑦] 改 spec 先問。
+檔名、state→模型的對應與上列模型的 texture 變數名由本文固定；圖素、模型的幾何細節（含 Controller 底面要不要畫燈、合金變化圖的張數 N）與光照值在 5.6 的門檻內可調。要增刪其他檔案或改對應，依 [R⑦] 改 spec 先問（文末修訂 R-4 預先允許的 `floor_cross` 替代對應除外）。
 
 client 的 render layer 不改（bulkhead 仍在 cutoutMipped，`src/client/java/dev/quantumchamber/client/QuantumSuperpositionClient.java:18`；合金是不透明完整方塊，用預設 layer）。
 
@@ -625,14 +635,14 @@ client 的 render layer 不改（bulkhead 仍在 cutoutMipped，`src/client/java
 
 [Q6] 選項說明原文：「我用概念圖的配色與構圖畫像素材質，在測試世界截圖給你看，你說哪裡要改再改。風格以概念圖為準，但沒辦法完全一樣。」
 
-- 截圖集合（開發 client、測試世界）：原艙正面門關且已拼好（白天、夜晚各一）；艙內看門；6 種燈號各一（可用 testmod 造出狀態）；未拼好的通用面板；走廊的側門與回家門；sealed 與 passable 量子膜；合金外殼的原艙（近看、遠看）與投影艙；控制器兩側的燈條（白天、夜晚）；合金、艙門、控制器的物品圖示。
+- 截圖集合（開發 client、測試世界）：原艙正面門關且已拼好（白天、夜晚各一）；艙內看門；6 種燈號各一（可用 testmod 造出狀態）；未拼好的通用面板；走廊的側門與回家門；sealed 與 passable 量子膜；合金外殼的原艙（近看、遠看）與投影艙；控制器兩側的燈條（白天、夜晚）；合金、艙門、控制器的物品圖示；文末修訂 R-10 的追加項目（艙內裝飾、正面門框、側牆外側、開門的門框、能量柱與它的連續性、投影艙的裝飾、走廊）。
 - 證據放在 repo 外（比照既有 `C:\Users\Ben\Documents\QC-acceptance-evidence\<日期>-<主題>\`），附 SHA-256 索引。
 - 使用者確認通過之前，材質是暫定；最終 code pin 必須包含確認過的材質。確認的原話與證據索引寫進 M9 note。合金的名稱（「自適應合金」）也在這一道門檻確認，改名只改 lang。
-- 使用者要求的改動只限圖素、模型幾何細節、光照值與名稱時，照改、再截圖；改到 5.5 固定的部分或屬性結構（含改成投影專用的合金變體、增加燈條以外的依位置裝飾）時，依 [R⑦] 先問。
+- 使用者要求的改動只限圖素、模型幾何細節、光照值與名稱時，照改、再截圖；改到 5.5 與文末修訂 R-4 固定的部分或屬性結構（含改成投影專用的合金變體、增減裝飾種類、改上色面的類別、改能量柱的頻率）時，依 [R⑦] 先問；同一種裝飾、同一類面之內移動或增減格位，見文末修訂 R-4 最後一段。
 
 ### 5.7 與既有判定的關係
 
-- 結構、保護、投影不變格只看方塊種類與 open（5.1），不受 `panel`、`lamp`、`strip` 影響（讀碼）。外殼格的方塊種類從「只有基岩」放寬為「基岩或合金（任何 `strip`）」（6.1.3）。
+- 結構、保護、投影不變格只看方塊種類與 open（5.1），不受 `panel`、`lamp` 與合金的 `deco`、`facing` 影響（讀碼）。外殼格的方塊種類從「只有基岩」放寬為「基岩或合金（任何狀態）」（6.1.3）。
 - 供電協調與其他核對 Controller 的地方：`refreshNow` 開頭 `controller.getCachedState().equals(block)`（`:54`）、`SuperpositionSessionManager` 的 `block.equals(controller.getCachedState())`（`:841`、`:1561`、`:1584`）、`HomeEndpointAuthority.actualController`（`:157`）、`ChamberGlowEmitter`（`:35`）、`ChamberLifecycleService`（`:58`）都是「當下方塊」對「當下 cachedState」，燈號寫入兩者同時更新，結論不變（推論）。只有 `refreshNow` 的事後核對（`:128-131`）拿的是開頭讀下的 `block`，所以燈號寫在它之後（5.3）。
 - M5 spec 說投影 Controller 是 inert、比較器 0（`S5:577`）：燈號改變是外觀，不是啟動；比較器仍照 M7／M8 的對照表。
 
@@ -665,27 +675,27 @@ client 的 render layer 不改（bulkhead 仍在 cutoutMipped，`src/client/java
 | 項目 | 合金 `quantumchamber:adaptive_alloy`（新） | 艙門 `quantumchamber:quantum_bulkhead` | 控制器 `quantumchamber:chamber_controller` |
 | --- | --- | --- | --- |
 | 名稱（lang key `block.quantumchamber.<id>`） | zh_tw「自適應合金」、en_us「Adaptive Alloy」（新；截圖確認時可改名） | 「量子艙門」（不變） | 「腔室控制器」（不變） |
-| 方塊狀態屬性 | `strip`（原版 `BooleanProperty`，預設 false；true＝燈條格，只在 local (2,6,0)、(4,6,0)，[Q28]、[D-35]） | open、membrane、home_marker、panel（5.2） | facing、lamp（5.3） |
-| 形狀與光 | 完整不透光方塊；luminance：`strip=false` 0、`strip=true` 7（[D-41]） | 不變；luminance 見 5.4 | 不變；luminance 見 5.4 |
+| 方塊狀態屬性 | `deco`（原版 `IntProperty` 0～9，預設 0）與 `facing`（`HORIZONTAL_FACING`，預設 north）：依位置的裝飾（文末修訂 R-2、R-3，[D-45]） | open、membrane、home_marker、panel（5.2） | facing、lamp（5.3） |
+| 形狀與光 | 完整不透光方塊；luminance：依 `deco`（文末修訂 R-4，[D-47]） | 不變；luminance 見 5.4 | 不變；luminance 見 5.4 |
 | 硬度 | 25（初值；試玩與截圖確認時可調；研究稿二估：鑽石鎬約 4.7 秒、鐵鎬約 6.3 秒） | 同合金 | 同合金 |
 | 爆炸抗性 | 3,600,000（同基岩） | 同 | 同 |
 | 工具 | `requiresTool()`，加入 `minecraft:mineable/pickaxe` 與 `minecraft:needs_iron_tool` | 同 | 同 |
 | 活塞 | `PistonBehavior.BLOCK` | 同（現況） | 同（現況） |
 | 生怪 | `allowsSpawning(never)` | 同（現況由 copy 帶來，改寫後要明確設定） | 同 |
 | 免疫 | 加入 `minecraft:wither_immune`、`minecraft:dragon_immune` | 同 | 同 |
-| 掉落 | 掉自己（`data/quantumchamber/loot_table/blocks/adaptive_alloy.json`，條件 `survives_explosion`）；燈條格也掉一般合金（物品放下是 `strip=false`） | 掉自己（物品；放下是預設狀態：關門、`panel=0`） | 掉自己，**不帶** block entity 的資料（chamber UUID 不跟著走；重新放置就是新艙、新 UUID） |
+| 掉落 | 掉自己（`data/quantumchamber/loot_table/blocks/adaptive_alloy.json`，條件 `survives_explosion`）；裝飾格也掉一般合金（物品放下是 `deco=0`、`facing=north`） | 掉自己（物品；放下是預設狀態：關門、`panel=0`） | 掉自己，**不帶** block entity 的資料（chamber UUID 不跟著走；重新放置就是新艙、新 UUID） |
 | 放置 | 只在原版維度，所有遊戲模式都一樣（6.1.7） | 同 | 同 |
 | 創造物品欄 | 紅石分頁，與另兩種放在一起（controller 採用，[Ctl-fix1-24]） | 紅石分頁（現況） | 紅石分頁（現況） |
 
 - `Settings` 不再用 `Settings.copy(Blocks.BEDROCK)`（會複製空掉落表，javap，研究稿二 2.3）；改用 `copyShallow` 或 `create()`，明確設定上表各項。bulkhead 自己覆寫的 `suffocates`／`blockVision`（`chamber/QuantumBulkheadBlock.java:54-57`）不受影響。
 - 新方塊在 `ModBlocks` 的 class init 內註冊，`ModBlocks` 不得引用 `ModItems`（M6 canonicalizer JUnit 在 registry freeze 前只初始化 `ModBlocks`，`src/test/java/dev/quantumchamber/universe/Minecraft121SettingsCanonicalizerTest.java:188-190`、`:1568`；研究稿二 2.5）。
 - 聲音用金屬類（例如 `BlockSoundGroup.NETHERITE`；controller 採用，[Ctl-fix1-24]，具體的 sound group 由 plan 定）。
-- `strip` 用原版 `BooleanProperty`：`propertyDomain` 接受原生的 Boolean 類別（`universe/Minecraft121RegistryLeafContracts.java:208-217`），與 [D-16] 的原則一致；M6 canonicalizer JUnit 的 fixture 前提只關於 Controller（`Minecraft121SettingsCanonicalizerTest.java:1474-1486`），合金不在其中（推論）。
+- `deco` 用原版 `IntProperty`、`facing` 用原版 `DirectionProperty`（v1.4；v1.3 是 `strip` 的 `BooleanProperty`）：`propertyDomain` 接受這些原生類別（`universe/Minecraft121RegistryLeafContracts.java:208-217`），與 [D-16] 的原則一致；M6 canonicalizer JUnit 的 fixture 前提只關於 Controller（`Minecraft121SettingsCanonicalizerTest.java:1474-1486`），合金不在其中（推論）。
 - 加了掉落就必須同時有上表的 `wither_immune`、抗性 3,600,000 與 6.1.7 的閘門，否則有複製物品的漏洞（6.1.8）。
 
 #### 6.1.3 結構判定（[Ctl-fix1-12]，研究稿二第 8 節）
 
-- `WorldChamberBlockView.cellAt`（`chamber/WorldChamberBlockView.java:17-25`）把合金（不論 `strip`）也對到 `ChamberCell.BEDROCK`；燈條格放的是一般合金或基岩也照樣有效（`strip` 不是判定條件）；enum 名不改，Javadoc 改成「外殼格」（研究稿二 4.1：`ChamberDetectorTest`、`ChamberLocatorTest` 不必動）。
+- `WorldChamberBlockView.cellAt`（`chamber/WorldChamberBlockView.java:17-25`）把合金（任何 `deco`、`facing`）也對到 `ChamberCell.BEDROCK`；裝飾格放的是一般合金或基岩也照樣有效（裝飾不是判定條件）；enum 名不改，Javadoc 改成「外殼格」（研究稿二 4.1：`ChamberDetectorTest`、`ChamberLocatorTest` 不必動）。
 - **永久逐格接受基岩與合金，可以混**，不設期限。理由（研究稿二第 8 節）：轉換逐格寫、沒有 journal，當機留下的混合外殼必須有效；轉不到的艙永遠存在（沒載入的原艙、永久封存的艙、沒再造訪的投影），只接受合金會讓它們一載入就無效，困在舊投影裡的人回不了家；T4 testmod `M7HomeClosurePhases.java:717-726` 用基岩建 A，只接受合金就得改 T4 檔。
 - 這只是相容：生存拿不到基岩，所有能活動的艙都會轉成合金（6.1.5、6.1.6），不改變「舊艙要轉成合金」的結果（controller 的決定）。
 - 依賴這個判定的 T4 檔 `HomeClosure.entrySignal`（`collapse/HomeClosure.java:304-310`）不改，它的判定隨 `WorldChamberBlockView` 變寬（「合金也有效」）；第 15 節寫明（[Ctl-fix1-16]）。
@@ -721,8 +731,8 @@ client 的 render layer 不改（bulkhead 仍在 cutoutMipped，`src/client/java
   
   其他情況（presence 是 BUSY、COLLAPSE 而解除的三個條件有一個不成立，PASSAGE、ARMING、ACTIVE、RETURNING、UNKNOWN，以及還沒解除的永久封存）都不轉。
 - **(4b) 不會在旅程進行中成立**（讀碼推論，[Ctl-fix2-2]）：`permanentlySealedOnly` 要求沒有 runtime 或暫占、沒有未確認的寫入、這座艙每一列在 current 與 flushed 都相同、不在 roll-forward 或隔離、沒有走廊 reservation 或進行中的操作，而且每一列都是永久原因的 SEALED（`:359-372`）。任何進行中的旅程（ARMING 到 PASSAGE_READY、COLLAPSING、可重試的 SEALED、選了門之後的返還）都有一列不是永久封存，或有 runtime、暫占、reservation，所以為假。(4b) 用的是與解除相同的即時條件，不讀 registry 的 power state，所以只在解除成立的刷新轉；重新供電或啟用就不成立、離開 A9（1.5.2）。同一座艙同時只有一趟旅程，封存列還在時新旅程也不會開始（M8 第 6 節，`globalChamberBusy` 含任何列，`SuperpositionSessionManager.java:120-131`）。
-- **寫什麼**（[D-35]）：192 個外殼格逐格算目標：燈條格（local (2,6,0)、(4,6,0)）是 `adaptive_alloy[strip=true]`，其餘是 `adaptive_alloy[strip=false]`。目前是基岩的格，換成目標；目前是合金而 `strip` 不等於目標的格，改成目標；其他格（空氣、別的方塊）、門板、Controller、interior 一律不碰。
-- **怎麼寫**：`ChamberProtectionService.authorizedMutation` 內，旗標同 `ProjectionWriter.FLAGS`（chamber 端放同值常數）。不通知鄰格、不做形狀更新；換成同樣是完整不透光的方塊，碰撞、窒息都不變；光照只在兩格燈條格改變（研究稿二 5.1；[D-41]）。`mutateController` 只對 Controller 錨點有作用（`ChamberLifecycleService.java:46-49`），外殼格不受影響。
+- **寫什麼**（[D-45]、[D-46]）：192 個外殼格逐格算目標（文末修訂 R-3 的表）。目前是基岩的格，換成目標；目前是合金而狀態不等於目標的格，改成目標；其他格（空氣、別的方塊）、門板、Controller、interior 一律不碰。
+- **怎麼寫**：`ChamberProtectionService.authorizedMutation` 內，旗標同 `ProjectionWriter.FLAGS`（chamber 端放同值常數）。不通知鄰格、不做形狀更新；換成同樣是完整不透光的方塊，碰撞、窒息都不變；光照只在 46 個發光的裝飾格改變（文末修訂 R-4）。`mutateController` 只對 Controller 錨點有作用（`ChamberLifecycleService.java:46-49`），外殼格不受影響。
 - **log**：每座艙轉換完成記一則 INFO（chamber、格數）；轉換丟出例外時記 WARN，不擋這次協調（結構判定接受基岩，不轉也能用）。
 - **當機與部分完成**：不寫 registry、journal、ledger（`ChamberRecord` 的 9 個欄位沒有材料，`chamber/ChamberRecord.java:10-19`），不必升版、不必 checkpoint；當機時外殼可能一半基岩一半合金，仍是完整的艙，下一次協調補完；轉換冪等。
 - **各種艙的結果**：
@@ -735,18 +745,18 @@ client 的 render layer 不改（bulkhead 仍在 cutoutMipped，`src/client/java
   | 永久封存、還沒解除（presence COLLAPSE，power state 不是 OFF） | 不轉，維持原本的外殼（第 14 節） |
   | 永久封存、M7 v1.6 D 解除之後（停用、實際斷電，封存列保留；presence 仍是 COLLAPSE 或 BUSY；舊列、HOME 列、一般門列的封存都一樣） | 轉（條件 (4b)，[Ctl-fix1-20]、[Ctl-fix2-2]）；解除的那一次刷新就轉 |
   | 永久封存、還沒解除，但 registry 留著旅程開始之前的 OFF（A 仍啟用或有電） | 不轉：(4b) 看即時的電位與停用，不看 registry 的 OFF（v1.2 技術席 T2-M1） |
-  | 玩家用合金新蓋、燈條格放的是一般合金 | 登記的同一次刷新把燈條格改成 `strip=true` |
+  | 玩家用合金新蓋（全部是一般合金） | 登記的同一次刷新寫好 58 個裝飾格 |
   | 已拆除原艙留下的基岩外殼（沒有 Controller） | 不轉（沒有協調器）；原地重建、登記之後轉 |
 
 #### 6.1.6 舊投影的外殼轉換與走廊（[Ctl-fix1-14]、[Ctl-fix1-15]，研究稿二第 6 節）
 
-- **投影寫入**：`ProjectionWriter.targets`（`collapse/ProjectionWriter.java:162-184`）的外殼目標由基岩改成合金（`:165`）：燈條格（local (2,6,0)、(4,6,0)）是 `adaptive_alloy[strip=true]`，其餘外殼格是 `adaptive_alloy[strip=false]`（[Q28]、[D-35]）。第一次寫入直接寫合金；舊投影在下一次被造訪（`ALREADY_COMPLETE` → REPAIR）時，`needsWrite` 判 192 格不同而寫成合金（加上 25 格 `panel`），依 `DestinationPreparer.java:246-299` 在 READY 之前多做一次 checkpoint；旅程預載 U 時 Controller 隨 chunk 載入經 load-sync 刷新（`chamber/ChamberControllerLoadSyncQueue.java` 的 `processDue`），協調器的投影分支（下一點）可能先把外殼、`strip`、`panel` 補好，這時修復寫 0 格、不多做 checkpoint。所以每座舊投影**至多**多一次 checkpoint，誰先轉取決於同一個 END tick 裡的先後（推論，v1.1 技術席 T-M3）；兩條路徑的結果相同。接管（第 4 節）走 REPAIR，同樣換成合金。修復時玩家站在地板上，bbox 與外殼格只是相接、不相交，不會等（原版推論：`Box.intersects` 用嚴格不等式，研究稿二 6.1）。
-- **協調器的投影分支**（`ChamberPowerCoordinator.java:61-71`）：條件比照 5.2 第 2(b) 點：Controller 已核實或是 Dead Chamber、bounds 已載入、結構有效，而且投影是 COMPLETE（PENDING 交給寫入器）；把外殼中的基岩換成合金，並讓燈條格的 `strip` 等於目標（目標與 6.1.5 相同）。涵蓋不會再被造訪的投影（Dead Chamber、有人困在裡面的外殼、很少回去的宇宙）。寫入方式與 6.1.5 相同。
+- **投影寫入**：`ProjectionWriter.targets`（`collapse/ProjectionWriter.java:162-184`）的外殼目標由基岩改成文末修訂 R-3 的表（`:165`；[D-45]、[D-46]）。第一次寫入直接寫合金；舊投影在下一次被造訪（`ALREADY_COMPLETE` → REPAIR）時，`needsWrite` 判 192 格不同而寫成合金（加上 25 格 `panel`），依 `DestinationPreparer.java:246-299` 在 READY 之前多做一次 checkpoint；旅程預載 U 時 Controller 隨 chunk 載入經 load-sync 刷新（`chamber/ChamberControllerLoadSyncQueue.java` 的 `processDue`），協調器的投影分支（下一點）可能先把外殼（含裝飾）、`panel` 補好，這時修復寫 0 格、不多做 checkpoint。所以每座舊投影**至多**多一次 checkpoint，誰先轉取決於同一個 END tick 裡的先後（推論，v1.1 技術席 T-M3）；兩條路徑的結果相同。接管（第 4 節）走 REPAIR，同樣換成合金。修復時玩家站在地板上，bbox 與外殼格只是相接、不相交，不會等（原版推論：`Box.intersects` 用嚴格不等式，研究稿二 6.1）。
+- **協調器的投影分支**（`ChamberPowerCoordinator.java:61-71`）：條件比照 5.2 第 2(b) 點：Controller 已核實或是 Dead Chamber、bounds 已載入、結構有效，而且投影是 COMPLETE（PENDING 交給寫入器）；把外殼寫成文末修訂 R-3 的表（目標與 6.1.5 相同）。涵蓋不會再被造訪的投影（Dead Chamber、有人困在裡面的外殼、很少回去的宇宙）。寫入方式與 6.1.5 相同。
 - **兩條路徑同時跑也安全**（讀碼推論，研究稿二 6.2）：兩者都朝「外殼＝合金」寫、都在 server thread；協調器先轉時修復寫 0 格；修復的 checkpoint 之後、驗證之前協調器轉了剩下的格時，驗證寫 0 格、READY，當機後投影回到 checkpoint 時的基岩，仍是有效的投影（6.1.3），之後再轉。保護索引只看幾何，換材料不影響保護。索引退化時 `projectionControllerAt` 可能是 false，協調器不進投影分支、不轉（fail safe）。
 - **沒載入的宇宙不強制載入**：舊投影在玩家靠近（chunk 載入 → Controller 刷新）或旅程再次造訪時轉換；從沒再去過的投影一直是基岩，沒有人看得到，也不影響判定（研究稿二 6.3）。
 - **Dead Chamber 判定**不受影響：`HomeEndpointAuthority.deadChamber` 不看外殼材料（`:33-35`）；Dead Chamber 的外觀靠燈號 5。
-- **投影與原艙同一種合金**（[Q29] 所選說明：「原艙與投影艙都用同一種合金，合金材質照概念圖的深色金屬加科幻細節來畫。最簡單；截圖確認時你要另一種樣子，可以再改。」）：不做投影專用的變體（v1.1 初版曾列為待決，已由 [Q29] 結案）。截圖確認時使用者若改要另一種樣子，要另立一個不可取得的方塊（合金的屬性只有 `strip`），會改 5.5、6.1.3、本節、V 列與第 13 節，依 [R⑦] 改 spec 先問。
-- **走廊維持基岩**：走廊幾何（`corridor/CorridorGeometry.java:163`）與走廊入口艙（`corridor/SessionEntranceAllocator.java:32`）的外殼不改；[Q13] 已定走廊不改，改了會牽動 M2 的固定測試（`M2CorridorGameTests.java` 以基岩斷言的 9 處，研究稿二 6.5）；入口艙經結構判定，接受基岩讓它照常有效。
+- **投影與原艙同一種合金**（[Q29] 所選說明：「原艙與投影艙都用同一種合金，合金材質照概念圖的深色金屬加科幻細節來畫。最簡單；截圖確認時你要另一種樣子，可以再改。」）：不做投影專用的變體（v1.1 初版曾列為待決，已由 [Q29] 結案）。截圖確認時使用者若改要另一種樣子，要另立一個不可取得的方塊（合金的屬性是位置裝飾 `deco`、`facing`，不分原艙與投影；文末修訂 R-2），會改 5.5、6.1.3、本節、V 列與第 13 節，依 [R⑦] 改 spec 先問。
+- **走廊**（v1.4）：走廊頁是一般合金、入口艙帶裝飾（[Q40]，文末修訂 R-7、[D-49]）；M2 的固定測試依文末修訂 R-13 精確替換；入口艙經結構判定，合金照常有效。
 
 #### 6.1.7 生存挖掘與放置（[Ctl-fix1-15]，研究稿二 4.2、4.4、第 7 節）
 
@@ -872,13 +882,13 @@ client 的 render layer 不改（bulkhead 仍在 cutoutMipped，`src/client/java
 | --- | --- | --- | --- | --- |
 | `quantumchamber:quantum_bulkhead` | `panel` | `IntProperty` 0～25 | 0 | 20 → 520 |
 | `quantumchamber:chamber_controller` | `lamp` | `IntProperty` 0～5 | 0 | 4 → 24 |
-| `quantumchamber:adaptive_alloy`（新方塊） | `strip` | `BooleanProperty` | false | 2 |
+| `quantumchamber:adaptive_alloy`（新方塊） | `deco`、`facing` | `IntProperty` 0～9、`HORIZONTAL_FACING` | 0、north | 40 |
 
 - 舊 chunk 讀入：沒有新屬性的方塊狀態以預設值解碼（原版推論：`BlockState.CODEC` 的屬性欄位缺值用預設；`NbtHelper.toBlockState` 只套用存在的屬性。V18 以兩條解碼路徑驗）。所以舊艙門是未拼好（0）、舊 Controller 是熄滅（0），之後依 5.2、5.3 的時機補寫（「舊艙自動換新外觀」）。
 - 降版：M8 build 讀到含新屬性的 chunk，推論會忽略不認得的屬性，門與 Controller 回到 M8 的外觀；同一門格只差 `panel` 的多筆調色盤項目解碼後會變成重複項目，原版是否接受重複項目**未驗證**（技術席 M-9）。README 的降版表把這一列寫成「推論，未驗證，請先備份」。
-- 合金是新方塊（6.1.2），屬性只有 `strip`（燈條格，[Q28]）；舊存檔裡沒有它。三種方塊的硬度、工具、掉落等設定不是方塊狀態，不影響存檔格式。
+- 合金是新方塊（6.1.2），屬性是 `deco` 與 `facing`（位置裝飾，文末修訂 R-2）；舊存檔裡沒有它。三種方塊的硬度、工具、掉落等設定不是方塊狀態，不影響存檔格式。
 - client／server 同版：屬性數改變與新增方塊、物品都會改變數字 ID，client 與 server 必須是同一版（M7 起本來就要，README :91；[Q13] 選項說明原文「client 與 server 要同版（本來就要）」）。README :91 的狀態數說明要改寫（第 12 節）。
-- 兩個屬性都用原版的 `IntProperty`，不用 mod enum（[D-16]）。
+- 新屬性都用原版類別（`IntProperty`、`DirectionProperty`），不用 mod enum（[D-16]）。
 
 ### 7.4 不變的格式
 
@@ -920,7 +930,7 @@ client 的 render layer 不改（bulkhead 仍在 cutoutMipped，`src/client/java
 | D-15 | 拼板寫入時機：玩家開關整面門之後（原版維度與動態宇宙世界）、供電協調（已登記原艙、已核實或 Dead Chamber 投影）、投影寫入；一律授權寫入、`ProjectionWriter.FLAGS`；不改門切換的 mutator 字面。 | 對應 [Q13] 選項說明的「開關門、接上電或投影修復」與「舊艙和投影艙會自動補上」；協調器每 20 ticks 就會刷新，補寫只在不符時做一次；門切換 mutator 的字面受 `MembraneStateTest` 守門（`:611-614`），另起一趟拼板就不必放寬那條守門；排除走廊世界，走廊入口艙的 `panel` 才恆為 0（技術席 M-4）。 | 只在註冊時寫（未登記的艙開關門後不會拼好）；把拼板塞進門切換的 mutator（要改守門測試的字面）。 |
 | D-16 | `panel` 與 `lamp` 都用原版 `IntProperty`，不用 mod enum。 | M6 的 canonicalizer 測試以「`chamber_controller` 只有原生 property 類別」當作 source check 唯一防線的 fixture 前提（`Minecraft121SettingsCanonicalizerTest.java:1474-1486`）；mod enum 會讓 Controller 在 property 步驟就被拒，那條證明失去 fixture。`propertyDomain` 只接受四種原生類別（`universe/Minecraft121RegistryLeafContracts.java:208-217`），`IntProperty` 在內。 | `EnumProperty<ChamberLamp>`（blockstate JSON 較好讀，但要另找 fixture，屬縮小驗收時要先問）。 |
 | D-17 | 燈號只在 `refreshNow` 呼叫過 `changeState` 的分支、在 `changeState`（原艙分支在保護協調與量子膜正規化）之後寫，依燈號值不同才寫；Dead 經 gateway 查，只在投影、`next`＝INVALID 時查。 | 寫在 `changeState` 裡會讓 `refreshNow` 的事後核對失效（5.3）；提早 return 的分支沒有 `next`、Controller 可能不一致（技術席 M-2）；Dead Chamber 時 `ChamberState` 可能一直是 INVALID（例如原本沒電、之後 A 被拆），依 `ChamberState` 改變才寫就漏掉；chamber package 不 import collapse（既有 `ChamberCollapsePort`／gateway 的分層）。 | 寫在 `changeState`；另立排程刷新燈號（多一條寫入路徑）。 |
-| D-18 | `ProjectionWriter` 的 Controller 格只比方塊與 `FACING`（忽略 `lamp`）；門格比對含 `panel`（目標帶位置）。 | 協調器會在投影寫入之後改燈號；若照舊逐格 `equals`（`:186-190`、`:203-214`），修復與 checkpoint 前後的再驗會一直把燈號改回 0，`written>0` 又多做一次全伺服器 checkpoint，可能每段 PREPARE 都卡在「一直被改動」。門格的位置是固定目標，比對它才能讓修復補上拼圖。外殼格的目標是合金，燈條格帶 `strip=true`、其餘 `strip=false`（固定目標，6.1.6），照舊逐格 `equals`，修復因此也補上燈條。 | 以目前燈號為目標（第一次寫入時燈號不確定）；完全忽略 Controller 的屬性（`FACING` 錯了要修）。 |
+| D-18 | `ProjectionWriter` 的 Controller 格只比方塊與 `FACING`（忽略 `lamp`）；門格比對含 `panel`（目標帶位置）。 | 協調器會在投影寫入之後改燈號；若照舊逐格 `equals`（`:186-190`、`:203-214`），修復與 checkpoint 前後的再驗會一直把燈號改回 0，`written>0` 又多做一次全伺服器 checkpoint，可能每段 PREPARE 都卡在「一直被改動」。門格的位置是固定目標，比對它才能讓修復補上拼圖。外殼格的目標是文末修訂 R-3 的表（固定目標，6.1.6），照舊逐格 `equals`，修復因此也補上裝飾。 | 以目前燈號為目標（第一次寫入時燈號不確定）；完全忽略 Controller 的屬性（`FACING` 錯了要修）。 |
 | D-19 | 光照初值：Controller 0／6／9／12／15／3；門板十字上的 9 格在關門且拼好時 7，其他 0；截圖確認時可調。 | [Q14] 題目寫「控制器依燈號發光（熄滅時不發光）」與「關著且已拼好的門給中等亮度」，[Q7] 寫「讓門板中心與控制器發出光照」：只讓十字（門板中心）的格發光，整面門仍是中等亮度，光源數從 25 降為 9。 | 25 格都發光（光源較多）；門板不發光（不符 [Q7]）。 |
 | D-20 | 資源檔名、state→模型對應與 texture 變數名由本文固定（含合金，5.5）；圖素、幾何細節、光照值與合金變化圖的張數在材質門檻內可調；通用面板與回家門的既有模型不改；燈條畫在 Controller 正面左右，底面要不要畫在截圖時決定，不畫往艙內的那一面。 | 測試需要固定的對應與檔名（V18）；[Q6] 是「看截圖再改」，改的是圖；不改既有模型就不必改 `homeModelIsTheBulkheadModelWithOneExistingTextureSwapped`（`MembraneStateTest.java:536-555`）；Controller 往艙內的那一面貼著天花板外殼格（local (3,6,1)，`ChamberGeometry.isShellCell`，`:49-54`），被剔除、看不到（技術席 M-3）；底面貼著門板最上排的中間格，只在開門時從門口仰看得到。 | 由實作自由命名（測試無法固定）；改通用面板與回家門為新材質（多改一條既有測試，[Q13] 寫走廊門「維持」）；畫在內側面（看不到）。 |
 | D-21 | 試玩版在最終 code pin 的完整回歸與同 SHA CI 通過之後、合併 main 之前，以 release JAR 打包到 repo 外（11.4）。 | [Q3] 選項說明原文「M9 合併 main 前，用最終版本打包 release JAR 與說明，放在 repo 外的資料夾（比照 M6 的 QC-test-builds）」。 | 每片都出（中間版本玩法不完整）。 |
@@ -933,20 +943,21 @@ client 的 render layer 不改（bulkhead 仍在 cutoutMipped，`src/client/java
 | D-28 | HOME 列 PREPARE 送等待提示（ROOT、CONFIRMING 兩類），時機、對象、擁有門的條件與舊列相同；不設上限、不加結案原因；只在 `HomePassage` 內以它已算出的結果分類。 | [Q24] 所選說明「等待時在畫面下方提示在等什麼，並告訴你「關門可以取消」；不會自動取消，A 一恢復就照常回家。」分類只用 `entryCheck`、`leaseFull`、`checkWaiting`、`checkRoot` 的結果，`HomeRootTickets` 只用既有的 public `acquire`、`full`、`close`，不改任何 T4 檔（讀碼：`HomePassage.java:667-669`）。 | 為了說明「為什麼取不到票」在 `HomeRootTickets` 加查詢方法（改 T4 檔，要另問；而且玩家不需要分這麼細）。 |
 | D-29 | 舊列的逾時取消經 H3 收斂成移除時，同一個 server instance 記得「這是逾時發起的取消」，就補設原艙 latch；重啟之後才收斂的不設。 | 技術席 M-6：收斂成移除這一路原本不呼叫 `latchRearm`，[Q9]「要再出發得重新關門」在這條路不成立。記憶體的標記在重啟後遺失，比照 M7 v1.6 A 事件 1 的已知 crash 窗口。 | 收斂成移除一律上鎖（無法分辨收斂的是不是逾時取消）；不處理（第 14 節多一個窗口）。 |
 | D-30（v1.2 補充） | `CollapseAuthorities.writeProjection` 在呼叫 `ledger.with` 之前，對「寫到 SUPERSEDED 的 key」與「新 key 落在其他艙占用的位置」回 `CORRUPT`；SUPERSEDED 的判斷排在 UNCHANGED／ALREADY_COMPLETE 之前。接管寫入在 ledger 上限時也回 `CORRUPT`。`HomePassage.convergeProjection` 讀到 SUPERSEDED 時略過，只登記成功的結果（7.1，v1.1 技術席 T-M1）。 | 技術席 M-7：`with` 丟的 `IllegalArgumentException` 不會轉成 `CORRUPT`，會一路丟到塌縮流程的 tick（每 tick 一則 WARN、不封存）。前置判斷讓違反時以既有的結果狀態處置（封存），4.3 保證正常流程不可達。v1.1 技術席 T-M1：一般門列的 `convergeProjection` 每個 tick 對每一列（含永久封存）都會跑（`HomePassage.java:237-240`），由未確認轉為已確認時把本列讀到的紀錄交給 `writeProjection` 再交給索引；被接管的舊艙若留有以那個宇宙為目的地的列，讀到的是 SUPERSEDED：判斷排在 UNCHANGED 之後會回 UNCHANGED 而把舊紀錄加回索引（`uniqueSite` 再次不唯一），排在之前則回 CORRUPT 而讓索引丟例外、`CollapseService` 每次記一則帶 stack 的 WARN（`CollapseService.java:279-284`）；所以判斷排在前面，並讓 `convergeProjection` 略過 SUPERSEDED。上限：`ProjectionLedger` 的建構子在超過上限時丟例外（`ProjectionLedger.java:64-71`），接管寫入比照 `writeProjection` 先判斷。 | 維持呼叫端錯誤、由 4.3 保證不可達（違反時沒有出口）；讓 `confirmed` 收 SUPERSEDED（舊紀錄回到索引）；`convergeProjection` 改成做 site 對齊（較完整，但改了 M8 的收斂行為，超出這個 finding 的需要）。 |
-| D-31 | 新增合金 `quantumchamber:adaptive_alloy`；合金、艙門、控制器的屬性照 6.1.2（硬度 25、抗性 3,600,000、需鐵鎬、掉自己、wither 與 dragon 免疫、不再 `Settings.copy(BEDROCK)`）。controller 的決定（[Ctl-fix1-11]）。 | [Q22]、[Q23]「挖了會掉回方塊」；研究稿二 4.1～4.3：屬性越少，`ProjectionWriter` 的逐格比對越單純（[Q28] 之後只加 `strip` 一個依位置固定的屬性，[D-35]）；抗性與免疫擋住掉落的複製漏洞（javap）；`Settings.copy(BEDROCK)` 會複製空掉落表。 | 合金帶更多外觀屬性（投影要算確切目標）；只加 loot_table 不改 Settings（不會掉落）。 |
+| D-31 | 新增合金 `quantumchamber:adaptive_alloy`；合金、艙門、控制器的屬性照 6.1.2（硬度 25、抗性 3,600,000、需鐵鎬、掉自己、wither 與 dragon 免疫、不再 `Settings.copy(BEDROCK)`）。controller 的決定（[Ctl-fix1-11]）。 | [Q22]、[Q23]「挖了會掉回方塊」；研究稿二 4.1～4.3：屬性越少，`ProjectionWriter` 的逐格比對越單純（[Q28] 之後加 `strip`；v1.4 改成 `deco`、`facing` 兩個依位置固定的屬性，[D-45]）；抗性與免疫擋住掉落的複製漏洞（javap）；`Settings.copy(BEDROCK)` 會複製空掉落表。 | 合金帶更多外觀屬性（投影要算確切目標）；只加 loot_table 不改 Settings（不會掉落）。 |
 | D-32 | 結構判定永久逐格接受基岩與合金（可混）。controller 的決定（[Ctl-fix1-12]）。 | 研究稿二第 8 節：當機的混合外殼、轉不到的艙、T4 testmod 用基岩建 A；只接受合金會讓困在舊投影裡的人回不了家。 | 期限之後只接受合金（要全宇宙強制轉換、改 T4 檔、處理永久封存艙）。 |
-| D-33（v1.2 修改） | 舊原艙的外殼由供電協調器在 `reconcile` 之前轉換：presence NONE 而且 OFF 或 POWERED，或永久封存已依 M7 v1.6 D 解除（與 `releasesPermanentSeal` 相同的即時條件：實際電位 LOW、已停用、`permanentlySealedOnly`；presence 是 COLLAPSE 或 BUSY，[Ctl-fix2-2]；不讀 registry 的 power state，v1.2 技術席 T2-M1）；換基岩格、補燈條格的 `strip`；不寫權威檔、不 checkpoint。controller 的決定（[Ctl-fix1-13]、[Ctl-fix1-20]）。 | 研究稿二第 5 節：新登記與閒置的艙在出發前就轉好；旅程中 A 的外殼不變，M7、M8 的「A 不變」在旅程中照字面成立；冪等、當機只留混合外殼。[Ctl-fix1-20]：[Q23]「已經用基岩蓋好的舊艙要轉換成合金」沒有排除封存的艙；解除之後轉換不影響 HOME 核對、Dead Chamber 判定與門權威（第 16 節 B.16 的核對）。[Ctl-fix2-2]（v1.1 技術席 T-M2）：只有 HOME 列或一般門列的封存時 presence 是 BUSY，M7 v1.6 D 的解除在 BUSY 分支同樣成立（`ChamberPowerCoordinator.java:224`），只寫 COLLAPSE 會讓這種艙永遠不轉；(4b) 不會在旅程進行中成立（6.1.5）。起草者補充：log 一座艙一則 INFO、例外 WARN 不擋協調。 | 開服時全掃（要載入所有原艙）；旅程中也轉（改 A）；永久封存的艙到拆除重建才轉（v1.1 初版的讀法，與 [Q23] 不合）；(4b) 只認 COLLAPSE（v1.1 的寫法，漏了 HOME 列與一般門列的封存）。 |
+| D-33（v1.2 修改） | 舊原艙的外殼由供電協調器在 `reconcile` 之前轉換：presence NONE 而且 OFF 或 POWERED，或永久封存已依 M7 v1.6 D 解除（與 `releasesPermanentSeal` 相同的即時條件：實際電位 LOW、已停用、`permanentlySealedOnly`；presence 是 COLLAPSE 或 BUSY，[Ctl-fix2-2]；不讀 registry 的 power state，v1.2 技術席 T2-M1）；換基岩格、補裝飾格的 `deco`、`facing`（文末修訂 R-5）；不寫權威檔、不 checkpoint。controller 的決定（[Ctl-fix1-13]、[Ctl-fix1-20]）。 | 研究稿二第 5 節：新登記與閒置的艙在出發前就轉好；旅程中 A 的外殼不變，M7、M8 的「A 不變」在旅程中照字面成立；冪等、當機只留混合外殼。[Ctl-fix1-20]：[Q23]「已經用基岩蓋好的舊艙要轉換成合金」沒有排除封存的艙；解除之後轉換不影響 HOME 核對、Dead Chamber 判定與門權威（第 16 節 B.16 的核對）。[Ctl-fix2-2]（v1.1 技術席 T-M2）：只有 HOME 列或一般門列的封存時 presence 是 BUSY，M7 v1.6 D 的解除在 BUSY 分支同樣成立（`ChamberPowerCoordinator.java:224`），只寫 COLLAPSE 會讓這種艙永遠不轉；(4b) 不會在旅程進行中成立（6.1.5）。起草者補充：log 一座艙一則 INFO、例外 WARN 不擋協調。 | 開服時全掃（要載入所有原艙）；旅程中也轉（改 A）；永久封存的艙到拆除重建才轉（v1.1 初版的讀法，與 [Q23] 不合）；(4b) 只認 COLLAPSE（v1.1 的寫法，漏了 HOME 列與一般門列的封存）。 |
 | D-34 | 舊投影的外殼：`ProjectionWriter` 的目標改合金（修復時轉，至多多一次 checkpoint；協調器先轉時不多做，v1.1 技術席 T-M3），加上協調器的投影分支轉換已載入、已核實或 Dead、COMPLETE 的投影；不強制載入宇宙。controller 的決定（[Ctl-fix1-14]）。 | 研究稿二第 6 節：兩條路徑朝同一目標、可互換；不再被造訪的 Dead Chamber 與困人外殼也會在載入時換。 | 逐一載入每個宇宙的投影掃一遍（動 M6 lifecycle、chunk ticket 與存檔 IO）；離線改 region 檔。 |
-| D-35（fix1 追加改寫） | 依位置的外殼裝飾只做 Controller 左右兩格的燈條（[Q28]）：合金加原版 `BooleanProperty` `strip`（預設 false），只有 local (2,6,0) 與 (4,6,0) 的目標是 `strip=true`；寫入時機比照 `panel`：舊原艙轉換（6.1.5）、協調器的投影分支（6.1.6）、投影寫入（第一次寫入與修復）；掉落永遠是一般合金；燈條格的模型四個側面都畫燈條、上下是合金，只有朝外那一面看得到，不需要朝向屬性。其餘外殼以 2～4 張隨機 variant 錯開。 | [Q28] 所選說明「控制器左右各 1 格合金畫紫色燈條，其餘外殼是同一種合金。做法和門板拼十字一樣：伺服器把「這格是燈條」寫進方塊，舊艙轉換、投影修補時一起寫。」用 Boolean 而不是位置編號：只有兩格、兩格同一張圖，不需要分左右。原艙的燈條只在外殼轉換的條件下寫（presence NONE 或已解除的永久封存），所以旅程中 A 的外殼照字面不變；玩家用合金新蓋的艙在登記的同一次刷新就有燈條。燈條格的側面剔除是推論（左右是外殼格與 Controller、往艙內是天花板外殼格），以材質截圖確認。 | 燈條依 `lamp` 變色（要在旅程中寫 A 的外殼格，也要多一個多值屬性）；燈條用位置編號（`IntProperty`，狀態數更多）；加朝向屬性（狀態數 ×4）；燈條在原艙協調時不論 presence 都補寫（旅程中會寫 A 的外殼）。 |
+| D-35（fix1 追加改寫；v1.4 由 D-45、D-46 取代） | 依位置的外殼裝飾只做 Controller 左右兩格的燈條（[Q28]）：合金加原版 `BooleanProperty` `strip`（預設 false），只有 local (2,6,0) 與 (4,6,0) 的目標是 `strip=true`；寫入時機比照 `panel`：舊原艙轉換（6.1.5）、協調器的投影分支（6.1.6）、投影寫入（第一次寫入與修復）；掉落永遠是一般合金；燈條格的模型四個側面都畫燈條、上下是合金，只有朝外那一面看得到，不需要朝向屬性。其餘外殼以 2～4 張隨機 variant 錯開。 | [Q28] 所選說明「控制器左右各 1 格合金畫紫色燈條，其餘外殼是同一種合金。做法和門板拼十字一樣：伺服器把「這格是燈條」寫進方塊，舊艙轉換、投影修補時一起寫。」用 Boolean 而不是位置編號：只有兩格、兩格同一張圖，不需要分左右。原艙的燈條只在外殼轉換的條件下寫（presence NONE 或已解除的永久封存），所以旅程中 A 的外殼照字面不變；玩家用合金新蓋的艙在登記的同一次刷新就有燈條。燈條格的側面剔除是推論（左右是外殼格與 Controller、往艙內是天花板外殼格），以材質截圖確認。 | 燈條依 `lamp` 變色（要在旅程中寫 A 的外殼格，也要多一個多值屬性）；燈條用位置編號（`IntProperty`，狀態數更多）；加朝向屬性（狀態數 ×4）；燈條在原艙協調時不論 presence 都補寫（旅程中會寫 A 的外殼）。 |
 | D-36 | 生存挖掘：6.1.7 的定義；維度閘門 `calcBlockBreakingDelta`、玩家閘門 `PlayerBlockBreakEvents.BEFORE`、控制器的 `AttackBlockCallback` 改為條件成立時 PASS（v1.2 擴及三種方塊、client 分支一律 PASS，見 [D-43]）；生存拆控制器重用 `dismantleOrigin`。controller 的決定（[Ctl-fix1-15]）。 | [Q23]「只有沒通電、沒在使用中的原艙才挖得動」「投影艙一律挖不動」；研究稿二第 7 節與 4.2：`mayMutate` 正好表達「已核對的 OFF 或不在任何已登記範圍」；維度閘門讓 client 與 server 一致、不依賴索引健康；`BEFORE` 在扣耐久之前；`dismantleOrigin` 先判後改，不留孤兒紀錄。 | 只靠保護擋 `setBlockState`（扣耐久、凋零複製）；原版 `removeBlock`＋`mutateController` 事後清（先改後判）。 |
 | D-37 | 三種方塊在非原版維度不能放置，所有遊戲模式（含創造模式）都一樣，對放置的玩家送 `m9.place_refused`。不能放置是 controller 的決定（[Ctl-fix1-15]；含創造模式是 [Ctl-fix2-4]）；提示是起草者的提案。 | 研究稿二 4.4：平行宇宙與走廊裡挖不動，放了就收不回；宇宙裡蓋的艙本來就不會成為原艙；提示讓玩家知道為什麼放不下（完成定義 (a) 要「看到」）。 | 允許放、允許挖「不在投影範圍內」的格（要給索引加查詢、處理 PENDING／SUPERSEDED／退化）。 |
-| D-38 | 走廊（走廊頁與入口艙）外殼維持基岩。controller 的決定（[Ctl-fix1-15]）。 | [Q13] 走廊不改；M2 的基岩斷言；結構判定接受基岩。 | 走廊也換合金（牽動 M2 大量固定測試）。 |
+| D-38（v1.4 由 D-49 取代） | 走廊（走廊頁與入口艙）外殼維持基岩。controller 的決定（[Ctl-fix1-15]）。 | [Q13] 走廊不改；M2 的基岩斷言；結構判定接受基岩。 | 走廊也換合金（牽動 M2 大量固定測試）。 |
 | D-39 | 配方照 [Q25]（6.1.4 的三個有序配方）；配方書用隱藏的 recipe 進度，拿到紫水晶碎片解鎖合金、拿到合金解鎖艙門與控制器；不擋合成。進度的做法是 controller 的決定（[Ctl-fix1-17]）。 | [Q26] 所選說明「配方隨時都能用，配方書在你第一次拿到關鍵材料（例如紫水晶碎片、合金）時才出現對應的配方」；原版做法（原版推論，研究稿二 11.4）。 | 進度分頁、硬門檻（[Q26] 未選）。 |
 | D-40 | 生存挖掘在原版維度被拒時送新的 `m9.mine_refused`「這座艙還有電、正在使用中，或還在核對狀態；斷電並等旅程結束後才挖得動。」（非原版維度改送 [D-44] 的另一句）；創造模式拆除的既有字句不變；`dismantle_requires_creative` 不再由生存送出（key 保留）。 | controller 採用「重用既有字句」的前提是它說得通（[Ctl-fix1-22]）；核對後 `maintenance.dismantle_not_returned`「請先斷電並等待載入協調與返還完成。」在「已斷電、但同艙另一端有旅程」的情況說不通（玩家已斷電，等的不是返還，而是那一趟旅程），也沒有 [Q23] 的「使用中」；所以新增一句涵蓋有電、使用中、還沒核對三種原因。 | 重用 `dismantle_not_returned`（上述情況會說錯）；新增 `maintenance.dismantle_in_use`（只講拆控制器，不涵蓋挖外殼與艙門）；不送提示（玩家以為壞了）。 |
-| D-41（fix1 追加） | 燈條格 `strip=true` 的光照 7（與門板十字相同的中等亮度），一般合金 0；明亮的紫色材質；截圖確認時可調。 | [Q7] 選項說明原文「用亮色材質，再讓門板中心與控制器發出光照（照亮周圍）」與 [Q28] 的「紫色燈條」：燈條是發光的裝飾，比照 [Q14] 題目「關著且已拼好的門給中等亮度」給同一個中等值；每座艙只多 2 個光源。燈條沒有狀態，不隨艙的狀態變亮變暗（狀態由 Controller 的燈號表示）；未登記的艙還沒有燈條，所以已登記或投影的艙才會亮。 | 燈條不發光（只靠明亮材質，暗處看不到）；燈條隨燈號變化（見 D-35 的替代方案）；更亮（12 以上會融化附近的雪與冰，原版推論）。 |
+| D-41（fix1 追加；v1.4 由 D-47 取代，光照 7 照舊） | 燈條格 `strip=true` 的光照 7（與門板十字相同的中等亮度），一般合金 0；明亮的紫色材質；截圖確認時可調。 | [Q7] 選項說明原文「用亮色材質，再讓門板中心與控制器發出光照（照亮周圍）」與 [Q28] 的「紫色燈條」：燈條是發光的裝飾，比照 [Q14] 題目「關著且已拼好的門給中等亮度」給同一個中等值；每座艙只多 2 個光源。燈條沒有狀態，不隨艙的狀態變亮變暗（狀態由 Controller 的燈號表示）；未登記的艙還沒有燈條，所以已登記或投影的艙才會亮。 | 燈條不發光（只靠明亮材質，暗處看不到）；燈條隨燈號變化（見 D-35 的替代方案）；更亮（12 以上會融化附近的雪與冰，原版推論）。 |
 | D-42（fix2；v1.3 補設定時機） | **接管後一定 checkpoint**：接管寫入的結果是 WRITTEN 或 WRITE_FAILED（接管的內容進了 ledger 的 `current`）時，把（本艙 UUID, 宇宙 UUID）記入「接管後還沒 checkpoint」的記憶體集合（寫入之前就被拒的結果不設，4.3 第 4 步；WRITE_FAILED 是 v1.2 技術席 T2-I1 補的）；集合在 server instance 層，兩個 `DestinationPreparer`（`CollapseService.java:190` 與 `HomePassage.java:164` 各建一個）共用（位置由 plan 定，例如 `CollapseAuthorities` 旁）。`project` 在修復寫 0 格時，`session.uncheckpointed` 為真**或**記號存在，都走 `:262` 之後的 checkpoint、再驗與驗證；驗證寫 0 格（`:289`）時清除記號。不持久化；所有接管一律適用（被接管者有 COMPLETE 時也一樣）。controller 的決定（[Ctl-fix2-1]，原文以 note 為準，A.30）；記號跟著投影而不是 session 是起草者的落實，**controller 已採用（2026-12-10）**。 | v1.1 技術席 T-I1：修復寫 0 格的捷徑（`DestinationPreparer.java:246-249`）的前提是「COMPLETE＝方塊已在當初那一次 checkpoint 存下」，接管把 PENDING 的舊外殼直接當成 COMPLETE，前提不成立。只設 `session.uncheckpointed=true`（`SessionProgress` 每個 session 一份，`CollapseService.java:1221`、`HomePassage.java:2193`）蓋不到「接管確認之後這趟在 checkpoint 之前結束，同一個 instance 裡本艙下一趟（新 SID，可能走另一個呼叫端）再來時修復寫 0 格」的情況（推論），所以記號跟著（本艙, 宇宙）。重啟遺失記號（推論）：重啟之後世界從磁碟載入，修復寫 0 格表示磁碟上已是完整的外殼（協調器之後的轉換只換材料與外觀屬性，6.1.6）；磁碟上不完整時修復一定寫格、照既有規則 checkpoint。 | 只設 `session.uncheckpointed=true`（跨趟的空窗）；把記號寫進 ledger（新欄位、升版）；接管寫入確認之後立刻 checkpoint（修復還沒做，存下的是舊方塊，之後仍要再一次）；只在被接管者全是 PENDING 時才設（規則多一個分支，只省一次 checkpoint）；只在 WRITTEN 時設（v1.2 的寫法：WRITE_FAILED、收斂之後同一個 SID 的重試不會再做接管寫入，沒有記號，v1.2 技術席 T2-I1）。 |
 | D-43（fix2） | **生存挖掘的 client／server 一致**：`AttackBlockCallback` 的 client 分支對非創造、非旁觀的玩家攻擊三種方塊一律回 PASS；server 分支在開始挖時依 6.1.7 的定義判斷（不成立回 FAIL 並送提示），`BEFORE` 在挖完時再判一次。三種方塊都走同樣的判斷。controller 的決定（[Ctl-fix2-5]：client 與 server 閘門一致，生存玩家實際挖得動該挖的、挖不動不該挖的）；在開始挖時就由 server 拒絕是起草者的提案，**controller 已採用（2026-12-10）**。新判斷放在既有的非法封包 guard 之後（6.1.7 第 2 點，v1.2 技術席 T2-M2）。 | Fabric 原始碼與 javap（fix2，6.1.7 第 4 點）：client 回非 PASS 會讓生存模式永遠進不了挖掘狀態、永遠挖不動；client 沒有電位與核對狀態，不能照同一個定義判斷，所以 client 一律放行、由 server 判斷。server 在開始挖時就拒絕，玩家立刻看到原因，不必挖到底（鐵鎬約 6 秒）才知道；`BEFORE` 仍要再判，因為挖的期間狀態可能改變。 | client 分支照 block entity 判斷（目前沒有同步，碰巧是 PASS；之後若加同步，生存就挖不動已登記的控制器）；只在挖完時拒絕（玩家挖到底才看到原因）；client 讀 `lamp` 推測可否挖（燈號 0 的 A0r、A2r 也不能挖，推不出來）。 |
 | D-44（fix2） | **投影艙與走廊挖不動的提示**：非原版維度裡，非創造玩家開始挖三種方塊時送新的 `m9.mine_refused_projection`「投影艙與走廊的方塊挖不動。」，不送 `m9.mine_refused`。controller 的決定（[Ctl-fix2-3]：不能送「斷電並等旅程結束後才挖得動」，給一句說得通的提示或不送，由起草者定）；選新增 key 是起草者的決定，**controller 已採用（2026-12-10）**。 | v1.1 技術席 T-M4：投影一律挖不動，照「斷電並等旅程結束」做也挖不動，那句會說錯。選新增一句而不是不送：最可能去挖投影外殼的，是困在 Dead Chamber 或封存投影裡的人，沒有任何回饋時會以為是錯誤；字句只陳述事實，不叫玩家做做不到的事。每次開始挖（START）送一則，與 `m9.mine_refused` 相同，不另去重。 | 不送提示（玩家以為壞了）；沿用 `m9.mine_refused`（說錯）；沿用 `maintenance.dismantle_requires_creative`（只講控制器，而且投影的控制器創造模式也拆不了：`ChamberMaintenanceInteraction.resolve` 找不到原艙，推論）。 |
+| D-45～D-49（v1.4） | 外殼依位置裝飾、能量柱、走廊：見文末「修訂（2026-12-11，使用者第 37～40 題）」節的 R-15。 | 見 R-15。 | 見 R-15。 |
 
 ## 9. 重啟、crash 與恢復窗口
 
@@ -1008,7 +1019,7 @@ M5§12、M7§10、M8 第 9 節的既有窗口全部保留。下表是 M9 新增�
 
 ## 11. 驗收
 
-平台：依 [R①]，只以 Windows 驗收；JUnit 兩平台都跑，Ubuntu 不採計。GameTest 欄標明放在哪個類別與段（[D-23]）：「M5 段」＝M5 GameTest run；「default」＝default GameTest run；M7 各段名沿 `scripts/verification/m7-inventory.json`。外殼合金與生存取得的驗收見 V24～V32、H08。
+平台：依 [R①]，只以 Windows 驗收；JUnit 兩平台都跑，Ubuntu 不採計。GameTest 欄標明放在哪個類別與段（[D-23]）：「M5 段」＝M5 GameTest run；「default」＝default GameTest run；M7 各段名沿 `scripts/verification/m7-inventory.json`。外殼合金與生存取得的驗收見 V24～V32、H08；外殼裝飾、能量柱與走廊見 V33、V34、H05、H09（文末修訂 R-10）。
 
 ### 11.1 自動驗收（每列至少一項精確斷言）
 
@@ -1018,7 +1029,7 @@ M5§12、M7§10、M8 第 9 節的既有窗口全部保留。下表是 M9 新增�
 | V02 | JUnit | journal：`CloseReason` 的值依序恰為 M8 的 9 個加 `PREPARE_TIMEOUT`；`Seal`、`ExploreSeal` 值集合不變。`PREPARE_TIMEOUT` 的 CLOSE：exact keys 編解碼往返相同；單 SID 收據（`HomeReceiptStore`）含 `PREPARE_TIMEOUT` 的編解碼往返相同、exact keys 照舊（規格席 M-11）；下列都拒絕：M7 列（含 HOME 列）、SOURCE 列、PASSAGE_READY、SEALED、`DoorGoal`＝CLOSE_IF_CLEAR_ELSE_OPEN、`ObservedAt`＜Committed、`ClosedAt`＜`ObservedAt`、Evidence 多或少鍵、Evidence Kind 與原因不符。`HomeClosure` 的純決策：`decide` 在任何事實下都不產生 `PREPARE_TIMEOUT`（既有 `generalRowNeverRootStop` 的「沒有事件時只有這三種」照舊）；`prepareTimeout(row, observedAt, now)` 只對合格列、`observedAt==now` 回 Close，對 HOME 列一律不回。 |
 | V03 | JUnit | 預算：M7 列的 `shapes` 不含 `PREPARE_TIMEOUT`；一般門 UNIVERSE 列含一個 COLLAPSING＋`PREPARE_TIMEOUT` 形狀，SOURCE 列不含；所有形狀都能建構；`requireReserved` 對含 M7 列、一般門列（各種狀態，含 SEALED 每一種 `ExploreSeal`）的 journal 除 `CapacityExceeded` 外不丟例外；接近 16 MiB 時 `PREPARE_TIMEOUT` 的 CLOSE 在預留之內一定寫得進。M8 V19 的耗時上限照舊。 |
 | V04 | GT（M5 段：`M5UniversePassageGameTests`） | 舊列逾時：以 testmod 擋住準備（例如 entity storage 或寫入 hold）並縮短上限。到期的 tick：列 checked 移除（current、flushed 都沒有）；原艙 25 格門 `open=true`、`membrane=none`；原艙 latch 為真；每位在線參與者恰收到 `m9.prepare_timed_out` 一則；「PREPARE 逾時」WARN 恰一則；目的宇宙的 catalog 與 discovery 保留；目的世界的票已釋放。之後：只斷電再供電不出發（比較器 3，燈號 1）；參與者親手關門 → 下一次刷新以新 SID 出發。 |
-| V05 | GT（ExploreDoor 段：`M7ExploreDoorGameTests`） | 一般門列逾時：同樣擋住、縮短。到期：checked CLOSE，`CloseReason`＝`PREPARE_TIMEOUT`、`DoorGoal`＝OPEN、Evidence 的 ObservedAt＝ClosedAt＝當下 game time；之後單 SID 收據 exact、列移除；B 門 25 格一般開門；B latch 為真；未跨越的在線參與者各恰一則 `m9.prepare_timed_out`；A 的方塊（快照依第 13 節忽略 `lamp`、`panel`、`strip` 三個屬性）與容器不變（v1.1 技術席 T-M5）。之後：只斷電再供電不出發（B 比較器 3）；參與者親手關門 → 下一次刷新以新 SID 出發（規格席 M-6）。 |
+| V05 | GT（ExploreDoor 段：`M7ExploreDoorGameTests`） | 一般門列逾時：同樣擋住、縮短。到期：checked CLOSE，`CloseReason`＝`PREPARE_TIMEOUT`、`DoorGoal`＝OPEN、Evidence 的 ObservedAt＝ClosedAt＝當下 game time；之後單 SID 收據 exact、列移除；B 門 25 格一般開門；B latch 為真；未跨越的在線參與者各恰一則 `m9.prepare_timed_out`；A 的方塊（快照依第 13 節忽略 `lamp`、`panel` 與合金的 `deco`、`facing`）與容器不變（v1.1 技術席 T-M5）。之後：只斷電再供電不出發（B 比較器 3）；參與者親手關門 → 下一次刷新以新 SID 出發（規格席 M-6）。 |
 | V06 | GT（M5 段與 ExploreDoor 段各一） | (1) 取消寫不出去：以 journal 寫出故障注入讓取消回 RESTORED，到期後不送逾時提示、門仍由 PREPARE 擁有（參與者關門仍會取消）、準備照常推進；固定 N ticks 內取消的嘗試次數不超過依 200→12000 退避算出的上限；解除故障後下一次嘗試成立，提示恰一則。(2) 同一 tick 參與者關門與到期：恰一個終局，舊列門是關門（參與者先）或一般開門（逾時先），提示只對應成立的那一個。(3) 到期前斷電：退回 WAITING；恢復供電後原參與者走出再走進，新的一段從 0 起算（在舊上限的剩餘時間過後仍未逾時）。(4) 取消寫出結果不明（注入 ROLL_FORWARD_PENDING）：那個 tick 不改門、不提交 READY（技術席 M-5）。(5) 舊列取消收斂成移除（同一 instance）：原艙 latch 為真（[D-29]）。 |
 | V07 | GT（M5 段與 ExploreDoor 段；HOME 列在 Passage 段：`M7HomePassageGameTests`） | 等待提示：擋在各類別時，段開始後第 200 tick 艙內參與者各收到該類別的 key 恰一則，第 400 tick 再一則；艙外的參與者沒有；提交 PASSAGE_READY 之後不再送；舊列 `readyPaused` 期間與一般門列、HOME 列 `PAUSED` 期間不送。舊列與一般門列涵蓋 LOADING（entity storage hold）、OCCUPIED（重做時範圍內有非旁觀玩家）、CONFIRMING（投影 ledger 未確認的寫入）、UNSTABLE（以既有的再驗修復 fixture 讓不變量 cell 每 tick 被改動；plan 找不到可重複的 fixture 時改以 V08 的 JUnit 涵蓋並在 plan 寫明理由，規格席 M-5）、TAKEOVER（V14 的情境）。HOME 列涵蓋 ROOT（A 準備票 hold，與 A 的核對 UNKNOWN）與 CONFIRMING（B 的投影 ledger 未確認），而且 PREPARE 超過 6000 ticks 仍不取消、列仍在、門仍是量子膜（[Q24]）；參與者關門照舊 `PARTICIPANT_CLOSED`。 |
 | V08 | JUnit | 等待類別：`DestinationPreparer` 每個 `Step.Waiting`／`Readiness.Waiting` 的產生點都帶 2.5 表中的類別（逐點）；4.2 的接管判定把 TAKEOVER 與 CONFIRMING 分開；HOME 列的分類純函式（2.5）；類別 → key 的對照；兩份 lang 都有第 10 節全部 15 個 key 與 `block.quantumchamber.adaptive_alloy`、非空白，而且 zh_tw 逐字等於第 10 節（含三句 ★）。`M7HomeFeedbackTest` 的前綴清單加 `message.quantumchamber.m9.`（第 13 節），或新增同等的測試。 |
@@ -1030,22 +1041,24 @@ M5§12、M7§10、M8 第 9 節的既有窗口全部保留。下表是 M9 新增�
 | V14 | GT（M5 段） | 接管判定：(1) X 已拆除、只剩已確認的永久封存列（EXISTING_INELIGIBLE fixture）→ 可接管；(2) X 已拆除，但以 fixture 留一筆 X 的非永久列 → Y 的 PREPARE 停在 TAKEOVER 等待、不封存、不寫 ledger，艙內參與者收到 `prepare_wait.takeover`；移除那筆列之後下一個 tick 接管；(3) 同 (2) 但不移除，到期 → 逾時取消（V04 的斷言）；(4) registry 不健康（注入 loadError）→ 等待、不封存，艙內參與者收到的是 `prepare_wait.confirming`（不是 takeover，規格席 M-3）；(5) 接管寫入 WRITE_FAILED（注入投影 ledger 的寫出故障）：Y 這趟 SEALED(`PROJECTION_FAILED`)；解除故障、ledger 收斂之後，Y 依邊緣觸發重試：不得 `PROJECTION_CONFLICT`，`uniqueSite` 回 `(Y,U)`，走修復到 READY（技術席 C-1）。另一案用 V23 (4) 的前置（X 是 M9 build 的 PENDING、方塊已等於 Y 的目標，以 testmod 接點暫停協調器對 U 的外觀維護寫入）：同樣讓接管寫入 WRITE_FAILED、解除故障、收斂、重試，**重試時修復寫 0 格，READY 之前仍 checkpoint 恰一次**（以 `installChunkCheckpointProbe` 計數；[D-42]，v1.2 技術席 T2-I1）。JUnit 另驗三態純函式，含「舊 UUID 仍登記 → 衝突」。 |
 | V15 | GT（EntryTrip 段：`M7HomeEntryTripGameTests`；ExploreTrip 段：`M7ExploreTripGameTests`） | (1) 困在舊外殼的人回家：V13 之後，Y 的那趟收尾；原本站在 U 外殼裡的玩家（有 QuantumState）在 U 親手關門出發 → 走廊有 HOME 門 → 點 HOME → 回到 Y 的原艙同座標，`home_arrived`。(2) 從投影艙經一般門接管：Y 從另一座投影艙 B 經一般門抽到 U（EXISTING）→ 同 V13 的接管斷言。 |
 | V16 | GT（Corridor 段：`M7SealReleaseGameTests`） | 舊列的門權威：X 有一筆以 U 外殼為 Entry 的永久封存 HOME 列；Y 接管 U 之後，Y 從 U 出發的旅程在 PREPARE 時，參與者關 U 門 → Y 的 `PARTICIPANT_CLOSED`（不是一般開關）；以開服集合 fixture 模擬重啟，X 的列不改 U 的門（門仍是 Y 的膜）；`exploreTrip` 只看 Y 的列；接管之後 U 的 presence 以 Y 的列判斷（X 的永久封存列不再讓它是 COLLAPSE）。開服提醒：X 已拆除的永久封存列，模擬重啟後是 INFO 一則、字句含「原艙已拆除」，沒有 ERROR；X 仍登記（停用、未拆）時照舊 ERROR 一則，字句含「解除佔地：」「封存紀錄保留在 journal」「同一位置、同一朝向」與「接管」（規格席 M-15）。 |
-| V17 | Windows 原生（M5 collapse 鏈，新增一條，名稱由 plan 定，不含數字） | 接管之後重啟：phase 1 讓 Y 的旅程完成接管寫入（checked，已確認）、在修復的 checkpoint 之前以 halt 結束（不存檔，比照既有原生鏈的 halt 結束；模擬當機）；phase 2 開服：ledger 是 schema 2、`(X,U)` SUPERSEDED、`(Y,U)` COMPLETE；保護索引建立時 SUPERSEDED 不入索引、U 外殼格受保護；Y 的列繼續 PREPARE 到 READY；READY 時 U 的外殼是合金、燈條格恰兩格 `strip=true`、門格 `panel` 等於公式、Controller 在；沒有 SEALED、沒有 ERROR。phase 2 不斷言修復寫入的格數與 checkpoint 次數：開服後協調器的投影分支可能先補好外殼，修復就寫 0 格、不 checkpoint，兩者都合規（[D-42] 的重啟理由，v1.1 技術席 T-M3）；接管後必定 checkpoint 由 V23 (4)、(5) 在同一個 instance 內驗。 |
-| V18 | JUnit | 方塊狀態與資源：bulkhead 520 個、Controller 24 個、合金 2 個（`strip`）；`strip=false` 對到隨機 variant 陣列、`strip=true` 對到 `adaptive_alloy_strip`；預設 `panel=0`、`lamp=0`；沒有新屬性的舊 NBT 經 `NbtHelper.toBlockState` 與 `BlockState.CODEC` 兩條路徑都解成預設值；每個狀態的光照逐一等於 5.4 的表；兩個 blockstate JSON 每個狀態恰對到一個 variant，對到 5.5 規定的模型，模型與材質檔都存在、材質是 16×16；拼板公式：四個朝向，每格 (x,y) 的 `panel` 與 5.2 的公式相同、25 格兩兩不同，同一面門從南／西看與從北／東看的 tile 順序互為鏡像；`withPanel` 以外的程式碼不寫 `PANEL`，`LAMP` 只在燈號寫入點寫（守門，比照 `everyOpenAndMembraneWriteGoesThroughTheBulkheadGuards`）。合金的 blockstate（隨機 variant）、模型、item 模型與材質都存在；三個掉落表、三個配方、三個配方書進度與四個 tag 檔的 JSON 可解析，內容等於 6.1.4。 |
-| V19 | GT（default：`M1ChamberGameTests`；M5 段：`M5UniverseProjectionGameTests`） | 拼板時機：未登記、結構完整的艙，玩家開關整面門之後 25 格 `panel` 等於公式；已登記的艙（從 `panel=0` 的舊狀態開始）在下一次協調後等於公式；投影第一次寫入後等於公式；M8 時期的投影（`panel=0`）：以 testmod 接點暫停協調器對投影的外觀維護寫入（外殼轉換、`strip`、`panel`；燈號照寫；接點只在 testmod，做法比照 `M5TestHooks` 的 mixin，由 plan 定）時，下一次修復寫入 25 格並 checkpoint 恰一次（以既有的 `M5GameTestSupport.installChunkCheckpointProbe` 計數，`src/testmod/java/dev/quantumchamber/gametest/M5GameTestSupport.java:178`），之後再修復寫 0 格；不暫停時只斷言修復之後 25 格 `panel` 等於公式（協調器或寫入器誰先補都合規，v1.1 技術席 T-M3）。燈號改變之後，投影的修復與 checkpoint 後再驗都寫 0 格（不會一直改寫）。走廊門、走廊入口艙（含玩家點它的門之後）的 `panel` 恆為 0（技術席 M-4）。原艙 A 的 `panel` 與 `lamp` 的值以具名斷言核對（第 13 節的快照忽略它們）。 |
+| V17 | Windows 原生（M5 collapse 鏈，新增一條，名稱由 plan 定，不含數字） | 接管之後重啟：phase 1 讓 Y 的旅程完成接管寫入（checked，已確認）、在修復的 checkpoint 之前以 halt 結束（不存檔，比照既有原生鏈的 halt 結束；模擬當機）；phase 2 開服：ledger 是 schema 2、`(X,U)` SUPERSEDED、`(Y,U)` COMPLETE；保護索引建立時 SUPERSEDED 不入索引、U 外殼格受保護；Y 的列繼續 PREPARE 到 READY；READY 時 U 的外殼逐格等於文末修訂 R-3 的表、門格 `panel` 等於公式、Controller 在；沒有 SEALED、沒有 ERROR。phase 2 不斷言修復寫入的格數與 checkpoint 次數：開服後協調器的投影分支可能先補好外殼，修復就寫 0 格、不 checkpoint，兩者都合規（[D-42] 的重啟理由，v1.1 技術席 T-M3）；接管後必定 checkpoint 由 V23 (4)、(5) 在同一個 instance 內驗。 |
+| V18 | JUnit | 方塊狀態與資源：bulkhead 520 個、Controller 24 個、合金 40 個（`deco`、`facing`；對應、模型與舊 NBT（含帶 `strip` 的 NBT）照文末修訂 R-10 的 V18）；預設 `panel=0`、`lamp=0`；沒有新屬性的舊 NBT 經 `NbtHelper.toBlockState` 與 `BlockState.CODEC` 兩條路徑都解成預設值；每個狀態的光照逐一等於 5.4 的表；兩個 blockstate JSON 每個狀態恰對到一個 variant，對到 5.5 規定的模型，模型與材質檔都存在、材質是 16×16；拼板公式：四個朝向，每格 (x,y) 的 `panel` 與 5.2 的公式相同、25 格兩兩不同，同一面門從南／西看與從北／東看的 tile 順序互為鏡像；`withPanel` 以外的程式碼不寫 `PANEL`，`LAMP` 只在燈號寫入點寫（守門，比照 `everyOpenAndMembraneWriteGoesThroughTheBulkheadGuards`）。合金的 blockstate（隨機 variant）、模型、item 模型與材質都存在；三個掉落表、三個配方、三個配方書進度與四個 tag 檔的 JSON 可解析，內容等於 6.1.4。 |
+| V19 | GT（default：`M1ChamberGameTests`；M5 段：`M5UniverseProjectionGameTests`） | 拼板時機：未登記、結構完整的艙，玩家開關整面門之後 25 格 `panel` 等於公式；已登記的艙（從 `panel=0` 的舊狀態開始）在下一次協調後等於公式；投影第一次寫入後等於公式；M8 時期的投影（`panel=0`）：以 testmod 接點暫停協調器對投影的外觀維護寫入（外殼轉換（含合金的 `deco`、`facing`）、`panel`；燈號照寫；接點只在 testmod，做法比照 `M5TestHooks` 的 mixin，由 plan 定）時，下一次修復寫入 25 格並 checkpoint 恰一次（以既有的 `M5GameTestSupport.installChunkCheckpointProbe` 計數，`src/testmod/java/dev/quantumchamber/gametest/M5GameTestSupport.java:178`），之後再修復寫 0 格；不暫停時只斷言修復之後 25 格 `panel` 等於公式（協調器或寫入器誰先補都合規，v1.1 技術席 T-M3）。燈號改變之後，投影的修復與 checkpoint 後再驗都寫 0 格（不會一直改寫）。走廊門、走廊入口艙（含玩家點它的門之後）的 `panel` 恆為 0（技術席 M-4）。原艙 A 的 `panel` 與 `lamp` 的值以具名斷言核對（第 13 節的快照忽略它們）。 |
 | V20 | GT（default：`M1ChamberGameTests`；Entry 段：`M7HomeEntryGameTests`） | 燈號：原艙依序沒電→待機→就緒→旅程中→通道開，燈號依 5.3 的表、比較器值不變；投影艙在原艙拆除後 lamp＝5，未核實（索引退化）時 lamp＝0；永久封存仍佔住的投影艙 lamp＝3；燈號改變前後 block entity 是同一個物件、`ChamberState` 與 NBT 不變。旗標：Controller 旁放一個面向它的 observer，燈號經歷 5 次改變，observer 輸出脈衝 0 次；相鄰紅石線的強度不變。原艙在燈號改變的那一次協調中，`completeReconciliation` 照樣完成（斷電停用後仍能解除保護到 OFF）。提早 return 的分支（例如 Controller 的 cachedState 不一致）不寫燈號。 |
 | V21 | JUnit | 燈號對照純函式：(`ChamberState`, 是否 Dead) → lamp，逐一列舉；只有 INVALID＋Dead 才是 5；與 1.5.1、5.3 的表、`ChamberStatusSignal` 的比較器值一一對照。 |
 | V22 | Windows（既有全部 gate） | 回歸：既有案例依第 13 節處置後全部通過；M8 V20 的範圍照舊；`FamilyCapabilityVersion` 仍為 0。 |
-| V23 | GT（M5 段：`M5UniverseProjectionGameTests`） | 接管的其他子情境（[Ctl-fix1-2]，規格席 I-3）：(1) X 只有 PENDING、U 的 Controller 在（以 fixture 讓 X 的第一次寫入完成、COMPLETE 寫入之前中止，再拆 X）：接管寫入之後 `(X,U)` SUPERSEDED、`(Y,U)` COMPLETE；interior 的箱子內容與站在 interior 的玩家不變；沒有呼叫 `ProjectionArrival`；走修復到 READY。(2) X 只有 PENDING、U 的 Controller 不在（以 fixture 讓 X 寫 PENDING 之後、第一次寫入之前中止）：U 的 interior 先放一格石頭與一個裝了物品的箱子、一位非旁觀玩家站在 interior、一位站在一格外殼目標格上；接管寫入之後 ledger 同 (1)；修復先 OCCUPIED 等待（站在外殼格上的人），他離開之後寫外殼、Controller 與門；interior 的石頭與箱子內容不變；兩位玩家都活著；沒有呼叫 `ProjectionArrival`、沒有 `death.attack.quantumchamber.projection`。(3) Y 已有 PENDING、X 有 COMPLETE：同一筆接管寫入中 `(Y,U)` 前進為 COMPLETE，走修復。(1)～(3) 都以 checkpoint 探針（`M5GameTestSupport.installChunkCheckpointProbe`）斷言 READY 之前 U 至少有一次 checkpoint。(4) **修復寫 0 格仍 checkpoint**（[D-42]，v1.1 技術席 T-I1）：X 只有 PENDING、U 的 Controller 在，而 X 第一次寫入的方塊已等於 Y 的目標（M9 build 寫的合金、燈條與 `panel`；以 testmod 接點暫停協調器對 U 的外觀維護寫入，讓結果確定）：接管寫入確認之後 Y 的修復寫 0 格，READY 之前 checkpoint 恰一次，之後「接管後還沒 checkpoint」的記號已清除。(5) **跨趟**：同 (4) 的前置，接管寫入確認之後、checkpoint 之前由參與者關門結束這一趟；同一個 instance 裡 Y 的下一趟（新 SID）再抽到 U：修復寫 0 格，READY 之前仍 checkpoint 恰一次；再下一趟（記號已清除）修復寫 0 格時不 checkpoint（既有捷徑照舊）。 |
-| V24 | JUnit | 結構判定（[D-32]）：外殼 192 格全基岩、全合金、任意混合都有效；合金的 `strip` 不論真假、不論在不在燈條格都有效；任何一格是其他方塊（含空氣、石頭）都是 SHELL_MISSING；`WorldChamberBlockView.cellAt` 對兩種合金狀態都回 `ChamberCell.BEDROCK`；門板與 Controller 位置的判定不變。燈條格的位置公式：四個朝向，`strip=true` 的目標恰是 local (2,6,0) 與 (4,6,0) 兩格（[D-35]）。 |
-| V25 | GT（default：`M1ChamberGameTests`） | 原艙外殼轉換（[D-33]、[D-35]）：以基岩蓋、供電登記 → 登記的同一次刷新外殼 192 格都是合金，燈條格恰兩格 `strip=true`、其餘 `strip=false`，門、Controller、interior 不變，INFO 恰一則；以一般合金蓋的艙登記之後燈條格改成 `strip=true`；半基岩半合金的已登記艙有效，下一次刷新補完；旅程中（presence ACTIVE、COLLAPSE、BUSY）不轉、燈條也不補；永久封存而還沒解除時不轉，包括 registry 留著旅程開始之前的 OFF、而 A 仍啟用或有電的情況（以 fixture 讓 A 斷電核對到 OFF、chunk 卸載，再讓一筆以 A 為原艙的一般門列進入永久封存，之後載入 A：外殼不變，A 停在 A8；v1.2 技術席 T2-M1）；依 M7 v1.6 D 解除（停用、實際斷電）的那一次協調就把外殼轉成合金（同一次刷新 power state 變成 OFF）、HOME 核對與 Dead Chamber 判定的結果不變（[Ctl-fix1-20]），舊列的封存（presence COLLAPSE）與 HOME 列的封存（presence BUSY）各一案（v1.1 技術席 T-M2，[Ctl-fix2-2]）；解除之後重新供電或啟用（回到 A8）時不轉；未登記的不轉；結構不完整的不轉、不補；貼著外殼的 observer 在轉換時輸出 0 次脈衝。 |
-| V26 | GT（M5 段：`M5UniverseProjectionGameTests`） | 投影外殼（[D-34]、[D-35]）：第一次寫入的外殼是合金、燈條格恰兩格 `strip=true`；以 fixture 造的舊基岩投影在 EXISTING 造訪時：以 V19 的 testmod 接點暫停協調器對投影的外觀維護寫入，修復寫入 192＋25 格並 checkpoint 恰一次、之後再修復寫 0 格；不暫停時只斷言 READY 時外殼是合金、燈條格恰兩格 `strip=true`、`panel` 等於公式，寫入格數與 checkpoint 次數依先轉的是協調器或寫入器而定（checkpoint 0 或 1 次都合規，v1.1 技術席 T-M3）；燈條格被改成一般合金時下一次修復補回；協調器把已載入、已核實與 Dead Chamber 的 COMPLETE 投影外殼轉成合金（燈號、比較器不變）；PENDING 與索引退化時不轉；接管（V13）之後 U 的外殼是合金。 |
-| V27 | GT（default：`M1ChamberGameTests`） | 生存挖掘（[D-36]，以 fake 生存玩家、鐵鎬）：未登記的艙的合金、艙門、控制器掉回方塊；已登記 POWERED → 取消、不扣耐久、不掉落、送 `m9.mine_refused`；OFF 但這個 instance 還沒協調過 → 同上；OFF、已協調、Controller 有紅石輸入 → 同上；OFF、已協調、閒置 → 外殼與艙門掉回方塊（燈條格掉的是一般合金，放下是 `strip=false`），registry 紀錄保留、結構不完整；同艙另一端有旅程、本艙已斷電 → 取消並送 `m9.mine_refused`；挖控制器 → `dismantleOrigin` 成功、registry 移除、控制器物品掉落而且沒有 block entity 資料、這座艙的投影 lamp＝5（Dead）；同艙另一端有旅程（暫占）時挖控制器被拒、registry 不變；石鎬不掉落（`needs_iron_tool`）；創造模式的拆除照舊。各「被拒」的情況，開始挖（server 的 `AttackBlockCallback`）就回 FAIL 並送 `m9.mine_refused`，挖完（`BEFORE`）也拒絕；開始挖時條件成立、挖的期間重新供電時，挖完被 `BEFORE` 拒絕、送 `m9.mine_refused`、不掉落（6.1.7 閘門 2、3，[D-43]）。**A0r**（v1.1 規格席 S-I1）：OFF、已協調時挖掉一格外殼之後，重新供電：燈號 0、比較器 0，挖其他格被拒並送 `m9.mine_refused`，補回缺的格被保護擋下（方塊沒放上）；斷電、核對到 OFF 之後補得上，結構恢復完整，下一次協調外殼仍是合金。**永久封存解除之後**（A9，v1.1 規格席 S-M5）：舊列永久封存（EXISTING_INELIGIBLE fixture）、已停用、已斷電、OFF、已協調：生存挖外殼掉回方塊；挖控制器經 `dismantleOrigin` 成功、registry 移除、這座艙的投影 lamp＝5；只停用、還有電時開始挖就被拒並送 `m9.mine_refused`。 |
+| V23 | GT（M5 段：`M5UniverseProjectionGameTests`） | 接管的其他子情境（[Ctl-fix1-2]，規格席 I-3）：(1) X 只有 PENDING、U 的 Controller 在（以 fixture 讓 X 的第一次寫入完成、COMPLETE 寫入之前中止，再拆 X）：接管寫入之後 `(X,U)` SUPERSEDED、`(Y,U)` COMPLETE；interior 的箱子內容與站在 interior 的玩家不變；沒有呼叫 `ProjectionArrival`；走修復到 READY。(2) X 只有 PENDING、U 的 Controller 不在（以 fixture 讓 X 寫 PENDING 之後、第一次寫入之前中止）：U 的 interior 先放一格石頭與一個裝了物品的箱子、一位非旁觀玩家站在 interior、一位站在一格外殼目標格上；接管寫入之後 ledger 同 (1)；修復先 OCCUPIED 等待（站在外殼格上的人），他離開之後寫外殼、Controller 與門；interior 的石頭與箱子內容不變；兩位玩家都活著；沒有呼叫 `ProjectionArrival`、沒有 `death.attack.quantumchamber.projection`。(3) Y 已有 PENDING、X 有 COMPLETE：同一筆接管寫入中 `(Y,U)` 前進為 COMPLETE，走修復。(1)～(3) 都以 checkpoint 探針（`M5GameTestSupport.installChunkCheckpointProbe`）斷言 READY 之前 U 至少有一次 checkpoint。(4) **修復寫 0 格仍 checkpoint**（[D-42]，v1.1 技術席 T-I1）：X 只有 PENDING、U 的 Controller 在，而 X 第一次寫入的方塊已等於 Y 的目標（M9 build 寫的合金、裝飾與 `panel`；以 testmod 接點暫停協調器對 U 的外觀維護寫入，讓結果確定）：接管寫入確認之後 Y 的修復寫 0 格，READY 之前 checkpoint 恰一次，之後「接管後還沒 checkpoint」的記號已清除。(5) **跨趟**：同 (4) 的前置，接管寫入確認之後、checkpoint 之前由參與者關門結束這一趟；同一個 instance 裡 Y 的下一趟（新 SID）再抽到 U：修復寫 0 格，READY 之前仍 checkpoint 恰一次；再下一趟（記號已清除）修復寫 0 格時不 checkpoint（既有捷徑照舊）。 |
+| V24 | JUnit | 結構判定（[D-32]）：外殼 192 格全基岩、全合金、任意混合都有效；合金不論 `deco`、`facing` 都有效；任何一格是其他方塊（含空氣、石頭）都是 SHELL_MISSING；`WorldChamberBlockView.cellAt` 對 40 個合金狀態都回 `ChamberCell.BEDROCK`；門板與 Controller 位置的判定不變。裝飾表：照文末修訂 R-10 的 V24（[D-46]）。 |
+| V25 | GT（default：`M1ChamberGameTests`） | 原艙外殼轉換（[D-33]、[D-45]、[D-46]）：以基岩蓋、供電登記 → 登記的同一次刷新外殼 192 格逐格等於文末修訂 R-3 的表，門、Controller、interior 不變，INFO 恰一則；以一般合金蓋的艙登記之後 58 個裝飾格寫好（INFO 記寫入 58 格）；半基岩半合金的已登記艙有效，下一次刷新補完（`facing` 被改掉的裝飾格一併補回）；旅程中（presence ACTIVE、COLLAPSE、BUSY）不轉、裝飾也不補；永久封存而還沒解除時不轉，包括 registry 留著旅程開始之前的 OFF、而 A 仍啟用或有電的情況（以 fixture 讓 A 斷電核對到 OFF、chunk 卸載，再讓一筆以 A 為原艙的一般門列進入永久封存，之後載入 A：外殼不變，A 停在 A8；v1.2 技術席 T2-M1）；依 M7 v1.6 D 解除（停用、實際斷電）的那一次協調就把外殼轉成合金（同一次刷新 power state 變成 OFF）、HOME 核對與 Dead Chamber 判定的結果不變（[Ctl-fix1-20]），舊列的封存（presence COLLAPSE）與 HOME 列的封存（presence BUSY）各一案（v1.1 技術席 T-M2，[Ctl-fix2-2]）；解除之後重新供電或啟用（回到 A8）時不轉；未登記的不轉；結構不完整的不轉、不補；貼著外殼的 observer 在轉換時輸出 0 次脈衝。 |
+| V26 | GT（M5 段：`M5UniverseProjectionGameTests`） | 投影外殼（[D-34]、[D-45]、[D-46]）：第一次寫入的外殼逐格等於文末修訂 R-3 的表；以 fixture 造的舊基岩投影在 EXISTING 造訪時：以 V19 的 testmod 接點暫停協調器對投影的外觀維護寫入，修復寫入 192＋25 格並 checkpoint 恰一次、之後再修復寫 0 格；不暫停時只斷言 READY 時外殼逐格等於表、`panel` 等於公式，寫入格數與 checkpoint 次數依先轉的是協調器或寫入器而定（checkpoint 0 或 1 次都合規，v1.1 技術席 T-M3）；裝飾格被改成一般合金或 `facing` 被改掉時下一次修復補回；T5 時期的投影（192 格都是一般合金）在暫停協調器時修復恰寫 58 格、checkpoint 恰一次，之後再修復寫 0 格；協調器把已載入、已核實與 Dead Chamber 的 COMPLETE 投影外殼轉成合金（燈號、比較器不變）；PENDING 與索引退化時不轉；接管（V13）之後 U 的外殼是合金。 |
+| V27 | GT（default：`M1ChamberGameTests`） | 生存挖掘（[D-36]，以 fake 生存玩家、鐵鎬）：未登記的艙的合金、艙門、控制器掉回方塊；已登記 POWERED → 取消、不扣耐久、不掉落、送 `m9.mine_refused`；OFF 但這個 instance 還沒協調過 → 同上；OFF、已協調、Controller 有紅石輸入 → 同上；OFF、已協調、閒置 → 外殼與艙門掉回方塊（裝飾格掉的是一般合金，放下是 `deco=0`、`facing=north`），registry 紀錄保留、結構不完整；同艙另一端有旅程、本艙已斷電 → 取消並送 `m9.mine_refused`；挖控制器 → `dismantleOrigin` 成功、registry 移除、控制器物品掉落而且沒有 block entity 資料、這座艙的投影 lamp＝5（Dead）；同艙另一端有旅程（暫占）時挖控制器被拒、registry 不變；石鎬不掉落（`needs_iron_tool`）；創造模式的拆除照舊。各「被拒」的情況，開始挖（server 的 `AttackBlockCallback`）就回 FAIL 並送 `m9.mine_refused`，挖完（`BEFORE`）也拒絕；開始挖時條件成立、挖的期間重新供電時，挖完被 `BEFORE` 拒絕、送 `m9.mine_refused`、不掉落（6.1.7 閘門 2、3，[D-43]）。**A0r**（v1.1 規格席 S-I1）：OFF、已協調時挖掉一格外殼之後，重新供電：燈號 0、比較器 0，挖其他格被拒並送 `m9.mine_refused`，補回缺的格被保護擋下（方塊沒放上）；斷電、核對到 OFF 之後補得上，結構恢復完整，下一次協調外殼仍是合金。**永久封存解除之後**（A9，v1.1 規格席 S-M5）：舊列永久封存（EXISTING_INELIGIBLE fixture）、已停用、已斷電、OFF、已協調：生存挖外殼掉回方塊；挖控制器經 `dismantleOrigin` 成功、registry 移除、這座艙的投影 lamp＝5；只停用、還有電時開始挖就被拒並送 `m9.mine_refused`。 |
 | V28 | GT（M5 段） | 維度閘門與放置（[D-36]、[D-37]、[D-44]）：平行宇宙與走廊裡三種方塊對生存玩家的 `calcBlockBreakingDelta`＝0、投影艙的外殼與控制器挖不動；生存玩家開始挖投影艙的合金、艙門、控制器與走廊的艙門時，server 的 `AttackBlockCallback` 回 FAIL，玩家恰收到一則 `m9.mine_refused_projection`、沒有收到 `m9.mine_refused` 或 `maintenance.dismantle_requires_creative`（v1.1 技術席 T-M4）；在平行宇宙或走廊放置三種方塊失敗、物品不消耗、放置者收到 `m9.place_refused`，**生存與創造模式各一案**（v1.1 規格席 S-M6）；原版維度照常可放。 |
 | V29 | GT（default） | 漏洞對策（6.1.8）：三種方塊在 `minecraft:wither_immune`、`minecraft:dragon_immune`、`minecraft:mineable/pickaxe`、`minecraft:needs_iron_tool` 中；爆炸抗性 3,600,000；在已登記、有電的原艙旁引爆 TNT：外殼、艙門、控制器都在、沒有掉落物；以 `World.breakBlock(pos, true, 凋零)` 對受保護的外殼格：方塊仍在、沒有掉落物（研究稿二 4.3 的途徑）。 |
 | V30 | GT（default） | 合成與配方書（[Q25]、[Q26]、[D-39]）：伺服器的 recipe manager 有三個配方，3×3 格子照 6.1.4 的圖形放入材料時分別產出 8 個合金、5 個艙門、1 個控制器；少一格材料時不成立；三種方塊用正確工具挖掉回自己；玩家第一次拿到紫水晶碎片之後解鎖合金配方、第一次拿到合金之後解鎖艙門與控制器配方，進度不出現在進度畫面（隱藏）。 |
-| V31 | JUnit | 方塊設定（[D-31]）：三種方塊的硬度 25、爆炸抗性 3,600,000、`requiresTool`、不生成怪物、活塞 BLOCK；合金 luminance：`strip=false` 0、`strip=true` 7（[D-41]）；`ModBlocks` 不引用 `ModItems`（canonicalizer JUnit 的 registry freeze 前提）。 |
+| V31 | JUnit | 方塊設定（[D-31]）：三種方塊的硬度 25、爆炸抗性 3,600,000、`requiresTool`、不生成怪物、活塞 BLOCK；合金 luminance 依 `deco`（文末修訂 R-4；精確值在 T7 之後）；`ModBlocks` 不引用 `ModItems`（canonicalizer JUnit 的 registry freeze 前提）。 |
 | V32 | JUnit | client 端的攻擊判斷（[D-43]，v1.1 規格席 S-M7）：把 `ChamberMaintenanceInteraction.attack` 的 client 分支抽成純函式（輸入：遊戲模式、是否旁觀、方塊種類、client 端看到的 Controller 資料），逐一列舉：非創造、非旁觀的玩家攻擊三種方塊**一律 PASS**，包括 Controller 的 block entity 帶 chamber UUID、`instanceKind`＝PROJECTION 的組合（模擬之後加了 block entity 同步）；旁觀 FAIL；創造模式的結果與 M8 相同。另以原始碼守門：client 分支只經這個純函式回傳（比照既有 `MembraneStateTest` 的原始碼守門做法）。GameTest 的 fake 玩家只走 server，測不到 client 端；真 client 的生存挖掘由 H08 驗。 |
+| V33 | JUnit；GT（default、M5 段） | 能量柱（[Q39]、[D-48]）：斷言照文末「修訂（2026-12-11，使用者第 37～40 題）」節的 R-10（V33）。 |
+| V34 | JUnit；GT（default） | 走廊（[Q40]、[D-49]）：斷言照文末「修訂（2026-12-11，使用者第 37～40 題）」節的 R-10（V34）。 |
 
 ### 11.2 人工 smoke（執行前另獲代操作授權）
 
@@ -1055,11 +1068,12 @@ M5§12、M7§10、M8 第 9 節的既有窗口全部保留。下表是 M9 新增�
 | H02 | 一般門列逾時：同上，從投影艙經一般門出發。 |
 | H03 | 出發被拒：兩人從艙 Z 出發、選門之後，甲先被送回 Z 艙、乙還在走廊（Z 的旅程仍佔用甲）；甲走進另一座原艙 A、在艙內關門：看到「有參與者還在另一趟旅程中」，約每 10 秒一次；比較器 7。另一次由甲點 Controller 關門：當下看到的是被拒原因，不是「條件已齊，等待啟動。」。乙返還、Z 的旅程不再佔用甲之後，A 照常出發。甲被送回之後仍有 QuantumState（A 的預覽才會通過），由 plan 核實（規格席 M-4）。 |
 | H04 | 原地重建：去過某宇宙後拆除原艙（創造模式），原地同朝向重建；出發直到抽到那個宇宙（EXISTING）：不封存、艙內箱子保留；另一人原本困在那裡，之後從那座投影艙經 HOME 門回到新原艙。 |
-| H05 | 外觀：門關時拼好的十字（艙外、艙內各看一次）、夜晚的亮度、6 種燈號、走廊側門與回家門不變、量子膜照舊；有 Sodium／Iris 時開著再看一次（沒有就記為未驗）；合金外殼的原艙與投影艙近看、遠看。 |
-| H06 | release JAR main-only（就是試玩版的 JAR）：實跑一趟出發與回家、看外觀；開一份 M8 存檔的複本，舊艙在供電與開關門後換成新外觀，基岩外殼轉成合金。 |
+| H05 | 外觀：門關時拼好的十字（艙外、艙內各看一次）、夜晚的亮度、6 種燈號、走廊側門與回家門不變、量子膜照舊；有 Sodium／Iris 時開著再看一次（沒有就記為未驗）；合金外殼的原艙與投影艙近看、遠看；v1.4 另看艙內與正面的裝飾、側牆外側、開門的門框、能量柱與走廊（文末修訂 R-10）。 |
+| H06 | release JAR main-only（就是試玩版的 JAR）：實跑一趟出發與回家、看外觀；開一份 M8 存檔的複本，舊艙在供電與開關門後換成新外觀，基岩外殼轉成合金、裝飾出現；舊投影在修復之後裝飾出現。 |
 | H07 | 回原艙的等待提示（[Q24]）：testmod 擋住 A 的核對，從投影艙選 HOME 門：看到「正在確認原艙能不能回…」約每 10 秒；超過 5 分鐘不取消；關門取消這趟。 |
-| H08 | 純生存一輪（[Q21]、[Q25]～[Q27]）：新的生存世界，取得材料、合成合金、艙門、控制器（配方書在拿到紫水晶碎片、合金時出現），蓋艙、接紅石、喝藥、出發；回來之後斷電，用鐵鎬挖掉外殼一格；接回電，試著補回那一格與挖另一格（都不行，挖時看到 `m9.mine_refused`）；斷電、等約 1 秒之後補回；再挖控制器（拆除）。挖控制器與外殼時，真 client 上看得到裂痕進度、挖完掉落（V32 的 client 端規定；GameTest 測不到）；有電時開始挖，記下 client 端的實際樣子（裂痕是否照樣出現、挖到底時方塊是否短暫消失再回來，6.1.7 第 4 點，列第 14 節）。在平行宇宙裡試著挖投影艙（看到 `m9.mine_refused_projection`、沒有裂痕）與放置方塊（生存、創造模式都放不下）。 |
-| G01 | 材質截圖確認（5.6，含合金與名稱「自適應合金」）：使用者看截圖，確認或提出修改；通過的原話記入 M9 note。 |
+| H08 | 純生存一輪（[Q21]、[Q25]～[Q27]）：新的生存世界，取得材料、合成合金、艙門、控制器（配方書在拿到紫水晶碎片、合金時出現），蓋艙、接紅石、喝藥、出發；回來之後斷電，用鐵鎬挖掉外殼一格；接回電，試著補回那一格與挖另一格（都不行，挖時看到 `m9.mine_refused`）；斷電、等約 1 秒之後補回；再挖控制器（拆除）。挖控制器與外殼時，真 client 上看得到裂痕進度、挖完掉落（V32 的 client 端規定；GameTest 測不到）；有電時開始挖，記下 client 端的實際樣子（裂痕是否照樣出現、挖到底時方塊是否短暫消失再回來，6.1.7 第 4 點，列第 14 節）。在平行宇宙裡試著挖投影艙（看到 `m9.mine_refused_projection`、沒有裂痕）與放置方塊（生存、創造模式都放不下）。挖下一個裝飾格（例如內壁光柱）掉一般合金、放下沒有裝飾（文末修訂 R-10）。 |
+| H09 | （選做一次，v1.4）在 7×7×7 外面包一層紅石夾層與一層裝甲（9×9×9），正面留出門口與 Controller，照常出發、回家；不擋完成定義 (c)（文末修訂 R-10）。 |
+| G01 | 材質截圖確認（5.6，含合金與名稱「自適應合金」）：使用者看截圖，確認或提出修改；通過的原話記入 M9 note。截圖集合含文末修訂 R-10 的追加項目。 |
 
 ### 11.3 完成門檻
 
@@ -1074,7 +1088,7 @@ M5§12、M7§10、M8 第 9 節的既有窗口全部保留。下表是 M9 新增�
 > - 收斂裁示第 0 條的限制句照用：「不在這四件事裡的工作，除非是審查的 Critical／Important，一律不做。」
 > - 下列三件是使用者裁示範圍內的交付，不算「這四件事以外的工作」：試玩版（第 3 題）、README 補寫權限的已知限制（第 12 題兩點，加上第 27 題一點）、外觀材質截圖交使用者確認（第 6 題）。這是 controller 的讀法，不是使用者裁示。
 
-- (a) 的自動證明：V04、V05（逾時，只注入準備的 hold）、V07、V09、V13、V15、V19、V20、V23、V25～V28、V30、V32（「新外觀（含合金外殼）」與「蓋出並拆除一座艙」由 V24～V28、V30、V32 涵蓋）；人工證明：H01～H05、H07、H08。
+- (a) 的自動證明：V04、V05（逾時，只注入準備的 hold）、V07、V09、V13、V15、V19、V20、V23、V25～V28、V30、V32、V33、V34（「新外觀（含合金外殼、依位置的裝飾、能量柱、走廊）」與「蓋出並拆除一座艙」由 V24～V28、V30、V32～V34 涵蓋）；人工證明：H01～H05、H07、H08。
 - 材質截圖確認（G01）通過、README 補寫、試玩版（11.4）完成，才算 M9 完成（三件交付；把它們列為完成門檻是起草者的讀法，第 16 節 B.14）。
 - 各片的門檻依 M9 note「流程」節：production 改動走具名 RED→GREEN、plan 列出的 mutation、focused、Windows 本機完整回歸自然 `END ALL exit=0`、同 SHA CI 的 Windows 各 job success；只改測試、腳本或文件走一席審查、定向驗證與 CI；task 與整分支審查 C／I 清零、docs truth 齊全。
 - 「完整回歸不得跨本機午夜」依 Step0b（[Q15]、[Q16]、[Q20]）修好並有跨日正例之後取消；在那之前照 controller 的執行規則。Step0b 不屬本 spec 範圍。
@@ -1101,7 +1115,7 @@ T4 檔以 M8 note「沿用 M7 的常駐規則」⑥的清單為準（[R⑦]）�
 | `collapse/HomePassage.java` | 要改 | 否 | 一般門列的計時、逾時呼叫、取消退避、等待提示；HOME 列的等待提示（2.2～2.5、[D-28]）；對被接管外殼的門動作核對擁有者（4.5）；開服提醒（4.7）；`convergeProjection`（`:463-475`）讀到的紀錄是 SUPERSEDED 時略過，只把成功的寫入結果交給索引（7.1、[D-30]，v1.1 技術席 T-M1）。 |
 | `collapse/DestinationPreparer.java` | 要改 | 否 | 等待類別（2.5）；site 對齊、接管步驟、接管後重讀 `known`（4.3）；修復寫 0 格時看「接管後還沒 checkpoint」的記號（[D-42]；記號放在兩個 `DestinationPreparer` 共用的 server instance 層，位置由 plan 定）。 |
 | `collapse/ProjectionLedger.java`、`CollapseAuthorities.java`、`ProjectionProtectionIndex.java`、`HomeEndpointAuthority.java`（若需要擁有者查詢） | 要改 | 否 | schema 2、接管寫入（含上限時回 CORRUPT）、`writeProjection` 的前置判斷（SUPERSEDED 的判斷在 UNCHANGED 之前）、索引的 `reconcileSite`（7.1、[D-25]、[D-30]）；同位置查詢與接管判定（4.2）。 |
-| `collapse/ProjectionWriter.java` | 要改 | 否 | 門目標帶位置、Controller 比對忽略燈號（[D-18]）；外殼目標改合金、燈條格 `strip=true`（6.1.6、[D-35]）。 |
+| `collapse/ProjectionWriter.java` | 要改 | 否 | 門目標帶位置、Controller 比對忽略燈號（[D-18]）；外殼目標改成文末修訂 R-3 的表（6.1.6、[D-46]）。 |
 | `chamber/ChamberPowerCoordinator.java`、`ChamberSessionGateway.java`、`ChamberControllerBlock.java`、`QuantumBulkheadBlock.java`、`WorldChamberDoorAdapter.java`、`M7HomeFeedback.java`（或新的提示類別） | 要改 | 否 | 燈號、拼板、被拒提示（3、5）；`onUse` 的同 tick 被拒字句（[D-27]）；新屬性與 `withPanel`；gateway 的 `consumeStartRejection` 與 `deadChamber`。可新增 `chamber/DoorPanels.java`、`chamber/ChamberLamp.java`（名稱由 plan 定）。 |
 | `registry/ModBlocks.java`、`registry/ModItems.java` | 要改 | 否 | 新增合金與它的物品；三種方塊的設定（6.1.2）與 luminance（5.4）；`ModBlocks` 不引用 `ModItems`。 |
 | `superposition/SuperpositionSessionManager.java` | 要改 | 否 | 被拒原因的記錄（3.2，判斷與副作用不變）；`deadChamber`；接管判定需要的「只剩永久封存或沒有列」查詢；`exploreTrip` 擁有者篩選。 |
@@ -1109,10 +1123,12 @@ T4 檔以 M8 note「沿用 M7 的常駐規則」⑥的清單為準（[R⑦]）�
 | 新的合金方塊類別（名稱由 plan 定）、`chamber/QuantumBulkheadBlock.java`、`chamber/ChamberControllerBlock.java` | 要改 | 否 | `calcBlockBreakingDelta` 的維度閘門、非原版維度不能放置與 `m9.place_refused`（6.1.7）。 |
 | 生存挖掘的 `PlayerBlockBreakEvents.BEFORE` 閘門（新類別，於 mod 初始化註冊）、`chamber/ChamberMaintenanceInteraction.java`、`chamber/ChamberLifecycleService.java`（若需要讓 `dismantleOrigin` 回報掉落的時機） | 要改 | 否 | 生存挖掘、生存拆除（6.1.7）；`AttackBlockCallback` 的 server 分支擴及合金與艙門、在開始挖時依定義判斷並送 `m9.mine_refused` 或 `m9.mine_refused_projection`；client 分支抽成純函式、非創造一律 PASS（[D-43]、[D-44]、V32）。 |
 | `chamber/ChamberPowerCoordinator.java`（外殼轉換） | 要改 | 否 | 原艙分支與投影分支的外殼轉換（6.1.5、6.1.6）。 |
-| `corridor/CorridorGeometry.java`、`corridor/SessionEntranceAllocator.java`、`chamber/ChamberProtectionService.java` | 不改 | 否 | 走廊維持基岩（6.1.6）；保護規則不改，生存挖掘直接讀 `mayMutate`（6.1.7）。 |
+| `corridor/CorridorGeometry.java`、`corridor/SessionEntranceAllocator.java` | 要改（v1.4） | 否 | 走廊頁一般合金、入口艙用 `ShellTargets.target`（文末修訂 R-7）。 |
+| `chamber/ChamberProtectionService.java` | 不改 | 否 | 保護規則不改，生存挖掘直接讀 `mayMutate`（6.1.7）。 |
 | 資源：`assets/quantumchamber/blockstates/adaptive_alloy.json`、`models/block/adaptive_alloy_*.json`、`models/item/adaptive_alloy.json`、`textures/block/adaptive_alloy_*.png`；`data/quantumchamber/recipe/*.json`（3）、`loot_table/blocks/*.json`（3）、`advancement/recipes/**.json`（3）；`data/minecraft/tags/block/{mineable/pickaxe,needs_iron_tool,wither_immune,dragon_immune}.json`（4） | 要改 | 否 | 6.1.2、6.1.4、5.5。 |
+| 文末修訂 R-12 表中的其他檔（`chamber/AdaptiveAlloyBlock.java`、`chamber/ShellTargets.java`、新的能量柱類別、`chamber/ChamberControllerBlock.java`）與裝飾的模型、材質（v1.4） | 要改 | 否 | 外殼依位置裝飾、能量柱（文末修訂 R-12）。 |
 | 資源 `assets/quantumchamber/blockstates/*.json`、`models/block/*.json`、`textures/block/*.png`、`lang/zh_tw.json`、`en_us.json` | 要改 | 否 | 5.5、第 10 節。 |
-| `README.md` | 要改 | 否 | 權限三點已知限制（6.2，含 [Q27]）；逾時、等待與被拒提示、原地重建（含「同一位置、同一朝向」）、外觀（取代 :184「不新增 renderer 或光源」）、外殼合金、配方與配方書、生存挖掘與拆除（含「補洞要先斷電」、投影艙與走廊挖不動、平行宇宙與走廊不能放置而且創造模式也一樣）、7.5 的降版表（標明推論、未驗證的列）；:91 的「狀態數由 10 變 20」改寫為 M9 的狀態數（bulkhead 520、Controller 24），並保留 client 與 server 要同版（規格席 M-9）。 |
+| `README.md` | 要改 | 否 | 權限三點已知限制（6.2，含 [Q27]）；逾時、等待與被拒提示、原地重建（含「同一位置、同一朝向」）、外觀（取代 :184「不新增 renderer 或光源」）、外殼合金、配方與配方書、生存挖掘與拆除（含「補洞要先斷電」、投影艙與走廊挖不動、平行宇宙與走廊不能放置而且創造模式也一樣）、7.5 的降版表（標明推論、未驗證的列）；:91 的「狀態數由 10 變 20」改寫為 M9 的狀態數（bulkhead 520、Controller 24），並保留 client 與 server 要同版（規格席 M-9）；v1.4 另加外殼依位置的裝飾、能量柱、走廊改合金與文末修訂 R-11 的已知限制（含 [Q37]）。 |
 | `scripts/verification/`（inventory 的 exact 集合、gate、README）、`.github/workflows/build.yml` | 要改 | 否 | 新案納入 exact 集合；M5 collapse 鏈新增一條（V17）。新增 CI 段、job 或分片依第 17 節先問。Step0b 已改的五支腳本不在本 spec 範圍。 |
 
 不新增相依，不改固定版本。
@@ -1131,8 +1147,8 @@ T4 檔以 M8 note「沿用 M7 的常駐規則」⑥的清單為準（[R⑦]）�
 | JUnit `Minecraft121SettingsCanonicalizerTest.blockLeafRejectsForeignSourceBlock`（`universe/Minecraft121SettingsCanonicalizerTest.java:1474-1486`） | fixture 前提「只有原生 HORIZONTAL_FACING」不再成立。 | 前提改為「Controller 的每個 property 都是原生類別（`DirectionProperty`、`IntProperty`）」並列出兩個；「拿掉 source check 就會被 ACCEPTED」的證明不變（[D-16] 使它仍成立）。 |
 | JUnit `M7HomeDoorLayoutTest` 的 digest（`corridor/M7HomeDoorLayoutTest.java:287-295` 的 `canonical`）與 `M7ExploreDoorLayoutTest`（`:216-221` 的 `describe`） | 方塊狀態字串多了 `panel=0`（bulkhead）與 `lamp=0`（入口 Controller），digest 改變。 | 精確替換：`panel=0`、`lamp=0` 比照既有的 `home_marker=false` 視同沒有這個屬性；並另加斷言「走廊幾何輸出的每個 bulkhead `panel` 都是 0、每個 Controller `lamp` 都是 0」，所以略過不會藏住差異。digest 期望值不變。承接 V19。 |
 | JUnit `M7HomeFeedbackTest`（`src/test/java/dev/quantumchamber/chamber/M7HomeFeedbackTest.java:31` 的 `PREFIXES`） | 預計不失敗，但 m9 的 key 不在它的守門內（技術席 M-10）。 | 精確增加：`PREFIXES` 加 `message.quantumchamber.m9.`（不刪任何前綴）。承接 V08。 |
-| testmod `M5GameTestSupport.projectionTarget`／`projectionMismatches`（`src/testmod/java/dev/quantumchamber/gametest/M5GameTestSupport.java:1063-1085`）與使用它的 M5 投影案例 | 測試自己寫的投影目標沒有門板位置、外殼是基岩；Controller 的燈號在協調後不是 0。 | 依本文更新目標：門格帶 5.2 的公式、外殼格是合金而燈條格 `strip=true`（測試端獨立實作，不讀 production）；Controller 格只比方塊與 `FACING`。案名、案數與其他斷言不變。承接 V19、V26。 |
-| testmod 以 `M7HomePassageSupport.chamberSnapshot`（`src/testmod/java/dev/quantumchamber/gametest/M7HomePassageSupport.java:124-134`，整格 `BlockState`、含 Controller 的方塊狀態）做前後 `equals` 的「A 不變」斷言（技術席 I-2，[Ctl-fix1-5]）：`M7ExploreDepartureGameTests.java:453`（helper）、`:486-488`、`:594`；`M7ExploreTripGameTests.java:185`、`:230-231`、`:363`；`M7HomeDoorGameTests.java:754`、`:767-768`、`:906`、`:995-996`；`M7HomeEntryTripGameTests.java:657`、`:677-678`；`M7HomePassageGameTests.java:700`、`:707-709`、`:713-714` | 旅程中 A 的燈號會改變（例如 BUSY 時 3、結束後 1），A 的門格會被協調器補寫 `panel`；以一般合金蓋的 A 在登記後燈條格會被寫成 `strip=true`；快照的 `Map.equals` 會失敗。 | 精確替換：`chamberSnapshot` 記錄方塊狀態時把 `quantumchamber:chamber_controller` 的 `lamp`、`quantumchamber:quantum_bulkhead` 的 `panel` 與 `quantumchamber:adaptive_alloy` 的 `strip` 設成預設值（只這三個屬性、只這三種方塊），其餘不變；`snapshotDiff` 跟著用同一個正規化。三個屬性的值另在 V19、V20、V25 以具名斷言核對。plan Step 0 以 grep `chamberSnapshot`、`snapshotDiff` 與其他以 Map 存 `BlockState` 的快照重新盤點（已查：`M5CollapseGameTests.java:1627` 的 `Map<BlockPos, BlockState>` 是 fixture 還原用，不是比對，不受影響）。 |
+| testmod `M5GameTestSupport.projectionTarget`／`projectionMismatches`（`src/testmod/java/dev/quantumchamber/gametest/M5GameTestSupport.java:1063-1085`）與使用它的 M5 投影案例 | 測試自己寫的投影目標沒有門板位置、外殼是基岩；Controller 的燈號在協調後不是 0。 | 依本文更新目標：門格帶 5.2 的公式、外殼格是文末修訂 R-3 的表（測試端獨立實作，不讀 production）；Controller 格只比方塊與 `FACING`。案名、案數與其他斷言不變。承接 V19、V26。 |
+| testmod 以 `M7HomePassageSupport.chamberSnapshot`（`src/testmod/java/dev/quantumchamber/gametest/M7HomePassageSupport.java:124-134`，整格 `BlockState`、含 Controller 的方塊狀態）做前後 `equals` 的「A 不變」斷言（技術席 I-2，[Ctl-fix1-5]）：`M7ExploreDepartureGameTests.java:453`（helper）、`:486-488`、`:594`；`M7ExploreTripGameTests.java:185`、`:230-231`、`:363`；`M7HomeDoorGameTests.java:754`、`:767-768`、`:906`、`:995-996`；`M7HomeEntryTripGameTests.java:657`、`:677-678`；`M7HomePassageGameTests.java:700`、`:707-709`、`:713-714` | 旅程中 A 的燈號會改變（例如 BUSY 時 3、結束後 1），A 的門格會被協調器補寫 `panel`；以一般合金蓋的 A 在登記後燈條格會被寫成 `strip=true`；快照的 `Map.equals` 會失敗。 | 精確替換：`chamberSnapshot` 記錄方塊狀態時把 `quantumchamber:chamber_controller` 的 `lamp`、`quantumchamber:quantum_bulkhead` 的 `panel` 與 `quantumchamber:adaptive_alloy` 的 `deco`、`facing` 設成預設值（只這四個屬性、只這三種方塊；v1.4 由 `strip` 改），其餘不變；`snapshotDiff` 跟著用同一個正規化。三個屬性的值另在 V19、V20、V25 以具名斷言核對。plan Step 0 以 grep `chamberSnapshot`、`snapshotDiff` 與其他以 Map 存 `BlockState` 的快照重新盤點（已查：`M5CollapseGameTests.java:1627` 的 `Map<BlockPos, BlockState>` 是 fixture 還原用，不是比對，不受影響）。 |
 | testmod 中其他以完整 `BlockState.equals` 比對門格或 Controller 的斷言（例如 `M5UniverseProjectionGameTests.java` :305、:626、:1015、:1078 的 Controller 寫入與比對；`M5CollapseGameTests` 以預設狀態比對門的地方） | 推論：開關門後 `panel` 不是 0、協調後 `lamp` 不是 0。 | plan Step 0 逐案盤點；只允許精確替換為「忽略 `panel` 與 `lamp` 的比對」，並在該案或 V19、V20 另以具名斷言核對兩個屬性的值。 |
 | testmod 以精確清單或空集合斷言 actionbar 的案例（規格席 M-7）：`M5UniversePassageGameTests.java:168`、`:178`、`:251-252`、`:1177`；`M7ExploreDepartureGameTests.java:155`；其他由 plan Step 0 以 grep `overlays()` 盤點 | PREPARE 超過 200 ticks 會送等待提示、`start` 被拒會送被拒提示，那些時段可能多出 `m9.*` 的 key。 | 精確替換：比對時濾掉 `message.quantumchamber.m9.` 開頭的 key（只濾這個前綴），並在 V07、V09 另以具名斷言核對 m9 的提示。 |
 | 測試中讀「已拆除艙的永久封存列」的開服提醒 ERROR 的案例（例如 `M7SealReleaseGameTests.rebuilt_chamber_door_ignores_released_seal_after_restart_reapply`，`:305-350`；`M5CollapsePassage` 的 `SessionErrors.STARTUP_REMINDER` 系列） | 推論：原艙拆除之後的開服提醒改為 INFO（4.7）。`M7SealReleaseGameTests` 該案的第一次模擬開服在拆除之前（ERROR 照舊），第二次在拆除之後，但同一 instance 已提醒過、不再記，可能不受影響。 | plan Step 0 逐案核對；受影響的改斷言 INFO 一則、含「原艙已拆除」，並保留「解除佔地：」「封存紀錄保留在 journal」對原艙仍登記的情境（V16）。 |
@@ -1147,7 +1163,8 @@ T4 檔以 M8 note「沿用 M7 的常駐規則」⑥的清單為準（[R⑦]）�
 | 以基岩斷言投影外殼的地方：`M5UniverseProjectionGameTests.java:460`、`:533`、`:766`；`M5CollapseWindows.java:811`、`:824`、`:849`、`:1331`、`:1431`、`:1438`（磁碟證據的方塊名 `M5CollapseFixture.BEDROCK`＝`"minecraft:bedrock"`，`M5CollapseFixture.java:81`）；`M5CollapseRevisitChains.java:113` | 投影的外殼目標改成合金。 | 精確替換：期望的方塊改為合金（`quantumchamber:adaptive_alloy`），斷言的時點與其他條件不變。承接 V26。 |
 | `M1ChamberGameTests.java:644-650`（生存模式攻擊已登記、停用的原艙 Controller 不拆除） | 生存拆除的語意改了：OFF、已協調、閒置時生存可以拆（6.1.7）。 | 改寫：該案的情境（停用但 OFF 是否成立）依新定義分兩案：有電或未核對時仍不拆除（原斷言）；OFF、已協調時會拆除（新斷言，V27）。不得刪掉「有電時不拆除」的斷言。 |
 | `MembraneStateTest` 與其他依 `Settings.copy(BEDROCK)` 推得的方塊設定斷言（若有） | 三種方塊的設定改變（6.1.2）。 | plan Step 0 盤點；只允許改成 6.1.2 的新值，承接 V31。 |
-| 不用改：`M6RandomProbePhases.java:1057` 與 `scripts/verification/m6-universe-probe.ps1:372`（世界底層的原版基岩，y=−64）；M2 走廊的基岩斷言（走廊不改，6.1.6） | — | 不改（研究稿二第 13 節）。 |
+| 不用改：`M6RandomProbePhases.java:1057` 與 `scripts/verification/m6-universe-probe.ps1:372`（世界底層的原版基岩，y=−64） | — | 不改（研究稿二第 13 節）。 |
+| v1.4：文末修訂 R-13 列的測試（`strip` 改成 `deco`、`facing` 的 JUnit 與 GameTest、狀態總數、INFO 格數、走廊的基岩期望與 digest、M2 走廊的 9 處基岩斷言等） | 見文末修訂 R-13 | 只允許修訂 R-13 寫明的精確替換。 |
 
 ## 14. 不在範圍與已知限制
 
@@ -1175,11 +1192,12 @@ T4 檔以 M8 note「沿用 M7 的常駐規則」⑥的清單為準（[R⑦]）�
   - Controller 往艙內的那一面看不到（貼著天花板外殼格），燈條只在正面（與截圖時決定的底面）。
   - Sodium／Iris 下只做 H05 的人工檢查；現有的光影證據只有 2026-09-30 一組（研究稿 C4）。
   - 不是自發光：暗處只靠方塊光照與明亮材質（[Q7]）。
-- **外殼轉換**：只在閒置（presence NONE）或永久封存已依 M7 v1.6 D 解除之後轉（舊列、HOME 列、一般門列的封存都一樣，[Ctl-fix2-2]）；永久封存而還沒解除的原艙維持原本的外殼（[Ctl-fix1-20]）；沒再去過、沒載入的投影一直是基岩（沒有人看得到）；走廊外殼維持基岩；轉換中當機留下混合外殼，判定照樣有效（6.1.5、6.1.6）。
-- **燈條**：只有 Controller 左右兩格（[Q28]）；未登記的艙在登記之前沒有燈條；旅程中不補（燈條格被換掉時，等旅程結束、閒置時補）；燈條不隨艙的狀態變化（[D-41]）。
+- **外殼轉換**：只在閒置（presence NONE）或永久封存已依 M7 v1.6 D 解除之後轉（舊列、HOME 列、一般門列的封存都一樣，[Ctl-fix2-2]）；永久封存而還沒解除的原艙維持原本的外殼（[Ctl-fix1-20]）；沒再去過、沒載入的投影一直是基岩（沒有人看得到）；轉換中當機留下混合外殼，判定照樣有效（6.1.5、6.1.6）。
+- **裝飾**：只在文末修訂 R-3 的位置；未登記的艙在登記之前沒有裝飾；旅程中不補（裝飾格被換掉時，等旅程結束、閒置時補）；裝飾不隨艙的狀態變化（能量柱除外，文末修訂 R-8）。
 - **生存挖掘**：開服或區塊載入後約 1 秒（第一次協調之前）挖不動；已登記的艙挖掉一格之後（A0r），重新供電會恢復保護，要先斷電、等 OFF 才補得上（README 寫明）；投影艙與走廊一律挖不動（看到 `m9.mine_refused_projection`）；平行宇宙與走廊不能放置三種方塊，創造模式也一樣（[Ctl-fix2-4]：收掉了 M8 以前創造模式能在宇宙或走廊放門板與控制器的能力；指令照舊能放）（6.1.7）。
 - **挖不動時 client 端的樣子**：原版維度裡被拒時，client 不知道電位與核對狀態，仍照原版顯示裂痕；挖到底時方塊可能在 client 端短暫消失、再由 server 還原（原版推論，未核，H08 記錄實際情形）。開始挖的那一刻 server 就送 `m9.mine_refused`，所以玩家看得到原因（6.1.7 第 4 點、[D-43]）。
 - **`/setblock … destroy`**：管理員指令可能讓受保護的方塊掉落（原版推論，6.1.8）。
+- **v1.4（外殼裝飾、能量柱、走廊、9×9×9）**：見文末「修訂（2026-12-11，使用者第 37～40 題）」節的 R-11。
 - **投影與原艙同一種合金**（[Q29]）：投影艙在外殼上看不出和原艙的差別，靠位置與燈號分辨；截圖確認時若要另一種樣子，依 [R⑦] 先問。
 - **權限**：不做，沒有排程（6.2）；README 已知限制補寫三點，含 [Q27]：多人伺服器上任何人都能挖走別人沒通電、閒置的艙並拿走方塊，那座艙的投影變成 Dead Chamber。
 - **M8 已知限制**：出發條件都齊、卻在最後被拒時沒有提示、比較器停在 7（README :165；M8 note 技術債表 :854 的提示部分），改為已處理（第 3 節）；同列的「每 20 tick 重走一次暫占與讀檔」不在範圍（[Q10]「只讀狀態、不改出發邏輯」），照舊列在技術債表。其他照舊。
@@ -1207,7 +1225,7 @@ T4 檔以 M8 note「沿用 M7 的常駐規則」⑥的清單為準（[R⑦]）�
 | M7 v1.6 E :525（「解除後的封存列留在熱 journal；原地重建後抽到舊艙去過的宇宙，可能再次封存（D 節，原地重建屬 M8）。」） | 前半照舊（[Ctl-1]）；後半取代：同一位置、同一朝向的原地重建改為接管（第 4 節）；位置或朝向不同時照舊封存（[Q17]）。 |
 | M7 v1.6 E :526（「HOME 永久封存只解除 A。B 投影的 presence 仍是 COLLAPSE（比較器 11），不能再從那座 B 出發。」） | 補充：那座 B 被原地重建的新艙接管之後，以新擁有者的列判斷 presence，不受舊艙永久封存列影響，可以出發（4.5、V16）；沒被接管的照舊（規格席 I-4）。 |
 | M7 v1.6 E :527（「…艙殼是原版基岩，Controller 與門是基岩硬度，生存模式仍拆不動，指令與創造模式可以改。解除佔地的動作是移除 Controller，沿既有規則只限創造模式（權限屬 M8）。」） | 取代：艙殼是合金（或尚未轉換的基岩）；合金、艙門、控制器在 OFF、已核對、閒置時生存可挖（6.1.7）；解除佔地可由生存模式挖控制器（走 `dismantleOrigin`）或創造模式攻擊；括號「權限屬 M8」取代為權限不做、沒有排程（6.2）。 |
-| M7§8 :212（「HOME全程不調用A的FIRST_WRITE、COMPLETE修復、interior清空、投影checkpoint或門／量子膜寫入。」）、M7 範圍裁示第 6 題選項說明（「不重建、不寫入 A 的任何方塊」，M7 note :3460，適用於 A 不能用時）、M8 :290（「目的端不讀、不寫 A」）、M8 V07 :689（「全程 A 的方塊與容器內容不變」）、本文 V05 的「A 的方塊不變」 | 補充（技術席 I-2，[Ctl-fix1-5]、[Ctl-fix1-16]）：這些條款排除**外觀維護寫入**：Controller 的 `lamp`、門板的 `panel`（5.2、5.3），以及外殼格由基岩換成合金的轉換與燈條格的 `strip`（6.1.5、[Q28]；只在 presence NONE 或永久封存已解除、結構完整時，所以旅程中 A 的外殼不變，A 不能用（結構不完整）時也不轉、不補）。它們都由供電協調寫，不屬於旅程對 A 的寫入；其他方塊、門的 open／membrane 與容器照舊不變。測試：快照依第 13 節精確替換（忽略 `lamp`、`panel`、`strip`；fixture 改用合金蓋艙），三個屬性另以具名斷言核對（V19、V20、V25），轉換以 V25 核對。 |
+| M7§8 :212（「HOME全程不調用A的FIRST_WRITE、COMPLETE修復、interior清空、投影checkpoint或門／量子膜寫入。」）、M7 範圍裁示第 6 題選項說明（「不重建、不寫入 A 的任何方塊」，M7 note :3460，適用於 A 不能用時）、M8 :290（「目的端不讀、不寫 A」）、M8 V07 :689（「全程 A 的方塊與容器內容不變」）、本文 V05 的「A 的方塊不變」 | 補充（技術席 I-2，[Ctl-fix1-5]、[Ctl-fix1-16]）：這些條款排除**外觀維護寫入**：Controller 的 `lamp`、門板的 `panel`（5.2、5.3），以及外殼的轉換與裝飾（合金的 `deco`、`facing`；6.1.5、文末修訂 R-5、[Q28]、[Q38]；只在 presence NONE 或永久封存已解除、結構完整時，所以旅程中 A 的外殼不變，A 不能用（結構不完整）時也不轉、不補）。它們都由供電協調寫，不屬於旅程對 A 的寫入；其他方塊、門的 open／membrane 與容器照舊不變。測試：快照依第 13 節精確替換（忽略 `lamp`、`panel` 與合金的 `deco`、`facing`；fixture 改用合金蓋艙），三個屬性另以具名斷言核對（V19、V20、V25），轉換以 V25 核對。 |
 | M7§9.2 的 CLOSE 驗證表（:276-283） | 補充一列：`PREPARE_TIMEOUT`｜一般門列 COLLAPSING 的實際 PREPARE；`{Kind:"PREPARE_TIMEOUT",ObservedAtGameTime:long}`，closed≥observed≥commit｜Stop 空；timing −1、Crossed 空；OPEN。只限 RecordVersion 3、`Destination=UNIVERSE`（7.2）。 |
 | M7§11 的提示 | 補充：HOME 列 PREPARE 的等待提示（`m9.home_wait.root`、`m9.prepare_wait.confirming`，2.5、第 10 節）。 |
 | M8 D-23（:606）「M7 的 `Seal`、`CloseReason` enum 不加值」、M8§5.5 :307「不新增 enum 值」 | 取代 `CloseReason` 的部分：加 `PREPARE_TIMEOUT`（[D-4]）；`Seal` 不加值照舊；封存原因在 Explore 的設計照舊。 |
@@ -1225,6 +1243,7 @@ T4 檔以 M8 note「沿用 M7 的常駐規則」⑥的清單為準（[R⑦]）�
 | T4 檔 `HomeClosure.entrySignal`（`collapse/HomeClosure.java:304-310`）以 `ChamberDetector`＋`WorldChamberBlockView` 判 B 的結構 | 補充（[Ctl-fix1-16]）：T4 檔不改；它的判定隨 `WorldChamberBlockView` 變寬（外殼格接受合金），比照 M8 plan :483 不改 T4 檔本身的做法。 |
 | README :47（「也可以在原地重建，新艙取得新的 UUID。」）、:91（「量子艙門多了一個方塊狀態屬性（HOME 門標記），狀態數由 10 變 20」）、:184（「…使用一般模型與原生材質，不新增 renderer 或光源。」） | :47 補充接管與「同一位置、同一朝向」；:91 改寫為 M9 的狀態數（bulkhead 520、Controller 24），保留同版要求；:184 改寫為新外觀（一般模型、mod 材質、方塊光照，不新增 renderer；外殼是合金，不再「保留基岩底層／外框」）。 |
 | 設計文件 `D:383` 與不變量 16（`D:874`）「all projections become inactive」 | 不在本文處理（M7／M8 已改成停用只鎖回家門，研究稿列出）；README 與 M8 的記載為準。 |
+| v1.4：文末「修訂（2026-12-11，使用者第 37～40 題）」節的 R-14 列的條款 | 見 R-14。 |
 
 ## 16. controller 讀法與決定（待使用者知悉）
 
@@ -1247,7 +1266,7 @@ T4 檔以 M8 note「沿用 M7 的常駐規則」⑥的清單為準（[R⑦]）�
 16. [Ctl-fix1-12]：結構判定永久逐格接受基岩與合金（可混）；這是相容，不改變「舊艙要轉成合金」的結果（6.1.3、[D-32]）。
 17. [Ctl-fix1-13]：舊原艙：協調器在研究稿二 5.1 的條件下、`reconcile` 之前轉換基岩格；當機留下混合外殼、下次刷新補完；presence 不是 NONE（含永久封存）時不轉，解除之後才轉（6.1.5、[D-33]；「解除之後」的意思由 A.24 定案）。
 18. [Ctl-fix1-14]：舊投影：`ProjectionWriter` 的外殼目標改成合金，加上協調器投影分支轉換已載入的投影；不強制載入宇宙。投影造型照 [Q23]「可以科幻一點」：合金材質可以有投影專用的變體，由材質截圖確認決定，spec 只定資產清單（6.1.6、[D-34]）。之後由 [Q29] 定為不做變體（A.27）。
-19. [Ctl-fix1-15]：生存挖掘：研究稿二第 7 節的定義（`mayMutate`＋原版維度＋Controller 沒有紅石輸入＋挖 Controller 時 `permitsRemoval`），維度閘門用 `calcBlockBreakingDelta`、玩家閘門用 `PlayerBlockBreakEvents.BEFORE`，生存拆 Controller 重用 `dismantleOrigin`；非原版維度不能放置合金、門板、Controller；走廊維持基岩（6.1.6、6.1.7、[D-36]～[D-38]）。不能放置是看得到的玩法限制，A.33 定為含創造模式（收掉了 M8 以前創造模式能在宇宙或走廊放門板與控制器的能力）；回報使用者時一併說明（v1.1 規格席 S-M6）。
+19. [Ctl-fix1-15]：生存挖掘：研究稿二第 7 節的定義（`mayMutate`＋原版維度＋Controller 沒有紅石輸入＋挖 Controller 時 `permitsRemoval`），維度閘門用 `calcBlockBreakingDelta`、玩家閘門用 `PlayerBlockBreakEvents.BEFORE`，生存拆 Controller 重用 `dismantleOrigin`；非原版維度不能放置合金、門板、Controller；走廊維持基岩（6.1.6、6.1.7、[D-36]～[D-38]；v1.4 由文末修訂 R-7 取代：走廊改合金）。不能放置是看得到的玩法限制，A.33 定為含創造模式（收掉了 M8 以前創造模式能在宇宙或走廊放門板與控制器的能力）；回報使用者時一併說明（v1.1 規格席 S-M6）。
 20. [Ctl-fix1-16]：契約：第 15 節把 `lamp`、`panel`、外殼材料三種外觀維護寫入（[Q28] 之後加上燈條的 `strip`）合併成一個「A 的方塊不變」的例外；T4 檔不改，只寫明 `HomeClosure.entrySignal` 的判定隨 `WorldChamberBlockView` 變寬；研究稿二 2.6 的設計文件、M1.2、M5 §9.2、M7 E :527 等條款列入第 15 節。
 21. [Ctl-fix1-17]：配方書：隱藏的 recipe 進度（`data/quantumchamber/advancement/recipes/…`），拿到紫水晶碎片時解鎖合金、拿到合金時解鎖艙門與 Controller（6.1.4、[D-39]）。
 22. [Ctl-fix1-18]：README 已知限制補一條：多人伺服器上任何人都能拆走別人沒通電、閒置的艙（[Q27]，6.2）。
@@ -1329,3 +1348,383 @@ plan 的技術席審查（M9 SDD `plan/review-tech.md` 的 PT-I2）發現 V29 �
 - 新的已知限制（第 14 節「`/setblock … destroy`」那一點之後加一點）：**指令或其他 mod 直接呼叫 `World.breakBlock`（掉落）破壞受保護的艙格**時，方塊仍在，但會掉出一份（原版推論，6.1.8）；和管理員指令 `/setblock … destroy` 同一類。
 - README（第 12 節 `README.md` 那一列的改動清單加一項）：已知限制多一句「指令或其他 mod 直接破壞（`breakBlock`）受保護的艙格時可能掉落」，比照 `/setblock … destroy`。
 - 不變：6.1.2 的屬性表（含 `wither_immune`、`dragon_immune`、爆炸抗性）、6.1.8 的對策表、[D-31]、V31；不新增攔截 `breakBlock` 的 mixin（第 36 題未選的選項是「不改 spec，另加攔截點」）。
+
+## 修訂（2026-12-11，使用者第 37～40 題）
+
+使用者 2026-12-11 14:4x 貼出 `docs/MC量子盒子構造9×9×9 雙層裝甲＋紅石夾層.jpeg`（貼出時只在主 checkout 的 `docs/`；已於 `f2155f4` 複製進工作樹的 `docs/`）與一段設計說明，另說「走廊的牆壁也要同步更新外觀」。這些超出 v1.3 的 1.4（「依位置變化的外殼裝飾只做 Controller 左右兩格的燈條」「走廊…的外殼維持基岩」），依 [R⑦] 先問；controller 以 AskUserQuestion 四題提問（題目與選項由 controller 撰寫），使用者四題都選建議項。題目、選項、貼文與之後的原話存 M9 SDD `user-m9-ruling-q37-40-20261211.json`，M9 note「範圍裁示（2026-12-10）」節的「第十三次」照錄（兩者不一致時以 note 為準）。
+
+本節與本文衝突時以本節為準；本文配合本節改過的句子列在檔頭的「v1.4 相對 v1.3 的修改（摘要）」。
+
+### R-0　使用者裁示與貼文（照錄）
+
+- `[Q37]`（9×9×9 結構）題目：「你的 9×9×9 設計（7×7×7 本體外面再包一層紅石夾層與一層裝甲）要怎麼處理？你貼的說明寫「完全不用改動既有的結構判定邏輯」，我照這個讀法給建議。」使用者選「維持 7×7×7，外層玩家自己蓋（建議）」，選項說明：「模組的結構判定、尺寸、舊存檔都不變；玩家在現版就能把 7×7×7 本體外包夾層與裝甲蓋成 9×9×9。代價：投影艙在平行宇宙只會出現 7×7×7 本體，玩家自己蓋的裝甲與紅石夾層不會跟過去。正式的 9×9×9「高階艙體」可以之後另開 milestone。」
+- `[Q38]`（外殼裝飾）題目：「圖上的裝飾（艙內：地板十字光與中心、內壁紫光柱、機櫃格柵、天花板核心；正面：門框兩側直燈條與角落燈點）要不要做進 M9？做法都是換外殼合金方塊某一面的圖，不佔艙內空間、結構判定不變。」使用者選「全做（建議）」，選項說明：「合金加一個「裝飾」屬性，依位置只換朝艙內（正面的則是朝外）那一面的圖，投影艙也一起有；光條類的格像控制器燈條一樣發光。要改 spec（解除當時「只做控制器兩側燈條」的限制）並經審查，在 T6 之後、T7 截圖之前加一片程式任務。」
+- `[Q39]`（能量柱）題目：「艙心的紫光能量柱（艙內正中央、離地 1～3 格高的那一直排）要怎麼做？只用粒子：沒有碰撞、不佔格，玩家可以穿過，多人返還不會卡住。」使用者選「旅程中與通道開時出現（建議）」，選項說明：「燈號是「旅程中」（含塌縮、忙碌、封存、返還）或「通道開」時，伺服器每隔幾 tick 在艙心放紫色粒子，平常不出現。沿用既有輝光粒子的做法，併進外殼裝飾那一片。」
+- `[Q40]`（走廊牆壁）題目：「走廊的牆壁要怎麼更新外觀？目前走廊頁與走廊入口艙的牆都是基岩（spec 當時決定維持基岩）。」使用者選「改成合金，入口艙套艙的裝飾（建議）」，選項說明：「走廊頁與走廊入口艙的牆從基岩改成同一套科幻合金材質；入口艙也是 7×7×7，套用和艙相同的裝飾，走廊頁只換材質。走廊門維持單格面板。要改 spec 與走廊的既有測試；已經蓋好的舊走廊是否跟著換要實作時確認。」
+- 未選選項的說明全文在上述 json；本節不重複。
+- **貼文**（14:4x，使用者原話開頭「這是我設想的新結構」；本節只摘錄和第 38～40 題的做法有關的句子，全文在 json 的 `userPastedDesign`）：
+  - 「中央完全淨空無柱體，玩家進出、擺放箱子與多人返還站位完全不受干擾；視覺靠內壁垂直紫光條、青色通風口與地板微光十字維持科幻氛圍。」
+  - 「在 AdaptiveAlloyBlock 增加少數內側裝飾變體（例如地板中心、地板光線、內壁燈柱、機櫃格柵，共 5～6 種），在結構有效時由 ShellTargets 只對面向艙內的 6 個內壁／地板／天花板面套用對應模型」
+  - 「天花板正中央 (3,6,3) 朝下做 1 格凹槽發光基座，地板正中央 (3,0,3) 做發光核心紋路；平常 IDLE 只亮微光，進入 ARMED／PASSAGE_READY 時才在艙心 (3,2..4,3) 生成無碰撞的垂直紫光粒子柱或短暫全息核心」
+  - 「走廊的牆壁也要同步更新外觀」
+- **14:5x 原話**：「9*9*9擬評估甚麼時候蓋，目前先完成到一個段落」。controller 的讀法（json `laterUserMessage`）：9×9×9 正式結構不放 M9，評估之後排哪個 milestone；眼前先把 M9 做到一個段落；第 38～40 題照排 M9。
+- 貼文的座標有兩套：「內層：5×5×5 淨空艙室（x, y, z = 2..6）」是 9×9×9 的座標；「(3,6,3)」「(3,0,3)」「(3,2..4,3)」與 7×7×7 的 local 座標（`ChamberGeometry`，天花板 y=6、地板 y=0）一致。本節把後三者讀成 7×7×7 的 local 座標，這是 controller 的讀法；它和第 39 題題目的「艙內正中央、離地 1～3 格高」一致。
+
+### R-1　範圍
+
+本次加入 M9：
+1. **外殼依位置裝飾**（[Q38]）：原艙、投影艙與走廊入口艙的外殼格，依位置把「朝艙內的那一面」（正面的裝飾則是「朝外的那一面」）換成裝飾圖：艙內 6 種（地板十字光、地板中心、內壁紫光柱、內壁青色通風口、內壁機櫃格柵、天花板核心），正面 2 種（門框兩側直燈條、門框燈點），加上 v1.3 已有的 Controller 兩側燈條。光條類的格發光（R-4）。第 38 題題目列了 5 種艙內裝飾；「青色通風口」出自貼文（「內壁垂直紫光條、青色通風口與地板微光十字」），併入是 controller 的讀法（貼文說「共 5～6 種」）。
+2. **能量柱**（[Q39]）：Controller 燈號是 3（旅程中）或 4（通道開）時，伺服器在艙心 local (3, 2..4, 3) 放紫色粒子；不放任何方塊（R-8）。
+3. **走廊改合金**（[Q40]）：走廊頁的外殼由基岩改成一般合金；走廊入口艙的外殼改成合金並套用和艙相同的裝飾（R-7）。
+
+不變：7×7×7 的尺寸、形狀、門板與 Controller 位置；結構判定（外殼格仍是「基岩或合金，任何屬性」）；保護範圍；門板拼圖與燈號；走廊門（側門、回家門）與入口艙的門維持單格面板、不發光（[Q13]；controller 的決定（2026-12-11），R-16 第 12 點）；方塊 ID 不增加（裝飾是合金的方塊狀態，不是新方塊）。
+
+不做（寫進 1.4）：
+- 正式的 9×9×9 結構（[Q37] 所選說明；14:5x 原話）。
+- 走廊頁的光柱、地板光線等裝飾（[Q40] 未選「改成合金，走廊也加光柱等裝飾」）。
+- 艙內的中央實體柱、機台等佔格的裝飾方塊（[Q5] 未選、[Q39]「只用粒子」）；貼文的「天花板…朝下做 1 格凹槽」不做：第 38 題的做法是「換外殼合金方塊某一面的圖」，天花板核心只是一張圖。
+- 裝飾的光照隨艙的狀態變化：貼文寫「平常 IDLE 只亮微光」，但第 38 題所選說明是「光條類的格像控制器燈條一樣發光」，燈條的光照固定、不隨狀態變（[D-41]）；本節的裝飾光照固定，隨燈號變化的只有能量柱（controller 的讀法）。
+- 玩家放置帶裝飾的合金（沒有對應的物品；裝飾只由寫入者寫，R-5）。
+
+### R-2　合金的方塊狀態：`deco` 與 `facing` 取代 `strip`（[D-45]）
+
+**屬性**（`chamber/AdaptiveAlloyBlock.java`）：
+- `DECO`＝原版 `IntProperty.of("deco", 0, 9)`，預設 0。0＝一般合金；1～9＝裝飾種類（R-3 的表）。
+- `FACING`＝原版 `Properties.HORIZONTAL_FACING`（`DirectionProperty`，名稱 `facing`），預設 `north`。意義依種類而定（R-3）：
+  - 正面類與內壁類（`deco` 1～3、6～8）：上色面在世界中的朝向；
+  - 地板十字（`deco` 4）：線的方向（線沿 `facing` 的水平軸；上色面固定是上面）；
+  - 一般合金、地板中心、天花板核心（`deco` 0、5、9）：固定 `north`，沒有意義，只為讓每格只有一個目標狀態。
+- 移除 `STRIP`（`BooleanProperty strip`）。v1.3 的「燈條格 `strip=true`」由 `deco=1`（Controller 燈條）取代。
+- 第 38 題所選說明寫「合金加一個「裝飾」屬性」；實際是兩個方塊狀態屬性（種類與朝向），原因見 [D-45]、[D-46]（R-16 第 18 點，待使用者知悉）。
+
+**狀態數**：合金 2 → **40**（10×4）。bulkhead 520、Controller 24 不變；三種方塊合計 546 → **584**。
+
+**與 `strip` 的關係：取代**（controller 的決定（2026-12-11），R-16 第 1 點）。理由：
+- 燈條只是依位置裝飾的一種；同一件事只有一個屬性，`ShellTargets` 是唯一的目標表，`ProjectionWriter` 的逐格 `equals` 不必看兩個屬性的組合。
+- 留著 `strip` 再加 `deco` 會有 80 個狀態，其中「`strip=true` 而 `deco≠0`」等組合沒有意義，blockstate 每個狀態都要對到一個 variant，守門與測試要處理不合法組合。
+- M9 還沒出貨（T15 之前不出試玩版，plan [P-8]），沒有玩家存檔帶 `strip`。只有開發分支的測試世界有：讀入時不認得的 `strip` 被略過、讀成 `deco=0`、`facing=north`（javap 核過：`NbtHelper.toBlockState` offset 146 以 `StateManager.getProperty` 查屬性，offset 153 為 null 時跳到 173、不套用；`BlockState.CODEC` 的 MapCodec 不讀多出的 key，技術席 javap），下一次外殼轉換依 R-3 補上（轉換本來就冪等）。
+
+**對 T1／T5 已完成的程式與測試的影響**（逐檔見 R-13）：
+- production：`AdaptiveAlloyBlock`（屬性、預設、光照）、`ShellTargets`（`isStrip` → 裝飾表；`target` 與 `needsConversion` 多一個朝向參數；`needsConversion` 改成「基岩，或狀態不等於目標的合金」）、`ProjectionWriter.targets`（呼叫 `ShellTargets.target` 時傳 `frame.outwardFacing()`）；資源 `blockstates/adaptive_alloy.json`、`models/block/adaptive_alloy_strip.json`。
+- 測試：`M9BlockStateResourceTest`（`alloyHasTwoStrips`、狀態總數 546、舊 NBT、variant 對應、`adaptive_alloy_strip` 的面、`lightRelations`）、`M9StructureJudgmentTest`（`alloyMapsToShellCellRegardlessOfStrip`、`stripTargetsAreTheTwoControllerNeighbours`）、`M9AppearanceWriteGuardTest`（`strip` 只由 `ShellTargets.target` 給出 → `deco` 只由它給出；只做這個精確替換，不擴充正則範圍）、testmod 的 `M5GameTestSupport`（`projectionTarget`、`projectionMismatches`、`withoutAppearance`、`stripCell`、`alloyTarget`、`expectedStripCells`、`shellMismatches`、`stripCells`、`revertShell`、`LEGACY_PLAIN`）、`M7HomePassageSupport.chamberSnapshot`、T5 的 default 5 案（含 INFO 寫入格數）與 M5 7 案、Corridor 2 案的斷言；T6 引用 `strip` 的測試與 `AdaptiveAlloyBlock`。
+- 行為：v1.3 的「燈條格四個側面都畫、靠剔除只露出朝外那一面」改成「只有上色面畫裝飾圖」（R-3）；Controller 燈條的外觀不變（上色面就是朝外那一面）。
+
+**原生類別**：`IntProperty` 與 `DirectionProperty` 都在 `propertyDomain` 接受的四種原生類別內（讀碼：`universe/Minecraft121RegistryLeafContracts.java:208-217`；Direction 另驗值型別的 source，`Direction` 是原版類別），符合 [D-16] 不用 mod enum 的原則。M6 canonicalizer JUnit 的 fixture 前提只關於 Controller（`Minecraft121SettingsCanonicalizerTest.java:1474-1486`），合金不在其中（推論，同 6.1.2）。
+
+### R-3　位置表、上色面與四個朝向的換算（[D-46]）
+
+座標一律是 7×7×7 的 local (x, y, z)（`chamber/ChamberGeometry.java`；z=0 是正面，interior 是 x、y、z 都在 1～5）。世界座標照 `ChamberGeometry.localToWorld`：local +x＝`r`＝`outward.rotateYCounterclockwise()`、local +z＝`outward.getOpposite()`（讀碼：`ChamberGeometry.java:19-27`；走廊入口艙用的 `ChamberSpaceCoordinates.block` 是同一個公式，`chamber/ChamberSpaceCoordinates.java:9-13`）。以 `o`＝`frame.outwardFacing()`。
+
+**裝飾種類**（`deco` 的值；模型與材質名見 R-4）：
+
+| deco | 名稱 | 位置類 | 上色面 | 發光（初值，R-4） |
+| --- | --- | --- | --- | --- |
+| 0 | 一般合金 | — | — | 0 |
+| 1 | `strip`：Controller 兩側燈條（v1.3 的燈條格） | 正面 | 朝外 | 7 |
+| 2 | `frame_strip`：門框兩側直燈條 | 正面 | 朝外 | 7 |
+| 3 | `frame_dot`：門框燈點 | 正面 | 朝外 | 7 |
+| 4 | `floor_cross`：地板十字光 | 地板 | 上 | 7 |
+| 5 | `floor_core`：地板中心 | 地板 | 上 | 7 |
+| 6 | `wall_pillar`：內壁紫光柱 | 內壁 | 朝艙內 | 7 |
+| 7 | `wall_vent`：內壁青色通風口 | 內壁 | 朝艙內 | 0 |
+| 8 | `wall_grille`：內壁機櫃格柵 | 內壁 | 朝艙內 | 0 |
+| 9 | `ceiling_core`：天花板核心 | 天花板 | 下 | 7 |
+
+**位置與 `facing`**（初版；controller 的決定（2026-12-11），R-16 第 2、3、4 點）：
+
+| deco | 格（local） | 格數 | `facing` |
+| --- | --- | --- | --- |
+| 1 `strip` | (2,6,0)、(4,6,0) | 2 | `o` |
+| 2 `frame_strip` | x∈{0,6}，y∈{2,3,4}，z=0 | 6 | `o` |
+| 3 `frame_dot` | x∈{0,6}，y∈{1,5}，z=0 | 4 | `o` |
+| 4 `floor_cross` | (3,0,z)，z∈{1,2,4,5} | 4 | `o`（線沿 local z） |
+| 4 `floor_cross` | (x,0,3)，x∈{1,2,4,5} | 4 | `r`（線沿 local x） |
+| 5 `floor_core` | (3,0,3) | 1 | `north`（固定） |
+| 9 `ceiling_core` | (3,6,3) | 1 | `north`（固定） |
+| 6 `wall_pillar` | 每面內壁 u∈{2,4}，y∈{2,3,4,5} | 8×3＝24 | 該面的朝內方向 |
+| 7 `wall_vent` | 每面內壁 u∈{2,4}，y=1 | 2×3＝6 | 該面的朝內方向 |
+| 8 `wall_grille` | 每面內壁 u=3，y∈{1,2} | 2×3＝6 | 該面的朝內方向 |
+| 0 | 其餘外殼格 | 134 | `north`（固定） |
+
+- 三面內壁與它們的「朝內方向」、沿牆座標 u：左壁 x=0（z、y 都在 1～5；u＝z；朝內＝`r`）；右壁 x=6（u＝z；朝內＝`r.getOpposite()`）；後壁 z=6（x、y 都在 1～5；u＝x；朝內＝`o`）。正面 z=0 的 x、y 1～5 是門板，不是內壁。
+- 合計：裝飾格 58、一般合金 134，共 192（外殼格數，`ShellTargets.CELLS`）。發光的格 46（deco 1～6、9）。
+- 每一格都在 `ShellTargets.isShell` 為真的範圍內（正面的 x=0／6 是邊、不是門板；地板與天花板的 x、z 1～5 不含 z=0 的正面邊；內壁都不在邊上）；58 格不重疊（技術席讀碼核過；T6A 的 JUnit 逐格驗）。
+- **正面的對應**（controller 的決定（2026-12-11），R-16 第 2 點）：圖的「正面 9×9 立面」與主圖，門框兩側直燈條的兩端各有一個青色燈點，燈點和門的最上排、最下排同高，四個角是素面（讀圖，非程式）。對到 7×7×7（門在 x、y 1～5）：燈點在 x=0／6 的 y=1、5，直燈條在中間的 y=2～4，四角不裝飾。T7 截圖時再請使用者確認。
+- **通風口的位置**（controller 的決定（2026-12-11），R-16 第 4 點）：內壁最下排、光柱的正下方。依據：貼文寫「內壁垂直紫光條、青色通風口」；圖上青色方塊在內壁最下排與地板靠牆處都有。
+- **G01 改格位時的同步**：T7 依 R-4 最後一段改格位時，由 T7 的實作者改 `ShellTargets` 的表與測試端的表（`M9DecorationLayoutTest`、`M5GameTestSupport`）及 V24 的期望格數；controller 在 T7 的結案文件把本節的表同步成定稿（只改文件）。V18 不看格位，不受影響。
+
+**上色面**：只有一個面畫裝飾圖，其他五面是一般合金的圖（`#base`），所以：
+- 正面類（deco 1～3）：上色面＝朝外。x=0／6 的門框格是邊格，它的側面是艙外側牆、另一側是門框（開門時從門口看得到），都是 `#base`，不會露出燈條。Controller 燈條格的底面貼著最上排門板（開門時看得到），也是 `#base`。
+- 內壁類（deco 6～8）：上色面朝 interior；艙外看得到的那一面是 `#base`。這就是「只換朝艙內那一面的圖」（[Q38] 選項說明）。
+- 地板類（deco 4、5）：上色面是上面（朝 interior）；底面（艙懸空時從下面看得到）是 `#base`。
+- 天花板（deco 9）：上色面是下面；頂面是 `#base`。
+- 不變式（T6A 以 JUnit 對四個朝向逐格驗）：以「上色面的方向」從裝飾格走一步，艙內類（4～9）一定落在 interior，正面類（1～3）一定落在 7×7×7 之外。
+- 「圖」只限上色面；**光照**不分面（R-4 最後、R-11）：發光的裝飾格朝外的 `#base` 面在夜裡也會比周圍亮。
+
+**`facing` 與模型旋轉**：上色面在模型裡固定是 `north`（側面類）、`up`（地板類）或 `down`（天花板），blockstate 依 `facing` 以 `y` 旋轉（north 0、east 90、south 180、west 270），與 Controller 的 blockstate 同一個慣例（讀碼：`blockstates/chamber_controller.json`，facing=east 是 `y: 90`；Controller 的正面就是模型的 north 面）。
+- 側面類：`facing` 就是上色面在世界中的朝向。
+- `floor_cross`：模型的上面畫一條南北向的線；`y` 旋轉讓上面的圖跟著轉，所以 `facing` 決定線的方向：沿 local z 的那一臂取 `o`、沿 local x 的那一臂取 `r`，兩臂在中心接起來。javap 核過（技術席；修正輪 1 重看）：`BakedQuadFactory.bake` offset 8 讀 `isUvLocked`，只有 uvlock 為真才改 UV（offset 29 的 `uvLock`）；頂點由 `packVertexData` 依旋轉轉換，所以 `uvlock` 為假時頂面材質隨 `y` 旋轉。R-4 的替代對應仍保留為保險（T7 截圖若看到不同結果才用）。
+- cullface 也跟著旋轉：javap 核過（技術席；修正輪 1 重看）：`JsonUnbakedModel.bake` offset 220-249 以 `Direction.transform(旋轉矩陣, cullFace)` 轉 cullface 再加進 quad。
+- 對稱的圖（地板中心、天花板核心、一般合金）固定 `north`，讓每格只有一個目標狀態。
+
+### R-4　資源與光照（[D-47]）
+
+**blockstate** `blockstates/adaptive_alloy.json`（取代 v1.3 的 `strip=false`／`strip=true` 兩個 key）：
+- `deco=0` → 隨機 variant 陣列 `adaptive_alloy_1`～`_N`（與 v1.3 相同；不旋轉；四個 `facing` 都對到它）。
+- `deco=k,facing=f`（k＝1～9）→ 模型 `adaptive_alloy_<名稱k>`，`y` 依 `f`：north 0、east 90、south 180、west 270。
+- 每個狀態恰好對到一個 variant（40 個狀態、37 個 key）。
+- **預先允許的替代對應**（只限 `floor_cross`）：若 T7 截圖看到 `y` 旋轉沒有讓頂面的線跟著轉，改成 `deco=4,facing=north|south` → `adaptive_alloy_floor_cross`、`deco=4,facing=east|west` → `adaptive_alloy_floor_cross_ew`（新模型，頂面材質以 face 的 `"rotation": 90` 畫成東西向；不旋轉 variant）。這是本節允許的兩種對應之一，換用時只改 blockstate、加一個模型，走 T7 的門檻；不算改 spec（5.5 末段「增刪其他檔案或改對應先問」的例外，B.3 :620）。
+
+**模型**（`models/block/`）：
+- 新增三個模板（完整方塊，六個面都帶 cullface；`particle`＝`#base`）：`adaptive_alloy_face_template.json`（`north`＝`#deco`，其餘 `#base`）、`adaptive_alloy_floor_template.json`（`up`＝`#deco`）、`adaptive_alloy_ceiling_template.json`（`down`＝`#deco`）。
+- 每種裝飾一個模型，parent 是對應的模板，`base`＝`quantumchamber:block/adaptive_alloy_1`、`deco`＝同名材質：
+  - 側面模板：`adaptive_alloy_strip.json`（**既有檔，改寫**：原本四個側面都是 `#strip`，改成 parent 為 `adaptive_alloy_face_template`）、`adaptive_alloy_frame_strip.json`、`adaptive_alloy_frame_dot.json`、`adaptive_alloy_wall_pillar.json`、`adaptive_alloy_wall_vent.json`、`adaptive_alloy_wall_grille.json`；
+  - 地板模板：`adaptive_alloy_floor_cross.json`、`adaptive_alloy_floor_core.json`；
+  - 天花板模板：`adaptive_alloy_ceiling_core.json`。
+- 不改：`adaptive_alloy_1`～`_N.json`、item 模型 `models/item/adaptive_alloy.json`（物品圖示是一般合金）。
+- 裝飾模型的五個 `#base` 面固定用 `adaptive_alloy_1`，不像一般合金在 `_1`～`_N` 之間隨機，所以艙外看得到的那些面會排出規則的圖樣（技術席 T-M3；R-11）；T7 可改 `base` 的材質或畫法。
+
+**材質**（`textures/block/`，16×16 PNG，Claude 依 `docs/mc量子盒構造1～4.png` 與 9×9×9 圖繪製；T6A 是暫定圖，T7 定稿）：
+- 既有 `adaptive_alloy_strip.png`（橫向紫色燈條）不改名。
+- 新增 8 張：`adaptive_alloy_frame_strip.png`（直向紫色燈條）、`adaptive_alloy_frame_dot.png`（青色燈點）、`adaptive_alloy_floor_cross.png`（南北向紫色光線，置中）、`adaptive_alloy_floor_core.png`（紫色光核）、`adaptive_alloy_wall_pillar.png`（直向紫色光柱）、`adaptive_alloy_wall_vent.png`（青色通風口）、`adaptive_alloy_wall_grille.png`（機櫃格柵）、`adaptive_alloy_ceiling_core.png`（天花板光核）。
+- 底色與 `adaptive_alloy_1` 一致，裝飾以外的部分沿用合金的科幻細節（[Q29]）。
+
+**光照**（`AdaptiveAlloyBlock.luminance` 依 `deco`；取代 5.4 表中合金的兩列；controller 的決定（2026-12-11），R-16 第 5 點）：
+
+| `deco` | 光照（初值） |
+| --- | --- |
+| 0 一般合金 | 0 |
+| 1 `strip`、2 `frame_strip`、3 `frame_dot`、4 `floor_cross`、5 `floor_core`、6 `wall_pillar`、9 `ceiling_core` | 7 |
+| 7 `wall_vent`、8 `wall_grille` | 0（只靠明亮材質） |
+
+- 「光條類的格像控制器燈條一樣發光」（[Q38] 選項說明）讀成：燈條、燈點、光線、光柱、光核都用 v1.3 燈條的 7（[D-41]）；通風口與格柵不是光條。貼文把地板十字寫成「地板微光十字」，初值仍是 7（controller 的讀法；R-16 第 19 點）；T7 截圖時光照值可調（5.6 的門檻），值域 0～15，不改屬性結構。
+- 光照不看 `facing`。
+- 光照不分面：方塊光照從方塊向所有相鄰的非不透光格擴散（原版推論），而且發光方塊不做環境光遮蔽、以平塗方式畫（javap 核過，技術席：`BlockModelRenderer.render` 對有光照的方塊不走 AO）；平塗取方塊自身光照，所以發光裝飾格的**每一面**都比周圍亮（推論）。結果：夜裡從艙外看得到側牆、後牆上一排排較亮的格（光柱的位置），懸空的艙從下面看得到地板十字的位置；艙外貼著外殼的空格也被照亮（R-11）。7 低於融化雪與冰的 12（5.4 的原版推論）。T7 的調整選項：降低光照；或改成亮色材質、光照 0（R-16 第 14 點）。
+
+**檔名、對應與 texture 變數名**由本節固定；圖素、模型幾何細節、光照值在 5.6 的門檻內可調；**同一種裝飾、同一類面（正面／內壁／地板／天花板）之內移動格位或增減格數**，屬 G01 可調的範圍（改 `ShellTargets` 的表與測試的期望，走 production 門檻；同步見 R-3 末點；controller 的決定（2026-12-11），R-16 第 3 點）；增減種類、改上色面的類別、改屬性結構，依 [R⑦] 先問。
+
+client 的 render layer 不改（合金仍是不透光完整方塊，預設 layer）。
+
+### R-5　寫入時機與條件（沿用 T5 的外殼轉換）
+
+裝飾**不另立寫入路徑**：外殼轉換的目標由「合金＋燈條格 `strip=true`」換成 R-3 的表，誰在什麼條件下寫完全照 6.1.5、6.1.6（讀碼：`ShellTargets.convert` 是協調器原艙分支與投影分支共用的寫入，`ChamberPowerCoordinator.java:144-153`、`:216-220`；投影寫入的外殼目標經 `ShellTargets.target`，`collapse/ProjectionWriter.java:162-184`）。
+
+- **`ShellTargets`**（唯一的目標表）：`target(Direction outward, int x, int y, int z)` 回 R-3 的狀態（`deco` 與 `facing`）；`needsConversion(BlockState current, Direction outward, int x, int y, int z)` 改成「目前是基岩，或是合金而狀態不等於目標」；其他照舊（只寫外殼格、不碰門板、Controller、interior、空氣與別的方塊，不補缺格；`authorizedMutation` 內以 `DoorPanels.FLAGS` 寫；冪等）。
+- **原艙**（6.1.5）：條件 (1)～(4) 不變。新登記的艙在登記的同一次刷新寫好裝飾；閒置的舊艙（含 M8 以前的基岩艙、T5 時期只有燈條的合金艙）在 (4a) 或 (4b) 成立的刷新補上；旅程中不寫（A 的外殼照字面不變，第 15 節的外觀維護例外照舊）。
+- **投影**（6.1.6）：`ProjectionWriter` 的外殼目標是 R-3 的表（第一次寫入直接帶裝飾；修復時 `needsWrite` 逐格 `equals`，裝飾格與目標不同就寫）；協調器投影分支的條件不變（已核實或 Dead、bounds 已載入、結構有效、COMPLETE），也寫到 R-3 的表。兩條路徑都朝同一個目標寫，誰先寫結果都相同（6.1.6 的推論照舊）。
+- **checkpoint 次數**：不增加。舊投影（基岩，或 T5 時期只有燈條的合金）在下一次修復時**至多**多一次 checkpoint（與 6.1.6 相同的一次，裝飾併在同一次修復寫入裡）；協調器先補好時修復寫 0 格、不多做。接管（第 4 節）走修復，同樣寫成裝飾後的目標，[D-42] 的「接管後一定 checkpoint」不變。
+- **寫入格數**：基岩的舊艙一次寫 192 格（同 v1.3）；以一般合金新蓋的艙登記時寫 58 格；T5 時期只有燈條的合金艙或投影也是 58 格（推論：讀檔時 `strip` 被略過，192 格都是 `deco=0`，與目標不同的正是 58 個裝飾格）。
+- **走廊入口艙**：見 R-7；它的寫入者是走廊幾何，不經協調器。
+- **不寫裝飾的情況**（照 6.1.5、6.1.6）：未登記的艙（玩家用合金新蓋的艙在登記之前沒有裝飾，就像 v1.3 沒有燈條）、結構不完整、永久封存還沒解除、旅程中的原艙、沒載入的投影、索引退化或 PENDING 的投影。
+- **已拆除原艙留下的外殼**：拆除不改外殼，所以留下的合金保留裝飾的狀態（照樣發光），直到有人挖掉或原地重建登記之後重新轉換（推論；R-11）。
+- 不寫 registry、journal、ledger；當機留下「一部分有裝飾」的外殼仍是有效的艙，下一次轉換補完（同 6.1.5「當機與部分完成」）。
+
+### R-6　與結構判定、保護、投影不變格的關係
+
+- 結構判定：`WorldChamberBlockView.cellOf` 以 `isOf(ADAPTIVE_ALLOY)` 判外殼格，不看任何屬性（讀碼：`chamber/WorldChamberBlockView.java:26`），所以 `deco`、`facing` 的任何值都是外殼格；裝飾放錯位置或缺了，艙照樣有效。`HomeClosure.entrySignal` 等依賴這個判定的地方不變（6.1.3）。
+- 保護：`ChamberProtectionService` 與投影保護索引只看幾何（7×7×7、投影不變量 cell 的位置），不看方塊狀態（讀碼，同 5.7）；裝飾不改保護範圍。
+- 投影不變格：保護索引的不變量 cell 集合不變（位置）；`ProjectionWriter` 的逐格比對把 `deco`、`facing` 當成外殼目標的一部分（和 v1.3 的 `strip` 一樣），所以被改掉的裝飾格會在下一次修復補回。
+- 比較器、燈號、門與量子膜：不看合金。
+
+### R-7　走廊（[D-49]）
+
+**寫法**：
+- **走廊頁**：`CorridorGeometry.Builder.next` 的外殼（`corridor/CorridorGeometry.java:162-163`：`shell ? BEDROCK : AIR`）改成 `shell ? ModBlocks.ADAPTIVE_ALLOY.getDefaultState() : AIR`，也就是一般合金（`deco=0`、`facing=north`），不加任何裝飾（[Q40]「走廊頁只換材質」）。HOME 走廊裡改為牆的側門格（`mode.homeDoor()` 而不是 HOME 格時，沿用 `shell` 的狀態）同樣是一般合金。
+- **走廊入口艙**：`SessionEntranceAllocator.cell`（`corridor/SessionEntranceAllocator.java:31-32`：外殼回基岩）改成回 `ShellTargets.target(frame.outwardFacing(), x, y, z)`。讀碼：這個分支只在 Controller (3,6,0)、門 (1～5,1～5,0)、連接開啟的 AIR 之外才走到，剩下的正好是 `ShellTargets.isShell` 為真的 192 格（`:22-33`；技術席讀碼核過），所以表可以直接套用。連接開啟時（LATERAL：左右壁 x=0／6 的 y、z 1～5；LEGACY：後壁 z=6 的 x、y 1～5）那些格是 AIR，上面的裝飾跟著不在（`CorridorPageManager.java:903-908`、`:1045-1047` 寫 AIR，讀碼）。正式旅程都是 LATERAL（讀碼：`superposition/SuperpositionSessionManager.java:1355` 以 `LATERAL_BUFF_MAINTAINED` 預留；技術席未核此行，修正輪 1 讀碼核過），LATERAL 的入口艙正面朝租約外（`CorridorGeometry.java:101-103`，入口 frame 的朝向是 `semantics.sourceFacing(view.outwardFacing())`，技術席讀碼），所以旅程中入口艙看得到的裝飾只有**地板、天花板與後壁**。
+- 入口艙的門維持單格面板、`panel=0`、不發光；入口艙的 Controller `lamp` 恆為 0（協調器在走廊世界走 `settle(INVALID)`，`ChamberPowerCoordinator.java:105-108`，讀碼；技術席核過），所以入口艙沒有能量柱（R-8 的燈號條件；R-16 第 20 點，待使用者知悉）。
+- 寫入方式不變：`CorridorPageManager.write` 以 flags 3 在 `authorizedMutation` 內寫（`:1812-1820`，讀碼）；每 tick 4096 格的預算不變（換方塊不改格數）。入口艙 46 格發光的合金會在走廊世界產生光照更新（推論；每趟建造一次）。
+
+**已經蓋好的舊走廊**（controller 的決定（2026-12-11），R-16 第 9 點：不轉）：
+- 走廊頁是每趟旅程建造、結束清空：`Space.queueBuilds` 只為 pending 的新實例排建造，「沿用的實例不重建」（`CorridorPageManager.java:2181-2184`，讀碼）；有幾何的釋放都先 `clear` 把租約範圍清成 AIR 才歸還 slot（技術席讀碼核過：`:1174`、`:1457`、`:1617`、`:1829`、`:1863`、`:1915`；沒經 `clear` 的路徑都在建造之前）；開服恢復只還原租約與保護、不重寫方塊（`restoreSpace`，`:142-155`）。所以旅程之間走廊世界裡沒有留下來的走廊頁。T6A Step 0 仍以 T6 結案的 HEAD 重核一次，不成立就停下改 spec。
+- 唯一會看到舊材質的情況：升級時正好有一趟進行中的旅程（存檔停在 ARMING、SUPERPOSITION 或 RETURNING），它已建好的走廊頁與入口艙維持基岩到這趟結束清空；這趟換頁時新建的頁是合金，所以會短暫混合。不另寫轉換：走廊不經協調器、轉換要在租約保護內另開寫入路徑，換來的只是一趟旅程的外觀（R-11 已知限制）。
+
+**和保護、T6 挖掘的關係**：
+- 保護不變：走廊的租約範圍由 `ChamberProtectionService` 的附加 guard 保護（`corridor/SessionSpaceProtection.java:17`，讀碼），不看材質；創造模式的破壞照舊被擋。
+- 生存挖掘（6.1.7，T6）：走廊世界不是原版維度，合金的 `calcBlockBreakingDelta` 回 0、`AttackBlockCallback` 回 FAIL 並送 `m9.mine_refused_projection`「投影艙與走廊的方塊挖不動。」。**行為變化**：v1.3 走廊牆是基岩，原版挖不動、沒有提示；改成合金之後，生存玩家每一次開始挖走廊牆都看到這則提示（符合 [D-44] 的字句「走廊的方塊挖不動」；controller 的決定（2026-12-11），R-16 第 15 點，已告知使用者）。
+- 其餘和基岩相同或更嚴（讀碼 `registry/ModBlocks.java:39-48` 加 6.1.2 的 T6 設定；部分原版推論）：爆炸抗性 3,600,000、`allowsSpawning` 為假、活塞 `BLOCK`、凋零與終界龍免疫（T6 的 tag）、光照 0（走廊頁）、完整不透光方塊。
+- 放置：走廊世界不能放合金（6.1.7），不影響走廊幾何的 `setBlockState`。
+
+### R-8　能量柱（[D-48]）
+
+**做法**（沿用 `chamber/ChamberGlowEmitter` 的做法：在 Controller 的排程刻、只查詢已載入的 chunk、原生非強制粒子、失敗只記 debug；controller 的決定（2026-12-11），R-16 第 6、7、8 點）：
+- **新類別**：`chamber/ChamberColumnPattern`（純函式：給 frame 與 game time，回這一次的粒子樣本；粒子的顏色、scale、每格數量、位置與速度都由它決定；不讀世界）與 `chamber/ChamberColumnEmitter.emit(world, controllerPos)`（名稱由 plan 定）。**不改** `ChamberGlowEmitter.emit` 的行為與它的類別說明（「僅使用已發布原艙身分」）：既有的 M1 輝光測試前兩案直接呼叫 `ChamberGlowEmitter.emit` 並斷言恰 24 個封包（`M1ChamberGameTests.java:56-144`，讀碼），能量柱另開方法才不會改變它們。
+- **呼叫點**：`ChamberControllerBlock.scheduledTick`，在既有的 `refreshState`、`scheduleRefresh`、`ChamberGlowEmitter.emit` 之後（`chamber/ChamberControllerBlock.java:152-160`，讀碼）。所以**頻率是每 20 ticks 一次**（`REFRESH_DELAY_TICKS`＝20，`:45`，讀碼），和既有輝光同一個節奏；燈號在同一次刷新剛寫好，能量柱看到的是最新的燈號。
+  - 這個節奏被 Controller 的排程刻綁住（同一格、同一方塊的排程刻原版會去重，5.3 的原版推論），所以 G01 不能調頻率；要改頻率是改本節，依 [R⑦] 先問（controller 的決定（2026-12-11），R-16 第 7 點：第 39 題選項說明寫「每隔幾 tick」也寫「沿用既有輝光粒子的做法」，controller 取後者；已告知使用者，尚無回應）。
+- **條件**（全部成立才放；任何一項不成立就什麼都不送）：
+  1. server thread；Controller 所在 chunk 已載入（`getWorldChunk`，不載入）；block entity 是 `ChamberControllerBlockEntity`、沒有移除、世界與座標相符；方塊是 Controller 而且等於 block entity 的 cachedState（同 `ChamberGlowEmitter.java:28-35` 的檢查，讀碼）。
+  2. Controller 的 `lamp` 是 3 或 4（讀方塊狀態；燈號與比較器一一對應，5.3）。**原艙與投影艙都適用**：不看 `instanceKind`、不讀 registry。Dead Chamber（5）、熄滅（0）、待機（1）、就緒（2）不放。走廊入口艙燈號恆為 0，不放。
+  3. 粒子的每個位置所在的 chunk 已載入（不載入）。柱子離 Controller 只有約 3 格，通常和 Controller 在同一個或相鄰的 chunk；這一條是防守，測試只驗第 1 條的 Controller chunk（技術席 T-M5）。
+- **位置**：frame＝(Controller 位置, 方塊的 `FACING`)；三格 local (3,2,3)、(3,3,3)、(3,4,3) 經 `ChamberGeometry.localToWorld` 換成世界座標，樣本的發射點落在這三格的方塊範圍內，也就是艙內正中央、地板上方 1～3 格（地板的上表面是 local y=1 的底）。這三格出自貼文的「艙心 (3,2..4,3)」（R-0 的讀法）。
+- **粒子**：原版 `ParticleTypes.DUST`（`DustParticleEffect(Vector3f 紫色, scale)`；javap 核過（起草者）：建構子是 `(Vector3f, float)`）。**不用** `DUST_COLOR_TRANSITION` 與 `END_ROD`：M8 T12A 的 `M7ExploreTripGameTests.particles()` 以「這兩種、而且 count＞0」辨認投影艙出現的特效（`M7ExploreTripGameTests.java:1122-1134`，讀碼），旅程中一定有燈號 3 的艙，能量柱若用這兩種會被誤認。每次 `spawnParticles` 以 count=0（精確單粒子、offset 當速度，比照 `ChamberGlowEmitter`）送出，非強制（javap 核過（起草者）：9 參數的 `ServerWorld.spawnParticles` 以 force=false 呼叫 `sendToPlayerIfNearby`，非強制距離 32 格、強制 512 格）。
+- **數量**：每次（每 20 ticks）每座艙**至多 12 個粒子**；這個上限是本節固定的網路預算，T7 只能在上限內調每格數量。每格數量、顏色、scale 的初值由實作定，T7 定稿。
+- **看起來是否連續**（推論）：DUST 粒子在 client 的壽命是 `(int)(8 / (隨機×0.8＋0.2))` 再乘 scale（下限 1；javap 核過（起草者）：`client/particle/AbstractDustParticle.<init>` offset 86-125）。以這個公式算，scale 2 時約 75%、scale 1.5 時約 50% 的粒子壽命至少 20 ticks，所以柱子大致連續但會有閃爍；實際樣子以 T7 截圖（含連續性）確認。粒子速度會被乘上約 0.1 並加上隨機值（javap 的 offset 38-62 有 0.1 的乘數，隨機部分技術席讀），上升速度大致無法精確控制，柱子約一格寬、會稍微散開（技術席 T-M4）；T7 能調的主要是 scale（原版上限 4，技術席讀）與每格數量。
+- **沒有碰撞、不佔格**：只送粒子封包，不寫任何方塊、不產生實體；艙內的方塊與實體不變，多人返還不受影響（[Q39] 題目）。
+- **燈號 3 的範圍**（[Q39] 所選說明「含塌縮、忙碌、封存、返還」）：原艙 A6、A8（永久封存仍佔住）、投影艙 B5、B7、被接管中而結構完整的 B8；燈號 4：A7、B6。所以**永久封存而仍佔住的艙會一直有能量柱**，直到解除（原艙 A9 是燈號 0）（controller 的決定（2026-12-11），R-16 第 16 點，已告知使用者）。協調失敗時的保護也是燈號 3（A6 的「協調失敗的保護」，1.5.2），那時也會出現（推論；R-16 第 21 點）。
+- **失敗隔離**：整個方法包在 try／catch，例外只記 debug（比照 `ChamberGlowEmitter.java:18-25`）；不影響協調、保護、返還與下一次排程。
+- **網路與效能推估**（推論）：每座燈號 3／4、chunk 有在 tick 的艙，每 20 ticks 至多 12 個封包，只送給同一世界 32 格內的玩家；一個 DUST 粒子封包約數十位元組，所以每位附近的玩家每座艙約 1 KB/s 以下。既有輝光是每座有電的原艙每 20 ticks 24 個封包；能量柱只在旅程中與通道開時出現。CPU：排程刻本來就在跑，多讀一次方塊狀態與至多 3 個 chunk 查詢。沒有玩家在附近、chunk 不在 tick 的艙不跑（排程刻不執行）。
+- **燈號過時**：燈號只在協調寫入；協調提早 return 的分支（例如 Controller 的供電鄰域未載入，`ChamberPowerCoordinator.java:55`）不更新燈號，能量柱會照舊一段時間，直到下一次完整協調（推論；R-11）。
+
+### R-9　與 T6（生存取得）的互動
+
+- **掉落**：合金的掉落表只掉物品（`minecraft:item`，沒有 `copy_state`；T6 草稿 `loot_table/blocks/adaptive_alloy.json`，讀檔），所以挖下裝飾格得到的是一般合金；放下是預設狀態 `deco=0`、`facing=north`（原版推論，同 6.1.2「燈條格也掉一般合金」）。
+- **放置**：T6 的 `getPlacementState` 在原版維度回預設狀態（不依玩家朝向設 `facing`）；T6A 不改。玩家放不出裝飾。
+- **生存挖掘**：判斷只看方塊種類、維度與 6.1.7 的定義，不看 `deco`、`facing`；可挖的原艙挖下裝飾格與一般格相同。挖掉之後補回的是一般合金，下一次符合條件的協調補上裝飾（同 v1.3 燈條格）。
+- **走廊**：見 R-7（走廊牆改成合金之後，維度閘門與 `m9.mine_refused_projection` 也涵蓋走廊牆）。
+- **T6 的測試**：T6 的測試與 `AdaptiveAlloyBlock` 引用 `strip`（T6 草稿中 9 個檔）。T6 照現在的草稿結案，T6A 把它們換成 `deco`、`facing`（controller 的決定（2026-12-11），R-16 第 11 點；R-13 的 T6 列）。
+
+### R-10　驗收
+
+**修改既有的 V 列**（取代 11.1 的對應句；其他句子不變）：
+- **V18**：
+  - 合金的狀態數 2 → 40（`deco` 0～9 × `facing` 四向），預設 `deco=0`、`facing=north`；三種方塊的狀態合計 584；
+  - 每個狀態恰好對到一個 variant，對到 R-4 的對應：`deco=0` 的四個狀態都對到隨機 variant 陣列（不旋轉）；`deco=k`（1～9）對到 `adaptive_alloy_<名稱k>`、`y` 依 `facing`；`deco=4` 也接受 R-4 預先允許的替代對應（`facing` north／south 對到 `adaptive_alloy_floor_cross`、east／west 對到 `adaptive_alloy_floor_cross_ew`，不旋轉），二者擇一，blockstate 是哪一種就驗哪一種；
+  - 三個模板只有上色面是 `#deco`、其餘五面 `#base`、六面都帶 cullface；9 個裝飾模型（與替代對應時的 `adaptive_alloy_floor_cross_ew`）的 parent 與 `deco` 材質照 R-4；
+  - 沒有新屬性的舊合金 NBT 兩條解碼路徑都讀成 `deco=0`、`facing=north`；**帶 `strip`（`true` 或 `false`）的合金 NBT 兩條路徑也都讀成 `deco=0`、`facing=north`**（硬斷言；依據見 R-2 的 javap）。
+  - （取代「合金 2 個（`strip`）；`strip=false` 對到隨機 variant 陣列、`strip=true` 對到 `adaptive_alloy_strip`」。）
+- **V24**：取代「燈條格的位置公式…」那一句：裝飾表（R-3）：四個朝向，192 個外殼格每一格的 `deco`、`facing` 等於 R-3（測試端獨立寫出表）；各種類的格數（2、6、4、8、1、24、6、6、1、134）；不變式「從裝飾格沿上色面走一步：艙內類落在 interior、正面類落在 7×7×7 之外」逐格成立；`floor_cross` 兩臂的 `facing` 分別是 `o` 與 `r`；`WorldChamberBlockView.cellAt` 對 40 個合金狀態都回 `ChamberCell.BEDROCK`。
+- **V25**：「燈條格恰兩格 `strip=true`、其餘 `strip=false`」→「外殼 192 格逐格等於 R-3 的表」；「以一般合金蓋的艙登記之後燈條格改成 `strip=true`」→「登記之後 58 個裝飾格寫好、134 格仍是一般合金，轉換的 INFO 記寫入 58 格」；「旅程中…燈條也不補」→「裝飾也不補」（以 fixture 把一個裝飾格改成 `deco=0` 驗）；混合外殼的下一次刷新另驗「`facing` 被改掉的裝飾格補回」。其他句子不變。
+- **V26**：「燈條格恰兩格 `strip=true`」→「外殼逐格等於 R-3 的表」；「燈條格被改成一般合金時下一次修復補回」→「裝飾格被改成一般合金或 `facing` 被改掉時，下一次修復補回」；舊基岩投影在暫停協調器時的修復寫入格數 192＋25 不變；另加「T5 時期的投影（192 格都是一般合金）在暫停協調器時，修復恰寫 58 格、checkpoint 恰一次，之後再修復寫 0 格」。
+- **V27**：「燈條格掉的是一般合金，放下是 `strip=false`」→「裝飾格（例如內壁光柱）掉的是一般合金，放下是 `deco=0`、`facing=north`」。
+- **V31**：合金的 luminance 依 `deco` 照 R-4 的表（T6A 只斷言「發光的種類 >0、不發光的種類 =0」，精確值在 T7 之後，plan [P-5]）。
+- **V05、V19、V23**：句中的「`strip`」改成「合金的 `deco`、`facing`」（快照忽略的屬性、暫停接點涵蓋的外觀維護、M9 build 寫的目標）。
+- **V17**：「燈條格恰兩格 `strip=true`」→「外殼逐格等於 R-3 的表」。
+
+**新增**：
+
+| ID | 平台／位置 | 斷言 |
+| --- | --- | --- |
+| V33 | JUnit；GT（default：`M1ChamberGameTests`；M5 段：`M5UniversePassageGameTests` 或 `M5UniverseProjectionGameTests`） | 能量柱（[Q39]、[D-48]）。JUnit：`ChamberColumnPattern` 的每個樣本落在 local (3,2..4,3) 三格的方塊範圍內（四個朝向）、每次至多 12 個、粒子類型是 `DUST` 而且顏色偏紫（藍、紅分量都大於綠）、不是 `DUST_COLOR_TRANSITION` 或 `END_ROD`。default：原艙燈號 3（走廊中）時，排程刻送出的 `DUST` 封包至少一個、全部在三格範圍內、count=0；**以 `M7ExploreTripGameTests.particles()` 的同一條件（`DUST_COLOR_TRANSITION` 或 `END_ROD`、而且 count＞0）過濾這些封包，結果是空集合**；燈號 0、1、2 時沒有；Controller 的 chunk 未載入時不送也不載入那個 chunk；32 格外的觀察者收不到；送出前後艙內 125 格方塊與艙內實體不變。M5：原艙燈號 4（通道開）時有；投影艙燈號 3 與 4 時有；Dead Chamber（燈號 5）沒有。 |
+| V34 | JUnit；GT（default：`M2CorridorGameTests`） | 走廊（[Q40]、[D-49]）。JUnit：`CorridorGeometry.Builder` 只列合法組合（LEGACY 模式 × 兩種語意；`HOME_ONLY`、`HOME_WITH_CANDIDATES` × LATERAL；HOME 模式配 LEGACY 語意會丟例外，`CorridorGeometry.java:149`），每種組合四個朝向：走廊頁每一格外殼是 `ADAPTIVE_ALLOY` 的預設狀態（`deco=0`、`facing=north`），入口艙的每個外殼格等於 `ShellTargets.target(入口 frame 的朝向, x, y, z)`，HOME 走廊改為牆的側門格是一般合金；任何輸出都沒有基岩。GT：真的 TrustedSpace 建好之後，走廊頁的外殼是一般合金、入口艙的外殼等於表；連接開啟之後入口艙左右壁的 25×2 格是 AIR（照舊）；生存玩家開始挖走廊牆：`AttackBlockCallback` 回 FAIL、恰一則 `m9.mine_refused_projection`、方塊不變。 |
+
+**人工 smoke 與截圖**（11.2）：
+- H05 加：艙內（白天、夜晚）的地板十字與中心、內壁光柱、通風口、格柵、天花板核心；正面的門框直燈條與燈點；從艙外看側牆與後牆（沒有艙內的裝飾圖；夜裡記下光柱位置的格是否比較亮，R-11）；開門時從門口看門框（沒有露出燈條）；旅程中與通道開時的能量柱（記下是否連續）；走廊的合金牆與入口艙的裝飾。
+- H06 加：M8 存檔的舊艙轉換之後裝飾出現；旅程中的投影艙在修復之後裝飾出現。
+- H08 加：挖下一個裝飾格（例如內壁光柱）掉一般合金，放下沒有裝飾。
+- 新增 **H09（選做一次）**：在 7×7×7 外面包一層紅石夾層與一層裝甲（9×9×9），正面留出門口與 Controller，照常出發、回家。預期：結構判定、出發與回家都照常；投影艙只有 7×7×7；外層的紅石不因外殼轉換而觸發。驗證 [Q37] 所選說明「玩家在現版就能…蓋成 9×9×9」。選做：做了記結果，沒做記「未做」，不擋完成定義 (c)（controller 的決定（2026-12-11），R-16 的 N-1）。
+- G01（5.6）的截圖集合加：艙內四面與地板、天花板（白天、夜晚）；正面門框直燈條與燈點（白天、夜晚）；側牆外側（白天、夜晚：確認沒有露出艙內的圖，記下發光格的亮度）；開門時的門框；能量柱（燈號 3、4；夜晚一張；連拍或錄影幾秒看連續性）；投影艙的裝飾；走廊頁的合金牆、走廊入口艙的裝飾。
+
+**完成定義 (a) 的自動證明**加 V33、V34（「新外觀」）；人工證明不變（H05 已涵蓋）。
+
+**流程**：各片的驗證門檻依使用者 2026-12-11 的輕量裁示（M9 note「使用者裁示：輕量驗證與開發節奏（2026-12-11 16:4x）」節）；本文 11.3 末段「各片的門檻依 M9 note「流程」節：production 改動走具名 RED→GREEN、plan 列出的 mutation、focused、Windows 本機完整回歸…」那一點由該裁示取代。本節的驗收都是行為測試（JUnit 與 GameTest），不新增原始碼正則守門；既有的 `M9AppearanceWriteGuardTest` 只把 `STRIP` 精確替換成 `DECO`（R-13）。完成定義與本節的功能、玩家可見驗收內容不變。
+
+### R-11　已知限制（補進第 14 節）
+
+- **[Q37] 9×9×9**：M9 的艙仍是 7×7×7。玩家可以在外面自己蓋紅石夾層與裝甲，但：投影艙在平行宇宙只出現 7×7×7 本體，夾層與裝甲不會跟過去（[Q37] 所選說明）；保護只涵蓋 7×7×7，外層任何人都能拆、爆炸會炸到（M9 不做權限，6.2）；外層要在正面留出門口與 Controller（否則門開了出不去、點不到 Controller）；外殼轉換與裝飾寫入不通知鄰格（`DoorPanels.FLAGS`），貼著外殼的紅石不會被觸發（同 V25 的 observer 斷言）；發光的裝飾也會照亮夾層。正式的 9×9×9「高階艙體」不在 M9。
+- **光照外漏與外牆的亮格**：發光的裝飾格（46 格）照亮艙外貼著外殼的空格（例如側牆外面、懸空艙的地板下面），艙附近較亮、敵對生物較少（原版推論）；發光方塊平塗、每一面都亮，夜裡從艙外看得到側牆、後牆上一排排較亮的格，懸空的艙從下面看得到地板十字的位置（推論，依據見 R-4）。7 不會融化雪與冰。T7 可以降低光照，或改成亮色材質、光照 0。
+- **裝飾格朝外的面**：五個 `#base` 面固定是 `adaptive_alloy_1`，不像一般合金隨機變化，外牆上裝飾格的位置會排出規則的圖樣（R-4）。
+- **能量柱**：每 20 ticks 一次，被 Controller 的排程刻綁住，G01 不能改頻率（要改頻率是改 spec）；粒子壽命有長有短，柱子大致連續但會閃爍、約一格寬；燈號 3 包含永久封存仍佔住的艙與協調失敗的保護，所以那種艙會一直有能量柱；只送給 32 格內的玩家，尊重玩家的粒子設定（原版推論）；燈號在協調提早 return 時可能暫時過時，能量柱跟著過時；走廊入口艙沒有能量柱。
+- **裝飾的寫入時機**：同 6.1.5、6.1.6 的外殼轉換：未登記的艙沒有裝飾；旅程中的原艙不補；沒再去過的投影沒有；永久封存還沒解除的原艙維持原本的外殼。
+- **已拆除原艙留下的外殼**保留裝飾與光照，直到被挖掉或原地重建後重新轉換。
+- **玩家放不出帶裝飾的合金**：挖下裝飾格得到一般合金。
+- **走廊**：升級當下有一趟進行中的旅程時，那一趟已建好的走廊頁與入口艙維持基岩到旅程結束，換頁時新建的頁是合金，會短暫混合；之後的旅程都是合金。走廊頁沒有裝飾（[Q40]）；入口艙在旅程中看得到的裝飾只有地板、天花板、後壁。生存玩家挖走廊牆會看到「投影艙與走廊的方塊挖不動。」（v1.3 走廊是基岩、沒有提示）。
+- 取代第 14 節的兩點：「外殼轉換」那一點的「走廊外殼維持基岩」刪除；「燈條」那一點改成「**裝飾**：只在 R-3 的位置；未登記的艙在登記之前沒有裝飾；旅程中不補；裝飾不隨艙的狀態變化（能量柱除外，R-8）」。
+
+### R-12　修改範圍（補進第 12 節）
+
+| 檔（`src/main/java/dev/quantumchamber/` 底下，資源另註） | 預計 | T4 檔 | 理由 |
+| --- | --- | --- | --- |
+| `chamber/AdaptiveAlloyBlock.java` | 要改 | 否 | `DECO`、`FACING` 取代 `STRIP`；預設；光照表（R-2、R-4）。 |
+| `chamber/ShellTargets.java` | 要改 | 否 | R-3 的表、`target(Direction, x, y, z)`、`needsConversion(BlockState, Direction, x, y, z)` 比整個狀態（R-5）。 |
+| `collapse/ProjectionWriter.java` | 要改 | 否 | 外殼目標傳朝向（R-5）。 |
+| `corridor/CorridorGeometry.java`、`corridor/SessionEntranceAllocator.java` | **要改**（v1.3 是「不改」） | 否 | 走廊頁一般合金、入口艙用 `ShellTargets.target`（R-7）。`chamber/ChamberProtectionService.java` 仍不改。 |
+| 新 `chamber/ChamberColumnPattern.java`、`chamber/ChamberColumnEmitter.java`（名稱由 plan 定）、`chamber/ChamberControllerBlock.java`（`scheduledTick` 加一行呼叫） | 要改 | 否 | 能量柱（R-8）。`ChamberGlowEmitter.java` 不改。 |
+| 資源：`blockstates/adaptive_alloy.json`；`models/block/adaptive_alloy_{face,floor,ceiling}_template.json`（新）、`adaptive_alloy_strip.json`（改寫）、`adaptive_alloy_{frame_strip,frame_dot,floor_cross,floor_core,wall_pillar,wall_vent,wall_grille,ceiling_core}.json`（新）；`textures/block/adaptive_alloy_{frame_strip,frame_dot,floor_cross,floor_core,wall_pillar,wall_vent,wall_grille,ceiling_core}.png`（新） | 要改 | 否 | R-4。 |
+
+- `README.md`：補充第 12 節既有那一列（:1115）的改動清單，加：外殼依位置的裝飾、能量柱、走廊改合金，以及 R-11 的已知限制（含 [Q37]）。不另立一列。
+- T4 檔（`HomeClosure` 等與 T4 testmod 檔）：預計不改。T4 testmod `M7HomeClosurePhases.java:717-726` 以基岩建 A，A 在 presence NONE 時被轉成帶裝飾的合金；T4 的斷言只看門、標記方塊、journal、registry（6.1.3、第 12 節的推論，T5 的 `m7-home-probe -DoorState ordinary` 13 列已實跑 PASS；轉成帶裝飾的合金之後是否仍過，未實跑）。實跑若因裝飾失敗，依使用者第 31 題停下先問。
+- 不新增 CI 段、job 或分片；新 GameTest 只在 default 與 M5 run（plan 估計）。
+
+### R-13　會失敗的既有測試（補進第 13 節）
+
+只允許下列精確替換；其他依 [R⑦] 先問。行號以 HEAD `f2155f4` 為準（T6 結案之後由 T6A 重核）。
+
+| 測試 | 失敗原因 | 處理與承接 |
+| --- | --- | --- |
+| T1／T5 的合金相關 JUnit（`M9BlockStateResourceTest`、`M9StructureJudgmentTest`、`M9AppearanceWriteGuardTest`） | `strip` 被 `deco`、`facing` 取代 | 改寫成 R-2～R-4 的斷言；方法改名（例如 `alloyHasTwoStrips` → `alloyHasFortyStates`、`stripTargetsAreTheTwoControllerNeighbours` → 移到新類別的裝飾表）。不刪任何非 `strip` 的斷言。`M9AppearanceWriteGuardTest` 是既有的原始碼守門，只把 `STRIP` 精確替換成 `DECO`，不擴充正則範圍，也不加 `facing` 的守門（使用者 2026-12-11 輕量裁示）。承接 V18、V24、V31。 |
+| `M9BlockStateResourceTest.everyStateRoundTripsThroughNbtHelperAndCodec`（`src/test/java/dev/quantumchamber/chamber/M9BlockStateResourceTest.java:144-160`） | `:158` 斷言狀態總數 `520 + 24 + 2`；合金 40 個狀態之後是 584 | 精確替換：期望改成 `520 + 24 + 40`；`:144` 的說明「含非預設的 panel、lamp、strip」改成「含非預設的 panel、lamp、deco、facing」。其他斷言不變。承接 V18。 |
+| testmod `M5GameTestSupport.projectionTarget`／`projectionMismatches`（`M5GameTestSupport.java:1071-1096`；第 13 節 :1134 那一列） | `projectionTarget` 的外殼格呼叫 `alloyTarget(x, y, z)`（燈條兩格） | 外殼格改成測試端獨立的 R-3 表（要 frame 的朝向）；`projectionMismatches` 照舊逐格 `equals`（Controller 只比方塊與 `FACING`）。承接 V26。 |
+| testmod `M5GameTestSupport` 的外殼 helper 與 T5 的 default 5 案、M5 7 案、Corridor 2 案 | 目標從「燈條兩格」變成 R-3 的表 | 測試端獨立寫出 R-3 的表（不讀 `ShellTargets`，比照 T5 的做法）；「燈條恰兩格」改成「逐格等於表」；`withoutAppearance` 改成把合金的 `deco`、`facing` 設成預設。案名、案數不變。承接 V25、V26。 |
+| T5 default 案的 INFO 格數：`M1ChamberGameTests.java:1724`（`m9_alloy_origin_gets_strips_on_registration`）、`:1773`（`m9_mixed_shell_valid_and_completed_next_refresh`） | `:1724` 斷言 INFO「寫入 2 格」：一般合金蓋的艙登記時改寫 58 格；`:1773` 斷言「寫入 `half.size()` 格」：fixture 另把一個裝飾格的 `facing` 改掉之後是 `half.size()＋1` | 精確替換：`:1724` 期望「寫入 58 格」；`:1773` 期望「寫入 `half.size() + 1` 格」（以 fixture 實際放回的基岩數加改掉的裝飾格數計）。承接 V25。 |
+| T6 引用 `strip` 的斷言（T6 實際 commit；草稿例如 `m9_idle_origin_shell_drops_then_a0r` 的「燈條格掉一般合金、放下是 `strip=false`」） | `strip` 不在 | 精確替換：「裝飾格掉一般合金、放下是 `deco=0`、`facing=north`」；其他斷言不變。承接 V27。 |
+| testmod `M7HomePassageSupport.chamberSnapshot`／`snapshotDiff`（第 13 節 :1135 那一列） | 正規化的合金屬性 | 精確替換：把合金的 `strip` 換成 `deco` 與 `facing`（只這兩個屬性、只合金）；Controller 的 `lamp`、bulkhead 的 `panel` 照舊。 |
+| JUnit `M7HomeDoorLayoutTest`（`:127` 的基岩期望、`:290-304` 的 `canonical`、`requireCorridorAppearanceDefaults`）與 `M7ExploreDoorLayoutTest`（`:77`、`:90`、`:141` 的基岩期望、`:219-233` 的 `describe` 與 `requireCorridorAppearanceDefaults`） | 走廊輸出的外殼由基岩變成合金（入口艙帶裝飾），逐格期望與 digest 改變 | 逐格期望：走廊頁的外殼改成一般合金，入口艙的外殼改成 `ShellTargets.target(入口 frame 的朝向, x, y, z)`。digest：`canonical`／`describe` 把 `quantumchamber:adaptive_alloy`（任何 `deco`、`facing`）寫成 v1.3 的 `minecraft:bedrock{}` 字串，digest 期望值不變；位置與狀態另由上述逐格測試與 V34 的 JUnit 核對，所以略過不會藏住差異（比照第 13 節對 `panel=0`、`lamp=0` 的處理；controller 的決定（2026-12-11），R-16 第 17 點）。方法名不變，不必改 `m7-inventory.json`。承接 V34。 |
+| testmod `M2CorridorGameTests` 的 9 處基岩斷言（`:285`、`:333`、`:2777`、`:2829`、`:3129`、`:3919`～`:3922`） | 走廊頁與入口艙的外殼改成合金 | 精確替換：`isOf(Blocks.BEDROCK)` → `isOf(ModBlocks.ADAPTIVE_ALLOY)`；`:2777` 的期望型別同樣改。語意（「有真地板」「孔保持封閉」「封端完整」「選到已建造的方塊」）不變。承接 V34。（取代第 13 節 :1150「M2 走廊的基岩斷言（走廊不改）」。） |
+| testmod `M7ExploreTripGameTests.java:1122-1125` 的註解（「艙體輝光…目前只有 ORIGIN 艙發光」） | 能量柱也在投影艙出現 | 只改註解：補「能量柱用 `DUST`，不在辨認範圍」；`particles()` 的程式不改。承接 V33。 |
+| `scripts/verification/README.md` 的 M9 T5 節（`stripCell`、`alloyTarget` 等 helper 名與案數） | helper 改名 | 同步。 |
+
+不受影響（讀碼）：
+- M5 collapse 的磁碟證據只比方塊名（`M5CollapseWindows.java:811`、`:1331`、`:1431`、`:1438` 比 `"quantumchamber:adaptive_alloy"`），不看屬性。
+- M1 的三個輝光測試（`M1ChamberGameTests.java:56-176`）：前兩案直接呼叫 `ChamberGlowEmitter.emit`，斷言恰 24 個封包，能量柱不在其中；第三案 `scheduled_glow_obeys_original_cadence_off_and_native_observation_distance`（`:146-176`）靠排程刻，以 `glowPacketAt` 看本艙範圍（含 interior）內的封包，但整案的燈號只在 1（待機）與 0（斷電）之間，沒有能量柱（推論）。
+- `JUnit MembraneStateTest.everyOpenAndMembraneWriteGoesThroughTheBulkheadGuards`（`:569-617`）守 `SessionEntranceAllocator`、`CorridorGeometry` 對預設狀態寫 `OPEN`、`HOME_MARKER` 的次數（`:612-615`）；本次只改外殼那一行，次數不變（推論；T6A 的 `gradlew.bat test` 確認）。
+- `M6RandomProbePhases`、`m6-universe-probe.ps1` 的世界底層基岩照舊。
+
+### R-14　取代與補充的既有條款（補進第 15 節）
+
+| 條款 | 處置 |
+| --- | --- |
+| 本文 1.4「依位置變化的外殼裝飾只做 Controller 左右兩格的燈條（[Q28]…，[D-35]）；門框旁的燈條與角落燈點不做（[Q28] 未選）」 | 取代：依 [Q38] 做 R-3 的全部裝飾。[Q28] 是 [Q38] 之前的裁示，[Q38] 晚、範圍較大，以 [Q38] 為準。 |
+| 本文 1.4、5.1、6.1.6、[D-38]、第 16 節 A.19（[Ctl-fix1-15]）「走廊（走廊頁與走廊入口艙）的外殼維持基岩」 | 取代：走廊頁一般合金、入口艙帶裝飾（[Q40]，R-7）。 |
+| 本文 [D-18]、[D-31]、[D-33]、[D-35]、[D-41]、7.3 的 `strip` | 由 [D-45]～[D-47] 與 R-2 取代；燈條仍在（`deco=1`），光照 7 照舊；D-18 的「外殼格逐格 `equals`、修復因此補上」照舊成立（目標換成 R-3 的表）。 |
+| 本文 5.5 末段「要增刪其他檔案或改對應，依 [R⑦] 改 spec 先問」 | 補充：R-4 預先允許的 `floor_cross` 替代對應不必再問。 |
+| 本文 5.6「改到…屬性結構（含…增加燈條以外的依位置裝飾）時，依 [R⑦] 先問」 | 補充：R-3 的裝飾已由 [Q38] 裁示；G01 可調的範圍見 R-4 最後一段。 |
+| M2 lateral spec `2026-09-18-m2-lateral-buff-maintained-design.md:48`（入口 Controller「兩側與內側是基岩，原版 client 瞄不到」） | 補充：改成合金（帶裝飾）；理由（不透光的完整方塊，原版 client 瞄不到）照舊成立。 |
+| M5§9.2 :536（本文第 15 節已取代為「shell 用合金…燈條」） | 補充：shell 的目標是 R-3 的表。 |
+| [Q5] 選項說明「基岩外殼與尺寸不變」、[Q5] 未選「裝飾方塊與改結構」 | 補充：裝飾是合金的方塊狀態（不是裝飾方塊、不改結構），能量柱只有粒子；「尺寸不變」照舊（[Q37]）。 |
+| 本文第 15 節 :1210 的外觀維護例外（`lamp`、`panel`、外殼轉換與燈條格的 `strip`） | 補充：`strip` 改成合金的 `deco`、`facing`；寫入條件不變（只在 presence NONE 或永久封存已解除、結構完整時）。 |
+
+### R-15　設計決定（補進第 8 節）
+
+| ID | 決定 | 理由 | 替代方案（不採用） |
+| --- | --- | --- | --- |
+| D-45 | 合金以 `deco`（`IntProperty` 0～9）與 `facing`（`HORIZONTAL_FACING`）取代 `strip`，狀態 40。 | [Q38] 所選說明「合金加一個「裝飾」屬性」；只換一面的圖需要知道朝向（D-46），所以實際是兩個屬性；兩個都是原版類別（[D-16]）；取代 `strip` 讓目標表只有一份。 | 保留 `strip` 另加兩個屬性（80 個狀態、有不合法組合）；mod enum `EnumProperty`（違反 [D-16] 的原則）；每種裝飾一個新方塊（掉落、tag、配方、結構判定都要跟著改）；六向 `FACING`（地板與天花板不需要，狀態 60）。 |
+| D-46 | 位置表與上色面照 R-3；只有上色面畫裝飾，blockstate 以 `y` 旋轉。 | [Q38]「依位置只換朝艙內（正面的則是朝外）那一面的圖」；v1.3 燈條「四面都畫、靠剔除」只對夾在兩格之間的格成立，門框格與內壁格的另一面露在艙外或門口；`y` 旋轉同時轉頂面材質與 cullface（javap 核過，R-3）。 | 四面都畫（內壁的圖露在艙外、門框的燈條露在側牆與門口）；只用剔除而不加朝向。 |
+| D-47 | 光條類 7、通風口與格柵 0（R-4）。 | [Q38]「光條類的格像控制器燈條一樣發光」，燈條是 7（[D-41]）。 | 全部發光；全部不發光；更亮（≥12 會融化附近的雪與冰）。 |
+| D-48 | 能量柱：燈號 3、4 時，原艙與投影艙都有；在 Controller 的排程刻（每 20 ticks）送 `DUST` 紫色、count=0、非強制的粒子，每次至多 12 個；另開類別，不改 `ChamberGlowEmitter`。 | [Q39]「燈號是旅程中或通道開時」「沿用既有輝光粒子的做法」；燈號兩種艙都有；排程刻已在跑，不必新增 server tick 迭代；`DUST` 避開 M8 T12A 測試的辨認條件；另開類別不動既有 24 個封包的斷言。 | 新增每 5 ticks 的 server tick 迭代（要維護一份「正在發光的艙」集合與它的生命週期）；只原艙；用 `END_ROD`／`DUST_COLOR_TRANSITION`（會被 T12A 的測試誤認）；放發光方塊（違反「不佔格」）。 |
+| D-49 | 走廊頁一般合金、入口艙用 `ShellTargets.target`；舊走廊不轉；入口艙的門維持單格面板。 | [Q40]「走廊頁只換材質」「入口艙套用和艙相同的裝飾」「走廊門維持單格面板」；走廊每趟重建、結束清空（讀碼，技術席核過），舊材質只出現在升級當下那一趟。 | 走廊頁也加裝飾（[Q40] 未選）；另寫走廊的轉換（要在租約保護內另開寫入路徑，換來一趟的外觀）。 |
+
+第 8 節的表裡，[D-35]、[D-38]、[D-41] 的列保留、ID 欄加註取代關係；[D-18]、[D-31]、[D-33] 的 `strip` 字句已在第 8 節改寫；表末加一列指向本表。
+
+### R-16　controller 讀法與決定（待使用者知悉）
+
+**controller 的決定（2026-12-11 15:1x，照錄 SDD `spec-amend/decisions.md`）**：「都採草稿建議的選項：」
+1. 「⟨C-1⟩ (a) `deco`＋`facing` 取代 `strip`（`deco`＝1 是 Controller 燈條）；T5 的 GameTest 案名不改。」
+2. 「⟨C-2⟩ (a) 圖面字面：直燈條 x=0／6、y=2～4，燈點 x=0／6、y=1 與 5，四角素面；T7 截圖時再請使用者確認。」
+3. 「⟨C-3⟩ 初版照修訂 R-3；G01 選 (a)：同類同面內移動或增減格位算可調（改表＋測試、走 production 門檻），增減種類與改面仍依 [R⑦] 先問。」
+4. 「⟨C-4⟩ (a) 通風口在內壁最下排、光柱正下方。」
+5. 「⟨C-5⟩ (a) 光條類 7，通風口與格柵 0；T7 可調。」
+6. 「⟨C-6⟩ (a) 原艙與投影艙都有能量柱。」
+7. 「⟨C-7⟩ (a) 沿用 Controller 的排程刻，每 20 ticks，用壽命較長的 `DUST`；告知使用者（第 39 題選項說明寫「每隔幾 tick」，又寫「沿用既有輝光粒子的做法」，controller 取後者）。」
+8. 「⟨C-8⟩ (a) `DUST` 紫色、count=0、新類別 `ChamberColumnEmitter`，不改 `ChamberGlowEmitter`。」
+9. 「⟨C-9⟩ (a) 舊走廊頁與入口艙不轉；T6A Step 0 核所有釋放路徑，不成立就停下改 spec。」
+10. 「⟨C-10⟩ (a) 一片 T6A。」
+11. 「⟨C-11⟩ (a) T6 照現在的草稿結案，T6A 換掉 `strip`。」
+12. 「⟨C-12⟩ (a) 入口艙的門維持單格面板。」
+13. 「⟨C-13⟩ (a) 文末新節為主，加上 B 部分「必要」的逐句修改。」
+14. 「⟨C-14⟩ (a) 光照外漏寫進已知限制。」
+15. 「⟨C-15⟩ (a) 走廊牆照 T6 閘門送 `m9.mine_refused_projection`；告知使用者。」
+16. 「⟨C-16⟩ (a) 照第 39 題「含封存」；告知使用者。」
+17. 「⟨C-17⟩ (a) digest 把合金寫成基岩字串、期望值不變，材質另由逐格測試驗。」
+
+**controller 的決定（2026-12-11 16:0x，修正輪 1 帶出的 N-1～N-5，照錄 SDD `spec-amend/decisions.md`）**：「都照草稿的寫法：」
+- N-1：「H09（外包紅石夾層與裝甲實際蓋一次）是選做，不擋完成定義 (c)。」
+- N-2：「G01 改格位時，T7 實作者改程式與測試端的表，controller 在 T7 結案文件同步 R-3。」
+- N-3：「能量柱「每次至多 12 個」是 spec 固定上限，T7 不能改。」
+- N-4：「`facing` 的寫入守門只認 `AdaptiveAlloyBlock.FACING` 的寫法，其餘殘留接受，由行為測試涵蓋。」使用者 2026-12-11 的輕量裁示之後，不新增原始碼正則守門：`facing` 不另設守門，只靠行為測試（V24、V25）。
+- N-5：「貼文的「平常 IDLE 只亮微光」「天花板凹槽」讀成不在第 38、39 題範圍，這次不做；寫入 spec 之後告知使用者。」
+
+**已告知使用者**（2026-12-11，在對話中；使用者都還沒有回應）：第 7 點（能量柱每 20 ticks，沿用既有輝光節奏）、第 15 點（走廊牆改合金後挖牆會看到挖不動的提示）、第 16 點（永久封存仍佔住的艙會一直有能量柱），三點在 15:1x（json `toldUser`）；第 24 點（N-5：IDLE 微光與天花板凹槽不做）與第 26 點（技術席 T-M3：發光格朝外那一面也亮）之後告知。decisions.md 記載：其餘待知悉的項目在寫入 spec 之後一起告知。
+
+**待使用者知悉（第 24、26 點已告知，其餘寫入之後告知；除註明者外都是 controller 的讀法）**：
+18. 第 38 題所選說明寫「合金加一個「裝飾」屬性」，實際是兩個方塊狀態屬性：種類（`deco`）與朝向（`facing`），因為只換一面的圖要知道朝哪一面（R-2、[D-45]）。
+19. 貼文寫「地板微光十字」，地板十字的光照初值是 7（和燈條同亮，照第 38 題「像控制器燈條一樣發光」），T7 截圖時可以調低（R-4）。
+20. 走廊入口艙的燈號恆為 0，入口艙沒有能量柱；入口艙在旅程中看得到的裝飾只有地板、天花板、後壁（R-7，讀碼）。
+21. 協調失敗時的保護也是燈號 3，那時也會出現能量柱（R-8，推論）。
+22. 青色通風口不在第 38 題的題目，來自貼文「內壁垂直紫光條、青色通風口與地板微光十字」（R-1）。
+23. 第 39 題題目的「離地 1～3 格」與貼文的「艙心 (3,2..4,3)」：把貼文座標讀成 7×7×7 的 local 座標（R-0）。
+24. 貼文的「平常 IDLE 只亮微光」沒有做成隨狀態變化：裝飾的光照固定，隨燈號變化的只有能量柱；「天花板…凹槽」不做，天花板核心是一張圖（R-1）。
+25. 正面燈點的位置照圖面（燈點和門的上、下緣同高，四角素面），T7 截圖時再確認（第 2 點）。
+26. 發光的裝飾也會照亮艙外，夜裡從艙外看得到外牆上較亮的格（光柱的位置）、懸空艙底下的十字；T7 可以降低光照，或改成亮色材質、光照 0（R-4、R-11）。
+27. 能量柱只有 32 格內看得到，粒子設定為「最少」時可能看不到（原版推論）；柱子大致連續但會閃爍（R-8）。
+28. 升級當下若有一趟旅程在走廊裡，那一趟的走廊仍是基岩，下一趟起是合金（R-7）。
+29. [Q37] 的使用注意：外層夾層與裝甲不受保護、不會出現在投影艙；正面要留門口與 Controller（R-11）。
+30. 挖下帶裝飾的格得到一般合金，玩家放不出裝飾；裝飾由艙自己在閒置時補上（R-9）。

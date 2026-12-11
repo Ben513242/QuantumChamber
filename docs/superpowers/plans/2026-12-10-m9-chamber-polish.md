@@ -2,10 +2,10 @@
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task.
 
-**Goal（目標）**　照 binding spec v1.3 做完 M9 的五件事：舊列與一般門列的準備 5 分鐘逾時取消與等待提示（HOME 列只加提示）、出發被拒的提示、原地重建的新艙接管舊外殼、外觀第一版（門板十字、6 種燈號、合金外殼與 Controller 兩側燈條）、合金外殼與門板、Controller 的生存取得與生存挖掘；收尾出試玩版。
-**Architecture（架構）**　先打方塊、journal 與 projection ledger 的資料基礎（不改玩法），再依序接外觀寫入、外殼轉換、生存取得，之後插一個材質截圖確認的門檻點，再做提示、逾時、接管與門權威，最後補原生鏈與收尾。外觀維護寫入集中在供電協調器與投影寫入器；一般門列的逾時唯一經 T4 檔 `HomeClosure` 的新事件入口收尾；接管只在 `DestinationPreparer.project` 的新步驟裡發生。
+**Goal（目標）**　照 binding spec v1.3 做完 M9 的五件事：舊列與一般門列的準備 5 分鐘逾時取消與等待提示（HOME 列只加提示）、出發被拒的提示、原地重建的新艙接管舊外殼、外觀第一版（門板十字、6 種燈號、合金外殼與依位置的裝飾、能量柱粒子、走廊牆改合金）、合金外殼與門板、Controller 的生存取得與生存挖掘；收尾出試玩版。
+**Architecture（架構）**　先打方塊、journal 與 projection ledger 的資料基礎（不改玩法），再依序接外觀寫入、外殼轉換、生存取得、外殼裝飾與能量柱（T6A），之後插一個材質截圖確認的門檻點，再做提示、逾時、接管與門權威，最後補原生鏈與收尾。外觀維護寫入集中在供電協調器與投影寫入器；一般門列的逾時唯一經 T4 檔 `HomeClosure` 的新事件入口收尾；接管只在 `DestinationPreparer.project` 的新步驟裡發生。
 **Tech Stack（技術基線）**　Minecraft 1.21、Yarn 1.21+build.9、Fabric Loader 0.17.2、Fabric API 0.102.0+1.21、Loom 1.7.4、Java 21、Gradle 8.8、PowerShell 7。
-**對應規格（Spec）**　[binding spec v1.3（已採用，含文末的 v1.3 勘誤節）](../specs/2026-12-10-m9-chamber-polish-design.md)，SHA-256 `90da8a8570a68b4ec40b8ad4154ce80843d510701ccb3769d30a35c963bfbe5f`（1331 行；勘誤之前是 `eb3e77a0…057c`、1312 行）。範圍與使用者裁示的唯一來源是 [M9 note](../../implementation-notes/2026-12-10-m9-chamber-polish.md) 的「範圍裁示（2026-12-10）」第 1～36 題（第 30～36 題是本計畫第 7 節的裁示）。
+**對應規格（Spec）**　[binding spec v1.4（已採用，含文末的 v1.3 勘誤節與 v1.4 修訂節）](../specs/2026-12-10-m9-chamber-polish-design.md)，SHA-256 `27594ae3f2e0c767fcd6521436611640b68177a45fda382c3f7d8c79642e70ea`（1730 行；v1.3 勘誤版是 `90da8a85…bfe5f`、1331 行；勘誤之前是 `eb3e77a0…057c`、1312 行）。範圍與使用者裁示的唯一來源是 [M9 note](../../implementation-notes/2026-12-10-m9-chamber-polish.md) 的「範圍裁示（2026-12-10）」第 1～40 題（第 30～36 題是本計畫第 7 節的裁示；第 37～40 題是 spec v1.4 修訂的來源）。
 **與 spec 的關係**：下列明列的偏離之外，本計畫與 spec 衝突時以 spec 為準。明列的偏離：
 - [P-3]：spec 指定在 default run、而 default 做不到的子情境改到 M5 run 或 M7 段。斷言一項不少；controller 判定不屬於要問使用者的五類，見 3.1 第 5 點。
 - [P-5]：光照等依材質而定的精確值延到 T7 才斷言。
@@ -34,7 +34,8 @@
   - 依第 36 題，spec 文末新增勘誤節，本計畫拿掉「待使用者確認」；
   - 處理兩席窄審的 Minor（F-M1～F-M7、F1-M1～F1-M6）；
   - 逐項處置見 SDD `plan/draft-report.md` 的「fix2（定稿）」節。
-- **狀態：已採用（2026-12-10）：兩席窄審清零，使用者第 30～36 題已裁示。** 可以開始 T1。
+- v1.4 修訂（2026-12-11）：使用者第 37～40 題（外殼裝飾、能量柱、走廊改合金）；新增 Task 6A（Tier 1），改 [P-1]、[P-4]、[P-5]、[P-6]、[P-8]、第 4 節、Task 7、Task 12、Task 14、Task 15、第 6、8、9 節；第 1 節開頭加 1.0「流程變更」（使用者 2026-12-11 輕量裁示）。
+- **狀態：已採用（2026-12-10）：兩席窄審清零，使用者第 30～36 題已裁示。** 可以開始 T1。v1.4 修訂於 2026-12-11 隨 spec v1.4 採用。
 
 ---
 
@@ -47,6 +48,15 @@
 - 「T4 檔」以 M9 note「沿用 M8 的常駐規則」⑦（＝M8 note ⑥）的清單為準：`P/collapse/{HomeClosure,HomeRootFence,HomeRootTickets}.java`，以及 testmod 的 `M7HomeClosureGameTests`、`M7HomeClosurePhases`、`M7HomeChainPhases`、`M7HomeCloseWindowMixin`、`M7HomeFenceStartupProbe`、`M7HomeReceiptWindowMixin`、`M7NativeSaveFault`。本計畫只有 T11 改 `HomeClosure.java`；其他 T4 檔都不改（第 7 節 Q1、Q2）。
 
 ## 1. 共通限制與門檻
+
+### 1.0 流程變更（使用者 2026-12-11 輕量裁示）
+
+使用者 2026-12-11 16:4x 正式裁示 M9 改用輕量驗證，取代本節（1.2～1.5）與各 Task 寫的重型門檻（每片完整回歸、accept-check、逐列 mutation、一般 Task 的兩席審查、新增原始碼正則守門）。原文與 controller 的過渡安排見 M9 note「使用者裁示：輕量驗證與開發節奏（2026-12-11 16:4x）」節；以下只列要點，各 Task 的內文不改寫，衝突時以本節為準。
+- **Tier 1（一般 Task）**：本機 `.\gradlew.bat test`（全套 JUnit）＋受影響的 GameTest 類別或段，就可以 commit 與 push；不跑 `run-all.ps1`。一席審查；不做逐列 mutation；不新增原始碼正則守門（既有的只做精確替換）。
+- **Tier 2（分支整合）**：交給 CI；本機不重複跑相同的測試。開發分支的 push 只跑快速 job，重型 job 只在 main、tag 與手動 dispatch 時跑。
+- **Tier 3（完整回歸＋全套跨 JVM 探針）**：T14 完成之後、進 T15 之前跑一次。
+- **一般 Task**：T6、T6A、T7、T8、T9。**高風險 Task**：T10～T14（準備逾時、改 `HomeClosure`、原地重建接管與跨重啟）：維持完整邊界測試與兩席審查，只對可能壞檔、吞物或死鎖的核心分支做少量定向負控。
+- 結案紀錄每片 10 行以內。必須問使用者的紅線不變（改 binding spec 或玩家可見規則、存檔格式、未核准的保護檔、T7 材質確認、合併 main、tag、刪 worktree 或外部備份）。
 
 ### 1.1 工作區與 git
 
@@ -124,11 +134,11 @@
 
 - **[P-1] 切片順序**：
   - 資料與方塊基礎（不改玩法）：T1 方塊、屬性、資源與結構判定；T2 journal 的新結案原因；T3 projection ledger schema 2 與保護索引。
-  - 外觀與生存：T4 拼板與燈號；T5 外殼合金轉換；T6 生存取得。
+  - 外觀與生存：T4 拼板與燈號；T5 外殼合金轉換；T6 生存取得；T6A 外殼依位置裝飾、能量柱、走廊改合金（使用者第 38 題「在 T6 之後、T7 截圖之前加一片」）。
   - 門檻點：T7 材質定稿（G01）。
   - 玩法：T8 出發被拒；T9 等待提示；T10 舊列逾時；T11 一般門列逾時（T4 檔）；T12 接管；T13 接管之後的門權威、開服提醒與解除提示。
   - 驗證與收尾：T14 原生鏈（只改測試與腳本）；T15 收尾（README、整分支審查、人工 smoke、試玩版、結案文件）。
-  - 理由：資料契約與方塊屬性先落地、沒有呼叫者時行為不變，後面各片只接上呼叫端；外觀寫入（T4）先於外殼轉換（T5），因為兩者共用協調器的寫入點與 testmod 暫停接點，快照正規化（第 13 節）也在 T4 一次做完；生存挖掘（T6）要用 T5 的燈條（挖下燈條格掉一般合金）；材質截圖（T7）要等燈號、拼板、合金、物品都在遊戲裡出現；等待提示（T9）先於逾時（T10、T11），兩者共用 `prepareSince` 與計時純函式；接管（T12）要用 T9 的 TAKEOVER 類別與 T10 的逾時。
+  - 理由：資料契約與方塊屬性先落地、沒有呼叫者時行為不變，後面各片只接上呼叫端；外觀寫入（T4）先於外殼轉換（T5），因為兩者共用協調器的寫入點與 testmod 暫停接點，快照正規化（第 13 節）也在 T4 一次做完；生存挖掘（T6）要用 T5 的燈條（挖下燈條格掉一般合金）；T6A 在 T6 之後（掉落表與生存挖掘的閘門已在）、T7 之前（截圖要拍到裝飾與能量柱）；材質截圖（T7）要等燈號、拼板、合金、物品都在遊戲裡出現；等待提示（T9）先於逾時（T10、T11），兩者共用 `prepareSince` 與計時純函式；接管（T12）要用 T9 的 TAKEOVER 類別與 T10 的逾時。
 - **[P-2] 測試命名與歸屬**：
   - M7 類別裡的新 GameTest：每案一個 batch，命名 `m7_home_m9_<案>_windows`（`M4LegacyGameTestFilterMixin.java:46-49` 只選 `m7_home` 開頭、平台尾碼篩選）；逐案列進 `S/m7-inventory.json` 的 `windows.gametest`。新類別名必須符合 `^M7[A-Za-z0-9]*GameTests$`（`S/m7-ci-gametest.ps1:98`）並在 `TM` 註冊。
   - M5 run 的新 GameTest：每案一個 batch，命名 `m5_universe_m9_<案>`；每案照 M5 支援程式留下恰一行 `M5_UNIVERSE_CATALOG_DELTA`（`S/gates.ps1:425-469` 的 M5 oracle）。
@@ -144,15 +154,16 @@
   - 定性（controller 的決定，3.1 第 5 點）：這是 spec 11.1 位置欄的偏離，不是縮小驗收，不屬於要問使用者的五類；7.0 告知使用者。
 - **[P-4] 測試接點（只在 testmod）**：
   - 逾時上限：production 的 `P/collapse/PrepareTimeout.limitTicks()` 回常數 6000；testmod `M/PrepareTimeoutLimitMixin` 在 HEAD 依 `G/M9TestHooks` 的設定回較小的值（只在該案設、cleanup 還原）。V01 的 JUnit 不載入 testmod，直接斷言 6000；接點不進 release JAR 由既有 artifact oracle 守。
-  - 投影的外觀維護暫停（V19、V23 (4)(5)、V26、V14 的另一案）：production 把協調器投影分支的外觀維護寫入（外殼轉換、`strip`、`panel`；不含燈號）集中在一個方法；testmod `M/ProjectionAppearancePauseMixin` 依 `M9TestHooks` 的座標集合取消它。
+  - 投影的外觀維護暫停（V19、V23 (4)(5)、V26、V14 的另一案）：production 把協調器投影分支的外觀維護寫入（外殼轉換（含合金的 `deco`、`facing`）、`panel`；不含燈號）集中在一個方法；testmod `M/ProjectionAppearancePauseMixin` 依 `M9TestHooks` 的座標集合取消它。
   - 出發被拒提示的開關（V09 的只讀對照）：production 的送出集中在 `P/chamber/M9Feedback` 的單一方法；testmod `M/StartRejectionPromptSwitchMixin` 依開關取消送出。
   - 同 tick 先後（V06 (2b)「逾時先」）：testmod 以 mixin 在舊列與一般門列的每 tick 推進之後執行測試給的動作（關門），讓同一個 tick 的逾時先成立；綁定方法由實作時以完整 descriptor 指定。
   - 所有 mixin 照既有慣例明寫 `require=1`，target 改名時開服即失敗；每片新增 mixin 都要登記在 `TMX`（列在該片的修改清單）。
-- **[P-5] 依賴材質細節的斷言延到 T7 之後**：spec 5.4 的光照值、5.5 的合金變化圖張數 N、Controller 底面要不要畫燈都在 G01 可調（spec 5.6）。T7 之前只斷言不會因截圖而改的關係：Controller `lamp=0` 不發光、其他燈號發光；門板只有「關門、拼好、不是回家門、在十字上」的 9 格發光；一般合金不發光、燈條格發光；N 在 2～4 之間而且每個列出的模型與材質都存在。精確的光照值、N 與底面的斷言在 T7 使用者確認之後加入（`J/chamber/M9LightLevelTest`）。檔名、state→模型的對應、texture 變數名由 spec 固定，不屬材質細節，T1 就斷言。
+- **[P-5] 依賴材質細節的斷言延到 T7 之後**：spec 5.4 的光照值、5.5 的合金變化圖張數 N、Controller 底面要不要畫燈都在 G01 可調（spec 5.6）。T7 之前只斷言不會因截圖而改的關係：Controller `lamp=0` 不發光、其他燈號發光；門板只有「關門、拼好、不是回家門、在十字上」的 9 格發光；合金依 `deco`：光條類發光、通風口與格柵與一般合金不發光（spec 文末修訂 R-4）；N 在 2～4 之間而且每個列出的模型與材質都存在。精確的光照值、N 與底面的斷言在 T7 使用者確認之後加入（`J/chamber/M9LightLevelTest`）。能量柱的顏色、scale、每格數量的定稿值同樣在 T7 之後（`M9ColumnPatternTest`；T6A 只斷言類型、紫色、範圍與每次至多 12 個的上限）。檔名、state→模型的對應、texture 變數名由 spec 固定，不屬材質細節，T1 就斷言。
 - **[P-6] 共用元件**：
   - `P/chamber/DoorPanels`：門板位置公式（spec 5.2）、chamber 端的寫入旗標常數（與 `ProjectionWriter.FLAGS` 同值，`collapse/ProjectionWriter.java:49`；chamber 不 import collapse）。
   - `P/chamber/ChamberLamp`：(`ChamberState`, 是否 Dead) → lamp 的純函式（V21）。
-  - `P/chamber/ShellTargets`：燈條格位置（local (2,6,0)、(4,6,0)）與每個外殼格的合金目標，協調器與 `ProjectionWriter` 共用。collapse 可以 import chamber（讀碼：`J/collapse/ChamberCollapseDependencyGuardTest` 只禁 chamber 引用 collapse，:16-43）。
+  - `P/chamber/ShellTargets`：spec 文末修訂 R-3 的裝飾表（唯一的一份；v1.4 之前是燈條格位置）、`target(Direction, x, y, z)` 與外殼轉換，協調器、`ProjectionWriter` 與走廊入口艙（`SessionEntranceAllocator`）共用。collapse 可以 import chamber（讀碼：`J/collapse/ChamberCollapseDependencyGuardTest` 只禁 chamber 引用 collapse，:16-43）。
+  - `P/chamber/ChamberColumnPattern`：能量柱的樣本（純函式，V33；T6A）。
   - 不改 `ChamberPowerCoordinator.SessionActions`、`EntryActions` 兩個介面（:422-434，方法都是 abstract，fake 在 `ChamberPowerCoordinatorTest`、`M7RearmLatchTest`、`M7EntryCoordinatorTest`）：燈號、拼板、外殼轉換與被拒原因的 consume 都在 `refreshNow` 裡直接呼叫 gateway 或新的 helper。實作若證明必須加介面方法，三個測試檔一起列進該片的修改清單（後兩者在 M7 inventory，方法名不變就不必改 inventory）。
   - `P/chamber/M9Feedback`：M9 的 15 則提示（spec 第 10 節）與送出（送不出只記 DEBUG，比照 `M7HomeFeedback.actionbar`）。`M7HomeFeedback` 與它的 key 不動。
   - `P/collapse/PrepareTimeout`：上限、逾時判定與等待提示時點的純函式（V01）。
@@ -163,6 +174,7 @@
   - T1 之後：合金只在創造物品欄、挖不動（強度仍比照基岩）；材質是暫定圖。
   - T4、T5 之後：燈號、拼板、合金外殼出現；材質仍暫定。
   - T6 之後：生存取得與挖掘可用；材質仍暫定，直到 T7 使用者確認。
+  - T6A 之後：外殼裝飾、能量柱、走廊合金出現；材質仍暫定，直到 T7 使用者確認。
   - T9 之後：等待提示；T10、T11 之後才有逾時取消。
   - T12 之後：接管可用；被接管外殼上舊艙的永久封存列，開服時仍可能改那扇門（T13 補門權威）。
 - **[P-9] accept-check 沿用 `S/m8-accept-check.ps1`，不另寫 M9 版**：它的參數（列數、phase、負控、`m7game`、recovery、`m5collapse`、JUnit、HEAD）已涵蓋 M9 會變的每一項；M9 不新增 M7 原生列，`-Rows 86 -Phases 172 -NegCount 826` 不變，只有 `-M7Game`、`-CollapsePhases`、`-JUnit` 隨 task 改（6.5）。T15 另跑一次舊值負控。
@@ -195,6 +207,7 @@
 | 方塊、屬性、註冊 | `P/registry/{ModBlocks,ModItems}.java`、新 `P/chamber/AdaptiveAlloyBlock.java`、`P/chamber/{QuantumBulkheadBlock,ChamberControllerBlock,WorldChamberBlockView,ChamberCell,ChamberDetector}.java` |
 | 外觀維護寫入（拼板、燈號、外殼轉換） | `P/chamber/{ChamberPowerCoordinator,WorldChamberDoorAdapter,ChamberSessionGateway}.java`、新 `P/chamber/{DoorPanels,ChamberLamp,ShellTargets}.java`、`P/collapse/ProjectionWriter.java`、`P/superposition/SuperpositionSessionManager.java` |
 | 生存取得與挖掘 | 新 `P/chamber/SurvivalMining.java`、`P/chamber/{ChamberMaintenanceInteraction,ChamberLifecycleService}.java`、`P/QuantumSuperpositionMod.java`、`D/quantumchamber/{recipe,loot_table,advancement}/…`、`D/minecraft/tags/block/…` |
+| 外殼依位置裝飾、能量柱、走廊合金（T6A） | `P/chamber/{AdaptiveAlloyBlock,ShellTargets,ChamberControllerBlock}.java`、新 `P/chamber/{ChamberColumnPattern,ChamberColumnEmitter}.java`、`P/collapse/ProjectionWriter.java`、`P/corridor/{CorridorGeometry,SessionEntranceAllocator}.java`、`R/blockstates/adaptive_alloy.json`、`R/models/block/adaptive_alloy_*.json`、`R/textures/block/adaptive_alloy_*.png` |
 | 提示 | 新 `P/chamber/M9Feedback.java`、`R/lang/{zh_tw,en_us}.json` |
 | 出發被拒 | `P/superposition/SuperpositionSessionManager.java`、`P/chamber/{ChamberPowerCoordinator,ChamberSessionGateway,ChamberControllerBlock}.java` |
 | 等待與逾時 | 新 `P/collapse/{PrepareTimeout,WaitReason}.java`、`P/collapse/{DestinationPreparer,CollapseService,OriginDoors,HomePassage}.java`、`P/persistence/SessionRecoveryState.java` |
@@ -232,6 +245,9 @@ T1 的 Step 0 以 grep 重新盤點全部類別（含 spec 未列的），結果
 | 依 `Settings.copy(BEDROCK)` 推得的方塊設定斷言 | T1（強度不變的部分）、T6（強度與掉落） | V31 |
 | M6 same-seed 比較的取樣範圍是否含艙體（[Ctl-fix1-19]） | T5 Step 0（技術席讀碼：取樣是 chunk (32,32) 的 x、z 512～527 與 CARVERS 的 16384～16399，`M6ProfileProbePhases.java:243-260`、`:311-322`；艙在 (8,80,8)，`:507`。不含艙體，Step 0 核對後即可結案） | — |
 | testmod 以玩家放置物品在非原版維度放三種方塊 | T6 Step 0 | V28 |
+| T1／T5 的合金 JUnit（`M9BlockStateResourceTest` 含 `:144`、`:158` 的狀態總數、`M9StructureJudgmentTest`、`M9AppearanceWriteGuardTest` 的 `STRIP`→`DECO`）（spec 修訂 R-13） | T6A | V18、V24、V31 |
+| `M5GameTestSupport.projectionTarget`／`projectionMismatches` 與外殼 helper、`M7HomePassageSupport.chamberSnapshot` 的合金正規化、T5 的 14 案（含 `M1ChamberGameTests.java:1724`、`:1773` 的 INFO 格數）、T6 引用 `strip` 的斷言（spec 修訂 R-13） | T6A | V25、V26、V27 |
+| `M7HomeDoorLayoutTest`、`M7ExploreDoorLayoutTest` 的走廊基岩期望與 digest；`M2CorridorGameTests` 的 9 處基岩斷言（spec 修訂 R-13） | T6A | V34 |
 
 ---
 
@@ -543,19 +559,66 @@ T1 的 Step 0 以 grep 重新盤點全部類別（含 spec 未列的），結果
 
 **commit**　`test(m9): 生存取得 RED`（本機）→ `feat(m9): 合金、艙門、控制器的配方、掉落與生存挖掘`。
 
+### Task 6A：外殼依位置裝飾、能量柱、走廊牆改合金（使用者第 37～40 題）
+
+**規模** M｜**Tier** 1（一般 Task，使用者 2026-12-11 輕量裁示）｜**T4 檔** 否｜**審查** 一席｜**依賴** T6 結案（掉落表、生存挖掘的維度閘門與 `m9.mine_refused_projection`；T6 的測試與 `AdaptiveAlloyBlock` 引用 `strip`，由本片換掉，controller 的決定（2026-12-11））；spec v1.4（文末「修訂（2026-12-11，使用者第 37～40 題）」節，下稱「修訂」）
+
+**Step 0**（讀碼，結果寫在 SDD `t6a/step0.md`）
+- `strip` 的引用：在 T6 結案的 HEAD 上 grep `STRIP`、`strip=`、`isStrip`、`stripCell`、`stripCells`、`expectedStripCells`、`alloyTarget`、`LEGACY_PLAIN`、`adaptive_alloy_strip`、`寫入 2 格`、`520 + 24 + 2`（`src/`、`S/README.md`），對到修訂 R-13 的列。
+- 走廊的釋放路徑：確認有幾何的釋放都先 `clear`、開服恢復不重寫方塊（技術席已讀碼：`CorridorPageManager.java:1174`、`:1457`、`:1617`、`:1829`、`:1863`、`:1915`，行號以 T6 結案的 HEAD 重核）。不成立就停下回報 controller（修訂 R-7 的「舊走廊不轉」要改 spec）。
+- 粒子封包的斷言：grep testmod 的 `ParticleS2CPacket`，確認只有 `M1ChamberGameTests` 的三個輝光案與 `M7ExploreTripGameTests.particles()`；有其他會把能量柱算進去的斷言時交 controller。
+- 外殼 GameTest 至少一個 default 案與一個 M5 案用 north 以外的朝向建艙（沒有就在本片加）。
+
+**新增**
+- `P/chamber/ChamberColumnPattern.java`（純函式：frame、game time → 這一次的粒子樣本；顏色、scale、每格數量、位置與速度都由它決定，每次至多 12 個；不讀世界）、`P/chamber/ChamberColumnEmitter.java`（`emit(world, controllerPos)`：修訂 R-8 的條件、`DUST`、count=0、非強制、例外只記 debug）。不得把能量柱放進 `ChamberGlowEmitter.emit`。參數的初值由實作定，T7 定稿。
+- JUnit：`J/chamber/M9DecorationLayoutTest.java`（V24 的裝飾表；測試端獨立寫出修訂 R-3 的表）、`J/chamber/M9ColumnPatternTest.java`（V33）、`J/corridor/M9CorridorShellTest.java`（V34；`M9*Test` 不進 M7 inventory）。
+- 資源：`R/models/block/adaptive_alloy_{face,floor,ceiling}_template.json`、`adaptive_alloy_{frame_strip,frame_dot,floor_cross,floor_core,wall_pillar,wall_vent,wall_grille,ceiling_core}.json`；`R/textures/block/` 的同名 8 張 PNG（暫定圖，16×16）。
+
+**修改**
+- `P/chamber/AdaptiveAlloyBlock.java`：`DECO`＝`IntProperty.of("deco",0,9)`、`FACING`＝`Properties.HORIZONTAL_FACING`，預設 `deco=0`、`facing=north`；移除 `STRIP`；`luminance` 依 `deco`（初值照修訂 R-4）。T6 加的放置與挖掘不動。
+- `P/chamber/ShellTargets.java`：修訂 R-3 的表；`target(Direction outward, int x, int y, int z)`；`needsConversion(BlockState current, Direction outward, int x, int y, int z)`（基岩，或合金而狀態不等於目標）；`convert` 傳 `frame.outwardFacing()`。
+- `P/collapse/ProjectionWriter.java`：外殼目標改呼叫 `ShellTargets.target(frame.outwardFacing(), x, y, z)`。
+- `P/corridor/CorridorGeometry.java`：`Builder.next` 的外殼 `BEDROCK` → `ModBlocks.ADAPTIVE_ALLOY.getDefaultState()`（`:163`）。
+- `P/corridor/SessionEntranceAllocator.java`：外殼回 `ShellTargets.target(frame.outwardFacing(), x, y, z)`（`:31-32`）。
+- `P/chamber/ChamberControllerBlock.java`：`scheduledTick` 在 `ChamberGlowEmitter.emit(world, pos)` 之後呼叫 `ChamberColumnEmitter.emit(world, pos)`。
+- `R/blockstates/adaptive_alloy.json`（修訂 R-4）；`R/models/block/adaptive_alloy_strip.json` 改成 parent `adaptive_alloy_face_template`。
+- 既有測試（只做修訂 R-13 的精確替換）：
+  - `J/chamber/M9BlockStateResourceTest.java`：`alloyHasTwoStrips` → `alloyHasFortyStates`；`:144` 的說明與 `:158` 的總數 `520 + 24 + 2` → `520 + 24 + 40`；舊 NBT 讀成 `deco=0`、`facing=north`，帶 `strip` 的 NBT 也一樣；合金的 variant 對應（`floor_cross` 的替代對應二擇一）；`adaptive_alloy_strip` 的面；必要材質清單加 8 張；`lightRelations` 的合金依 `deco`；另加 `#decorationTemplatesPaintOnlyOneFace`（讀模型 JSON 的行為測試）。
+  - `J/chamber/M9StructureJudgmentTest.java`：`:45`、`:87` 的 fixture 換成一個裝飾狀態；`alloyMapsToShellCellRegardlessOfStrip` → `…RegardlessOfDecoration`（40 個狀態）；`stripTargetsAreTheTwoControllerNeighbours` 移到 `M9DecorationLayoutTest`。
+  - `J/chamber/M9AppearanceWriteGuardTest.java`：既有的原始碼守門，只把 `STRIP` 精確替換成 `DECO`；不擴充正則範圍，不加 `facing` 的守門（輕量裁示）。
+  - `J/corridor/M7HomeDoorLayoutTest.java`、`J/corridor/M7ExploreDoorLayoutTest.java`：逐格期望改成合金（入口艙照表）；`canonical`／`describe` 把合金寫成 `minecraft:bedrock{}`，digest 期望值不變；方法名不變。
+  - `G/M5GameTestSupport.java`：`projectionTarget`／`projectionMismatches`（`:1071-1096`）與外殼 helper 改成測試端獨立的裝飾表；`withoutAppearance` 正規化合金的 `deco`、`facing`。`G/M7HomePassageSupport.java`、`G/ChamberGameTestBuilder.java` 只改說明。
+  - T5 的 GameTest（`G/M1ChamberGameTests.java` 5 案、`G/M5UniverseProjectionGameTests.java` 7 案、`G/M7SealReleaseGameTests.java` 2 案）：「燈條恰兩格」→「逐格等於表」，案名與案數不變；`M1ChamberGameTests.java:1724` 的 INFO「寫入 2 格」→「寫入 58 格」；`m9_mixed_shell_valid_and_completed_next_refresh` 另把一個裝飾格的 `facing` 改掉、斷言補回，`:1773` 的 INFO 期望改成 `half.size() + 1`；`m9_strip_cell_restored_by_repair` 改成一個光柱格改成一般合金、另一個裝飾格改掉 `facing`，修復恰寫 2 格。
+  - T6 的測試裡引用 `strip` 的斷言（例如「燈條格掉一般合金、放下是 `strip=false`」→「裝飾格掉一般合金、放下是 `deco=0`、`facing=north`」）。
+  - `G/M2CorridorGameTests.java`：9 處 `isOf(Blocks.BEDROCK)` → `isOf(ModBlocks.ADAPTIVE_ALLOY)`（`:285`、`:333`、`:2777`、`:2829`、`:3129`、`:3919`～`:3922`）。
+  - `G/M7ExploreTripGameTests.java:1122-1125`：只改註解。
+- `S/README.md`：M9 T5 節的 helper 名與案數。
+
+**測試**（測試先行；都是行為測試，不新增原始碼正則守門）
+- JUnit：`M9DecorationLayoutTest`（192 格逐格的 `deco`、`facing`，四個朝向；各種類格數；「沿上色面走一步，艙內類落在 interior、正面類落在 7×7×7 之外」；`floor_cross` 兩臂的 `facing`；`needsConversion` 在同 `deco` 不同 `facing` 時也要轉）、`M9ColumnPatternTest`（樣本在 local (3,2..4,3) 三格內、至多 12 個、`DUST`、偏紫）、`M9CorridorShellTest`（只列合法組合：LEGACY 模式 × 兩種語意，`HOME_ONLY`、`HOME_WITH_CANDIDATES` × LATERAL；走廊頁是一般合金、入口艙照表、沒有基岩），以及上面改寫的既有 JUnit。
+- default（`M1ChamberGameTests`）：`m9_column_origin_armed_emits_dust_column`（燈號 3：`DUST` 封包在三格內、count=0；以 `M7ExploreTripGameTests.particles()` 的同一條件過濾結果是空集合；艙內方塊與實體不變）、`m9_column_absent_for_other_lamps_and_unloaded`（燈號 0、1、2 沒有；Controller 的 chunk 未載入時不送也不載入；32 格外收不到；燈號沿用 T4 `LampGateway` 的做法）。
+- default（`M2CorridorGameTests`）：`m9_corridor_pages_alloy_entrance_decorated`（走廊頁一般合金、入口艙照表；連接開啟後左右壁 AIR；生存玩家挖走廊牆：FAIL、恰一則 `m9.mine_refused_projection`）。
+- M5 run：`m5_universe_m9_column_passage_and_projection`（原艙燈號 4、投影艙燈號 3 與 4 有；Dead 沒有）、`m5_universe_m9_t5_alloy_projection_gets_decorations`（192 格全 `deco=0` 的投影；暫停協調器時修復恰寫 58 格、checkpoint 恰一次，之後 0 格）。
+
+**本機驗證**（Tier 1）　`.\gradlew.bat test`（全套 JUnit，含 `MembraneStateTest`）；受影響的 GameTest：default run（`gates.ps1 -Mode GameTest`，含 `M1ChamberGameTests`、`M2CorridorGameTests`）、M5 run（`-Mode M5GameTest`）、M7 段 `Main`、`Corridor`、`ExploreTrip`（`-Mode M7GameTest -M7Segment <段>`；Main 有兩個 layout 測試，Corridor 有 T5 的案，ExploreTrip 有 T12A 的粒子辨認）。不跑 `run-all.ps1` 與原生探針（T4 testmod 以基岩建的 A 轉成帶裝飾的合金之後是否仍過，由 Tier 3 的 `m7-home-probe` 確認；失敗時依使用者第 31 題停下先問）。
+
+**門檻**　Tier 1：上面的本機驗證全過；一席審查；push 後讀回 CI。
+
+**commit**　`feat(m9): 外殼依位置裝飾、能量柱、走廊牆改合金`（含測試、資源與暫定材質；可依審查方便拆成兩筆）。
+
 ### Task 7：材質定稿與截圖確認（G01，門檻點）
 
-**規模** M｜**T4 檔** 否｜**審查** 一席（只有資源時）；有 Java 或 lang 改動時兩席｜**依賴** T1～T6；使用者第 35 題已同意由 Claude 代操作開發用 client，開始前先告知使用者時段
+**規模** M｜**T4 檔** 否｜**審查** 一席（只有資源時）；有 Java 或 lang 改動時兩席｜**依賴** T1～T6A；使用者第 35 題已同意由 Claude 代操作開發用 client，開始前先告知使用者時段
 
 **做法**
-- 依 `docs/mc量子盒構造1～4.png` 畫定稿材質（spec 5.5 的檔名，合金照 [Q29]「同一種合金，本身畫得科幻」）。
-- 截圖集合照 spec 5.6（原艙正面門關且拼好，白天、夜晚；艙內看門；6 種燈號各一（testmod 造狀態）；未拼好的通用面板；走廊側門與回家門；sealed 與 passable 量子膜；合金外殼的原艙近看、遠看與投影艙；Controller 兩側燈條白天、夜晚；三種物品圖示）。只用新建的專用測試世界（開發 client，不碰使用者的世界）。
+- 依 `docs/mc量子盒構造1～4.png` 與 `docs/MC量子盒子構造9×9×9 雙層裝甲＋紅石夾層.jpeg` 畫定稿材質（spec 5.5 與文末修訂 R-4 的檔名，含 9 張裝飾材質；合金照 [Q29]「同一種合金，本身畫得科幻」）。
+- 截圖集合照 spec 5.6（原艙正面門關且拼好，白天、夜晚；艙內看門；6 種燈號各一（testmod 造狀態）；未拼好的通用面板；走廊側門與回家門；sealed 與 passable 量子膜；合金外殼的原艙近看、遠看與投影艙；Controller 兩側燈條白天、夜晚；三種物品圖示）。v1.4 加（spec 文末修訂 R-10）：艙內四面與地板、天花板（白天、夜晚）；正面的門框直燈條與燈點（白天、夜晚；燈點的位置請使用者確認）；側牆外側（白天、夜晚：沒有露出艙內的圖，記下發光格的亮度）；開門時從門口看門框；能量柱（燈號 3 與 4；夜晚一張；連拍或錄影幾秒看是否連續）；投影艙的裝飾；走廊頁的合金牆、走廊入口艙的裝飾。`floor_cross` 的線若沒有隨 `y` 旋轉，改用修訂 R-4 預先允許的替代對應。只用新建的專用測試世界（開發 client，不碰使用者的世界）。
 - 證據放 repo 外 `C:\Users\Ben\Documents\QC-acceptance-evidence\<日期>-m9-textures\`，附 SHA-256 索引；交使用者確認。
-- 使用者要求的改動只限圖素、模型幾何細節、光照值與名稱時照改、再截圖；改到 spec 5.5 固定的部分、屬性結構、投影專用變體或燈條以外的依位置裝飾時，依 [R⑦] 先問。
-- 使用者確認之後：controller 把確認原話與證據索引寫進 M9 note；本片加入精確值的斷言（[P-5]）：`J/chamber/M9LightLevelTest.java`（spec 5.4 的表以定稿值逐一核對、合金 `strip` 的光照）、`M9BlockStateResourceTest` 的 N 與 Controller 底面。
+- 使用者要求的改動只限圖素、模型幾何細節、光照值與名稱時照改、再截圖；改到 spec 5.5 與文末修訂 R-4 固定的部分、屬性結構、投影專用變體、增減裝飾種類、改上色面的類別或能量柱的頻率時，依 [R⑦] 先問。同一種裝飾、同一類面之內移動或增減格位：本片的實作者改 `ShellTargets` 的表、測試端的表（`M9DecorationLayoutTest`、`M5GameTestSupport`）與 V24 的期望，controller 在本片的結案紀錄把 spec 修訂 R-3 的表同步成定稿。調整選項：外牆亮格或光照太亮時，可以降低光照，或改成亮色材質、光照 0；能量柱可以調 scale（上限 4）、每格數量與顏色（每次至多 12 個的上限不變；頻率不在本片調）。
+- 使用者確認之後：controller 把確認原話與證據索引寫進 M9 note；本片加入精確值的斷言（[P-5]）：`J/chamber/M9LightLevelTest.java`（spec 5.4 的表以定稿值逐一核對、合金依 `deco` 的光照（spec 文末修訂 R-4））、`M9BlockStateResourceTest` 的 N 與 Controller 底面、`M9ColumnPatternTest` 的能量柱定稿參數（顏色、scale、每格數量；每次至多 12 個的上限不變）。
 - 本片可以和 T8 之後的玩法片並行：使用者回覆之前照常做下一片；最終 code pin 必須含確認過的材質。
 
-**修改**　`R/textures/block/*.png`、`R/models/block/*.json`（幾何細節）、`R/blockstates/adaptive_alloy.json`（N 改變時）；光照值改變時 `P/registry/ModBlocks.java` 與 `P/chamber/AdaptiveAlloyBlock.java`；名稱改變時 `R/lang/*.json` 與 `M9LangTest`；新增 `J/chamber/M9LightLevelTest.java`。
+**修改**　`R/textures/block/*.png`、`R/models/block/*.json`（幾何細節）、`R/blockstates/adaptive_alloy.json`（N 改變時）；光照值改變時 `P/registry/ModBlocks.java` 與 `P/chamber/AdaptiveAlloyBlock.java`；名稱改變時 `R/lang/*.json` 與 `M9LangTest`；新增 `J/chamber/M9LightLevelTest.java`。能量柱參數改變時 `P/chamber/ChamberColumnPattern.java` 與 `M9ColumnPatternTest`；裝飾格位改變時 `P/chamber/ShellTargets.java` 與兩個測試端的表；`floor_cross` 改用替代對應時 `R/blockstates/adaptive_alloy.json` 與 `R/models/block/adaptive_alloy_floor_cross_ew.json`（spec 文末修訂 R-4）。
 
 **步驟**
 - [ ] S0：告知使用者截圖的時段（第 35 題選項說明）；讀 spec 5.4～5.6、[D-19]、[D-20]、[D-41]。
@@ -565,7 +628,7 @@ T1 的 Step 0 以 grep 重新盤點全部類別（含 spec 未列的），結果
 - [ ] S4：精確值斷言：先以定稿值寫 `M9LightLevelTest`（光照常數尚未改時為 RED），再改常數 GREEN；mutation：任一燈號光照值 ±1 由 `M9LightLevelTest` 殺。
 - [ ] S5：門檻。
 
-**門檻**　只有圖素與模型幾何（[P-15]）：一席審查＋`M9BlockStateResourceTest`＋截圖確認＋CI。有光照值、N、名稱等 Java 或 lang 改動：production 門檻（完整回歸；若之後到最終 pin 都沒有程式改動，T15 沿用這次的完整回歸）。
+**門檻**　只有圖素與模型幾何（[P-15]）：一席審查＋`M9BlockStateResourceTest`＋截圖確認＋CI。有光照值、N、名稱等 Java 或 lang 改動：production 門檻（完整回歸；若之後到最終 pin 都沒有程式改動，T15 沿用這次的完整回歸）。能量柱參數或裝飾格位改變時含 Java，照 1.0 的 Tier 1。
 
 **commit**　`assets(m9): 材質定稿`→（有改值時）`test(m9): 光照定稿值 RED`（本機）→ `feat(m9): 光照與名稱定稿`。
 
@@ -778,7 +841,7 @@ T1 的 Step 0 以 grep 重新盤點全部類別（含 spec 未列的），結果
 
 **具名 RED**
 - `M9TakeoverJudgmentTest#threeStatesIncludingRegisteredIsConflict`、`#takeoverWaitBeatsConfirming`、`#onlyPermanentSealsOrNoRowsAllowTakeover`；`M9ProjectionLedgerSchemaTest#newKeyAtOccupiedSiteIsCorrupt`、`#withRejectsNewKeyAtOccupiedSite`；`M9PrepareWaitTest#eachProducerCarriesSpecReason` 的表加接管的兩個 reason（TAKEOVER、CONFIRMING）。
-- M5 run：`m5_universe_m9_takeover_complete_controller_present`（V13：沒有 SEALED；ledger 與 `uniqueSite`；箱子內容逐項相同；interior 的玩家全程活著、位置不變；沒有呼叫 `ProjectionArrival`；修復格數＝不同的不變量 cell 數，之後 checkpoint、READY；`m5.arrived_existing`；燈號不再是 Dead；U 的外殼是合金、燈條格恰兩格（V26 末句，規格席 P-M6））；V14：`m5_universe_m9_takeover_after_permanent_seal_only`（(1)）、`m5_universe_m9_takeover_waits_for_old_trip`（(2)，含 `prepare_wait.takeover`，即 V07 的 TAKEOVER）、`m5_universe_m9_takeover_wait_then_timeout`（(3)）、`m5_universe_m9_takeover_registry_unhealthy_confirming`（(4)）、`m5_universe_m9_takeover_write_failed_then_retry`（(5)）、`m5_universe_m9_takeover_write_failed_zero_repair_checkpoints`（(5) 的另一案）；V23：`m5_universe_m9_takeover_pending_controller_present`（(1)）、`m5_universe_m9_takeover_pending_controller_absent`（(2)）、`m5_universe_m9_takeover_self_pending_advances`（(3)）、`m5_universe_m9_takeover_zero_repair_checkpoints_once`（(4)）、`m5_universe_m9_takeover_mark_spans_trips`（(5)）。
+- M5 run：`m5_universe_m9_takeover_complete_controller_present`（V13：沒有 SEALED；ledger 與 `uniqueSite`；箱子內容逐項相同；interior 的玩家全程活著、位置不變；沒有呼叫 `ProjectionArrival`；修復格數＝不同的不變量 cell 數，之後 checkpoint、READY；`m5.arrived_existing`；燈號不再是 Dead；U 的外殼逐格等於 spec 文末修訂 R-3 的表（V26 末句，規格席 P-M6））；V14：`m5_universe_m9_takeover_after_permanent_seal_only`（(1)）、`m5_universe_m9_takeover_waits_for_old_trip`（(2)，含 `prepare_wait.takeover`，即 V07 的 TAKEOVER）、`m5_universe_m9_takeover_wait_then_timeout`（(3)）、`m5_universe_m9_takeover_registry_unhealthy_confirming`（(4)）、`m5_universe_m9_takeover_write_failed_then_retry`（(5)）、`m5_universe_m9_takeover_write_failed_zero_repair_checkpoints`（(5) 的另一案）；V23：`m5_universe_m9_takeover_pending_controller_present`（(1)）、`m5_universe_m9_takeover_pending_controller_absent`（(2)）、`m5_universe_m9_takeover_self_pending_advances`（(3)）、`m5_universe_m9_takeover_zero_repair_checkpoints_once`（(4)）、`m5_universe_m9_takeover_mark_spans_trips`（(5)）。
 - PrepareWait 段（`M7PrepareWaitGameTests`）：`m7_home_m9_general_wait_takeover_windows`（V07 的一般門列 TAKEOVER，規格席 P-I1、controller 決定 3.1 第 4 點：Y 從投影艙經一般門抽到 U（EXISTING），X 已拆除，以 fixture 留一筆 X 的非永久列；第 200、400 tick 艙內參與者各恰一則 `m9.prepare_wait.takeover`；不封存、不寫 ledger；移除那筆列之後接管照常）。
 - EntryTrip 段：`m7_home_m9_trapped_player_returns_home_after_takeover_windows`（V15 (1)）；ExploreTrip 段：`m7_home_m9_general_door_takeover_windows`（V15 (2)）。
 
@@ -890,7 +953,7 @@ T1 的 Step 0 以 grep 重新盤點全部類別（含 spec 未列的），結果
 - `S/README.md`：新增「M9 takeover 鏈」一節（獨立 phase 表的理由、`-Only` 用法、SUMMARY 欄位）。「69 phase、31 HALT」的既有字句不改。
 - **退路（只在 Step 0 讀碼判定上面做不到時）**：照技術席 PT-C1 的 (a)，consumer 改以「producer pin 固定的 69 項」逐項核對 producer 那一份 halt，現版表只核 consumer 自己的 phase；run-all `:546-551` 對 w10-crash 用同一份固定表。這仍是逐項 exact、不是放寬（固定表與 m5 tag 的 `PHASES` 逐字相同，以 `git show m5:…/M5CollapseRecoveryProbe.java` 核對）；但它改的是 `w10-fixed-m5-full-v1` 契約的 `halt-phaseTable-identity` 檢查（`:395`）。使用者第 34 題選了「另立清單，既有 69 項與 W10 都不動（建議）」，這條退路會改 W10 的核對，等於未選的選項 2；所以走這條路之前，先報 controller 並另問使用者。
 
-**內容**　phase 1：Y 的旅程完成接管寫入（checked、已確認），在修復的 checkpoint 之前 halt（不存檔）。phase 2：開服 ledger 是 schema 2、`(X,U)` SUPERSEDED、`(Y,U)` COMPLETE；索引建立時 SUPERSEDED 不入索引、U 外殼格受保護；Y 的列繼續 PREPARE 到 READY；READY 時 U 的外殼是合金、燈條格恰兩格、門格 `panel` 等於公式、Controller 在；沒有 SEALED、沒有 ERROR。不斷言修復格數與 checkpoint 次數（spec V17）。
+**內容**　phase 1：Y 的旅程完成接管寫入（checked、已確認），在修復的 checkpoint 之前 halt（不存檔）。phase 2：開服 ledger 是 schema 2、`(X,U)` SUPERSEDED、`(Y,U)` COMPLETE；索引建立時 SUPERSEDED 不入索引、U 外殼格受保護；Y 的列繼續 PREPARE 到 READY；READY 時 U 的外殼逐格等於 spec 文末修訂 R-3 的表、門格 `panel` 等於公式、Controller 在；沒有 SEALED、沒有 ERROR。不斷言修復格數與 checkpoint 次數（spec V17）。
 
 **步驟**
 - [ ] S0：讀 spec V17、第 9 節；讀 `M5CollapseRun`（:200-235、:240-241、:281-283、:373-397）、`m5-collapse-probe.ps1` 的 phase 執行與 receipt 核對（含 `:101`、`:488`、`:529-534`、`:633`、`:707-713`）、`run-all.ps1:517-557`、`:605-625`，確認上面的做法可行。
@@ -914,7 +977,7 @@ T1 的 Step 0 以 grep 重新盤點全部類別（含 spec 未列的），結果
 
 **規模** M｜**T4 檔** 否｜**審查** 規格、品質兩席並行（整分支）；文件一席｜**依賴** T1～T14 結案、T7 的使用者確認
 
-**修改**　根目錄 `README.md`、`docs/manual-acceptance/2026-12-10-m9-manual-smoke.md`（新）、M9 note、`AGENTS.md`、本計畫（都由 controller 寫）。README 要改（spec 第 12 節）：權限三點已知限制（[Q12]、[Q27]）；逾時、等待與被拒提示；原地重建（含「同一位置、同一朝向」）；外觀（取代 :184）；外殼合金；配方與配方書；生存挖掘與拆除（含「補洞要先斷電」、投影艙與走廊挖不動、平行宇宙與走廊不能放置而且創造模式也一樣）；7.5 的降版表（推論、未驗證的列照實寫）；:47 補接管；:91 改寫狀態數（bulkhead 520、Controller 24）並保留同版要求；M8 已知限制「出發被拒沒有提示」改為已處理；已知限制加「指令或其他 mod 直接破壞（`breakBlock`）受保護的艙格時可能掉落」，比照 `/setblock … destroy`（spec 文末勘誤節，使用者第 36 題）。
+**修改**　根目錄 `README.md`、`docs/manual-acceptance/2026-12-10-m9-manual-smoke.md`（新）、M9 note、`AGENTS.md`、本計畫（都由 controller 寫）。README 要改（spec 第 12 節）：權限三點已知限制（[Q12]、[Q27]）；逾時、等待與被拒提示；原地重建（含「同一位置、同一朝向」）；外觀（取代 :184）；外殼合金；配方與配方書；生存挖掘與拆除（含「補洞要先斷電」、投影艙與走廊挖不動、平行宇宙與走廊不能放置而且創造模式也一樣）；7.5 的降版表（推論、未驗證的列照實寫）；:47 補接管；:91 改寫狀態數（bulkhead 520、Controller 24）並保留同版要求；M8 已知限制「出發被拒沒有提示」改為已處理；已知限制加「指令或其他 mod 直接破壞（`breakBlock`）受保護的艙格時可能掉落」，比照 `/setblock … destroy`（spec 文末勘誤節，使用者第 36 題）。v1.4 另加（spec 文末修訂 R-11）：外殼依位置的裝飾（只換朝艙內或朝外的一面、光條類發光、挖下來是一般合金）；能量柱（旅程中與通道開時、每 20 ticks、永久封存仍佔住的艙也會有）；走廊牆改成合金（入口艙帶裝飾；挖走廊牆會看到「投影艙與走廊的方塊挖不動。」）；已知限制：9×9×9 的外層玩家自己蓋、投影不帶外層、外層不受保護、正面要留門口與 Controller；光照外漏與外牆亮格；升級當下進行中的那一趟走廊仍是基岩。
 
 - [ ] 整分支審查：範圍 `52ef854..<候選 pin>`（M9 第一筆程式之前的 Step0 commit 起），規格、品質兩席並行一輪；C／I 回 owning task，production 修正重跑該片完整門檻；Minor 記入 M9 note 技術債表。
 - [ ] 人工 smoke（第 8 節）：開始前問使用者代操作；只用新建的專用測試世界，世界與證據放 repo 外。發現 production bug 時 controller 判定修正的 task，走 production 完整門檻（比照 M8 H05）。
@@ -941,8 +1004,8 @@ T1 的 Step 0 以 grep 重新盤點全部類別（含 spec 未列的），結果
   | `M7PrepareTimeoutGameTests`（新，0 → 6：V05 1、V06 一般門列 5） | 新段 `PrepareTimeout` | T11 |
   | `M7HomeEntryTripGameTests`（6 → 7） | 既有 `EntryTrip` | T12 |
   | `M7ExploreTripGameTests`（10 → 11） | 既有 `ExploreTrip` | T12 |
-  | M5 run 四個類別（60 → 約 100） | `windows-native` 的「Windows 原生 M5 GameTest」步驟 | T4、T5、T6、T9、T10、T12 |
-  | default 的 `M1ChamberGameTests`、`M2CorridorGameTests`（166 → 約 194） | `windows-native` 的「Windows 原生建置與 GameTest」步驟 | T4、T5、T6、T8 |
+  | M5 run 四個類別（60 → 約 102） | `windows-native` 的「Windows 原生 M5 GameTest」步驟 | T4、T5、T6、T6A、T9、T10、T12 |
+  | default 的 `M1ChamberGameTests`、`M2CorridorGameTests`（166 → 約 197） | `windows-native` 的「Windows 原生建置與 GameTest」步驟 | T4、T5、T6、T6A、T8 |
 
 - 建段時間表（驗證工具不接受沒有類別或列了未宣告類別的段，`S/m7-ci-gametest.ps1:92-108`；所以每段在它第一次有新案或要搬類別的 task 才建）：
 
@@ -1002,10 +1065,10 @@ T1 的 Step 0 以 grep 重新盤點全部類別（含 spec 未列的），結果
   - M8 plan 6.2 對加三段的事前估計是一般約 52 分，M8 期間實測 61～68 分。期間另有案數增加，差距不全是估計誤差；推論事前估計偏低約 15～25%，換算約 97～110 分，會超過 90 分的 job 上限（Q3；使用者第 32 題改成 150 分）。
   - 每個執行 step 仍各有 20 分、每個驗證 step 各有 10 分的上限（`W:41`、`:47`），真的卡住時由 step 上限先擋下，所以 job 上限主要是安全網。
 - `windows-native` job：
-  - 「Windows 原生建置與 GameTest」（clean build、全部 JUnit、default GameTest；上限 45 分＝2700 秒，`W:900`）：M8 最近 1068～1336 秒，歷來最高 1436 秒。M9 加約 28 案（default 每案約 6～7.7 秒）與約 80 個 JUnit，估 +250 秒，最高約 1690 秒，低於上限的 75%（2025 秒）。
+  - 「Windows 原生建置與 GameTest」（clean build、全部 JUnit、default GameTest；上限 45 分＝2700 秒，`W:900`）：M8 最近 1068～1336 秒，歷來最高 1436 秒。M9 加約 31 案（default 每案約 6～7.7 秒；含 T6A 的 3 案）與約 95 個 JUnit（含 T6A 約 15 個），估 +275 秒，最高約 1715 秒，低於上限的 75%（2025 秒）。
   - 「Windows 原生 M5 GameTest」：上限 20 分＝1200 秒（`W:909`），使用者第 33 題改成 35 分＝2100 秒（T4 的 CI commit）。spec D-23、第 17 節第 2 項寫成「比照 45 分鐘上限」，實際是 20 分。M8 最近 348～480 秒（60 案）。
     - M9 加約 40 案，逐類估計：接管 12 案約 210 秒（10 案各約 15 秒、V14 (5) 與 V23 (5) 各約 30 秒），逾時 7 案約 115 秒（V04 約 20、V06 (1) 約 35、其餘各約 12），等待 5 案約 50 秒，其餘 16 案（外觀、外殼、挖掘、放置）約 150 秒；合計約 525 秒（M5 run 每 tick 至少 10 ms，`build.gradle:218`）。
-    - 一般約 935～1005 秒（以 M8 的 407～480 秒加約 525 秒）。慢的 runner 以 M8 實測的快慢比（480／348≈1.38）推：935×1.38≈1290 秒、1005×1.38≈1390 秒（技術席 F1-M6 寫明基準）。兩者都超過原本的 1200 秒，都低於 35 分（2100 秒）的回報線約 1600 秒（Q4，使用者第 33 題）。
+    - 一般約 935～1005 秒（以 M8 的 407～480 秒加約 525 秒）。慢的 runner 以 M8 實測的快慢比（480／348≈1.38）推：935×1.38≈1290 秒、1005×1.38≈1390 秒（技術席 F1-M6 寫明基準）。兩者都超過原本的 1200 秒，都低於 35 分（2100 秒）的回報線約 1600 秒（Q4，使用者第 33 題）。T6A 再加約 30 秒（能量柱與 T5 時期投影兩案）：一般約 965～1035 秒、慢的約 1330～1430 秒，仍低於約 1600 秒（v1.4 修訂）。
   - job 合計：一般約 56 分、慢的約 68～70 分（技術席逐步加總），低於 90 分 job 上限。
 - 第一次 CI 以實測校正上表。任一項超過下列回報線，先停下報使用者，不自行移案或放寬：
   - M7 段：約 450 秒（每段硬上限 600 秒）；
@@ -1023,14 +1086,14 @@ T1 的 Step 0 以 grep 重新盤點全部類別（含 spec 未列的），結果
 ### 6.4 本機完整回歸的時間
 
 - M8 最終 `run-all-63cb81bd…` 2 時 22 分（`531cf14`）；M8 期間實測 2 時 22 分～3 時 49 分（機器慢時）。
-- M9 增量估計，合計約 +20 分：一般約 2 時 42 分，慢時約 4 時 20 分。
+- M9 增量估計，合計約 +22 分（含 T6A 約 2 分）：一般約 2 時 44 分，慢時約 4 時 23 分。
   - default：約 +28 案，本機約 1.5 分；
   - M5 run：約 +40 案，每 tick 至少 10 ms，約 6 分（含接管與有界重試的長案）；
   - M7 段：約 +33 案與四個新段的開銷，約 8 分，含 HOME 列 6000 ticks 一案約 65 秒；
   - JUnit：約 +80，約 1 分；
   - M5 collapse 的 takeover 鏈：2 個 phase，約 2 分。
 - 單一步驟的本機時限（`Fresh-Game`，1.5，技術席 PT-M9、F1-M6）：使用者第 33 題把 `S/gates.ps1:480` 的 1200 秒改成 2100 秒，五個非 M6 的 mode 一起變（T4 的 CI commit）。
-  - full step：M7 時期本機 610～728 秒（M7 note :1081），M9 加 default 約 28 案、JUnit 約 80 個，估約 720～840 秒；慢時（以 M8 的 2 時 22 分～3 時 49 分推約 1.6 倍）可能到 1150～1350 秒（推論）。會撞原本的 1200 秒，不會撞 2100 秒，也低於約 1600 秒的回報線。
+  - full step：M7 時期本機 610～728 秒（M7 note :1081），M9 加 default 約 31 案、JUnit 約 95 個（含 T6A），估約 730～850 秒；慢時（以 M8 的 2 時 22 分～3 時 49 分推約 1.6 倍）可能到 1150～1350 秒（推論）。會撞原本的 1200 秒，不會撞 2100 秒，也低於約 1600 秒的回報線。
   - M5 GameTest step：本機 M8 的單步秒數沒有記在 note（未核），M9 估增加約 6 分。
   - 本機任一 `Fresh-Game` 步驟超過約 1600 秒，先停下報使用者；再改上限是放寬時限，要先問使用者。
   - T1～T4 的完整回歸仍以 1200 秒跑（上限的 CI commit 排在 T4 的完整回歸之後），回報線約 1000 秒；那時 M9 的新案還少，推論不會撞到。
@@ -1132,10 +1195,11 @@ T1 的 Step 0 以 grep 重新盤點全部類別（含 spec 未列的），結果
 | H02 | 同上，從投影艙經一般門出發。 | 同上（B 門）。 | T9、T11 |
 | H03 | 兩人從艙 Z 出發、選門之後，甲先被送回 Z、乙還在走廊；甲走進另一座原艙 A、在艙內關門；另一次甲點 Controller 關門。 | 甲看到「有參與者還在另一趟旅程中」，約每 10 秒；比較器 7；點 Controller 當下看到的是被拒原因，不是「條件已齊，等待啟動。」；乙返還之後 A 照常出發。 | T8 |
 | H04 | 去過某宇宙後創造模式拆除原艙，原地同朝向重建；出發到抽到那個宇宙（EXISTING）；另一人原本困在那裡。 | 不封存；艙內箱子保留；困住的人之後從那座投影艙經 HOME 門回到新原艙。 | T12、T13 |
-| H05 | 外觀：門關時的十字（艙外、艙內）、夜晚亮度、6 種燈號、走廊側門與回家門不變、量子膜照舊；有 Sodium／Iris 時再看一次（沒有就記未驗）；合金外殼的原艙與投影艙近看、遠看。 | 與 T7 確認的截圖一致。 | T4、T5、T7 |
-| H06 | release JAR main-only（就是試玩版的 JAR）：實跑一趟出發與回家、看外觀；開一份 M8 存檔的複本，舊艙在供電與開關門後換成新外觀、基岩外殼轉成合金。 | mod 清單沒有 testmod、沒有 mixin 錯誤；舊艙自動換外觀與合金。 | T15 |
+| H05 | 外觀：門關時的十字（艙外、艙內）、夜晚亮度、6 種燈號、走廊側門與回家門不變、量子膜照舊；有 Sodium／Iris 時再看一次（沒有就記未驗）；合金外殼的原艙與投影艙近看、遠看。v1.4：艙內看地板、內壁、天花板（白天、夜晚）；正面看門框直燈條與燈點；從艙外看側牆與後牆（白天、夜晚）；開門時看門框；旅程中與通道開時看艙心；走一趟看走廊牆與入口艙。 | 與 T7 確認的截圖一致；側牆外側與門框側面沒有裝飾圖，夜裡外牆上光柱位置的格比較亮（已知限制，照實記錄）；能量柱在燈號 3、4 時出現、其他燈號沒有、玩家穿得過，記下是否連續。 | T4、T5、T6A、T7 |
+| H06 | release JAR main-only（就是試玩版的 JAR）：實跑一趟出發與回家、看外觀；開一份 M8 存檔的複本，舊艙在供電與開關門後換成新外觀、基岩外殼轉成合金、裝飾出現；去一次舊投影，修復之後裝飾出現。 | mod 清單沒有 testmod、沒有 mixin 錯誤；舊艙自動換外觀與合金。 | T15 |
 | H07 | testmod 擋住 A 的核對，從投影艙選 HOME 門。 | 約每 10 秒看到「正在確認原艙能不能回…」；超過 5 分鐘不取消；關門取消這趟。 | T9 |
-| H08 | 純生存一輪：新的生存世界取得材料、合成三種方塊（配方書在拿到紫水晶碎片、合金時出現），蓋艙、接紅石、喝藥、出發；回來之後斷電挖外殼一格；接回電試著補格與挖另一格；斷電約 1 秒後補回；挖控制器；在平行宇宙試著挖投影艙與放置方塊（生存、創造）。 | 該挖的看得到裂痕、挖完掉落；有電時開始挖就看到 `m9.mine_refused`（記下 client 端的實際樣子）；平行宇宙挖不動、沒有裂痕、看到 `m9.mine_refused_projection`，生存與創造都放不下。 | T6 |
+| H08 | 純生存一輪：新的生存世界取得材料、合成三種方塊（配方書在拿到紫水晶碎片、合金時出現），蓋艙、接紅石、喝藥、出發；回來之後斷電挖外殼一格；接回電試著補格與挖另一格；斷電約 1 秒後補回；挖控制器；在平行宇宙試著挖投影艙與放置方塊（生存、創造）；挖下一個裝飾格（例如內壁光柱）、放回去。 | 該挖的看得到裂痕、挖完掉落；有電時開始挖就看到 `m9.mine_refused`（記下 client 端的實際樣子）；平行宇宙挖不動、沒有裂痕、看到 `m9.mine_refused_projection`，生存與創造都放不下；裝飾格掉一般合金、放下沒有裝飾，接回電、協調之後那一格補回裝飾。 | T6、T6A |
+| H09（選做一次） | 在 7×7×7 外面包一層紅石夾層與一層裝甲（9×9×9），正面留出門口與 Controller，照常出發、回家（spec 文末修訂 R-10；規格席 S-M12）。 | 結構判定、出發與回家都照常；投影艙只有 7×7×7；外層的紅石不因外殼轉換或裝飾寫入而觸發。選做：做了記結果，沒做記「未做」，不擋完成定義 (c)（controller 的決定（2026-12-11），N-1）。 | T15 |
 | G01 | 材質截圖確認（spec 5.6）。 | 使用者確認，原話記入 M9 note。 | T7 |
 
 ## 9. 完成定義與驗收索引
@@ -1152,7 +1216,7 @@ T1 的 Step 0 以 grep 重新盤點全部類別（含 spec 未列的），結果
 > - 下列三件是使用者裁示範圍內的交付，不算「這四件事以外的工作」：試玩版（第 3 題）、README 補寫權限的已知限制（第 12 題兩點，加上第 27 題一點）、外觀材質截圖交使用者確認（第 6 題）。這是 controller 的讀法，不是使用者裁示。
 
 - 對應到 task：
-  - (a)：自動證明 V04、V05、V07、V09、V13、V15、V19、V20、V23、V25～V28、V30、V32（spec 11.3）；人工證明 H01～H05、H07、H08。
+  - (a)：自動證明 V04、V05、V07、V09、V13、V15、V19、V20、V23、V25～V28、V30、V32、V33、V34（spec 11.3）；人工證明 H01～H05、H07、H08。
   - (b)：T15 的最終證據（6.5 的最終值）。
   - (c)：T15 的人工 smoke（第 8 節）。
   - (d)：T15 最後一個核取框，各自另問。
@@ -1162,21 +1226,22 @@ T1 的 Step 0 以 grep 重新盤點全部類別（含 spec 未列的），結果
   | V | task | V | task |
   | --- | --- | --- | --- |
   | V01 | T9（時點）、T10（上限與判定）；「HOME 列在任何 `now−since` 都不逾時」在 T11 的 `#prepareTimeoutNeverForHomeRow` 與 T9 的 HOME 6000 ticks 案（規格席 P-M6） | V17 | T14（獨立 phase 表的鏈；定向 `-Only w10,takeover` 與 AST 抽出的新核對段）、T15（最終完整回歸整體確認 W10 與新鏈，使用者第 34 題） |
-  | V02 | T2（資料）、T11（決策） | V18 | T1（結構、資源）、T4（公式、守門）、T6（資料檔）、T7（光照定稿值） |
+  | V02 | T2（資料）、T11（決策） | V18 | T1（結構、資源）、T4（公式、守門）、T6（資料檔）、T7（光照定稿值）、T6A（合金 40 個狀態、裝飾模型、帶 `strip` 的舊 NBT） |
   | V03 | T2 | V19 | T4 |
   | V04 | T10 | V20 | T4 |
   | V05 | T11 | V21 | T4 |
   | V06 | T10（舊列）、T11（一般門列） | V22 | 每個 production task 的完整回歸；T15 |
   | V07 | T9；TAKEOVER 在 T12（舊列 `m5_universe_m9_takeover_waits_for_old_trip`、一般門列 `m7_home_m9_general_wait_takeover_windows`） | V23 | T12 |
-  | V08 | T9（類別）；語系在 T1、T6、T8～T10、T12 逐步加 | V24 | T1（判定）、T5（燈條位置） |
-  | V09 | T8 | V25 | T5 |
-  | V10 | T8 | V26 | T5 |
-  | V11 | T3；占用位置的規則在 T12 | V27 | T6 |
+  | V08 | T9（類別）；語系在 T1、T6、T8～T10、T12 逐步加 | V24 | T1（判定）、T5（燈條位置）、T6A（裝飾表） |
+  | V09 | T8 | V25 | T5、T6A（裝飾） |
+  | V10 | T8 | V26 | T5、T6A（裝飾） |
+  | V11 | T3；占用位置的規則在 T12 | V27 | T6、T6A（裝飾格的掉落） |
   | V12 | T3 | V28 | T6 |
   | V13 | T12 | V29 | T6（照 spec 文末勘誤節，使用者第 36 題） |
   | V14 | T12 | V30 | T6 |
-  | V15 | T12 | V31 | T1（不隨 T6 改的部分）、T6、T7 |
+  | V15 | T12 | V31 | T1（不隨 T6 改的部分）、T6、T7、T6A（合金依 `deco` 的光照關係） |
   | V16 | T13 | V32 | T6 |
+  | V33 | T6A（能量柱）、T7（定稿參數） | V34 | T6A（走廊） |
 
-- H01～H08：T15；G01：T7。
+- H01～H08：T15；H09（選做）：T15；G01：T7。
 - 本計畫列的是待執行工作；實際的 task、fix round、審查、hash、CI 與阻點記在 SDD `STATUS.md`，tracked 文件由 controller 依事實同步。
