@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -355,8 +356,8 @@ class M9BlockStateResourceTest {
             checks.add(() -> assertEquals(NS + "block/chamber_controller_template", lampModel.get("parent").getAsString(), label + " 的 parent"));
             checks.add(() -> assertEquals(texture, lampModel.getAsJsonObject("textures").get("lamp").getAsString(), label + " 的燈條材質"));
         }
-        // 審查 T1 S-M2：Controller template 的面用到 #lamp 與 #base（spec 5.5 固定 texture 變數名）。只看變數、不看幾何（幾何在 T7 截圖確認時可調）：
-        // 少了 #lamp 時 6 種燈號在畫面上一樣，上面子模型的 textures.lamp 仍然成立。
+        // 審查 T1 S-M2：Controller template 的面用到 #lamp 與 #base（spec 5.5 固定 texture 變數名）。這裡只看變數（T7 定稿的燈條幾何另見
+        // controllerLampStripsAreThreePixelsWideAndUndersideIsPlain）：少了 #lamp 時 6 種燈號在畫面上一樣，上面子模型的 textures.lamp 仍然成立。
         Set<String> templateFaces = faceTextures(model("chamber_controller_template"));
         checks.add(() -> assertTrue(templateFaces.contains("#lamp"), "chamber_controller_template 至少一個面用 #lamp：" + templateFaces));
         checks.add(() -> assertTrue(templateFaces.contains("#base"), "chamber_controller_template 至少一個面用 #base：" + templateFaces));
@@ -550,7 +551,75 @@ class M9BlockStateResourceTest {
         assertAll(checks);
     }
 
+    // ---- T7 定稿值（plan Task 7「使用者確認之後」、[P-5]；使用者第一輪截圖意見 2026-12-11） ----
+
+    /** spec 5.5、文末修訂 R-4：一般合金（deco=0）的隨機 variant 恰是 3 張變化圖 adaptive_alloy_1～_3（N＝3），都不旋轉。 */
+    @Test
+    void alloyVariantCountIsThree() throws IOException {
+        JsonElement plain = variants("adaptive_alloy").get("deco=0");
+        assertNotNull(plain, "adaptive_alloy 有 deco=0 的 variant");
+        assertTrue(plain.isJsonArray(), "deco=0 是隨機 variant 陣列：" + plain);
+        var models = new ArrayList<String>();
+        plain.getAsJsonArray().forEach(element -> models.add(element.getAsJsonObject().get("model").getAsString()));
+        assertEquals(List.of(NS + "block/adaptive_alloy_1", NS + "block/adaptive_alloy_2", NS + "block/adaptive_alloy_3"), models, "N＝3：依序 adaptive_alloy_1～_3");
+    }
+
+    /**
+     * spec 5.5（Controller 模型的幾何細節，T7 可調）：使用者第一輪截圖意見第 1 題 A，兩側燈條元件由 1.5px 加粗成 3px（x 1～4、12～15，y 2～14，凸出正面 0.125），
+     * 正面以一比一的 uv [6,2,9,14] 貼 {@code #lamp}；第 3 題 B，Controller 底面維持素面：完整方塊的 down 面是 {@code #base}、帶 cullface，燈條元件都不在底面上。
+     */
+    @Test
+    void controllerLampStripsAreThreePixelsWideAndUndersideIsPlain() throws IOException {
+        var elements = model("chamber_controller_template").getAsJsonArray("elements");
+        assertNotNull(elements, "chamber_controller_template 有 elements");
+        assertEquals(3, elements.size(), "一個完整方塊＋兩支燈條");
+        List<Executable> checks = new ArrayList<>();
+        var cube = elements.get(0).getAsJsonObject();
+        checks.add(() -> assertEquals(List.of(0.0, 0.0, 0.0), numbers(cube.getAsJsonArray("from")), "完整方塊 from"));
+        checks.add(() -> assertEquals(List.of(16.0, 16.0, 16.0), numbers(cube.getAsJsonArray("to")), "完整方塊 to"));
+        var cubeFaces = cube.getAsJsonObject("faces");
+        Map<String, String> wantCube = Map.of("down", "#base", "up", "#base", "north", "#face", "south", "#base", "west", "#base", "east", "#base");
+        checks.add(() -> assertEquals(wantCube.keySet(), cubeFaces.keySet(), "完整方塊六個面"));
+        for (var face : wantCube.entrySet()) {
+            checks.add(() -> assertEquals(face.getValue(), cubeFaces.getAsJsonObject(face.getKey()).get("texture").getAsString(), "完整方塊 " + face.getKey() + " 面的材質"));
+            checks.add(() -> assertEquals(face.getKey(), cubeFaces.getAsJsonObject(face.getKey()).get("cullface").getAsString(), "完整方塊 " + face.getKey() + " 面的 cullface"));
+        }
+        List<List<List<Double>>> wantStrips = List.of(
+                List.of(List.of(1.0, 2.0, -0.125), List.of(4.0, 14.0, 0.0)),
+                List.of(List.of(12.0, 2.0, -0.125), List.of(15.0, 14.0, 0.0)));
+        Map<String, List<Double>> wantUv = Map.of(
+                "north", List.of(6.0, 2.0, 9.0, 14.0), "up", List.of(6.0, 2.0, 9.0, 3.0), "down", List.of(6.0, 13.0, 9.0, 14.0),
+                "west", List.of(6.0, 2.0, 7.0, 14.0), "east", List.of(8.0, 2.0, 9.0, 14.0));
+        for (int index = 0; index < 2; index++) {
+            var strip = elements.get(index + 1).getAsJsonObject();
+            var want = wantStrips.get(index);
+            String label = "燈條 " + (index + 1);
+            List<Double> from = numbers(strip.getAsJsonArray("from")), to = numbers(strip.getAsJsonArray("to"));
+            checks.add(() -> assertEquals(want.get(0), from, label + " from"));
+            checks.add(() -> assertEquals(want.get(1), to, label + " to"));
+            checks.add(() -> assertEquals(3.0, to.get(0) - from.get(0), label + " 寬 3px"));
+            checks.add(() -> assertTrue(from.get(1) > 0, label + " 不在 Controller 底面上（y 從 " + from.get(1) + " 起）"));
+            var faces = strip.getAsJsonObject("faces");
+            checks.add(() -> assertEquals(wantUv.keySet(), faces.keySet(), label + " 的面（貼著方塊的 south 面不畫）"));
+            for (var face : wantUv.entrySet()) {
+                var json = faces.getAsJsonObject(face.getKey());
+                if (json == null) continue;
+                checks.add(() -> assertEquals("#lamp", json.get("texture").getAsString(), label + " " + face.getKey() + " 面的材質"));
+                checks.add(() -> assertEquals(face.getValue(), numbers(json.getAsJsonArray("uv")), label + " " + face.getKey() + " 面的 uv"));
+                checks.add(() -> assertEquals("north", json.get("cullface").getAsString(), label + " " + face.getKey() + " 面隨正面剔除"));
+            }
+        }
+        assertAll(checks);
+    }
+
     // ---- helpers ----
+
+    /** JSON 數字陣列轉成 double 清單（模型的 from、to、uv）。 */
+    private static List<Double> numbers(JsonArray array) {
+        List<Double> result = new ArrayList<>();
+        array.forEach(element -> result.add(element.getAsDouble()));
+        return result;
+    }
 
     /** 失敗清單只列前 20 筆（全部狀態走訪時可能很長）；總數在訊息裡另列。 */
     private static List<String> first(List<String> wrong) {

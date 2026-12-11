@@ -9,13 +9,16 @@ import dev.quantumchamber.registry.ModBlocks;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import net.minecraft.Bootstrap;
 import net.minecraft.SharedConstants;
 import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -74,6 +77,35 @@ class M9ColumnPatternTest {
                 var color = effect.getColor();
                 checks.add(() -> assertTrue(color.z() > color.y() && color.x() > color.y(), "顏色偏紫（藍、紅都大於綠）：" + color));
                 checks.add(() -> assertTrue(effect.getScale() > 0 && effect.getScale() <= 4, "scale 在原版上限 4 之內：" + effect.getScale()));
+            }
+        }
+        assertAll(checks);
+    }
+
+    /**
+     * M9 T7（plan Task 7「使用者確認之後」、[P-5]）：能量柱的定稿參數，照現值（使用者第一輪截圖意見沒有要求改能量柱）：顏色 (0.72, 0.28, 1.0)、scale 2、每格 4 個，
+     * 三格共 12 個，等於修訂 R-8 固定的每次上限 12。期望值在本測試明列，不讀 production 的常數。
+     */
+    @Test
+    void finalizedColumnParameters() {
+        List<Executable> checks = new ArrayList<>();
+        checks.add(() -> assertEquals(12, ChamberColumnPattern.MAX_SAMPLES, "每次至多 12 個（修訂 R-8 固定的上限）"));
+        for (Direction facing : FACINGS) {
+            ChamberFrame frame = new ChamberFrame(new BlockPos(40, 64, -77), facing);
+            for (long time = 0; time < 200; time += 13) {
+                var samples = ChamberColumnPattern.sample(frame, time);
+                String at = facing + " t=" + time;
+                checks.add(() -> assertEquals(12, samples.size(), at + "：每次 12 個樣本"));
+                Map<BlockPos, Long> perCell = samples.stream()
+                        .collect(Collectors.groupingBy(sample -> BlockPos.ofFloored(sample.x(), sample.y(), sample.z()), Collectors.counting()));
+                for (BlockPos cell : columnCells(frame)) {
+                    checks.add(() -> assertEquals(4L, perCell.getOrDefault(cell, 0L), at + "：" + cell + " 每格 4 個"));
+                }
+                for (var sample : samples) {
+                    DustParticleEffect effect = sample.effect();
+                    checks.add(() -> assertEquals(new Vector3f(0.72F, 0.28F, 1.0F), effect.getColor(), at + "：顏色"));
+                    checks.add(() -> assertEquals(2.0F, effect.getScale(), at + "：scale"));
+                }
             }
         }
         assertAll(checks);
