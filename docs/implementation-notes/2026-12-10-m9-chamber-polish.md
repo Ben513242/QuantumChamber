@@ -6,20 +6,20 @@
 
 T4（門板拼圖與 Controller 燈號）走 production 門檻。使用者 2026-12-11 07:0x「T3 好了直接接 T4」、10:2x「T4 好了直接接 T5。盒子造型在哪個階段做」；controller 照 22:15 的無人值守讀法做（見「（歷史）T1～T3 結案」節）。T4 期間沒有遇到需要裁示的事；上限的 CI commit 是使用者第 33 題已裁示的。
 
-- 盒子造型的分配（controller 回答使用者 10:2x 的問題，依 plan）：T1（已完成，方塊與第一版材質）、T4（門板拼圖、燈號）、T5（外殼轉合金）、T7（依 `docs/mc量子盒構造1～4.png` 定稿材質與模型細節，由 Claude 代操作開發用 client 截圖給使用者確認，開始前告知時段；可和 T8 之後並行）。
-- commit：Step 0 `985028f`（T1 審查的 S-M2、Q-M7；新增 `SourceGuards`）、RED `067b6ce`（12 檔；`compileTestJava` 8 個 cannot find symbol；default 5、M5 4、Entry 2 個具名 FAIL）、GREEN `a3ae53b`（production 新增 `DoorPanels`、`ChamberLamp`，修改 8 檔；testmod 新增 `ProjectionAppearancePauseMixin`；T4 檔與門切換的 mutator 字面都沒動）、修正輪 1 `42cdffb`（只改測試 6 檔）、上限 `940b5b8`（使用者第 33 題：CI M5 GameTest 20→35 分、本機 `Fresh-Game` 1200→2100 秒；一席審查 C0／I0／M4，同輪修）。
+- 盒子造型的分配（controller 回答使用者 10:2x 的問題，依 plan）：T1（已完成，方塊與暫定材質）、T4（門板拼圖、燈號）、T5（外殼轉合金）、T7（依 `docs/mc量子盒構造1～4.png` 定稿材質與模型細節，由 Claude 代操作開發用 client 截圖給使用者確認，開始前告知時段；可和 T8 之後並行）。
+- commit：Step 0 `985028f`（T1 審查的 S-M2、Q-M7；新增 `SourceGuards`）、RED `067b6ce`（12 檔；`compileTestJava` 8 個 cannot find symbol；default 5、M5 4、Entry 2 個具名 FAIL）、GREEN `a3ae53b`（production 新增 `DoorPanels`、`ChamberLamp`，修改 8 檔；testmod 新增 `ProjectionAppearancePauseMixin`；T4 檔與門切換的 mutator 字面都沒動）、修正輪 1 `42cdffb`（只改測試 6 檔）、上限 `940b5b8`（使用者第 33 題「CI 與本機都改成 35 分」：CI M5 GameTest 20→35 分、本機 `Fresh-Game` 1200→2100 秒；`Fresh-Game` 是五個 mode 共用的值，一起改是 controller 的落實；一席審查 C0／I0／M4，同輪修）。
 - mutation：plan 10 列（m1～m10）與修正輪的 m11（刪投影補拼板）、m12（`verifiedOrDead`→`verified`）、m13（身分不符分支 `settle`→`changeState`），都有具名殺手、逐位元組還原。負控 n1（暫停旗標強制 false）讓 M5 `m9_m8_projection_repair_with_pause` 與 Entry 序列都失敗：n1 證實暫停接點有效；品質席原本對 D2 視窗的推論沒有驗到（42cdffb 在 D1 加了一次刷新，n1 的結果只用這次刷新就能解釋）。
 - focused（`a3ae53b`）：JUnit 6 類兩輪；default 172（480 秒）；M5 64（211 秒）；M7 七段加 VerifyOnly SelfTest（Entry 25 案 111 秒）；`m7-home-probe -DoorState ordinary` 13 列 26 phase，沒有任何一列因 `panel`／`lamp` 失敗（使用者第 31 題的停點沒有觸發）；`m5-collapse-probe` w4、w6、w6x、readycommit 8 phase。修正輪（`42cdffb`）：JUnit 兩類兩輪、default 172（487 秒）、M5 64（213 秒）、Entry 25＋VerifyOnly SelfTest。
 - 完整回歸 `run-all-1d83bb09d80f4aa78e14bdb412d04050`（`a3ae53b`，08:55～11:18，2 時 23 分）自然 `END ALL exit=0`，本機 `Fresh-Game` 仍以 1200 秒跑；accept-check `-M7Game` 的 Entry 是 25、`-JUnit 1406`，`ACCEPT_FAILS=0`。重跑額度都沒用。修正輪只改測試，依測試片門檻（兩席各自窄審＋定向＋CI）。
-- CI：`727cebb`（含 `940b5b8`、`164144e`、`42cdffb`、`727cebb`）run 48708013350 attempt 1，Windows 10 個 job 全 success（m7-validation 50.8 分、windows-native 45.8 分、m6-native 26.0 分、m7-home-native 六片與 aggregate）。Ubuntu：`build` 的「非 Windows M5 GameTest」失敗（約 7 分，不是 15 分逾時；多案未完成，例如 `m5universepassagegametests.passage_power_loss_skips_the_one_who_crossed`），連帶 Ubuntu M6 兩步失敗；`m7-validation (ubuntu)` success。Ubuntu 未採計（暫停雙平台驗證），不調查。
-- 審查：規格席 C0／I1／M3 → 修正輪 1 → 同席窄審 C0／I0／M0；品質席 C0／I1／M4 → 修正輪 1 → 同席窄審 C0／I0／M0。兩席的 Important 是同一個驗收缺口：V19「不暫停的 M8 投影」那句在 GREEN 之後是空斷言，協調器替已核實或 Dead 的投影補拼板、以及 [P-4] 暫停接點都沒有殺手；修正輪在 M5 案的 D1 期間與 Entry 既有案補上「核實→補、暫停→不補、索引退化→不補、Dead→補」的序列，案數不變。
-- 偏離（兩席都判斷可接受；處置是 controller 的決定）：
-  - GREEN 改了 RED 已提交的 M5 案 `m9_lamp_change_then_repair_writes_zero`：舊 witness 殺不到 m9，改成燈號改變的同一個 tick 直接 REPAIR、斷言寫 0 格。改過的案沒有在 RED 實跑；新 witness `lampChangeRepairWritesZero` 在 RED 時本身為真（RED 那時的失敗來自前提 `lampChangedBeforeTheRevisit`）。
+- CI：`727cebb`（push 範圍 `0f31094..727cebb`：T3 Minor 兩筆、T4 的 `985028f`～`a3ae53b`、`940b5b8`、`164144e`、`42cdffb`、`727cebb`；`src/main` 與 GREEN `a3ae53b` 相同）run 48708013350 attempt 1，Windows 10 個 job 全 success（m7-validation 50.8 分、windows-native 45.8 分、m6-native 26.0 分、m7-home-native 六片與 aggregate）。Ubuntu：`build` 的「非 Windows M5 GameTest」失敗（step 6 分 42 秒，不是 35 分逾時；64 案全部跑完、20 案失敗，例如 `m5universepassagegametests.passage_power_loss_skips_the_one_who_crossed`，也含 T4 的 `m9_origin_lamp_passage`），之後 Ubuntu M6 兩步也失敗（原因未查）；`m7-validation (ubuntu)` success。step 時間與案名是 controller 以 `gh` 讀 CI 所得，存在 M9 SDD `t4/ci-727cebb.txt`。Ubuntu 未採計（暫停雙平台驗證），不調查。
+- 審查：規格席 C0／I1／M3 → 修正輪 1 → 同席窄審 C0／I0／M0；品質席 C0／I1／M4 → 修正輪 1 → 同席窄審 C0／I0／M0。兩席的 Important 是同一個驗收缺口：V19「不暫停的 M8 投影」那句在 GREEN 之後是空斷言，協調器替已核實或 Dead 的投影補拼板、以及 [P-4] 暫停接點都沒有殺手；修正輪在 M5 案的 D1 期間補「改回 0→刷新→等於公式」（不暫停），在暫停案補「暫停中刷新仍是 0」；Entry 既有案補「核實→補、暫停→不補、索引退化→不補、Dead→補」的序列；default 既有案補身分不符→燈號 0（品質席 Q-M2）。案數不變。
+- 偏離與做法（處置是 controller 的決定；除了走廊那項，兩席都判斷可接受）：
+  - GREEN 改了 RED 已提交的 M5 案 `m9_lamp_change_then_repair_writes_zero`：舊 witness 殺不到 m9，改成燈號改變的同一個 tick 直接 REPAIR、斷言寫 0 格。改過的案沒有在 RED 實跑：RED 原件（舊版）有三個 witness 是 false：`lampChangedBeforeTheRevisit`、`lampKeptByTheWriter`、`panelsFollowTheFormula`。新版保留前提與 `panelsFollowTheFormula`，推論在 RED 仍會失敗。新 witness `lampChangeRepairWritesZero` 在 RED 時本身會是 true（讀碼推論：RED 沒有燈號寫入，Controller 等於目標；規格席 S-M3）。
   - 外觀的 WARN 不帶 marker：chamber 沒有 marker，`ChamberCollapseDependencyGuardTest` 禁止引用 collapse。
-  - 走廊案改用真的入口艙（M2 `TrustedSpace`）。
+  - 走廊案改用真的入口艙（M2 `TrustedSpace`；照 controller 的處置與 plan，規格席判斷不是縮小驗收，品質席沒有評）。
   - 4 個 INVALID 分支改走 `settle`（[D-17]）；`EntryCheck` 用 ThreadLocal（[P-6]）。
 - 觀察：`ChamberSessionGateway.deadChamber` 預設方法在 production 沒有呼叫端（品質席觀察 11，不改）。
-- 延後項（controller 的決定）：規格席觀察「M5 暫停案自己沒有『B 已核實』前提 witness」→ T5 Step 0；品質席觀察「把 25 格改回 panel=0 的迴圈有四份」→ T5 若再加同類迴圈就收進 `M5GameTestSupport`；`settle` 其他三個呼叫點沒有殺手 → 技術債表。
+- 延後項（controller 的決定）：規格席觀察「M5 暫停案自己沒有『B 已核實』前提 witness」→ T5 Step 0；品質席觀察「把 25 格改回 panel=0 的迴圈有四份」→ T5 若再加同類迴圈就收進 `M5GameTestSupport`（這兩項已由 T5 Step 0 `d8b6c20`、`669eb1f` 處理：暫停前提 witness `entryVerifiedWhilePaused`、`resetPanels` 收進 `M5GameTestSupport`；結果在 T5 結案時記）；`settle` 其他三個呼叫點沒有殺手 → 技術債表。
 
 ## （歷史）T1～T3 結案（2026-12-10～11）
 
@@ -715,7 +715,7 @@ controller 的決定（不是使用者裁示）：
 | 指令或其他 mod 直接呼叫 `World.breakBlock`（掉落）破壞受保護的艙格時，方塊仍在，但會掉出一份（原版推論；和 `/setblock … destroy` 同一類）；README 的已知限制補一句 | 玩法（已知行為） | spec 勘誤 E-1；第 36 題 |
 | `HomeJournalBudget.close(HomeSessionRecord, CloseReason)`（`HomeJournalBudget.java:202-211`）的 `default` 沒改成窮舉 switch，`:149-150`、`:184-185` 的 `CloseReason` 略過清單（迴圈裡的 `continue`）也沒有逐值處理（之後加 enum 值不會在編譯時提醒） | 程式 | T2 品質席 Q-M3 |
 | 近 16 MiB 頂格的 PREPARE_TIMEOUT 正式提交沒有自動測試；JUnit 以 fits 比較加頂格 padding 寫出，容量檢查和正式提交走同一個 `requireReserved`（T11 不測近 16 MiB） | 測試 | T2 規格席 S-M1 |
-| `ChamberPowerCoordinator` 的 4 個 INVALID 分支改走 `settle`，只有 `:115`（身分不符）有殺手；`:104`、`:122`、`:127` 改回 `changeState` 不會被測試抓到 | 測試 | T4 品質席窄審觀察 1 |
+| `ChamberPowerCoordinator` 的 4 個 INVALID 分支改走 `settle`，只有身分不符那一處有殺手（m13）；另外三處（role 為空或不是 ORIGIN；未登記而且沒電、未載入或結構無效；登記結果不是 CREATED）改回 `changeState` 推論不會被測試抓到（讀碼，沒有跑 mutation）。行號在 `a3ae53b` 是 :104、:115、:122、:127，`6c60434` 之後是 :106、:117、:124、:129 | 測試 | T4 品質席 Q-M2、窄審觀察 1 |
 
 ## 下一步
 
@@ -731,3 +731,4 @@ controller 的決定（不是使用者裁示）：
 3. （已完成）binding spec 起草 → 獨立審查清零：v1.3 於 2026-12-10 採用。plan → 獨立審查清零 → 問使用者（第 30～36 題，含 T4 檔 `HomeClosure` 的改法）→ 2026-12-10 採用。見「（歷史）接手核實、Step0b 收尾、第 22～36 題、spec 與 plan 採用」節。
 4. Subagent-Driven Development 實作 T1～T15（進行中：T1～T4 已結案，見本檔最上方的「最新：T4 結案」節與其後的「（歷史）T1～T3 結案」節；T5 的 RED、GREEN、mutation 與 focused 已完成（code pin `6c60434`），完整回歸、兩席審查與同 SHA CI 中；逐片進度看 M9 SDD `progress.md`）；外觀材質截圖交使用者確認（T7，由 Claude 代操作，第 35 題）。
 5. 收尾：人工 smoke、試玩版（第 3 題）、整分支審查、結案文件。main、tag `m9`、工作樹退役各自另問。
+6. M9 之後：使用者 2026-12-11 15:5x 原話「M9 收尾後排一個測試分層整理任務，才可以加快開發速度」（起因是問「目前CI都是端到端測試嗎，有做測試分層嗎」）。controller 的讀法：M9 合併之後、下一個功能 milestone 之前排一個獨立任務，目標是縮短 CI 與本機完整回歸、讓 production 改動的回饋更快；M9 收尾問下一個 milestone 的範圍時列在最前面一起確認。M9 期間不做。
