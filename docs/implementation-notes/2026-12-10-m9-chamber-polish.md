@@ -46,10 +46,17 @@ controller 的讀法與過渡（不是使用者裁示）：
 - 重型 CI 只在 `main`、tag 與手動 dispatch 跑；controller 在 T10～T14 這類高風險片之後、以及 Tier 3 之前手動觸發。
 - 已起草並兩席清零的 spec v1.4 修訂（第 37～40 題）照寫入，那是範圍修訂、不是結案文件；寫入後不另派文件審查。plan 的 T6A 改寫成輕量格式。
 
-## 最新：T6A 結案（2026-12-11）
+## 最新：T8 結案（2026-12-11）
+
+1. 改動：出發被拒時，艙內參與者收到原因（spec 3.2 的五類；同類 200 ticks 去重、類別改變立即送；Controller 點擊照 [D-27]）。`SuperpositionSessionManager` 只在回 REJECTED 的同一步記下原因，去重與狀態放在新的小類別 `StartRejection`、`StartRejectionHandoff`、`StartRejectionNotices`。建 `ExploreEntry` 段（`M7ExploreDepartureGameTests` 由 Entry 移入；`m7-validation` 上限 150 分，第 32 題）。commit：`7b0f7c0`（RED）、`8dbf37b`（GREEN）、`96c3403`（CI）、`48ca550`（T6A 的 CI 修正）。
+2. 驗證（Tier 1，HEAD `48ca550` 各一輪）：`gradlew.bat test` 1436 通過、2 略過；default 198／198、M5 79／79；M7 全部 11 段 `M7_VERIFIED PASS`（ExploreEntry 18、Entry 15）；既有 `ci-rule-check` 對新段的正負例如預期。開發分支不跑 `m7-validation`，新段在 CI 的實跑另以手動 dispatch 的重型 CI 確認。CI 待本 commit。
+3. 審查：一席 Approved，C0／I0／M7（M9 SDD `t8/review.md`）；實作者自報的 13 項偏離都不算縮小驗收。H03 的前提由 GameTest 實證（一般語意的返還走 KEEP_CURRENT，效果不動）。
+4. 遺留：M-1、M-5、M-7 併入 T9 Step 0；M-2、M-3、M-4、M-6 與 Step 0 發現的 `m2-cohort` adapter 失敗列入技術債表。
+
+## （歷史）T6A 結案（2026-12-11）
 
 1. 改動（使用者第 37～40 題，spec v1.4 修訂節）：合金改成 `deco`（0～9）＋`facing`，取代 `strip`；外殼依 R-3 的位置表上裝飾（58 格，46 格發光），沿用 T5 的轉換路徑。能量柱 `ChamberColumnPattern`（純函式）＋`ChamberColumnEmitter`（Controller 排程刻，燈號 3、4，每次至多 12 個 `DUST`）。走廊頁改一般合金，入口艙照表。8 張材質是暫定圖，T7 定稿。commit：`f818d1c`（Step 0）、`7ed73a6`＋`541e442`（RED）、`d1251d5`（GREEN）。
-2. 驗證（Tier 1，HEAD `d1251d5` 各一輪）：`gradlew.bat test` 1430 通過、2 略過；default 190／190、M5 79／79；M7 Main、Corridor、ExploreTrip 都是 `M7_VERIFIED PASS`。T4 testmod 以基岩蓋的 A 轉成帶裝飾的合金之後是否仍過，由 Tier 3 的 `m7-home-probe` 確認。CI 待本 commit。
+2. 驗證（Tier 1，HEAD `d1251d5` 各一輪）：`gradlew.bat test` 1430 通過、2 略過；default 190／190、M5 79／79；M7 Main、Corridor、ExploreTrip 都是 `M7_VERIFIED PASS`。T4 testmod 以基岩蓋的 A 轉成帶裝飾的合金之後是否仍過，由 Tier 3 的 `m7-home-probe` 確認。CI 48760637330（`c20a5b1`）`windows-native` 失敗，原判保留、不重跑：新 M5 案 `m9_column_passage_and_projection` 等 PASSAGE_READY 的 400 tick 在 CI 不夠（tick 407 仍 COLLAPSING；同 run 其他 M5 案預載中位數 274、這一案 386）。controller 推論是等待期間先讓觀察者進 U、拖慢預載；只改測試修在 `48ca550`（觀察者改在 PASSAGE_READY 之後進 U，上限不變），CI 見 T8 結案。
 3. 審查：一席 Approved，C0／I0／M3（M9 SDD `t6a/review.md`）；實作者自報的 8 項偏離都不算縮小驗收。兩筆 RED 單獨編譯不過（RED 期間用了沒提交的 production 骨架），不改歷史（M-1）。
 4. 遺留：排程刻送出能量柱的自動證據只有「原艙＋燈號 3」，投影艙與燈號 4 靠同一條呼叫鏈推得，T15 的 H05 人工 smoke 順便看投影艙那一側（M-3）；`M9StructureJudgmentTest` 兩個沒用到的 import 併入下一片 Step 0（M-2）。
 
@@ -848,6 +855,12 @@ controller 的決定（不是使用者裁示）：
 | `permitsMining` 把 `attachedRegistry` 轉成「registry 健康」的接線沒有測試，JUnit 只驗純函式 | 測試 | T6 一席 M-5 |
 | `ChamberProtectionService` 新方法 `attachedRegistry` 的判斷和 `originAt` 重複，名稱也和欄位相同 | 程式 | T6 一席 M-6 |
 | M9 的 GameTest 輔助方法在 `M1ChamberGameTests`、`M5UniverseProjectionGameTests` 各有一份，`M7HomeEntryGameTests` 另寫一份 `Hud.of` 的過濾 | 測試 | T6 一席 M-9 |
+| M5 GameTest 等 PASSAGE_READY 多用 400 tick，CI 上預載 4 chunk 的中位數已到 274 tick，餘裕偏少（T6A 的新案曾因此在 CI 失敗） | 測試 | CI 48760637330 |
+| `StartRejectionNotices` 的去重紀錄在 Controller 被拆或 chunk 卸載之後留到停服（每筆很小、數量有上限） | 程式 | T8 一席 M-2 |
+| 投影艙 `requireHealthy` → JOURNAL_UNAVAILABLE 的分支沒有 JUnit 或 GameTest | 測試 | T8 一席 M-3 |
+| 走廊預留裡不是容量的拒絕（registry 不健康、cohort 缺 QuantumState、權威不符）也顯示「走廊容量已滿」；符合 spec 3.2 字面，預覽剛通過、同一 tick 內幾乎遇不到 | 玩法（已知限制） | T8 一席 M-4 |
+| H03 的人工 smoke 要用不會移除甲效果的原因造出「甲回、乙未回」；甲若是喝牛奶或藥效到期被送回，就沒有 QuantumState，A 的預覽不通過、看不到提示（T15 的操作說明寫明） | 人工 smoke | T8 一席 M-6 |
+| `scripts/verification/m2-cohort-failure-adapter.ps1:196` 的 anchor 唯一性檢查在 T8 之前就失敗（7 個情境都是，`c20a5b1` 也一樣）；開發入口，不在 run-all 與 CI | 驗證腳本 | T8 Step 0 |
 
 ## 下一步
 
@@ -861,6 +874,6 @@ controller 的決定（不是使用者裁示）：
    - 變弱的 5 處（盤點的 B1～B5；Ubuntu 的 B6 只列不計）：B1 隨 `m7-ci-gametest.ps1` 的修改消失，B2 由 `gates.ps1` 那一行消除；剩下 fixture 與 workflow 的 B3、B4、B5，共 3 處，列進本檔的技術債表。Step0b 結案時要核實 B1、B2 確實消失。第 16 題選項說明寫「剩下 4 處」，是 controller 撰題時算錯：5 處只扣了 B1，漏扣 `gates.ps1` 那一行消掉的 B2。以盤點的編號為準，剩 3 處。
    - 舊 root 的重放（controller 的決定，不是使用者裁示）：修改之前留下的 M7 root 沒有新的 log manifest。不為了重放舊 root 而加「沒有 manifest 就退回只讀 `latest.log`」的退路，因為那會放寬檢查。定向驗證改為：用修改後的腳本跑一段新的 M7 GameTest，產生新 root，再用 `-VerifyOnly` 重放。
 3. （已完成）binding spec 起草 → 獨立審查清零：v1.3 於 2026-12-10 採用。plan → 獨立審查清零 → 問使用者（第 30～36 題，含 T4 檔 `HomeClosure` 的改法）→ 2026-12-10 採用。見「（歷史）接手核實、Step0b 收尾、第 22～36 題、spec 與 plan 採用」節。
-4. Subagent-Driven Development 實作 T1～T15（進行中：T1～T6、T6A 已結案，見本檔最上方的「最新：T6A 結案」節與其後的歷史節；下一片是 T7（材質定稿與截圖確認，開始前先告知使用者時段）與 T8；2026-12-11 起依「使用者裁示：輕量驗證與開發節奏」節；逐片進度看 M9 SDD `progress.md`）；外觀材質截圖交使用者確認（T7，由 Claude 代操作，第 35 題）。
+4. Subagent-Driven Development 實作 T1～T15（進行中：T1～T6、T6A、T8 已結案，見本檔最上方的「最新：T8 結案」節與其後的歷史節；T7 的截圖排在使用者指定的 2026-12-11 22:00 之後；下一片是 T9；2026-12-11 起依「使用者裁示：輕量驗證與開發節奏」節；逐片進度看 M9 SDD `progress.md`）；外觀材質截圖交使用者確認（T7，由 Claude 代操作，第 35 題）。
 5. 收尾：人工 smoke、試玩版（第 3 題）、整分支審查、結案文件。main、tag `m9`、工作樹退役各自另問。
 6. M9 之後：使用者 2026-12-11 15:5x 原話「M9 收尾後排一個測試分層整理任務，才可以加快開發速度」（起因是問「目前CI都是端到端測試嗎，有做測試分層嗎」）。controller 的讀法：M9 合併之後、下一個功能 milestone 之前排一個獨立任務，目標是縮短 CI 與本機完整回歸、讓 production 改動的回饋更快；M9 收尾問下一個 milestone 的範圍時列在最前面一起確認。M9 期間不做。
