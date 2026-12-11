@@ -1553,6 +1553,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
      * （fixture 同 {@code prepare_waits_while_another_projection_write_is_unconfirmed}；以權威為單位退避 200→400，約 600 ticks 未確認）：{@code project} 停在 projection ledger
      * 未確認。注入當下或之後的連續兩個時點，艙內的參與者 P 各恰收到一則 {@code prepare_wait.confirming}（之前的時點只能是載入）；艙外的參與者 N 一則都沒有。收斂之後放開保留，
      * 準備完成、提交 PASSAGE_READY。catalog 增量 1。
+     * <p>T9 修正輪 1（CI 48789810658：CI 的預載 279 ticks，原因在第一個時點之後才成立）：注入一律等到段開始後第 250 tick 以後，原因必定晚於第一個時點；那之前第一次寫入被
+     * entity storage 保留擋住，所以時點 200 要恰有一則 {@code prepare_wait.loading}（預載慢時的載入提示）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_wait_confirming", tickLimit = 2400)
     public void m5_universe_m9_wait_confirming(TestContext context) {
@@ -1568,7 +1570,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
             var log = new M9PrepareWaitSupport.Log(List.of(origin.connection, outsider));
             whenTicks(context, resolved + 1, 40, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0, entered -> {
                 int since = M9PrepareWaitSupport.legacySince(server, sid);
-                whenTicks(context, entered + 1, 900, () -> authorities.projection(chamber, id).value()
+                whenTicks(context, entered + 1, 900, () -> server.getTicks() >= since + 250 && authorities.projection(chamber, id).value()
                         .filter(entry -> entry.status() == ProjectionLedger.Entry.Status.PENDING).isPresent(), pendingAt -> {
                     var fault = M5GameTestSupport.installCheckedReadFault(context, ProjectionLedger.FILE_NAME, 0, 2, hooks);
                     var other = new ProjectionLedger.Entry(UUID.randomUUID(), id, dev.quantumchamber.universe.DimensionRole.OVERWORLD, frame.controllerPos().add(64, 0, 0),
@@ -1582,6 +1584,9 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                         context.assertTrue(authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER), "M9_T9_FIXTURE：到第二個時點投影 ledger 仍未確認：hits=" + fault.hits());
                         M9PrepareWaitSupport.requireSlots(log, List.of(origin.connection), List.of(outsider), since, established, M9PrepareWaitSupport.CONFIRMING, 2, first + 203,
                                 "舊列 CONFIRMING");
+                        var loading = log.of(origin.connection).stream().filter(seen -> seen.key().equals(M9PrepareWaitSupport.LOADING)).toList();
+                        context.assertTrue(loading.size() == 1 && (loading.getFirst().tick() - since == 200 || loading.getFirst().tick() - since == 201),
+                                "M9_WAIT_PROMPT_WRONG（舊列 CONFIRMING）：原因成立之前，時點 200 恰有一則 " + M9PrepareWaitSupport.LOADING + "（段開始 tick " + since + "）：" + loading);
                         whenTicks(context, polled + 1, 800, () -> !authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER), converged -> {
                             hold.release();
                             whenTicks(context, converged + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
