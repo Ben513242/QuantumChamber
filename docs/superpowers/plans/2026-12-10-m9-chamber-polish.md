@@ -739,7 +739,7 @@ T1 的 Step 0 以 grep 重新盤點全部類別（含 spec 未列的），結果
 - T1 盤點出的「舊列同一 PREPARE 段等待超過 6000 ticks」的既有案：各案以 [P-4] 的接點把上限調大（只在該案），不改斷言。
 - V06 (2b) 的預期終態（[P-14]，技術席 PT-M13）：讀 `OriginDoors.openDoor`（:730-731）、待套用門的處理（:863-866）與 latch 的清除點，寫下這一案的門、latch 與「出發或不出發」的斷言；結論與 spec V06「一般開門（逾時先）」不同時，依 [R⑦] 先問，不自行改斷言。
 
-**新增**　`J/collapse/M9PrepareTimeoutTest.java`（V01 的上限與判定）；`M/PrepareTimeoutLimitMixin.java`、`M9TestHooks` 的上限覆寫（[P-4]）；同 tick 先後的接點（[P-14]）；`TMX` 登記這兩個 mixin（技術席 PT-M2）。
+**新增**　`J/collapse/M9PrepareTimeoutTest.java`（V01 的上限與判定）；`M/PrepareTimeoutLimitMixin.java`、`M9TestHooks` 的上限覆寫（[P-4]）；同 tick 先後的接點（[P-14]）；`TMX` 登記這兩個 mixin（技術席 PT-M2）。（T10 結案補記：實際另新增 production `P/collapse/LegacyPrepareTimeout.java`（逾時判定、per-SID 取消退避、逾時發起的記錄；使用者輕量裁示「新邏輯抽小類別」）、`J/collapse/M9LegacyPrepareTimeoutTest.java`、testmod `M9PrepareTimeoutSupport`、`CollapseTickEndHookMixin`（同 tick 先後的接點），M5 多一案 `m5_universe_m9_old_timeout_backoff_participant_close_cancels`。mutation 表依使用者輕量裁示改成 4 個定向負控 NC-1～NC-4；跨 JVM 探針留到 Tier 3。）
 
 **修改**
 - `P/collapse/PrepareTimeout.java`：`LIMIT_TICKS`＝6000、`limitTicks()`、`expired(since, now)`（`since<0` 不逾時）。
