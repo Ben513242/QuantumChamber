@@ -46,7 +46,14 @@ controller 的讀法與過渡（不是使用者裁示）：
 - 重型 CI 只在 `main`、tag 與手動 dispatch 跑；controller 在 T10～T14 這類高風險片之後、以及 Tier 3 之前手動觸發。
 - 已起草並兩席清零的 spec v1.4 修訂（第 37～40 題）照寫入，那是範圍修訂、不是結案文件；寫入後不另派文件審查。plan 的 T6A 改寫成輕量格式。
 
-## 最新：T8 結案（2026-12-11）
+## 最新：T9 結案（2026-12-11）
+
+1. 改動：準備階段的等待提示（spec 2.5：13 個產生點各帶 `WaitReason`，對到 LOADING／OCCUPIED／CONFIRMING／UNSTABLE 與 HOME 列的 ROOT；段開始滿 200 起每 200、不擁有門就跳過不補送；對象是艙內參與者）。新邏輯在新的小類別 `WaitReason`、`PrepareTimeout`、`HomeWait`、`PrepareWaitNotices`，`CollapseService`、`HomePassage`、`DestinationPreparer` 只做接線；T4 檔沒動；TAKEOVER 留給 T12。建 `PrepareWait` 段（第 32 題）。commit：`e3de313`（Step 0）、`a2dc89f`＋`97ef8e4`（RED）、`bba044d`（GREEN）、`066613b`（CI）、`fa0753d`（DEBUG log 補 marker；CI commit 之後第一輪 Tier 1 的 `CollapseLogMarkerGuardTest` 失敗，原件保留）。
+2. 驗證（Tier 1，HEAD `fa0753d` 各一輪）：`gradlew.bat test` 1442 通過、2 略過；default 198／198、M5 84／84；M7 全部 12 段 `M7_VERIFIED PASS`（PrepareWait 9）。V08 依使用者輕量裁示不做原始碼守門，改成 13 個 reason 的對照表 JUnit＋每類別至少一個 GameTest 行為案；造不出行為案的 6 個產生點與只經過的 2 個由對照表鎖住（M9 SDD `t9/step0.md`）。CI 待本 commit；`PrepareWait` 段在 CI 的秒數另以手動 dispatch 的重型 CI 確認（本機 173 秒）。
+3. 審查：一席 Approved，C0／I0／M6（M9 SDD `t9/review.md`）；實作者自報的 16 項偏離都不算縮小驗收。
+4. 遺留：M-2（`Row.prepareSince` 只在 `leavePrepare` 清）、M-3（`waitingReason` 改窮舉 switch）、M-5（兩個 GameTest 的判定與時序）併入 T10 Step 0；M-1、M-4、M-6 列入技術債表。
+
+## （歷史）T8 結案（2026-12-11）
 
 1. 改動：出發被拒時，艙內參與者收到原因（spec 3.2 的五類；同類 200 ticks 去重、類別改變立即送；Controller 點擊照 [D-27]）。`SuperpositionSessionManager` 只在回 REJECTED 的同一步記下原因，去重與狀態放在新的小類別 `StartRejection`、`StartRejectionHandoff`、`StartRejectionNotices`。建 `ExploreEntry` 段（`M7ExploreDepartureGameTests` 由 Entry 移入；`m7-validation` 上限 150 分，第 32 題）。commit：`7b0f7c0`（RED）、`8dbf37b`（GREEN）、`96c3403`（CI）、`48ca550`（T6A 的 CI 修正）。
 2. 驗證（Tier 1，HEAD `48ca550` 各一輪）：`gradlew.bat test` 1436 通過、2 略過；default 198／198、M5 79／79；M7 全部 11 段 `M7_VERIFIED PASS`（ExploreEntry 18、Entry 15）；既有 `ci-rule-check` 對新段的正負例如預期。開發分支不跑 `m7-validation`，新段在 CI 的實跑另以手動 dispatch 的重型 CI 確認。CI 待本 commit。
@@ -861,6 +868,9 @@ controller 的決定（不是使用者裁示）：
 | 走廊預留裡不是容量的拒絕（registry 不健康、cohort 缺 QuantumState、權威不符）也顯示「走廊容量已滿」；符合 spec 3.2 字面，預覽剛通過、同一 tick 內幾乎遇不到 | 玩法（已知限制） | T8 一席 M-4 |
 | H03 的人工 smoke 要用不會移除甲效果的原因造出「甲回、乙未回」；甲若是喝牛奶或藥效到期被送回，就沒有 QuantumState，A 的預覽不通過、看不到提示（T15 的操作說明寫明） | 人工 smoke | T8 一席 M-6 |
 | `scripts/verification/m2-cohort-failure-adapter.ps1:196` 的 anchor 唯一性檢查在 T8 之前就失敗（7 個情境都是，`c20a5b1` 也一樣）；開發入口，不在 run-all 與 CI | 驗證腳本 | T8 Step 0 |
+| 等待提示在 `CollapseService.java:656`、`HomePassage.java:238` 的提早 return 路徑上會少送（例如準備完成後等 READY 前置條件時，參與者關門的終局寫入失敗、`track.backoff` 讓 `ready()` 先 return，整段退避期不送）；只會少送、不會送錯 | 玩法（已知限制） | T9 一席 M-1 |
+| `PrepareWaitNotices` 的 DEBUG 用 `TICK_LOG_MARKER`、沒帶 session | 程式 | T9 一席 M-4 |
+| T9 測試的 `damageEachTick` 兩份重複、反射路徑重複、多處完整類名沒用 import | 測試 | T9 一席 M-6 |
 
 ## 下一步
 
@@ -874,6 +884,6 @@ controller 的決定（不是使用者裁示）：
    - 變弱的 5 處（盤點的 B1～B5；Ubuntu 的 B6 只列不計）：B1 隨 `m7-ci-gametest.ps1` 的修改消失，B2 由 `gates.ps1` 那一行消除；剩下 fixture 與 workflow 的 B3、B4、B5，共 3 處，列進本檔的技術債表。Step0b 結案時要核實 B1、B2 確實消失。第 16 題選項說明寫「剩下 4 處」，是 controller 撰題時算錯：5 處只扣了 B1，漏扣 `gates.ps1` 那一行消掉的 B2。以盤點的編號為準，剩 3 處。
    - 舊 root 的重放（controller 的決定，不是使用者裁示）：修改之前留下的 M7 root 沒有新的 log manifest。不為了重放舊 root 而加「沒有 manifest 就退回只讀 `latest.log`」的退路，因為那會放寬檢查。定向驗證改為：用修改後的腳本跑一段新的 M7 GameTest，產生新 root，再用 `-VerifyOnly` 重放。
 3. （已完成）binding spec 起草 → 獨立審查清零：v1.3 於 2026-12-10 採用。plan → 獨立審查清零 → 問使用者（第 30～36 題，含 T4 檔 `HomeClosure` 的改法）→ 2026-12-10 採用。見「（歷史）接手核實、Step0b 收尾、第 22～36 題、spec 與 plan 採用」節。
-4. Subagent-Driven Development 實作 T1～T15（進行中：T1～T6、T6A、T8 已結案，見本檔最上方的「最新：T8 結案」節與其後的歷史節；T7 的截圖排在使用者指定的 2026-12-11 22:00 之後；下一片是 T9；2026-12-11 起依「使用者裁示：輕量驗證與開發節奏」節；逐片進度看 M9 SDD `progress.md`）；外觀材質截圖交使用者確認（T7，由 Claude 代操作，第 35 題）。
+4. Subagent-Driven Development 實作 T1～T15（進行中：T1～T6、T6A、T8、T9 已結案，見本檔最上方的「最新：T9 結案」節與其後的歷史節；T7 的截圖排在使用者指定的 2026-12-11 22:00 之後（材質候選 `ee5d62a`）；下一片是高風險的 T10（兩席審查）；2026-12-11 起依「使用者裁示：輕量驗證與開發節奏」節；逐片進度看 M9 SDD `progress.md`）；外觀材質截圖交使用者確認（T7，由 Claude 代操作，第 35 題）。
 5. 收尾：人工 smoke、試玩版（第 3 題）、整分支審查、結案文件。main、tag `m9`、工作樹退役各自另問。
 6. M9 之後：使用者 2026-12-11 15:5x 原話「M9 收尾後排一個測試分層整理任務，才可以加快開發速度」（起因是問「目前CI都是端到端測試嗎，有做測試分層嗎」）。controller 的讀法：M9 合併之後、下一個功能 milestone 之前排一個獨立任務，目標是縮短 CI 與本機完整回歸、讓 production 改動的回饋更快；M9 收尾問下一個 milestone 的範圍時列在最前面一起確認。M9 期間不做。
