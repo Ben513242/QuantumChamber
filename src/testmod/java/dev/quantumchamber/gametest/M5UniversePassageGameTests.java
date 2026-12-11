@@ -1929,9 +1929,10 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
     }
 
     /**
-     * M9 T10（spec 2.3、2.4、V06 (4)、[D-2]）：準備完成之後（READY 擋著），到期的那個 tick 放開 READY 的暫緩，同時讓取消的寫出結果不明（寫出之前 session 被隔離，終局回
-     * QUARANTINED）：那個 tick 停止推進：門不改（仍是 sealed 量子膜）、不提交 PASSAGE_READY、不送提示，取消失敗的 WARN 一則。之後 H3 的收斂回 COLLAPSING，PREPARE 從 0 重新起算，
-     * 照常提交 PASSAGE_READY，始終沒有逾時的提示。catalog 增量 1。
+     * M9 T10（spec 2.3、2.4、V06 (4)、[D-2]）：準備完成之後（READY 擋著），到期的那個 tick 讓取消的寫出結果不明（寫出之前 session 被隔離，終局回 QUARANTINED）：那個 tick
+     * 停止推進：門不改（仍是 sealed 量子膜）、不嘗試提交 PASSAGE_READY（READY 暫緩的次數不變；照常推進的話這個 tick 會再嘗試一次）、不送提示，取消失敗的 WARN 一則。之後 H3 的收斂回
+     * COLLAPSING，PREPARE 從 0 重新起算（T11 Step 0，T10 品質 M-7、規格 M-3：READY 仍暫緩著，直接斷言新的一段開始的 tick 晚於到期的 tick），放開暫緩之後照常提交 PASSAGE_READY，
+     * 始終沒有逾時的提示。catalog 增量 1。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_old_timeout_rollforward_halts_tick", tickLimit = 2400)
     public void m5_universe_m9_old_timeout_rollforward_halts_tick(TestContext context) {
@@ -1948,8 +1949,9 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                 int expiry = server.getTicks() + 10;
                 held.expireAt(expiry);
                 M9PrepareTimeoutSupport.m9(origin.connection);
+                int[] holdHits = {-1};
                 M9PrepareTimeoutSupport.atServerTick(context, hooks, expiry, () -> {
-                    held.hold().release();
+                    holdHits[0] = held.hold().hits();
                     M5GameTestSupport.installFlushProbe(context, probe, hooks);
                 });
                 M9PrepareTimeoutSupport.afterCollapse(context, hooks, expiry, "V06 (4)", () -> {
@@ -1957,20 +1959,26 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                     witness.put("cancelOutcomeUnknown", probe.hits() == 1 && journal.quarantinedSessions().contains(sid) && flushed != null
                             && flushed.state() == SessionState.COLLAPSING);
                     witness.put("doorUnchangedThisTick", M5GameTestSupport.doorSealed(world, frame));
-                    witness.put("noReadyThisTick", passageOpened(capture, sid) == 0
+                    witness.put("noReadyThisTick", holdHits[0] >= 0 && held.hold().hits() == holdHits[0] && passageOpened(capture, sid) == 0
                             && capture.marked(Level.WARN, CollapseService.LOG_MARKER.getName(), "塌縮流程的提交 PASSAGE_READY沒有完成", sid.toString()).isEmpty());
                     witness.put("noPrompt", M9PrepareTimeoutSupport.m9(origin.connection).isEmpty());
                     witness.put("oneCancelWarnNoTerminal", M9PrepareTimeoutSupport.warns(capture, sid, M9PrepareTimeoutSupport.CANCEL_WARN) == 1
                             && M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.CANCELLED_INFO) == 0);
                     held.limit().set(M9PrepareTimeoutSupport.UNSET);
-                }, () -> whenTicks(context, (int) context.getTick() + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
-                    witness.put("resumedFromZeroAfterConvergence", M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.RESUMED_INFO) == 1);
-                    witness.put("passageOpenedAfterConvergence", passageOpened(capture, sid) == 1);
-                    witness.put("neverPrompted", !M9PrepareTimeoutSupport.m9(origin.connection).contains(M9PrepareTimeoutSupport.TIMED_OUT));
-                    LOGGER.info("M9_OLD_TIMEOUT_HALTS expiry={} ready={} witness={}", expiry, readyAt, witness);
-                    releaseThenComplete(context, hooks, witness, "取消的寫出結果不明（V06 (4)）：" + witness, 20, () -> true);
-                }, () -> "M9_T10_FIXTURE：收斂之後沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid) + " quarantined="
-                        + journal.quarantinedSessions(), hooks));
+                }, () -> whenTicks(context, (int) context.getTick() + 1, 400, () -> !journal.quarantinedSessions().contains(sid)
+                        && M9PrepareWaitSupport.legacySince(server, sid) > expiry, resumed -> {
+                    // T11 Step 0（T10 品質 M-7、規格 M-3）：收斂回 COLLAPSING 之後，這一段 PREPARE 從 0 重新起算：段開始的 tick 晚於到期的 tick（READY 仍暫緩著，所以讀得到）。
+                    witness.put("resumedFromZeroAfterConvergence", M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.RESUMED_INFO) == 1
+                            && M9PrepareWaitSupport.legacySince(server, sid) > expiry);
+                    held.hold().release();
+                    whenTicks(context, resumed + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                        witness.put("passageOpenedAfterConvergence", passageOpened(capture, sid) == 1);
+                        witness.put("neverPrompted", !M9PrepareTimeoutSupport.m9(origin.connection).contains(M9PrepareTimeoutSupport.TIMED_OUT));
+                        LOGGER.info("M9_OLD_TIMEOUT_HALTS expiry={} resumed={} ready={} witness={}", expiry, resumed, readyAt, witness);
+                        releaseThenComplete(context, hooks, witness, "取消的寫出結果不明（V06 (4)）：" + witness, 20, () -> true);
+                    }, () -> "M9_T10_FIXTURE：放開 READY 的暫緩之後沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid), hooks);
+                }, () -> "M9_T10_FIXTURE：收斂之後沒有回到 PREPARE 的新的一段：record=" + M5GameTestSupport.state(journal, sid) + " quarantined="
+                        + journal.quarantinedSessions() + " since=" + M9PrepareWaitSupport.legacySince(server, sid), hooks));
             }, () -> "M9_T10_FIXTURE：準備沒有完成：record=" + M5GameTestSupport.state(journal, sid), hooks);
         });
     }

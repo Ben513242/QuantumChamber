@@ -553,7 +553,10 @@ class M9BlockStateResourceTest {
 
     // ---- T7 定稿值（plan Task 7「使用者確認之後」、[P-5]；使用者第一輪截圖意見 2026-12-11） ----
 
-    /** spec 5.5、文末修訂 R-4：一般合金（deco=0）的隨機 variant 恰是 3 張變化圖 adaptive_alloy_1～_3（N＝3），都不旋轉。 */
+    /**
+     * spec 5.5、文末修訂 R-4：一般合金（deco=0）的隨機 variant 恰是 3 張變化圖 adaptive_alloy_1～_3（N＝3）。「都不旋轉」不在這裡斷言，由
+     * {@link #everyStateMapsToExactlyOneSpecifiedModel} 對每個隨機 variant 的不旋轉斷言涵蓋（T11 Step 0，T7 審查 M-2）。
+     */
     @Test
     void alloyVariantCountIsThree() throws IOException {
         JsonElement plain = variants("adaptive_alloy").get("deco=0");

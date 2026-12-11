@@ -6,14 +6,20 @@ import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.M9Feedback;
 import dev.quantumchamber.collapse.CollapseService.Prepare;
 import dev.quantumchamber.collapse.CollapseService.Track;
+import dev.quantumchamber.persistence.FailureText;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.persistence.SessionRecoveryState.TerminalOrigin;
 import dev.quantumchamber.persistence.SessionRecoveryState.TerminalResult;
+import dev.quantumchamber.superposition.SessionState;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.world.ServerWorld;
@@ -37,8 +43,15 @@ import org.slf4j.LoggerFactory;
  */
 final class LegacyPrepareTimeout {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
-    /** {@link CollapseService#warn} 的寫入種類：逾時的取消（checked 終局 {@code PREPARE_TIMED_OUT}）沒有完成。 */
+    /** {@link CollapseService#warn} 的寫入種類：逾時的取消（checked 終局 {@code PREPARE_TIMED_OUT}）寫出之前被拒或寫出失敗而還原（照常推進）。 */
     static final String CANCEL = "準備逾時的取消";
+    /**
+     * {@link CollapseService#warn} 的寫入種類：逾時的取消寫出結果不明（停止推進）。去重鍵與 {@link #CANCEL} 分開（T11 Step 0，T10 品質 M-3：同一個原因先「寫不出去」、之後「結果不明」時，
+     * 後者不被前者吞掉）；字句仍含「準備逾時的取消沒有完成」。
+     */
+    static final String CANCEL_UNKNOWN = "寫出結果不明的準備逾時的取消";
+    /** {@link #afterTick} 的逐筆處置丟出例外時，WARN 的開頭（T11 Step 0，T10 品質 M-1）。 */
+    private static final String CONVERGED_FAILED = "準備逾時的取消之後的逐筆處置";
 
     /** 取消（checked 終局）的結果之後，這個 tick 怎麼走（{@link #afterTerminate}）。 */
     enum Next {
@@ -71,6 +84,8 @@ final class LegacyPrepareTimeout {
     private final Map<UUID, SessionRecoveryRecord> unresolved = new HashMap<>();
     /** 要補設、但 Controller 所在 chunk 還沒載入的 latch：chamber → view。 */
     private final Map<UUID, SessionRecoveryRecord> pendingLatch = new HashMap<>();
+    /** {@link #afterTick} 逐筆失敗的 WARN 去重：SID → 最近一次的（處置、原因）鍵；成功或終局時移除。 */
+    private final Map<UUID, String> isolatedWarned = new HashMap<>();
 
     LegacyPrepareTimeout(CollapseService service) { this.service = Objects.requireNonNull(service, "service"); }
 
@@ -106,7 +121,7 @@ final class LegacyPrepareTimeout {
             }
             case HALT -> {
                 unresolved.put(sid, view);
-                service.warn(sid, CANCEL, result.failure().orElseThrow(), result.status().name(), "寫出結果不明，這個 tick 停止推進（不改門、不提交 PASSAGE_READY），交給既有的收斂；"
+                service.warn(sid, CANCEL_UNKNOWN, result.failure().orElseThrow(), result.status().name(), "寫出結果不明，這個 tick 停止推進（不改門、不提交 PASSAGE_READY），交給既有的收斂；"
                         + "收斂成移除時視同已取消並補設原艙 latch，收斂回 COLLAPSING 時 PREPARE 從 0 重新起算");
                 yield false;
             }
@@ -147,28 +162,78 @@ final class LegacyPrepareTimeout {
     /**
      * 每個 tick 推進完舊列與 HOME 列之後（{@code CollapseService.tick}）：取消的寫出結果不明、之後已收斂成移除（current 與 flushed 都沒有）的 SID，視同取消已成立（[D-29]）；
      * 離開 journal 的 SID 丟掉取消的退避；補設等著 chunk 載入的 latch。
+     * <p>T11 Step 0（T10 品質 M-1、M-2）：
+     * <ul>
+     * <li>收斂成移除的補設與釋放、等著 chunk 的 latch 都逐筆隔離例外（{@link #isolated}）：一筆丟出不影響其他筆，也不往外丟（同一個 tick 的 {@code applyPending} 照常）；成功之後才從
+     *     待處理中移除，失敗依（SID、原因）去重記 WARN、下一個 tick 重試（{@code latchRearm} 與釋放都是冪等的）。</li>
+     * <li>「結果不明」的 SID 在 journal 裡（current 優先，沒有時看 flushed）已不是 COLLAPSING（例如之後停在 SEALED、PASSAGE_READY）時丟掉：之後它被其他路徑移除，不是逾時的取消成立。</li>
+     * </ul>
      */
     void afterTick() {
         var journal = service.journal;
+        var current = journal.records();
+        var flushed = journal.flushedRecords();
         var removed = new ArrayList<SessionRecoveryRecord>();
-        for (var view : unresolved.values())
-            if (!journal.records().containsKey(view.sessionUuid()) && !journal.flushedRecords().containsKey(view.sessionUuid())) removed.add(view);
-        for (var view : removed) {
-            unresolved.remove(view.sessionUuid());
-            latchOrDefer(view);
-            service.terminated(view);
-            LOGGER.info(LOG_MARKER, "準備逾時的取消收斂成移除（寫出結果原本不明）：視同這一趟已取消，已補設原艙 latch（Controller 所在 chunk 還沒載入時在系統改門之前補設）；原艙門由無主量子膜的"
-                    + "正規化改為一般開門，不補送提示：session={} chamber={}", view.sessionUuid(), view.chamberUuid());
-            service.refresh(view);
+        for (var view : List.copyOf(unresolved.values())) {
+            var sid = view.sessionUuid();
+            var row = current.containsKey(sid) ? current.get(sid) : flushed.get(sid);
+            if (row == null) removed.add(view);
+            else if (row.state() != SessionState.COLLAPSING) {
+                unresolved.remove(sid);
+                LOGGER.info(LOG_MARKER, "準備逾時的取消原本寫出結果不明，之後這一趟已是 {}（不是收斂回 COLLAPSING，也不是移除）：不再當成逾時發起的取消：session={} chamber={}", row.state(), sid,
+                        view.chamberUuid());
+            }
         }
-        cancelBackoff.keySet().removeIf(sid -> !journal.records().containsKey(sid) && !journal.flushedRecords().containsKey(sid));
-        pendingLatch.values().removeIf(this::latchIfLoaded);
+        for (var view : isolated(removed, this::convergedRemoval, (view, failure) -> isolatedFailed(view, "準備逾時的取消收斂成移除之後的補設與釋放", failure))) {
+            unresolved.remove(view.sessionUuid());
+            isolatedWarned.remove(view.sessionUuid());
+        }
+        cancelBackoff.keySet().removeIf(sid -> !current.containsKey(sid) && !flushed.containsKey(sid));
+        for (var view : isolated(List.copyOf(pendingLatch.values()), this::latchIfLoaded, (view, failure) -> isolatedFailed(view, "補設等著 chunk 載入的原艙 latch", failure))) {
+            pendingLatch.remove(view.chamberUuid(), view);
+            isolatedWarned.remove(view.sessionUuid());
+        }
+    }
+
+    /** [D-29]：收斂成移除時視同取消已成立：上鎖（或等 chunk 載入時補設）→ 釋放 → 刷新 Controller；不補送提示。回 true（{@link #isolated} 的成功）。 */
+    private boolean convergedRemoval(SessionRecoveryRecord view) {
+        latchOrDefer(view);
+        service.terminated(view);
+        LOGGER.info(LOG_MARKER, "準備逾時的取消收斂成移除（寫出結果原本不明）：視同這一趟已取消，已補設原艙 latch（Controller 所在 chunk 還沒載入時在系統改門之前補設）；原艙門由無主量子膜的"
+                + "正規化改為一般開門，不補送提示：session={} chamber={}", view.sessionUuid(), view.chamberUuid());
+        service.refresh(view);
+        return true;
+    }
+
+    /** {@link #afterTick} 的逐筆失敗：依（SID、原因）去重記 WARN（{@link #CONVERGED_FAILED} 開頭），下一個 tick 重試。 */
+    private void isolatedFailed(SessionRecoveryRecord view, String what, RuntimeException failure) {
+        var key = what + "：" + FailureText.dedupeKey(failure);
+        if (key.equals(isolatedWarned.put(view.sessionUuid(), key))) return;
+        LOGGER.warn(LOG_MARKER, "{}（{}）丟出例外，留著下一個 tick 重試：session={} chamber={}：{}", CONVERGED_FAILED, what, view.sessionUuid(), view.chamberUuid(),
+                FailureText.describe(failure), failure);
+    }
+
+    /**
+     * 逐筆執行 {@code body}（純函式的組合，T11 Step 0，T10 品質 M-1）：一筆丟出 {@link RuntimeException} 不影響之後的筆，也不往外丟，改交給 {@code failed}；回傳 {@code body} 回 true
+     * 而且沒有丟出的那些（依原順序），呼叫端只把它們從待處理中移除。
+     */
+    static <T> List<T> isolated(Collection<T> items, Predicate<T> body, BiConsumer<T, RuntimeException> failed) {
+        var done = new ArrayList<T>();
+        for (var item : items) {
+            try {
+                if (body.test(item)) done.add(item);
+            } catch (RuntimeException failure) {
+                failed.accept(item, failure);
+            }
+        }
+        return done;
     }
 
     /** 這個 SID 已終局（{@code CollapseService.terminated}）：丟掉它的退避與「結果不明」的記憶。 */
     void forget(UUID sid) {
         cancelBackoff.remove(sid);
         unresolved.remove(sid);
+        isolatedWarned.remove(sid);
     }
 
     /**

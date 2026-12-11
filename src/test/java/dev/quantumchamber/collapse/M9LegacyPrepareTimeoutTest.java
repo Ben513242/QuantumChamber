@@ -52,6 +52,25 @@ class M9LegacyPrepareTimeoutTest {
                 "逾時那一刻嘗試，之後依 200→12000 的退避（相對到期的 tick）");
     }
 
+    /**
+     * T11 Step 0（T10 品質 M-1）：{@code afterTick} 的逐筆處置（收斂成移除的補設與釋放、等著 chunk 的 latch）一筆丟出例外時，之後的筆照樣處置、例外不往外丟（同一個 tick 的
+     * {@code applyPending} 不被跳過）；只回傳成功的那些（呼叫端只把它們從待處理中移除，丟出的那一筆留到下一個 tick 重試），丟出的交給失敗的處置。
+     */
+    @Test
+    void isolatedKeepsGoingAfterAFailure() {
+        var ran = new ArrayList<String>();
+        var failed = new ArrayList<String>();
+        var done = LegacyPrepareTimeout.isolated(List.of("a", "boom", "b", "notYet"), item -> {
+            ran.add(item);
+            if (item.equals("boom")) throw new IllegalStateException("注入的例外");
+            return !item.equals("notYet");
+        }, (item, failure) -> failed.add(item + "：" + failure.getMessage()));
+        assertAll(
+                () -> assertEquals(List.of("a", "boom", "b", "notYet"), ran, "丟出之後的筆照樣處置"),
+                () -> assertEquals(List.of("a", "b"), done, "只回傳成功（回 true、沒有丟出）的那些"),
+                () -> assertEquals(List.of("boom：注入的例外"), failed, "丟出的交給失敗的處置"));
+    }
+
     /** 不在 PREPARE（{@code since < 0}）或還沒到期時不嘗試；到期而在取消的退避期內也不嘗試。 */
     @Test
     void attemptCancelOnlyWhenExpiredAndOutsideItsBackoff() {
