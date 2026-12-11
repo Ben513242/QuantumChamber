@@ -2229,9 +2229,10 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             var universeWatcher = M5UniverseSupport.extraPlayer(context, hooks, frame);
-            standAt(universeWatcher.player(), universe, frame, 3.5, 1, -3.5);
-            universeWatcher.player().setNoGravity(true);
             whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                // CI 48760637330：U 的觀察者等到 PASSAGE_READY 之後才進 U（等待期間它周圍的 U 區塊生成會和 PREPARE 的預載搶時間）；第一次用它收投影粒子在下面第 2 步。
+                standAt(universeWatcher.player(), universe, frame, 3.5, 1, -3.5);
+                universeWatcher.player().setNoGravity(true);
                 var pos = frame.controllerPos();
                 // 1. 原艙燈號 4。
                 witness.put("originLampFour", M5GameTestSupport.lamp(world, frame) == 4);
