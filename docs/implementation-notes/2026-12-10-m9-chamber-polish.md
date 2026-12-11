@@ -49,9 +49,9 @@ controller 的讀法與過渡（不是使用者裁示）：
 ## 最新：T9 結案（2026-12-11）
 
 1. 改動：準備階段的等待提示（spec 2.5：13 個產生點各帶 `WaitReason`，對到 LOADING／OCCUPIED／CONFIRMING／UNSTABLE 與 HOME 列的 ROOT；段開始滿 200 起每 200、不擁有門就跳過不補送；對象是艙內參與者）。新邏輯在新的小類別 `WaitReason`、`PrepareTimeout`、`HomeWait`、`PrepareWaitNotices`，`CollapseService`、`HomePassage`、`DestinationPreparer` 只做接線；T4 檔沒動；TAKEOVER 留給 T12。建 `PrepareWait` 段（第 32 題）。commit：`e3de313`（Step 0）、`a2dc89f`＋`97ef8e4`（RED）、`bba044d`（GREEN）、`066613b`（CI）、`fa0753d`（DEBUG log 補 marker；CI commit 之後第一輪 Tier 1 的 `CollapseLogMarkerGuardTest` 失敗，原件保留）。
-2. 驗證（Tier 1，HEAD `fa0753d` 各一輪）：`gradlew.bat test` 1442 通過、2 略過；default 198／198、M5 84／84；M7 全部 12 段 `M7_VERIFIED PASS`（PrepareWait 9）。V08 依使用者輕量裁示不做原始碼守門，改成 13 個 reason 的對照表 JUnit＋每類別至少一個 GameTest 行為案；造不出行為案的 6 個產生點與只經過的 2 個由對照表鎖住（M9 SDD `t9/step0.md`）。CI 待本 commit；`PrepareWait` 段在 CI 的秒數另以手動 dispatch 的重型 CI 確認（本機 173 秒）。
-3. 審查：一席 Approved，C0／I0／M6（M9 SDD `t9/review.md`）；實作者自報的 16 項偏離都不算縮小驗收。
-4. 遺留：M-2（`Row.prepareSince` 只在 `leavePrepare` 清）、M-3（`waitingReason` 改窮舉 switch）、M-5（兩個 GameTest 的判定與時序）併入 T10 Step 0；M-1、M-4、M-6 列入技術債表。
+2. 驗證（Tier 1，HEAD `fa0753d` 各一輪）：`gradlew.bat test` 1442 通過、2 略過；default 198／198、M5 84／84；M7 全部 12 段 `M7_VERIFIED PASS`（PrepareWait 9）。V08 依使用者輕量裁示不做原始碼守門，改成 13 個 reason 的對照表 JUnit＋每類別至少一個 GameTest 行為案；造不出行為案的 6 個產生點與只經過的 2 個由對照表鎖住（M9 SDD `t9/step0.md`）。`f20194b` 的 CI（push 48789810658、dispatch 48789847788）Windows 與 Ubuntu 共 4 次，M5 只失敗 `m5_universe_m9_wait_confirming`，原判保留：production 在時點 200 準時送 loading，但測試在等待期間沒有逐 tick 讀 actionbar，CI 預載 279 tick 時提示積在佇列、晚 80 tick 才讀到而誤判。修正輪 1 只改 testmod：`b0d8c52`（RED，本機重現同形狀）、`2926474`（逐 tick 讀＋讀取空檔的 fixture 守門）；`2926474` 上 JUnit 1442、M5 84／84、PrepareWait 9 通過。重型 CI 的 m7-validation 兩平台與 PrepareWait 段（CI 222 秒）都 success。修正輪 1 的 CI 待本 commit。
+3. 審查：一席 Approved，C0／I0／M6（M9 SDD `t9/review.md`）；實作者自報的 16 項偏離都不算縮小驗收。修正輪 1 由同席窄審 ADDRESSED，C0／I0／M2。
+4. 遺留：M-2（`Row.prepareSince` 只在 `leavePrepare` 清）、M-3（`waitingReason` 改窮舉 switch）、M-5（兩個 GameTest 的判定與時序）、修正輪 1 的 F1-M1（confirming 案的「時點 200 恰一則 loading」數整份 log，CI 預載超過約 400 tick 會誤報）併入 T10 Step 0；M-1、M-4、M-6、F1-M2 列入技術債表。
 
 ## （歷史）T8 結案（2026-12-11）
 
@@ -871,6 +871,7 @@ controller 的決定（不是使用者裁示）：
 | 等待提示在 `CollapseService.java:656`、`HomePassage.java:238` 的提早 return 路徑上會少送（例如準備完成後等 READY 前置條件時，參與者關門的終局寫入失敗、`track.backoff` 讓 `ready()` 先 return，整段退避期不送）；只會少送、不會送錯 | 玩法（已知限制） | T9 一席 M-1 |
 | `PrepareWaitNotices` 的 DEBUG 用 `TICK_LOG_MARKER`、沒帶 session | 程式 | T9 一席 M-4 |
 | T9 測試的 `damageEachTick` 兩份重複、反射路徑重複、多處完整類名沒用 import | 測試 | T9 一席 M-6 |
+| M5 LOADING、OCCUPIED 兩案在 `[since+403, ready)`、`[first+203, ready)` 不再檢查提示形狀（時點錯位的提示會漏網；時點規則另有 JUnit 與其他窗口守著） | 測試 | T9 修正輪 1 窄審 F1-M2 |
 
 ## 下一步
 
