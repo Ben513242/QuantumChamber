@@ -248,6 +248,89 @@ public final class M2CorridorGameTests implements FabricGameTest {
     public void trusted_lateral_geometry_east_windows(TestContext context) { lateralGeometry(context,Direction.EAST); }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task7_lateral_west",tickLimit=100000)
     public void trusted_lateral_geometry_west_windows(TestContext context) { lateralGeometry(context,Direction.WEST); }
+    /**
+     * M9 T6A（spec 文末修訂 R-7、R-9；V34 的 GameTest 部分）：可信 lateral 走廊（朝北、一位參與者）建好、入口 overlay 寫完之後（publish 後下一個 tick，比照 {@code lateralGeometry}）：
+     * 走廊頁（租約範圍內、入口艙 7×7×7 之外）的每一格合金都是一般合金（{@code deco=0}、{@code facing=north}），合金格數大於 0，租約範圍內沒有基岩；入口艙的外殼等於裝飾表
+     * （test 自己推得，{@code M5GameTestSupport.alloyTarget}），左右壁 y、z 1～5 的 25×2 格是空氣（連接開啟，照舊）。生存玩家（鐵鎬）開始挖一格走廊頁的牆：
+     * {@code AttackBlockCallback} 回 FAIL、原生開始挖恰一則 {@code m9.mine_refused_projection}、方塊不變。之後照常返還收尾。可信走廊的原生 checkpoint 只在 Windows 驗
+     * （同 {@code lateralGeometry}），其他平台略過。
+     */
+    @GameTest(templateName="quantumchamber:m1_empty",batchId="m9_corridor_pages_alloy_entrance_decorated",tickLimit=100000)
+    public void m9_corridor_pages_alloy_entrance_decorated(TestContext context) {
+        if(!Platform.isWindows()) {
+            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：可信 lateral 走廊的原生 checkpoint 只在 Windows 驗");
+            context.complete(); return;
+        }
+        withTrustedSpace(context,"m9-corridor-alloy",Direction.NORTH,1,SessionSemantics.LATERAL_BUFF_MAINTAINED,fixture -> {
+        fixture.prepare();
+        fixture.run.await(1,"INITIAL_READY",() -> fixture.manager.ready(fixture.prepared),tick -> {
+            fixture.commit();
+            fixture.run.schedule(tick+1,"M9_CORRIDOR_ALLOY",() -> {
+                assertCorridorAlloy(fixture);
+                fixture.returnTrusted();
+                fixture.run.await(tick+2,"RETURN_RELEASE",() -> fixture.manager.releaseComplete(fixture.session),ignored -> {fixture.assertComplete(); context.complete();});
+            });
+        });
+        });
+    }
+    private static void assertCorridorAlloy(TrustedSpace fixture) {
+        var context=fixture.context; var world=fixture.target;
+        var plain=dev.quantumchamber.registry.ModBlocks.ADAPTIVE_ALLOY.getDefaultState();
+        var entrance=fixture.manager.entrance(fixture.session);
+        var entranceCells=new java.util.HashSet<BlockPos>();
+        for(int x=0;x<7;x++) for(int y=0;y<7;y++) for(int z=0;z<7;z++) entranceCells.add(ChamberSpaceCoordinates.block(entrance,x,y,z));
+        // 入口艙：外殼照裝飾表；左右壁連接開啟（LATERAL）。
+        var entranceWrong=new java.util.ArrayList<String>();
+        for(int x=0;x<7;x++) for(int y=0;y<7;y++) for(int z=0;z<7;z++) {
+            if(!M5GameTestSupport.shellCell(x,y,z)) continue;
+            boolean opened=(x==0 || x==6) && y>=1 && y<=5 && z>=1 && z<=5;
+            var want=opened ? net.minecraft.block.Blocks.AIR.getDefaultState() : M5GameTestSupport.alloyTarget(entrance.outwardFacing(),x,y,z);
+            var actual=world.getBlockState(ChamberSpaceCoordinates.block(entrance,x,y,z));
+            if(!want.equals(actual) && entranceWrong.size()<8) entranceWrong.add(x+","+y+","+z+" 期待 "+want+" 實得 "+actual);
+        }
+        context.assertTrue(entranceWrong.isEmpty(),"M9_ENTRANCE_DECORATION：入口艙的外殼照裝飾表、左右壁連接開啟："+entranceWrong);
+        // 走廊頁：租約範圍內、入口艙之外的合金都是一般合金；沒有基岩。
+        int alloy=0,bedrock=0; var pageWrong=new java.util.ArrayList<String>();
+        for(var view : fixture.manager.currentMappings(fixture.session).instances()) {
+            var box=view.bounds();
+            for(var pos : BlockPos.iterate(box.getMinX(),box.getMinY(),box.getMinZ(),box.getMaxX(),box.getMaxY(),box.getMaxZ())) {
+                var state=world.getBlockState(pos);
+                if(state.isOf(net.minecraft.block.Blocks.BEDROCK)) bedrock++;
+                if(entranceCells.contains(pos) || !state.isOf(dev.quantumchamber.registry.ModBlocks.ADAPTIVE_ALLOY)) continue;
+                alloy++;
+                if(!state.equals(plain) && pageWrong.size()<8) pageWrong.add(pos.toShortString()+"="+state);
+            }
+        }
+        context.assertTrue(bedrock==0,"M9_CORRIDOR_BEDROCK：走廊租約範圍內沒有基岩："+bedrock);
+        context.assertTrue(alloy>0 && pageWrong.isEmpty(),"M9_CORRIDOR_PAGE_ALLOY：走廊頁的合金都是一般合金（共 "+alloy+" 格）："+pageWrong);
+        // 生存玩家開始挖走廊頁的牆：挖不動、恰一則提示、方塊不變。牆格取觸及範圍內、入口艙外、玩家腳下那一層以上最近的一般合金。
+        var connection=fixture.players.getFirst(); var player=connection.player();
+        var mode=player.interactionManager.getGameMode();
+        player.changeGameMode(net.minecraft.world.GameMode.SURVIVAL);
+        player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,new net.minecraft.item.ItemStack(net.minecraft.item.Items.IRON_PICKAXE));
+        try {
+            var feet=player.getBlockPos(); BlockPos wall=null; double best=Double.MAX_VALUE;
+            for(var pos : BlockPos.iterate(feet.add(-6,0,-6),feet.add(6,4,6))) {
+                if(entranceCells.contains(pos) || !world.getBlockState(pos).equals(plain) || !player.canInteractWithBlockAt(pos,1.0)) continue;
+                double distance=player.getEyePos().squaredDistanceTo(net.minecraft.util.math.Vec3d.ofCenter(pos));
+                if(distance<best) {best=distance; wall=pos.toImmutable();}
+            }
+            context.assertTrue(wall!=null,"M9_CORRIDOR_WALL_PRECONDITION：觸及範圍內有走廊頁的牆");
+            M5GameTestSupport.hud(connection);
+            var result=net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT.invoker().interact(player,world,net.minecraft.util.Hand.MAIN_HAND,wall,Direction.NORTH);
+            M5GameTestSupport.hud(connection);
+            player.interactionManager.processBlockBreakingAction(wall,net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket.Action.START_DESTROY_BLOCK,
+                    Direction.NORTH,world.getTopY(),0);
+            var hud=M5GameTestSupport.hud(connection);
+            context.assertTrue(result==net.minecraft.util.ActionResult.FAIL,"M9_CORRIDOR_ATTACK：走廊牆的 AttackBlockCallback 回 FAIL："+result);
+            context.assertTrue(hud.m9Overlays().equals(List.of("message.quantumchamber.m9.mine_refused_projection")),
+                    "M9_CORRIDOR_MINE_REFUSED：開始挖走廊牆恰一則挖不動的提示："+hud);
+            context.assertTrue(world.getBlockState(wall).equals(plain),"M9_CORRIDOR_WALL_CHANGED：走廊牆不變："+world.getBlockState(wall));
+        } finally {
+            player.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,net.minecraft.item.ItemStack.EMPTY);
+            player.changeGameMode(mode);
+        }
+    }
     /** 只驗可信 lateral 幾何及原生 remap，飲用流程由明確 native drink 案例驗證。 */
     private static void lateralGeometry(TestContext context,Direction facing) {
         if(!Platform.isWindows()) { context.complete(); return; }
@@ -282,7 +365,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
         for(int y=1;y<=5;y++) for(int n=1;n<=5;n++) {
             context.assertTrue(!fixture.target.getBlockState(ChamberSpaceCoordinates.block(frame,n,y,0))
                     .get(dev.quantumchamber.chamber.QuantumBulkheadBlock.OPEN),"25格入口正門保持關閉（位於走廊牆面，拒絕切換）");
-            context.assertTrue(fixture.target.getBlockState(ChamberSpaceCoordinates.block(frame,n,y,6)).isOf(net.minecraft.block.Blocks.BEDROCK),"不開來源後牆");
+            context.assertTrue(fixture.target.getBlockState(ChamberSpaceCoordinates.block(frame,n,y,6)).isOf(dev.quantumchamber.registry.ModBlocks.ADAPTIVE_ALLOY),"不開來源後牆");
             for(int x : new int[]{-1,0,6,7}) context.assertTrue(fixture.target.getBlockState(ChamberSpaceCoordinates.block(frame,x,y,n)).isAir(),"左右25格與外側connection都是AIR");
         }
         context.assertEquals(6,view.outwardFacing().getAxis()==Direction.Axis.X ? view.bounds().getMaxZ()-view.bounds().getMinZ()
@@ -330,7 +413,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
                 for(int x=1;x<=5;x++) for(int y=1;y<=5;y++) context.assertTrue(fixture.target.getBlockState(
                         view.localBlockOrigin().offset(view.outwardFacing().rotateYCounterclockwise(),x).up(y)
                         .offset(view.outwardFacing().getOpposite(),Math.toIntExact(-view.logicalAnchorBlock())))
-                        .isOf(net.minecraft.block.Blocks.BEDROCK),"切邊cap完整，沒有入口AIR覆寫");
+                        .isOf(dev.quantumchamber.registry.ModBlocks.ADAPTIVE_ALLOY),"切邊cap完整，沒有入口AIR覆寫");
             } else if(index!=6) assertLateralEntrance(fixture);
             for(var id : List.of(extra.getUuid(),arrow.getUuid())) {
                 var entity=fixture.target.getEntity(id);
@@ -2774,7 +2857,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
                     boolean side=x==0 || x==6;
                     boolean shell=side || y==0 || y==6 || z==0;
                     var expected=side && y>0 && y<6 && z>=1 && z<=5 ? dev.quantumchamber.registry.ModBlocks.QUANTUM_BULKHEAD
-                            : shell ? net.minecraft.block.Blocks.BEDROCK : net.minecraft.block.Blocks.AIR;
+                            : shell ? dev.quantumchamber.registry.ModBlocks.ADAPTIVE_ALLOY : net.minecraft.block.Blocks.AIR;
                     context.assertTrue(block.isOf(expected),"沒有 overlay 時343格全部由普通封端走廊填滿："+x+","+y+","+z);
                     context.assertTrue(fixture.target.getBlockEntity(position)==null,"切邊不得留下 Controller block entity");
                 }
@@ -2826,7 +2909,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
         when(context,1,() -> fixture.manager.ready(fixture.prepared),tick -> {
             var bounds=fixture.prepared.target().instances().getFirst().bounds();
             var first=new BlockPos(bounds.getMinX(),bounds.getMinY(),bounds.getMinZ());
-            context.assertTrue(fixture.target.getBlockState(first).isOf(net.minecraft.block.Blocks.BEDROCK),"選定真實已建造方塊");
+            context.assertTrue(fixture.target.getBlockState(first).isOf(dev.quantumchamber.registry.ModBlocks.ADAPTIVE_ALLOY),"選定真實已建造方塊");
             var fault=DoorWriteFault.failFirstClear(fixture.target,first);
             fixture.finishUnentered();
             when(context,tick+1,() -> fixture.manager.releaseComplete(fixture.session),ignored -> {
@@ -3126,7 +3209,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
             context.assertEquals(SessionState.RETURNING,record.state(),"發布後驗證失敗交安全返還");
             context.assertTrue(!record.restoreEntryEffectOnReturn(),"已 durable false 不可倒退 true 補發");
             var frame=fixture.manager.entrance(fixture.session);
-            context.assertTrue(fixture.target.getBlockState(CorridorGeometry.block(frame,3,3,6)).isOf(net.minecraft.block.Blocks.BEDROCK),
+            context.assertTrue(fixture.target.getBlockState(CorridorGeometry.block(frame,3,3,6)).isOf(dev.quantumchamber.registry.ModBlocks.ADAPTIVE_ALLOY),
                     "失敗不能開 replica 後孔");
             context.assertTrue(!player.hasStatusEffect(ModEffects.QUANTUM_STATE),"失敗不能猜測補發效果");
             // 只撤回本測試自行注入的壞 marker；正式 setter 仍禁止覆蓋未知 NBT。
@@ -3916,10 +3999,10 @@ public final class M2CorridorGameTests implements FabricGameTest {
             var replica = (dev.quantumchamber.chamber.ChamberControllerBlockEntity) destination.getBlockEntity(controller);
             context.assertEquals(ChamberInstanceKind.PROJECTION, replica.instanceKind(), "replica 不是新 Origin");
             context.assertEquals(chamber, replica.chamberUuid(), "replica 必須保留來源 UUID");
-            context.assertTrue(destination.getBlockState(controller.add(0,-6,96)).isOf(net.minecraft.block.Blocks.BEDROCK),"第96格跨頁仍有真地板");
-            context.assertTrue(destination.getBlockState(controller.add(0,-6,-672)).isOf(net.minecraft.block.Blocks.BEDROCK),"負向576 apron末端有真地板");
-            context.assertTrue(destination.getBlockState(controller.add(0,-6,767)).isOf(net.minecraft.block.Blocks.BEDROCK),"正向576 apron末端有真地板");
-            context.assertTrue(destination.getBlockState(controller.add(0,-3,6)).isOf(net.minecraft.block.Blocks.BEDROCK),"ready 前後孔保持封閉");
+            context.assertTrue(destination.getBlockState(controller.add(0,-6,96)).isOf(dev.quantumchamber.registry.ModBlocks.ADAPTIVE_ALLOY),"第96格跨頁仍有真地板");
+            context.assertTrue(destination.getBlockState(controller.add(0,-6,-672)).isOf(dev.quantumchamber.registry.ModBlocks.ADAPTIVE_ALLOY),"負向576 apron末端有真地板");
+            context.assertTrue(destination.getBlockState(controller.add(0,-6,767)).isOf(dev.quantumchamber.registry.ModBlocks.ADAPTIVE_ALLOY),"正向576 apron末端有真地板");
+            context.assertTrue(destination.getBlockState(controller.add(0,-3,6)).isOf(dev.quantumchamber.registry.ModBlocks.ADAPTIVE_ALLOY),"ready 前後孔保持封閉");
             context.assertTrue(destination.getBlockState(controller.add(0,-3,7)).isAir(),"後孔外相鄰走廊內部為 air");
             var toggle=SessionEntranceDoorService.tryToggle(destination,controller);
             context.assertTrue(toggle.isPresent() && !toggle.orElseThrow().changed(),"ARMING 入口 handled拒絕，不回落Origin");

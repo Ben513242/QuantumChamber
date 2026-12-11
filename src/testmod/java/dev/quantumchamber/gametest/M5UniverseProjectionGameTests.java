@@ -1755,12 +1755,13 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
     }
 
     // ---- M9 T5：外殼合金轉換（spec 6.1.5、6.1.6、[D-33]～[D-35]；V25、V26） ----
-    // 外殼格、燈條格與合金目標一律由 test 自己由 local 座標推得（M5GameTestSupport.shellCell、stripCell、alloyTarget），不讀 production 的 ShellTargets。
+    // 外殼格、裝飾格與合金目標一律由 test 自己由 local 座標與朝向推得（M5GameTestSupport.shellCell、decoration、alloyTarget；T6A 起是 spec 文末修訂 R-3 的裝飾表），
+    // 不讀 production 的 ShellTargets。
     // presence COLLAPSE 與舊列的永久封存解除放在 M5 run（default 不配置宇宙，plan [P-3]）。每案一個 batch（plan [P-2]）。
 
     /**
      * V25（plan [P-3]）：原艙 A（{@code DormantOrigin}，合金 fixture）登記之後，以 checked fixture 寫一筆這座艙的 COLLAPSING（暫停塌縮流程；presence COLLAPSE），外殼放回四格基岩、
-     * 一格燈條改成一般合金（{@code legacyShell}）。旅程中不轉、燈條也不補：啟用、有電時刷新不轉；停用、斷電（解除的前兩個條件成立，但這一列不是永久封存）時刷新也不轉，仍受保護
+     * 一格燈條改成一般合金（{@code legacyShell}）。旅程中不轉、裝飾也不補：啟用、有電時刷新不轉；停用、斷電（解除的前兩個條件成立，但這一列不是永久封存）時刷新也不轉，仍受保護
      * （比較器 11）；重新啟用、供電之後仍不轉。以終局 API 移除這一列（旅程結束、presence 回到 NONE）之後，下一次刷新就轉。沒有配置宇宙，catalog 增量 0。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_collapse_presence_not_converted", tickLimit = 400)
@@ -1800,7 +1801,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                     "M9_T5_PRECONDITION：終局之後 presence NONE");
             ChamberControllerBlock.refreshState(world, pos);
             witness.put("convertedAfterTheTripEnded", M5GameTestSupport.shellMismatches(world, frame).isEmpty()
-                    && M5GameTestSupport.stripCells(world, frame).equals(M5GameTestSupport.expectedStripCells(frame)));
+                    && M5GameTestSupport.decorationCells(world, frame).equals(M5GameTestSupport.expectedDecorationCells(frame)));
             LOGGER.info("M9_COLLAPSE_PRESENCE witness={} shell={}", witness, M5GameTestSupport.shellMismatches(world, frame));
             hooks.release();
             context.assertTrue(!witness.containsValue(false), "presence COLLAPSE 時不轉：" + witness + " shell=" + M5GameTestSupport.shellMismatches(world, frame));
@@ -1812,7 +1813,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
      * V25（spec 6.1.5 的 (4b)、[Ctl-fix1-20]；plan [P-3]）：舊列永久封存（EXISTING_INELIGIBLE，presence COLLAPSE）的原艙 A。外殼放回四格基岩、一格燈條改成一般合金之後：
      * <ol>
      * <li>還沒解除（啟用、有電）：刷新不轉，A8（比較器 11）。</li>
-     * <li>停用、實際斷電（兩者都不觸發協調）→ 解除的那一次協調：power state OFF、比較器 0，同一次刷新外殼轉成合金、燈條恰兩格；HOME 核對（{@code checkRoot}）的結果在這次刷新前後相同
+     * <li>停用、實際斷電（兩者都不觸發協調）→ 解除的那一次協調：power state OFF、比較器 0，同一次刷新外殼轉成合金、逐格等於裝飾表；HOME 核對（{@code checkRoot}）的結果在這次刷新前後相同
      *     （DISABLED：A 的紀錄仍在、沒有拆除、身分相符，所以投影的 Dead Chamber 判定的輸入也不變；這一案沒有投影），結構判定仍有效。</li>
      * <li>重新供電 → 回到 A8（比較器 11）：放回的舊格不轉（registry 留著解除時的 OFF，但電位不是 LOW）。</li>
      * <li>再斷電解除（轉），之後重新啟用 → 回到 A8：放回的舊格不轉。</li>
@@ -1850,7 +1851,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             witness.put("releasedSameRefresh", registry.records().get(chamber).powerState() == dev.quantumchamber.chamber.ChamberPowerState.OFF
                     && comparator(world, frame) == 0 && M5GameTestSupport.lamp(world, frame) == 0);
             witness.put("convertedSameRefresh", M5GameTestSupport.shellMismatches(world, frame).isEmpty()
-                    && M5GameTestSupport.stripCells(world, frame).equals(M5GameTestSupport.expectedStripCells(frame)));
+                    && M5GameTestSupport.decorationCells(world, frame).equals(M5GameTestSupport.expectedDecorationCells(frame)));
             var rootAfter = dev.quantumchamber.collapse.HomeEndpointAuthority.checkRoot(server, root, false);
             witness.put("homeCheckUnchanged", rootBefore == rootAfter && rootAfter == dev.quantumchamber.collapse.HomeEndpointAuthority.RootStatus.DISABLED);
             witness.put("structureStillValid", new dev.quantumchamber.chamber.ChamberDetector().validate(new dev.quantumchamber.chamber.WorldChamberBlockView(world), frame).valid());
@@ -1877,7 +1878,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
     }
 
     /**
-     * V26（spec 6.1.6、[D-35]）：投影第一次寫入的外殼是合金：192 格都是 {@code alloyTarget}，{@code strip=true} 的恰是 Controller 左右兩格，沒有基岩；343 格逐格是 spec 的目標。
+     * V26（spec 6.1.6、[D-35]）：投影第一次寫入的外殼是合金：192 格都是 {@code alloyTarget}（T6A：逐格等於裝飾表，帶裝飾的恰是表上的 58 格），沒有基岩；343 格逐格是 spec 的目標。
      * 用 {@code resolvedUniverse}（暫停塌縮流程）直接呼叫寫入器：投影不在索引裡，協調器不碰它，所以外殼只來自寫入器。catalog 增量 1。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_first_write_is_alloy_with_strips", tickLimit = 400)
@@ -1893,10 +1894,10 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             witness.put("written", result.status() == ProjectionWriter.Status.WRITTEN);
             var mismatches = M5GameTestSupport.shellMismatches(universe, frame);
             witness.put("shellIsAlloy", mismatches.isEmpty() && M5GameTestSupport.bedrockShellCells(universe, frame) == 0);
-            witness.put("exactlyTwoStrips", M5GameTestSupport.stripCells(universe, frame).equals(M5GameTestSupport.expectedStripCells(frame)));
+            witness.put("decorationsAsTheTable", M5GameTestSupport.decorationCells(universe, frame).equals(M5GameTestSupport.expectedDecorationCells(frame)));
             witness.put("everyCellIsTheSpecTarget", M5GameTestSupport.projectionMismatches(universe, frame, false).isEmpty());
-            LOGGER.info("M9_FIRST_WRITE_SHELL status={} written={} mismatches={} strips={}", result.status(), result.written(), mismatches,
-                    M5GameTestSupport.stripCells(universe, frame));
+            LOGGER.info("M9_FIRST_WRITE_SHELL status={} written={} mismatches={} decorations={}", result.status(), result.written(), mismatches,
+                    M5GameTestSupport.decorationCells(universe, frame).size());
             hooks.release();
             context.assertTrue(!witness.containsValue(false), "投影第一次寫入的外殼：" + witness + " mismatches=" + mismatches);
             awaitConvergedThenComplete(context, 1, 20);
@@ -1904,8 +1905,9 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
     }
 
     /**
-     * V26（spec 6.1.6、[D-35]）：燈條格被改成一般合金時，下一次修復補回。用 {@code resolvedUniverse} 直接呼叫寫入器（不在索引裡，協調器不碰）：第一次寫入之後把燈條格
-     * local (2,6,0) 改成 {@code strip=false}（授權寫入）→ 修復恰寫 1 格、那一格回到 {@code strip=true}、燈條恰兩格；再修復一次寫 0 格。catalog 增量 1。
+     * V26（spec 6.1.6、[D-35]；T6A 是 spec 文末修訂 R-10 的 V26）：裝飾格被改成一般合金或 {@code facing} 被改掉時，下一次修復補回。用 {@code resolvedUniverse} 直接呼叫寫入器
+     * （不在索引裡，協調器不碰）：第一次寫入之後把光柱格 local (0,3,2) 改成一般合金、燈條格 local (2,6,0) 的 {@code facing} 改掉（授權寫入）→ 修復恰寫 2 格、兩格都回到目標、
+     * 外殼逐格等於裝飾表；再修復一次寫 0 格。catalog 增量 1。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_strip_cell_restored_by_repair", tickLimit = 400)
     public void m9_strip_cell_restored_by_repair(TestContext context) {
@@ -1918,18 +1920,21 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             var witness = new LinkedHashMap<String, Boolean>();
             witness.put("written", ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.FIRST_WRITE).status() == ProjectionWriter.Status.WRITTEN);
             var strip = local(frame, 2, 6, 0);
-            M5GameTestSupport.revertShell(universe, frame, List.of(), List.of(new BlockPos(2, 6, 0)));
-            witness.put("stripCleared", universe.getBlockState(strip).equals(ModBlocks.ADAPTIVE_ALLOY.getDefaultState()));
+            var pillar = local(frame, 0, 3, 2);
+            M5GameTestSupport.revertShell(universe, frame, List.of(), List.of(new BlockPos(0, 3, 2)));
+            var turned = M5GameTestSupport.turnDecoration(universe, frame, new BlockPos(2, 6, 0));
+            witness.put("stripCleared", universe.getBlockState(pillar).equals(ModBlocks.ADAPTIVE_ALLOY.getDefaultState()) && universe.getBlockState(strip).equals(turned));
             var repair = ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.REPAIR);
-            witness.put("repairWroteTheStrip", repair.status() == ProjectionWriter.Status.WRITTEN && repair.written() == 1);
-            witness.put("stripRestored", universe.getBlockState(strip).equals(M5GameTestSupport.alloyTarget(2, 6, 0))
-                    && M5GameTestSupport.stripCells(universe, frame).equals(M5GameTestSupport.expectedStripCells(frame))
+            witness.put("repairWroteTheStrip", repair.status() == ProjectionWriter.Status.WRITTEN && repair.written() == 2);
+            witness.put("stripRestored", universe.getBlockState(strip).equals(M5GameTestSupport.alloyTarget(frame.outwardFacing(), 2, 6, 0))
+                    && universe.getBlockState(pillar).equals(M5GameTestSupport.alloyTarget(frame.outwardFacing(), 0, 3, 2))
+                    && M5GameTestSupport.decorationCells(universe, frame).equals(M5GameTestSupport.expectedDecorationCells(frame))
                     && M5GameTestSupport.shellMismatches(universe, frame).isEmpty());
             var again = ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.REPAIR);
             witness.put("repairAgainWritesZero", again.status() == ProjectionWriter.Status.WRITTEN && again.written() == 0);
             LOGGER.info("M9_STRIP_REPAIR repair={}/{} again={}/{}", repair.status(), repair.written(), again.status(), again.written());
             hooks.release();
-            context.assertTrue(!witness.containsValue(false), "燈條格的修復：" + witness + " strip=" + universe.getBlockState(strip));
+            context.assertTrue(!witness.containsValue(false), "裝飾格的修復：" + witness + " strip=" + universe.getBlockState(strip) + " pillar=" + universe.getBlockState(pillar));
             awaitConvergedThenComplete(context, 1, 20);
         });
     }
@@ -1938,7 +1943,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
      * V26（spec 6.1.6、[D-34]）：協調器的投影分支只轉換已載入、已核實或 Dead Chamber 的 COMPLETE 投影。{@code resolvedUniverse}（暫停塌縮流程）之後，test 經權威與索引在 U 寫兩座
      * 投影（比照 {@link #projection_invariant_cells_resist_breaking_placing_explosions_pistons_and_fluids} 的 PENDING → 寫入 → COMPLETE），外殼都以授權寫入放回基岩（192 格）：
      * <ol>
-     * <li>本艙（原艙已登記）：PENDING 已登記並寫入方塊時刷新 → 不轉（PENDING 交給寫入器）；COMPLETE 之後刷新 → 已核實，192 格轉成合金、燈條恰兩格。再放回基岩：刷新前後燈號與
+     * <li>本艙（原艙已登記）：PENDING 已登記並寫入方塊時刷新 → 不轉（PENDING 交給寫入器）；COMPLETE 之後刷新 → 已核實，192 格轉成合金、逐格等於裝飾表。再放回基岩：刷新前後燈號與
      *     比較器不變。</li>
      * <li>索引退化（未核實、也不是 Dead）：放回基岩、刷新 → 不轉；還原索引之後刷新 → 轉。</li>
      * <li>另一座艙（原艙沒有登記）的 COMPLETE 投影：Dead Chamber（燈號 5、比較器 0）。放回基岩、刷新 → 轉，燈號與比較器不變。</li>
@@ -1975,7 +1980,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             var controller = M5GameTestSupport.controller(universe, frame);
             witness.put("verified", gateway.entryStatus(universe, controller) == dev.quantumchamber.chamber.ChamberSessionGateway.EntryVerdict.VERIFIED);
             witness.put("verifiedConverted", M5GameTestSupport.shellMismatches(universe, frame).isEmpty()
-                    && M5GameTestSupport.stripCells(universe, frame).equals(M5GameTestSupport.expectedStripCells(frame)));
+                    && M5GameTestSupport.decorationCells(universe, frame).equals(M5GameTestSupport.expectedDecorationCells(frame)));
             // M9 T6 Step 0（T5 品質席 Q-M3）：這次轉換恰記一則投影的 INFO、寫入 192 格（依這座投影 Controller 的位置過濾）。
             var verifiedInfos = projectionShellInfos(origin.capture, verifiedMark, frame);
             witness.put("verifiedInfoOnce", verifiedInfos.size() == 1 && verifiedInfos.getFirst().contains("寫入 192 格"));
@@ -2007,7 +2012,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             int deadMark = origin.capture.entries().size();
             ChamberControllerBlock.refreshState(universe, other.controllerPos());
             witness.put("deadConvertedLampAndComparatorKept", M5GameTestSupport.shellMismatches(universe, other).isEmpty()
-                    && M5GameTestSupport.stripCells(universe, other).equals(M5GameTestSupport.expectedStripCells(other))
+                    && M5GameTestSupport.decorationCells(universe, other).equals(M5GameTestSupport.expectedDecorationCells(other))
                     && M5GameTestSupport.lamp(universe, other) == 5 && comparator(universe, other) == 0);
             var deadInfos = projectionShellInfos(origin.capture, deadMark, other);
             witness.put("deadInfoOnce", deadInfos.size() == 1 && deadInfos.getFirst().contains("寫入 192 格"));
@@ -2024,7 +2029,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
      * （{@code M9TestHooks.pauseProjectionAppearance}；燈號照寫）。D1（DORMANT NEW）準備完成之後：暫停並放回基岩與 {@code panel=0}；暫停接點對外殼
      * 生效的直接證據（T4 品質席提醒）：暫停中刷新一次，192 格仍是基岩、25 格仍是 0（不暫停時協調器會轉，見 {@link #m9_coordinator_converts_loaded_complete_only}；負控把暫停旗標強制
      * 為 false 時這一步失敗），而且這次刷新之後投影已核實（暫停的證據才有意義）。之後以終局 API 移除 D1，D2 選中 EXISTING U、P 由艙外進入：修復恰寫 192＋25 格（「投影=REPAIR（寫入 217 格）」），READY 之前原生存檔 checkpoint 恰一次
-     * （當下 D2 仍是 COLLAPSING），之後外殼是合金、燈條恰兩格、門板等於公式；再修復一次寫 0 格。D2 沒有 WARN／ERROR。catalog 增量 1。
+     * （當下 D2 仍是 COLLAPSING），之後外殼是合金、逐格等於裝飾表、門板等於公式；再修復一次寫 0 格。D2 沒有 WARN／ERROR。catalog 增量 1。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_old_bedrock_projection_repair_with_pause", tickLimit = 1400)
     public void m9_old_bedrock_projection_repair_with_pause(TestContext context) {
@@ -2058,7 +2063,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                     witness.put("repairWroteShellAndPanels", prepared(capture, sid2).getFirst().message().contains("投影=REPAIR（寫入 217 格）"));
                     witness.put("oneCheckpointBeforeTheReady", probe.calls().size() == 1 && probe.calls().getFirst().observed().equals("COLLAPSING"));
                     witness.put("shellIsAlloyWithStrips", M5GameTestSupport.shellMismatches(universe, frame).isEmpty()
-                            && M5GameTestSupport.stripCells(universe, frame).equals(M5GameTestSupport.expectedStripCells(frame)));
+                            && M5GameTestSupport.decorationCells(universe, frame).equals(M5GameTestSupport.expectedDecorationCells(frame)));
                     witness.put("panelsFollowTheFormula", M5GameTestSupport.panelMismatches(universe, frame).isEmpty());
                     var again = ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.REPAIR);
                     witness.put("repairAgainWritesZero", again.status() == ProjectionWriter.Status.WRITTEN && again.written() == 0);
@@ -2074,7 +2079,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
 
     /**
      * V26（spec 6.1.6，v1.1 技術席 T-M3）：同 {@link #m9_old_bedrock_projection_repair_with_pause}，但不暫停協調器。誰先轉（協調器在 Controller 刷新時，或寫入器在修復時）取決於
-     * 同一個 END tick 裡的先後，所以只斷言 READY 時的結果：外殼是合金、燈條恰兩格、{@code panel} 等於公式，checkpoint 至多一次（0 或 1 次都合規）；再修復一次寫 0 格。寫入的格數與
+     * 同一個 END tick 裡的先後，所以只斷言 READY 時的結果：外殼是合金、逐格等於裝飾表、{@code panel} 等於公式，checkpoint 至多一次（0 或 1 次都合規）；再修復一次寫 0 格。寫入的格數與
      * checkpoint 次數只記在 log。D2 沒有 WARN／ERROR。catalog 增量 1。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_old_bedrock_projection_without_pause", tickLimit = 1400)
@@ -2100,7 +2105,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                 at(context, first + 1, hooks, () -> moveInside(p, frame));
                 whenTicks(context, first + 2, 400, () -> !prepared(capture, sid2).isEmpty(), revisited -> {
                     witness.put("readyShellIsAlloyWithStrips", M5GameTestSupport.shellMismatches(universe, frame).isEmpty()
-                            && M5GameTestSupport.stripCells(universe, frame).equals(M5GameTestSupport.expectedStripCells(frame)));
+                            && M5GameTestSupport.decorationCells(universe, frame).equals(M5GameTestSupport.expectedDecorationCells(frame)));
                     witness.put("panelsFollowTheFormula", M5GameTestSupport.panelMismatches(universe, frame).isEmpty());
                     witness.put("atMostOneCheckpoint", probe.calls().size() <= 1);
                     var again = ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.REPAIR);
@@ -2119,6 +2124,168 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
     private static void oldBedrockProjection(ServerWorld universe, ChamberFrame frame) {
         M5GameTestSupport.bedrockShell(universe, frame);
         M5GameTestSupport.resetPanels(universe, frame);
+    }
+
+    // ---- M9 T6A：外殼裝飾與能量柱（spec 文末修訂 R-3、R-5、R-8；V26、V33） ----
+
+    /**
+     * V26（spec 文末修訂 R-10）：T5 時期寫的投影（讀檔時 {@code strip} 被略過，192 格外殼都是一般合金 {@code deco=0}；門板已是公式）在 EXISTING 造訪時，暫停協調器對這座投影的
+     * 外觀維護（{@code M9TestHooks.pauseProjectionAppearance}）。D1（DORMANT NEW）準備完成之後：暫停並把外殼改成一般合金；暫停中刷新一次，外殼仍沒有裝飾，而且這次刷新之後投影
+     * 已核實（暫停的證據才有意義）。之後以終局 API 移除 D1，D2 選中 EXISTING U、P 由艙外進入：修復恰寫 58 格（「投影=REPAIR（寫入 58 格）」），READY 之前原生存檔 checkpoint
+     * 恰一次（當下 D2 仍是 COLLAPSING），之後外殼逐格等於裝飾表；再修復一次寫 0 格。D2 沒有 WARN／ERROR。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_t5_alloy_projection_gets_decorations", tickLimit = 1400)
+    public void m9_t5_alloy_projection_gets_decorations(TestContext context) {
+        begin(context, "m9_t5_alloy_projection_gets_decorations");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame; var capture = origin.capture;
+        var p = origin.player();
+        collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
+            var witness = new LinkedHashMap<String, Boolean>();
+            whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> !prepared(capture, sid1).isEmpty(), first -> {
+                M9TestHooks.pauseProjectionAppearance(context, universe, frame.controllerPos(), hooks);
+                M5GameTestSupport.plainAlloyShell(universe, frame);
+                witness.put("t5PlainAlloyProjection", M5GameTestSupport.decorationCells(universe, frame).isEmpty() && M5GameTestSupport.bedrockShellCells(universe, frame) == 0
+                        && M5GameTestSupport.panelMismatches(universe, frame).isEmpty());
+                ChamberControllerBlock.refreshState(universe, frame.controllerPos());
+                witness.put("pausedRefreshKeepsPlainShell", M5GameTestSupport.decorationCells(universe, frame).isEmpty());
+                witness.put("entryVerifiedWhilePaused", dev.quantumchamber.chamber.ChamberSessions.gateway().entryStatus(universe, M5GameTestSupport.controller(universe, frame))
+                        == dev.quantumchamber.chamber.ChamberSessionGateway.EntryVerdict.VERIFIED);
+                cleanupFixtures(server, List.of(sid1));
+                moveOutside(p, frame);
+                var second = origin.own(M5GameTestSupport.existingReceipt(server, M4CandidateTestAccess.origin(chamber, frame.controllerPos()),
+                        Map.of(p.getUuid(), true), id));
+                var sid2 = second.sessionUuid();
+                var probe = M5GameTestSupport.installChunkCheckpointProbe(context, universe.getRegistryKey(), 0, call -> M5GameTestSupport.state(journal, sid2), hooks);
+                at(context, first + 1, hooks, () -> moveInside(p, frame));
+                whenTicks(context, first + 2, 400, () -> !prepared(capture, sid2).isEmpty(), revisited -> {
+                    witness.put("repairWroteTheDecorations", prepared(capture, sid2).getFirst().message().contains("投影=REPAIR（寫入 58 格）"));
+                    witness.put("oneCheckpointBeforeTheReady", probe.calls().size() == 1 && probe.calls().getFirst().observed().equals("COLLAPSING"));
+                    witness.put("shellAsTheTable", M5GameTestSupport.shellMismatches(universe, frame).isEmpty()
+                            && M5GameTestSupport.decorationCells(universe, frame).equals(M5GameTestSupport.expectedDecorationCells(frame)));
+                    var again = ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.REPAIR);
+                    witness.put("repairAgainWritesZero", again.status() == ProjectionWriter.Status.WRITTEN && again.written() == 0);
+                    witness.put("noWarnOrError", M5GameTestSupport.noWarnOrError(capture, sid2));
+                    LOGGER.info("M9_T5_ALLOY_REPAIR_PAUSED ready={} checkpoints={} again={}/{}", prepared(capture, sid2).getFirst().message(), probe.calls().size(),
+                            again.status(), again.written());
+                    releaseThenComplete(context, hooks, witness, "T5 時期的合金投影補上裝飾：" + witness + " shell=" + M5GameTestSupport.shellMismatches(universe, frame),
+                            20, () -> M5GameTestSupport.destinationTickets(universe, sid2).isEmpty());
+                }, () -> "D2 沒有準備完成：record=" + M5GameTestSupport.state(journal, sid2) + " witness=" + witness, hooks);
+            }, () -> "D1 沒有準備完成：record=" + M5GameTestSupport.state(journal, sid1), hooks);
+        });
+    }
+
+    /**
+     * T6A Step 0 第 4 點（V26 的朝向）：T5 的投影案都朝北（{@code DormantOrigin}），這一案在 U 另寫一座朝西的投影（{@code resolvedUniverse} 暫停塌縮流程，直接呼叫寫入器；
+     * 不在索引裡，協調器不碰）：第一次寫入之後外殼逐格等於裝飾表（test 自己由 local 座標與朝向推得），帶裝飾的恰是表上的 58 格，沒有基岩。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_rotated_projection_decorations", tickLimit = 400)
+    public void m9_rotated_projection_decorations(TestContext context) {
+        begin(context, "m9_rotated_projection_decorations");
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame;
+        var rotated = new ChamberFrame(outside(frame, 35, 6, 0), Direction.WEST);
+        resolvedUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+            M5GameTestSupport.forceProjectionChunks(universe, rotated, hooks);
+            var witness = new LinkedHashMap<String, Boolean>();
+            var result = ProjectionWriter.write(universe, rotated, ProjectionWriter.Mode.FIRST_WRITE);
+            witness.put("written", result.status() == ProjectionWriter.Status.WRITTEN);
+            var mismatches = M5GameTestSupport.shellMismatches(universe, rotated);
+            witness.put("shellAsTheTable", mismatches.isEmpty() && M5GameTestSupport.bedrockShellCells(universe, rotated) == 0);
+            witness.put("decorationsAsTheTable", M5GameTestSupport.decorationCells(universe, rotated).equals(M5GameTestSupport.expectedDecorationCells(rotated)));
+            witness.put("everyCellIsTheSpecTarget", M5GameTestSupport.projectionMismatches(universe, rotated, false).isEmpty());
+            LOGGER.info("M9_ROTATED_PROJECTION status={} written={} mismatches={}", result.status(), result.written(), mismatches);
+            hooks.release();
+            context.assertTrue(!witness.containsValue(false), "朝西投影第一次寫入的裝飾：" + witness + " mismatches=" + mismatches);
+            awaitConvergedThenComplete(context, 1, 20);
+        });
+    }
+
+    /**
+     * V33（M5 run）：DORMANT NEW 收據、P 由艙外進入 → PREPARE → PASSAGE_READY。觀察者是兩位非參與者：一位在主世界原艙的門外、一位在 U 投影的門外（都在 32 格內）。
+     * <ol>
+     * <li>原艙燈號 4（通道開）：直接呼叫 {@code ChamberColumnEmitter.emit}，收到 {@code DUST}、都在原艙的能量柱三格內、count=0。</li>
+     * <li>投影艙：投影 Controller 上方（艙外 local (3,7,0)）放紅石塊並刷新（比照 {@link #m9_lamp_change_then_repair_writes_zero}），燈號是 3 或 4（實際值記在 log）；emit 收到投影能量柱
+     *     三格內的 {@code DUST}。另一個燈號（3 或 4）以授權寫入改 Controller 的燈號、同一個 tick 直接 emit：同樣收到（emitter 只讀方塊的燈號，不看 instanceKind、不讀 registry；
+     *     B6 要這一站自己的旅程提交 PASSAGE_READY，M5 run 造不出來，所以這一步由 fixture 寫燈號）。</li>
+     * <li>Dead Chamber（燈號 5）：在 U 另寫一座原艙沒有登記的 COMPLETE 投影（比照 {@link #m9_coordinator_converts_loaded_complete_only}），刷新之後燈號 5；U 的觀察者移到它的門外，
+     *     emit：沒有 {@code DUST}。</li>
+     * </ol>
+     * 收到的所有粒子封包以 T12A 的辨認條件過濾都是空集合。最後 P 在原艙這一側以 bulkhead 關門結束通道。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_column_passage_and_projection", tickLimit = 900)
+    public void m9_column_passage_and_projection(TestContext context) {
+        begin(context, "m9_column_passage_and_projection");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame;
+        var p = origin.player();
+        var originWatcher = M5UniverseSupport.extraPlayer(context, hooks, frame);
+        var other = new ChamberFrame(outside(frame, 35, 6, 0), frame.outwardFacing());
+        collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+            var witness = new LinkedHashMap<String, Boolean>();
+            var universeWatcher = M5UniverseSupport.extraPlayer(context, hooks, frame);
+            standAt(universeWatcher.player(), universe, frame, 3.5, 1, -3.5);
+            universeWatcher.player().setNoGravity(true);
+            whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                var pos = frame.controllerPos();
+                // 1. 原艙燈號 4。
+                witness.put("originLampFour", M5GameTestSupport.lamp(world, frame) == 4);
+                var originDust = column(originWatcher, world, pos);
+                witness.put("originColumn", !originDust.isEmpty() && M5GameTestSupport.dustInsideCells(originDust, M5GameTestSupport.columnCells(frame)));
+                // 2. 投影艙：供電之後的燈號（3 或 4），另一個燈號由 fixture 寫入。
+                var power = outside(frame, 3, 7, 0);
+                hooks.add(() -> universe.setBlockState(power, Blocks.AIR.getDefaultState()));
+                universe.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState());
+                ChamberControllerBlock.refreshState(universe, pos);
+                int natural = M5GameTestSupport.lamp(universe, frame);
+                witness.put("projectionLampThreeOrFour", natural == 3 || natural == 4);
+                var naturalDust = column(universeWatcher, universe, pos);
+                witness.put("projectionColumnNatural", !naturalDust.isEmpty() && M5GameTestSupport.dustInsideCells(naturalDust, M5GameTestSupport.columnCells(frame)));
+                int written = natural == 4 ? 3 : 4;
+                var lampState = universe.getBlockState(pos).with(ChamberControllerBlock.LAMP, written);
+                ChamberProtectionService.get().authorizedMutation(universe, pos, () -> universe.setBlockState(pos, lampState, Block.NOTIFY_LISTENERS | Block.FORCE_STATE));
+                witness.put("projectionLampWritten", M5GameTestSupport.lamp(universe, frame) == written);
+                var writtenDust = column(universeWatcher, universe, pos);
+                witness.put("projectionColumnWritten", !writtenDust.isEmpty() && M5GameTestSupport.dustInsideCells(writtenDust, M5GameTestSupport.columnCells(frame)));
+                ChamberControllerBlock.refreshState(universe, pos);
+                // 3. Dead Chamber：沒有能量柱。
+                M5GameTestSupport.forceProjectionChunks(universe, other, hooks);
+                witness.put("otherProjectionComplete", completeProjection(server, universe, other, UUID.randomUUID(), id));
+                ChamberControllerBlock.refreshState(universe, other.controllerPos());
+                witness.put("otherIsDead", M5GameTestSupport.lamp(universe, other) == 5);
+                standAt(universeWatcher.player(), universe, other, 3.5, 1, -3.5);
+                var deadDust = column(universeWatcher, universe, other.controllerPos());
+                witness.put("deadNoColumn", deadDust.isEmpty());
+                // 對照：同一位觀察者在同一個位置，這座投影的燈號由 fixture 改成 3 時收得到，否則上一步沒有意義。之後刷新改回協調器的燈號。
+                var otherPos = other.controllerPos();
+                var otherLit = universe.getBlockState(otherPos).with(ChamberControllerBlock.LAMP, 3);
+                ChamberProtectionService.get().authorizedMutation(universe, otherPos, () -> universe.setBlockState(otherPos, otherLit, Block.NOTIFY_LISTENERS | Block.FORCE_STATE));
+                witness.put("deadWatcherInRange", !column(universeWatcher, universe, otherPos).isEmpty());
+                ChamberControllerBlock.refreshState(universe, otherPos);
+                witness.put("otherBackToDead", M5GameTestSupport.lamp(universe, other) == 5);
+                witness.put("participantClosesTheDoor", interact(world, local(frame, 3, 3, 0), p).isAccepted());
+                LOGGER.info("M9_COLUMN_M5 witness={} naturalProjectionLamp={} written={} dust={}/{}/{}/{}", witness, natural, written, originDust.size(), naturalDust.size(),
+                        writtenDust.size(), deadDust.size());
+                releaseThenComplete(context, hooks, witness, "能量柱（原艙通道開、投影艙 3 與 4、Dead 沒有）：" + witness, 20, () -> true);
+            }, () -> "沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid) + " lamp=" + M5GameTestSupport.lamp(world, frame), hooks);
+        });
+    }
+
+    /**
+     * 先讀掉觀察者已收到的封包，直接呼叫 {@code ChamberColumnEmitter.emit(world, controllerPos)}，回傳這次收到的能量柱（{@code DUST}）封包；收到的所有粒子封包以 T12A 的辨認條件
+     * 過濾必須是空集合，否則丟出（V33）。
+     */
+    private static List<net.minecraft.network.packet.s2c.play.ParticleS2CPacket> column(ConnectedGameTestPlayer watcher, ServerWorld world, BlockPos controllerPos) {
+        watcher.drainOutbound(net.minecraft.network.packet.s2c.play.ParticleS2CPacket.class);
+        dev.quantumchamber.chamber.ChamberColumnEmitter.emit(world, controllerPos);
+        var packets = watcher.drainOutbound(net.minecraft.network.packet.s2c.play.ParticleS2CPacket.class);
+        if (!M5GameTestSupport.arrivalEffectLike(packets).isEmpty()) throw new net.minecraft.test.GameTestException("M9_COLUMN_LOOKS_LIKE_ARRIVAL：能量柱被 T12A 的條件辨認成特效");
+        return M5GameTestSupport.dustPackets(packets);
     }
 
     /**

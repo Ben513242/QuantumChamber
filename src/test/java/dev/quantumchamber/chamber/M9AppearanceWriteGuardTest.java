@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
  * M9 外觀屬性的寫入守門（spec 5.2、V18；原始碼守門，比照 {@code MembraneStateTest.everyOpenAndMembraneWriteGoesThroughTheBulkheadGuards}）。
  * T1：{@code PANEL} 只由 {@link QuantumBulkheadBlock#withPanel} 寫（另外只有 bulkhead 建構子的預設狀態）。T4：{@code LAMP} 只在燈號寫入點寫
  * （{@link #lampOnlyAtLampWritePoint}），拼板與燈號的寫入一律用 chamber 端的旗標（{@link #appearanceWritesUseChamberFlags}）。T5：外殼轉換的寫入點（{@code ShellTargets.convert}）
- * 也在 {@link #appearanceWritesUseChamberFlags} 守門，合金的 {@code strip} 只由 {@code ShellTargets.target} 給出。
+ * 也在 {@link #appearanceWritesUseChamberFlags} 守門，合金的 {@code deco} 只由 {@code ShellTargets.target} 給出（T6A 由 {@code strip} 精確替換）。
  * 原始碼守門只看得到「寫了 PANEL」；{@code withOpen}／{@code withDoor} 從預設狀態重建之類的錯誤，由 {@code M9BlockStateResourceTest#withOpenAndWithDoorKeepPanel} 的行為測試抓。
  * 掃描工具（repo 根目錄、原始碼清單、寫入 receiver、方法範圍、呼叫的參數）在 {@code testsupport.SourceGuards}（M9 T4 Step 0，審查 T1 Q-M7）。
  */
@@ -122,7 +122,7 @@ class M9AppearanceWriteGuardTest {
      *     （{@code ChamberPowerCoordinator.writeLamp}）。</li>
      * <li>M9 T5（spec 6.1.5「怎麼寫」；plan Task 5 的 mutation「轉換寫入改用非 chamber 端常數的旗標」，技術席 PT-I1）：外殼轉換的寫入（新狀態是
      *     {@code ShellTargets.target(…)}；{@code ShellTargets} 自己的檔裡寫 {@code target(…)}）同樣是 3 個參數、旗標是 {@code DoorPanels.FLAGS}，chamber package 裡恰一處
-     *     （{@code ShellTargets.convert}）。合金的 {@code strip} 在 chamber package 只能在 {@code ShellTargets.target} 的定義裡寫（另外只有 {@code AdaptiveAlloyBlock} 建構子的
+     *     （{@code ShellTargets.convert}）。合金的 {@code deco} 在 chamber package 只能在 {@code ShellTargets.target} 的定義裡寫（另外只有 {@code AdaptiveAlloyBlock} 建構子的
      *     預設狀態），所以外殼與燈條不會由別的寫入點、以別的旗標寫出。</li>
      * </ol>
      * 註解先換成空白再掃描（{@code SourceGuards.blankComments}），說明文字裡的寫法不算。
@@ -134,7 +134,7 @@ class M9AppearanceWriteGuardTest {
         Path root = repositoryRoot();
         Path chamber = root.resolve(CHAMBER_DIR);
         Pattern lampWrite = Pattern.compile("(?<![\\w.])(?:ChamberControllerBlock\\s*\\.\\s*)?LAMP\\b");
-        Pattern stripWrite = Pattern.compile("(?<![\\w.])(?:AdaptiveAlloyBlock\\s*\\.\\s*)?STRIP\\b");
+        Pattern stripWrite = Pattern.compile("(?<![\\w.])(?:AdaptiveAlloyBlock\\s*\\.\\s*)?DECO\\b");
         List<String> problems = new ArrayList<>();
         int panelWrites = 0, lampWrites = 0, shellWrites = 0;
         List<Path> files;
@@ -158,12 +158,12 @@ class M9AppearanceWriteGuardTest {
                 boolean wrapped = writes.stream().anyMatch(call -> call.arguments().size() >= 2 && call.arguments().get(1).contains(position));
                 if (!wrapped) problems.add(name + ":" + lineOf(text, position) + " 拼板或燈號的新狀態沒有直接交給 setBlockState");
             }
-            // 1b. M9 T5：合金的 strip 只在 ShellTargets.target 的定義裡寫（另外只有 AdaptiveAlloyBlock 建構子的預設狀態）。
+            // 1b. M9 T5（T6A：strip 換成 deco）：合金的 deco 只在 ShellTargets.target 的定義裡寫（另外只有 AdaptiveAlloyBlock 建構子的預設狀態）。
             for (Matcher matcher = stripWrite.matcher(text); matcher.find(); ) {
-                if (writeReceiver(text, matcher.start()) == null) continue; // 讀取，例如 state.get(AdaptiveAlloyBlock.STRIP)
+                if (writeReceiver(text, matcher.start()) == null) continue; // 讀取，例如 state.get(AdaptiveAlloyBlock.DECO)
                 boolean allowed = name.equals("AdaptiveAlloyBlock.java") && inside(text, matcher.start(), "setDefaultState(")
                         || name.equals("ShellTargets.java") && inside(text, matcher.start(), "public static BlockState target(");
-                if (!allowed) problems.add(name + ":" + lineOf(text, matcher.start()) + " 合金的 strip 只能由 ShellTargets.target 給出");
+                if (!allowed) problems.add(name + ":" + lineOf(text, matcher.start()) + " 合金的 deco 只能由 ShellTargets.target 給出");
             }
             // 2. 帶著拼板或燈號的 setBlockState 一律是 3 個參數，旗標是 chamber 端的常數。
             for (var call : writes) {
@@ -181,7 +181,7 @@ class M9AppearanceWriteGuardTest {
                 }
             }
         }
-        assertEquals(List.of(), problems, "拼板、燈號與外殼轉換的寫入一律以 chamber 端旗標直接寫入（合金的 strip 只由 ShellTargets.target 給出）");
+        assertEquals(List.of(), problems, "拼板、燈號與外殼轉換的寫入一律以 chamber 端旗標直接寫入（合金的 deco 只由 ShellTargets.target 給出）");
         assertTrue(panelWrites >= 1, "至少一處拼板寫入（DoorPanels）：" + panelWrites);
         assertEquals(1, lampWrites, "燈號恰一處寫入（ChamberPowerCoordinator.writeLamp）");
         assertEquals(1, shellWrites, "外殼轉換恰一處寫入（ShellTargets.convert）");

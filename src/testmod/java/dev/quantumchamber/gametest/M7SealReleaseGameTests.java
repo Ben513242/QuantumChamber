@@ -474,7 +474,7 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
      * <ol>
      * <li>HOME 列還在進行（DORMANT，不是永久封存；規格席 P-M6）：外殼放回四格基岩、一格燈條改成一般合金（{@code legacyShell}）→ 刷新不轉。</li>
      * <li>HOME 列 checked 進入永久封存（ENTRY_AUTHORITY_INVALID），A 仍啟用：刷新不轉（還沒解除）。</li>
-     * <li>停用（斷電本來就成立）→ 解除的那一次協調：power state OFF、比較器 0，同一次刷新外殼轉成合金、燈條恰兩格；HOME 核對（{@code checkRoot}）與 B 的 Dead Chamber 判定在
+     * <li>停用（斷電本來就成立）→ 解除的那一次協調：power state OFF、比較器 0，同一次刷新外殼轉成合金、逐格等於裝飾表；HOME 核對（{@code checkRoot}）與 B 的 Dead Chamber 判定在
      *     這次刷新前後相同。HOME 列不變。</li>
      * </ol>
      */
@@ -535,7 +535,7 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
             ChamberControllerBlock.refreshState(world, pos);
             witness.put("releasedToOff", power(registry, p.chamber) == ChamberPowerState.OFF && M7RearmGameTests.comparator(world, p.frame) == 0);
             witness.put("convertedSameRefresh", M5GameTestSupport.shellMismatches(world, p.frame).isEmpty()
-                    && M5GameTestSupport.stripCells(world, p.frame).equals(M5GameTestSupport.expectedStripCells(p.frame)));
+                    && M5GameTestSupport.decorationCells(world, p.frame).equals(M5GameTestSupport.expectedDecorationCells(p.frame)));
             var rootAfter = dev.quantumchamber.collapse.HomeEndpointAuthority.checkRoot(server, p.root, false);
             boolean deadAfter = dev.quantumchamber.collapse.HomeEndpointAuthority.deadChamber(p.b, bController);
             witness.put("homeCheckAndDeadUnchanged", rootBefore == rootAfter && deadBefore == deadAfter && !deadAfter);
@@ -608,7 +608,7 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
             a.setBlockState(powerPos, Blocks.AIR.getDefaultState(), quiet);
             ChamberControllerBlock.refreshState(a, pos);
             witness.put("releasedAndConvertedSameRefresh", power(registry, e.chamber) == ChamberPowerState.OFF && M7RearmGameTests.comparator(a, e.frame) == 0
-                    && M5GameTestSupport.shellMismatches(a, e.frame).isEmpty() && M5GameTestSupport.stripCells(a, e.frame).equals(M5GameTestSupport.expectedStripCells(e.frame)));
+                    && M5GameTestSupport.shellMismatches(a, e.frame).isEmpty() && M5GameTestSupport.decorationCells(a, e.frame).equals(M5GameTestSupport.expectedDecorationCells(e.frame)));
             witness.put("sealedRowUnchanged", sealed.equals(e.homeRow()));
             c.assertTrue(!witness.containsValue(false), "M9_STALE_OFF：registry 留著旅程開始之前的 OFF、A 停用而且有電時不轉：" + witness
                     + " shell=" + M5GameTestSupport.shellMismatches(a, e.frame));

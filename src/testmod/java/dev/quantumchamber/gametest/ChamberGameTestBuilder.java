@@ -38,7 +38,7 @@ public final class ChamberGameTestBuilder {
         return build(context,open,facing,missingShell,foundation,BlockPos.ORIGIN);
     }
     /**
-     * 一般 fixture 以自適應合金（{@code strip=false}，像玩家用合金新蓋、還沒登記的艙）蓋外殼：M9 spec 第 13 節的精確替換，結構判定接受基岩與合金，語意不變。
+     * 一般 fixture 以自適應合金（一般合金 {@code deco=0}、{@code facing=north}，像玩家用合金新蓋、還沒登記的艙）蓋外殼：M9 spec 第 13 節的精確替換，結構判定接受基岩與合金，語意不變。
      * 驗轉換的案例以 {@link #buildWithShell} 指定基岩。
      */
     private static ChamberFrame build(TestContext context,boolean open,Direction facing,boolean missingShell,boolean foundation,BlockPos offset) {

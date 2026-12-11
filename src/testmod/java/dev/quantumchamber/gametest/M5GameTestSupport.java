@@ -2,6 +2,7 @@ package dev.quantumchamber.gametest;
 
 import com.mojang.authlib.GameProfile;
 import dev.quantumchamber.candidate.QuantumCandidate;
+import dev.quantumchamber.chamber.AdaptiveAlloyBlock;
 import dev.quantumchamber.chamber.ChamberCollapsePort;
 import dev.quantumchamber.chamber.ChamberControllerBlock;
 import dev.quantumchamber.chamber.ChamberControllerBlockEntity;
@@ -1065,8 +1066,8 @@ final class M5GameTestSupport {
      * spec §9.2 的投影在區域座標 (x, y, z)（0..6）的目標方塊，由 test 依 spec 自己寫出（不讀 production 的 {@code ProjectionWriter}）：local (3,6,0) 是
      * {@code FACING}＝outwardFacing 的 Controller，門板 25 格是 {@code open=true}、{@code membrane=none} 的 bulkhead，其餘 shell 是外殼，interior 是 AIR。
      * M9 T4（spec 第 13 節的精確替換，V19）：門格另帶門板位置 {@code panel}＝{@link #expectedPanel}（test 自己由世界座標推得）。Controller 的燈號由供電協調維護、
-     * 不是寫入的目標，比對只看方塊與 {@code FACING}（{@link #projectionMismatches}；spec [D-18]）。M9 T5（spec 第 13 節的精確替換，V26）：外殼格是合金，燈條格
-     * （local (2,6,0)、(4,6,0)）{@code strip=true}（{@link #alloyTarget}，test 自己由 local 座標推得）。
+     * 不是寫入的目標，比對只看方塊與 {@code FACING}（{@link #projectionMismatches}；spec [D-18]）。M9 T5（spec 第 13 節的精確替換，V26）：外殼格是合金；T6A（spec 文末
+     * 修訂 R-13）：外殼格的目標是裝飾表（{@link #alloyTarget}，test 自己由 local 座標與 frame 的朝向推得）。
      */
     static BlockState projectionTarget(ChamberFrame frame, int x, int y, int z) {
         if (x == 3 && y == 6 && z == 0) return ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, frame.outwardFacing());
@@ -1074,7 +1075,7 @@ final class M5GameTestSupport {
             return QuantumBulkheadBlock.withPanel(ModBlocks.QUANTUM_BULKHEAD.getDefaultState().with(QuantumBulkheadBlock.OPEN, true)
                     .with(QuantumBulkheadBlock.MEMBRANE, MembraneState.NONE), expectedPanel(frame, x, y));
         }
-        return ChamberGeometry.isShellCell(x, y, z) ? alloyTarget(x, y, z) : Blocks.AIR.getDefaultState();
+        return ChamberGeometry.isShellCell(x, y, z) ? alloyTarget(frame.outwardFacing(), x, y, z) : Blocks.AIR.getDefaultState();
     }
 
     /**
@@ -1153,25 +1154,28 @@ final class M5GameTestSupport {
     }
 
     /**
-     * M9 spec 第 13 節的精確替換：把 Controller 的 {@code lamp}、bulkhead 的 {@code panel} 與合金的 {@code strip} 設成預設值（只這三個屬性、只這三種方塊），
-     * 其餘不變。三個屬性的值另以具名斷言核對（V19、V20、V25）。
+     * M9 spec 第 13 節的精確替換：把 Controller 的 {@code lamp}、bulkhead 的 {@code panel} 與合金的 {@code deco}、{@code facing}（T6A 由 {@code strip} 換成這兩個，
+     * spec 文末修訂 R-13）設成預設值（只這些屬性、只這三種方塊），其餘不變。這些屬性的值另以具名斷言核對（V19、V20、V25）。
      */
     static BlockState withoutAppearance(BlockState state) {
         if (state.isOf(ModBlocks.CHAMBER_CONTROLLER)) return state.with(ChamberControllerBlock.LAMP, 0);
         if (state.isOf(ModBlocks.QUANTUM_BULKHEAD)) return QuantumBulkheadBlock.withPanel(state, 0);
-        if (state.isOf(ModBlocks.ADAPTIVE_ALLOY)) return state.with(dev.quantumchamber.chamber.AdaptiveAlloyBlock.STRIP, false);
+        if (state.isOf(ModBlocks.ADAPTIVE_ALLOY)) return state.with(AdaptiveAlloyBlock.DECO, 0).with(AdaptiveAlloyBlock.FACING, Direction.NORTH);
         return state;
     }
 
-    /** 忽略 {@code panel}、{@code lamp}（與 {@code strip}）的方塊狀態比較（{@link #withoutAppearance}；spec 第 13 節「其他以完整 BlockState.equals 比對」的精確替換）。 */
+    /** 忽略 {@code panel}、{@code lamp}（與合金的 {@code deco}、{@code facing}）的方塊狀態比較（{@link #withoutAppearance}；spec 第 13 節「其他以完整 BlockState.equals 比對」的精確替換）。 */
     static boolean sameIgnoringAppearance(BlockState actual, BlockState expected) {
         return withoutAppearance(actual).equals(withoutAppearance(expected));
     }
 
-    // ---- M9 外殼合金（T5：spec 6.1.5、6.1.6、[D-35]；V24～V26）。外殼格、燈條格與合金目標由 test 自己由 local 座標推得，不讀 production 的 ShellTargets。 ----
+    // ---- M9 外殼合金（T5：spec 6.1.5、6.1.6；T6A：spec 文末修訂 R-3 的裝飾表；V24～V26）。外殼格、裝飾格與合金目標由 test 自己由 local 座標與朝向推得，
+    // 不讀 production 的 ShellTargets。 ----
 
     /** 一座艙的外殼格數（7×7×7 的邊界 218 格扣掉門板 25 格與 Controller 1 格）。 */
     static final int SHELL_CELLS = 192;
+    /** 一座艙的裝飾格數（修訂 R-3）。 */
+    static final int DECORATION_CELLS = 58;
 
     /** local (x, y, z) 是外殼格：7×7×7 的邊界，而且不是門板（local x、y 1～5，z 0）、不是 Controller（local (3,6,0)）。 */
     static boolean shellCell(int x, int y, int z) {
@@ -1180,19 +1184,51 @@ final class M5GameTestSupport {
         return !(x == 3 && y == 6 && z == 0);
     }
 
-    /** local (x, y, z) 是燈條格：Controller 左右兩格 local (2,6,0)、(4,6,0)（spec [D-35]）。 */
-    static boolean stripCell(int x, int y, int z) {
-        return y == 6 && z == 0 && (x == 2 || x == 4);
+    /**
+     * 外殼格 local (x, y, z) 的裝飾種類（修訂 R-3 的表；0＝一般合金）：正面 1 燈條、2 門框直燈條、3 門框燈點；地板 4 十字光、5 中心；內壁 6 光柱、7 通風口、8 格柵；
+     * 9 天花板核心。三面內壁的沿牆座標 u：左右壁 x=0／6 是 z，後壁 z=6 是 x。
+     */
+    static int decoration(int x, int y, int z) {
+        if (!shellCell(x, y, z)) throw new IllegalArgumentException("不是外殼格：(" + x + "," + y + "," + z + ")");
+        if (z == 0 && y == 6 && (x == 2 || x == 4)) return 1;
+        if (z == 0 && (x == 0 || x == 6) && y >= 2 && y <= 4) return 2;
+        if (z == 0 && (x == 0 || x == 6) && (y == 1 || y == 5)) return 3;
+        if (y == 0 && x == 3 && z == 3) return 5;
+        if (y == 0 && (x == 3 && z >= 1 && z <= 5 || z == 3 && x >= 1 && x <= 5)) return 4;
+        if (y == 6 && x == 3 && z == 3) return 9;
+        int u = (x == 0 || x == 6) && y >= 1 && y <= 5 && z >= 1 && z <= 5 ? z : z == 6 && x >= 1 && x <= 5 && y >= 1 && y <= 5 ? x : -1;
+        if ((u == 2 || u == 4) && y >= 2) return 6;
+        if ((u == 2 || u == 4) && y == 1) return 7;
+        if (u == 3 && (y == 1 || y == 2)) return 8;
+        return 0;
     }
 
-    /** 外殼格 local (x, y, z) 的合金目標：燈條格 {@code strip=true}，其餘 {@code strip=false}。 */
-    static BlockState alloyTarget(int x, int y, int z) {
-        return ModBlocks.ADAPTIVE_ALLOY.getDefaultState().with(dev.quantumchamber.chamber.AdaptiveAlloyBlock.STRIP, stripCell(x, y, z));
+    /**
+     * 外殼格的 {@code facing}（修訂 R-3；{@code o} 是外向、{@code r}＝{@code o} 逆時針，即 local +x）：正面類朝 {@code o}；地板十字沿 local z 的臂朝 {@code o}、沿 local x 的臂朝
+     * {@code r}；內壁類朝艙內（左壁 {@code r}、右壁 {@code r} 的反向、後壁 {@code o}）；一般合金、地板中心、天花板核心固定 north。
+     */
+    static Direction decorationFacing(Direction outward, int x, int y, int z) {
+        Direction right = outward.rotateYCounterclockwise();
+        return switch (decoration(x, y, z)) {
+            case 1, 2, 3 -> outward;
+            case 4 -> x == 3 ? outward : right;
+            case 6, 7, 8 -> x == 0 ? right : x == 6 ? right.getOpposite() : outward;
+            default -> Direction.NORTH;
+        };
     }
 
-    /** 這座艙的燈條格（世界座標，由 local (2,6,0)、(4,6,0) 經 {@link ChamberGeometry#localToWorld} 換算）。 */
-    static Set<BlockPos> expectedStripCells(ChamberFrame frame) {
-        return Set.of(ChamberGeometry.localToWorld(frame, 2, 6, 0), ChamberGeometry.localToWorld(frame, 4, 6, 0));
+    /** 外殼格 local (x, y, z) 的合金目標（修訂 R-3）：{@code deco}＝{@link #decoration}、{@code facing}＝{@link #decorationFacing}。 */
+    static BlockState alloyTarget(Direction outward, int x, int y, int z) {
+        return ModBlocks.ADAPTIVE_ALLOY.getDefaultState().with(AdaptiveAlloyBlock.DECO, decoration(x, y, z))
+                .with(AdaptiveAlloyBlock.FACING, decorationFacing(outward, x, y, z));
+    }
+
+    /** 這座艙的 58 個裝飾格（世界座標，經 {@link ChamberGeometry#localToWorld} 換算）。 */
+    static Set<BlockPos> expectedDecorationCells(ChamberFrame frame) {
+        var result = new java.util.HashSet<BlockPos>();
+        for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++)
+            if (shellCell(x, y, z) && decoration(x, y, z) != 0) result.add(ChamberGeometry.localToWorld(frame, x, y, z));
+        return Set.copyOf(result);
     }
 
     /** 192 格外殼中不等於 {@link #alloyTarget} 的格（{@code 座標=實際}，最多列 8 格，最後一項是總數）；全部是目標時為空。 */
@@ -1203,7 +1239,7 @@ final class M5GameTestSupport {
             if (!shellCell(x, y, z)) continue;
             var pos = ChamberGeometry.localToWorld(frame, x, y, z);
             var state = world.getBlockState(pos);
-            if (state.equals(alloyTarget(x, y, z))) continue;
+            if (state.equals(alloyTarget(frame.outwardFacing(), x, y, z))) continue;
             if (++count <= 8) result.add(x + "," + y + "," + z + "=" + state);
         }
         if (count > 0) result.add("共 " + count + " 格");
@@ -1218,21 +1254,21 @@ final class M5GameTestSupport {
         return count;
     }
 
-    /** 192 格外殼中 {@code strip=true} 的合金格（世界座標）。 */
-    static Set<BlockPos> stripCells(ServerWorld world, ChamberFrame frame) {
+    /** 192 格外殼中 {@code deco} 不是 0 的合金格（世界座標，不論 {@code facing} 對不對）。 */
+    static Set<BlockPos> decorationCells(ServerWorld world, ChamberFrame frame) {
         var result = new java.util.HashSet<BlockPos>();
         for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) {
             if (!shellCell(x, y, z)) continue;
             var pos = ChamberGeometry.localToWorld(frame, x, y, z);
             var state = world.getBlockState(pos);
-            if (state.isOf(ModBlocks.ADAPTIVE_ALLOY) && state.get(dev.quantumchamber.chamber.AdaptiveAlloyBlock.STRIP)) result.add(pos);
+            if (state.isOf(ModBlocks.ADAPTIVE_ALLOY) && state.get(AdaptiveAlloyBlock.DECO) != 0) result.add(pos);
         }
         return Set.copyOf(result);
     }
 
     /**
-     * 以授權寫入（不通知鄰格、不做形狀更新，所以不觸發協調）把 {@code bedrock} 的外殼格（local 座標）放回基岩、把 {@code plain} 的格改成一般合金（{@code strip=false}）：
-     * 模擬 M8 以前蓋的外殼、轉換中當機留下的混合外殼，或燈條格被改成一般合金。
+     * 以授權寫入（不通知鄰格、不做形狀更新，所以不觸發協調）把 {@code bedrock} 的外殼格（local 座標）放回基岩、把 {@code plain} 的格改成一般合金（{@code deco=0}、
+     * {@code facing=north}）：模擬 M8 以前蓋的外殼、轉換中當機留下的混合外殼，或裝飾格被改成一般合金。
      */
     static void revertShell(ServerWorld world, ChamberFrame frame, List<BlockPos> bedrock, List<BlockPos> plain) {
         ChamberProtectionService.get().authorizedMutation(() -> {
@@ -1243,7 +1279,20 @@ final class M5GameTestSupport {
         });
     }
 
-    /** {@link #revertShell} 之後還沒被轉：{@code bedrock} 的格仍是基岩、{@code plain} 的格仍是一般合金（{@code strip=false}）。 */
+    /**
+     * T6A（修訂 R-10 的 V25、V26）：以授權寫入把裝飾格 local (x, y, z) 改成同 {@code deco}、{@code facing} 轉 90 度（不等於目標），模擬 {@code facing} 被改掉的裝飾格。
+     * 回傳改過之後的狀態。
+     */
+    static BlockState turnDecoration(ServerWorld world, ChamberFrame frame, BlockPos local) {
+        var target = alloyTarget(frame.outwardFacing(), local.getX(), local.getY(), local.getZ());
+        if (target.get(AdaptiveAlloyBlock.DECO) == 0) throw new IllegalArgumentException("不是裝飾格：" + local);
+        var turned = target.with(AdaptiveAlloyBlock.FACING, target.get(AdaptiveAlloyBlock.FACING).rotateYClockwise());
+        var pos = ChamberGeometry.localToWorld(frame, local.getX(), local.getY(), local.getZ());
+        ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(pos, turned, Block.NOTIFY_LISTENERS | Block.FORCE_STATE));
+        return turned;
+    }
+
+    /** {@link #revertShell} 之後還沒被轉：{@code bedrock} 的格仍是基岩、{@code plain} 的格仍是一般合金（{@code deco=0}、{@code facing=north}）。 */
     static boolean reverted(ServerWorld world, ChamberFrame frame, List<BlockPos> bedrock, List<BlockPos> plain) {
         for (var local : bedrock)
             if (!world.getBlockState(ChamberGeometry.localToWorld(frame, local.getX(), local.getY(), local.getZ())).isOf(Blocks.BEDROCK)) return false;
@@ -1252,12 +1301,12 @@ final class M5GameTestSupport {
         return true;
     }
 
-    /** {@link #legacyShell} 放回基岩的四格（local）：兩側牆、地板各一格，以及燈條格 (4,6,0)。 */
+    /** {@link #legacyShell} 放回基岩的四格（local）：兩側牆各一格（一般合金格）、地板中心 (3,0,3)，以及燈條格 (4,6,0)（後兩者是裝飾格）。 */
     static final List<BlockPos> LEGACY_BEDROCK = List.of(new BlockPos(0, 3, 3), new BlockPos(6, 3, 3), new BlockPos(3, 0, 3), new BlockPos(4, 6, 0));
-    /** {@link #legacyShell} 改成一般合金的燈條格（local (2,6,0)）。 */
+    /** {@link #legacyShell} 改成一般合金的裝飾格（燈條格 local (2,6,0)）。 */
     static final List<BlockPos> LEGACY_PLAIN = List.of(new BlockPos(2, 6, 0));
 
-    /** 已轉好的外殼放回四格基岩（含一個燈條格）、另一個燈條格改成一般合金（{@link #revertShell}）：之後的協調該轉時恰寫 5 格。 */
+    /** 已轉好的外殼放回四格基岩（含兩個裝飾格）、另一個裝飾格改成一般合金（{@link #revertShell}）：之後的協調該轉時恰寫 5 格。 */
     static void legacyShell(ServerWorld world, ChamberFrame frame) {
         revertShell(world, frame, LEGACY_BEDROCK, LEGACY_PLAIN);
     }
@@ -1272,6 +1321,40 @@ final class M5GameTestSupport {
         var all = new ArrayList<BlockPos>();
         for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) if (shellCell(x, y, z)) all.add(new BlockPos(x, y, z));
         revertShell(world, frame, all, List.of());
+    }
+
+    /** T6A（修訂 R-10 的 V26）：192 格外殼全部改成一般合金（授權寫入、不做形狀更新）：T5 時期寫的投影（讀檔時 {@code strip} 被略過，都是 {@code deco=0}）。 */
+    static void plainAlloyShell(ServerWorld world, ChamberFrame frame) {
+        var all = new ArrayList<BlockPos>();
+        for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) if (shellCell(x, y, z)) all.add(new BlockPos(x, y, z));
+        revertShell(world, frame, List.of(), all);
+    }
+
+    /**
+     * T6A（修訂 R-8、V33）：能量柱的三格（世界座標）：local (3,2,3)、(3,3,3)、(3,4,3)，test 自己經 {@link ChamberGeometry#localToWorld} 換算（frame 是 Controller 的位置與
+     * {@code FACING}）。
+     */
+    static Set<BlockPos> columnCells(ChamberFrame frame) {
+        return Set.of(ChamberGeometry.localToWorld(frame, 3, 2, 3), ChamberGeometry.localToWorld(frame, 3, 3, 3), ChamberGeometry.localToWorld(frame, 3, 4, 3));
+    }
+
+    /** T6A（V33）：封包中的能量柱粒子（{@code DUST}）。 */
+    static List<net.minecraft.network.packet.s2c.play.ParticleS2CPacket> dustPackets(List<net.minecraft.network.packet.s2c.play.ParticleS2CPacket> packets) {
+        return packets.stream().filter(packet -> packet.getParameters().getType() == net.minecraft.particle.ParticleTypes.DUST).toList();
+    }
+
+    /**
+     * T6A（V33）：{@code M7ExploreTripGameTests.particles()} 的辨認條件（{@code DUST_COLOR_TRANSITION} 或 {@code END_ROD}、而且 count＞0）。能量柱的封包經這個條件過濾之後必須是
+     * 空集合（否則會被誤認成投影艙出現的特效）。
+     */
+    static List<net.minecraft.network.packet.s2c.play.ParticleS2CPacket> arrivalEffectLike(List<net.minecraft.network.packet.s2c.play.ParticleS2CPacket> packets) {
+        return packets.stream().filter(packet -> packet.getCount() > 0 && (packet.getParameters().getType() == net.minecraft.particle.ParticleTypes.DUST_COLOR_TRANSITION
+                || packet.getParameters().getType() == net.minecraft.particle.ParticleTypes.END_ROD)).toList();
+    }
+
+    /** T6A（V33）：每個能量柱封包都在 {@code cells} 的方塊範圍內、而且 count=0（精確單粒子）。 */
+    static boolean dustInsideCells(List<net.minecraft.network.packet.s2c.play.ParticleS2CPacket> dust, Set<BlockPos> cells) {
+        return dust.stream().allMatch(packet -> packet.getCount() == 0 && cells.contains(BlockPos.ofFloored(packet.getX(), packet.getY(), packet.getZ())));
     }
 
     // ---- PREPARE（F4b-2） ----

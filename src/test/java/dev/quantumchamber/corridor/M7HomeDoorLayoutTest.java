@@ -124,7 +124,7 @@ class M7HomeDoorLayoutTest {
                     }
                     assertEquals(expected.position(), actual.position(), label + " 輸出順序與位置相同");
                     boolean sideDoor = expected.state().isOf(ModBlocks.QUANTUM_BULKHEAD) && !box.contains(expected.position());
-                    BlockState want = !sideDoor ? expected.state() : expectedHome.contains(expected.position()) ? home : Blocks.BEDROCK.getDefaultState();
+                    BlockState want = !sideDoor ? expected.state() : expectedHome.contains(expected.position()) ? home : ModBlocks.ADAPTIVE_ALLOY.getDefaultState();
                     if (!want.equals(actual.state())) fail(label + " " + expected.position().toShortString() + "：期待 " + want + "，實得 " + actual.state());
                     if (sideDoor && want == home) homeSeen++;
                     if (sideDoor && want != home) walled++;
@@ -289,9 +289,11 @@ class M7HomeDoorLayoutTest {
 
     /**
      * block id＋屬性（依名稱排序）；home_marker=false 視同沒有這個屬性（T5-1 之前的輸出沒有它）。M9（spec 第 13 節）：bulkhead 的 panel=0、Controller 的
-     * lamp=0 同樣視同沒有（M9 之前的輸出沒有它們）；這兩個值另由 {@link #requireCorridorAppearanceDefaults} 斷言，略過不會藏住差異。
+     * lamp=0 同樣視同沒有（M9 之前的輸出沒有它們）；這兩個值另由 {@link #requireCorridorAppearanceDefaults} 斷言，略過不會藏住差異。M9 T6A（spec 文末修訂 R-13）：
+     * 合金（任何 deco、facing）寫成 v1.3 的 {@code minecraft:bedrock{}}，digest 期望值不變；走廊頁的一般合金與入口艙的裝飾另由 {@code M9CorridorShellTest} 逐格核對。
      */
     private static String canonical(BlockState state) {
+        if (state.isOf(ModBlocks.ADAPTIVE_ALLOY)) return "minecraft:bedrock{}";
         var parts = new TreeMap<String, String>();
         for (Property<?> property : state.getProperties()) {
             String value = name(state, property);

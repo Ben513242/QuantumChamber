@@ -1121,7 +1121,8 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
 
     /**
      * 一次讀完這條連線的封包（{@code drainOutbound} 會丟掉其他型別），回傳其中出現特效粒子的種類：只認 dust transition 與 {@code END_ROD}，而且數量大於 0。艙體輝光
-     * （{@code ChamberGlowEmitter}，目前只有 ORIGIN 艙發光）也用這兩種，但數量是 0，所以以數量區分；出現的特效是 40 與 12 顆。
+     * （{@code ChamberGlowEmitter}，目前只有 ORIGIN 艙發光）也用這兩種，但數量是 0，所以以數量區分；出現的特效是 40 與 12 顆。M9 T6A 的能量柱（{@code ChamberColumnEmitter}，
+     * 原艙與投影艙燈號 3、4 時都有）用 {@code DUST}、數量 0，不在辨認範圍。
      */
     private static Set<String> particles(ConnectedGameTestPlayer connection) {
         var seen = new TreeSet<String>();

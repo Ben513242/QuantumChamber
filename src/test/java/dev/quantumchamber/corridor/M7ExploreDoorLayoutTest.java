@@ -6,6 +6,7 @@ import dev.quantumchamber.chamber.ChamberControllerBlock;
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberSpaceCoordinates;
 import dev.quantumchamber.chamber.QuantumBulkheadBlock;
+import dev.quantumchamber.chamber.ShellTargets;
 import dev.quantumchamber.corridor.CorridorPageManager.MappingRef;
 import dev.quantumchamber.corridor.CorridorPageManager.MappingView;
 import dev.quantumchamber.corridor.HomeDoorLayout.Mode;
@@ -74,7 +75,7 @@ class M7ExploreDoorLayoutTest {
     /** 入口 overlay 以外的每一格：HOME 門之外的側門格都是關著的一般 bulkhead，其餘是原來的牆與空氣。 */
     @Test void exploreModeHasBulkheadsBesideHomeCell() {
         var air = Blocks.AIR.getDefaultState();
-        var bedrock = Blocks.BEDROCK.getDefaultState();
+        var wall = ModBlocks.ADAPTIVE_ALLOY.getDefaultState(); // M9 T6A（修訂 R-7、R-13）：走廊頁的牆是一般合金（原本是基岩）。
         var bulkhead = ModBlocks.QUANTUM_BULKHEAD.getDefaultState();
         assertFalse(bulkhead.get(QuantumBulkheadBlock.HOME_MARKER) || bulkhead.get(QuantumBulkheadBlock.OPEN), "一般門關著、不帶 HOME 標記");
         for (var facing : FACINGS) for (var pages : PAGES) {
@@ -87,7 +88,7 @@ class M7ExploreDoorLayoutTest {
                 boolean side = x == 0 || x == 6;
                 boolean door = side && y >= 1 && y <= 5 && Math.floorMod(z, 8) >= 1 && Math.floorMod(z, 8) <= 5;
                 var expected = door ? x == 6 && z >= 9 && z <= 13 ? homeDoor() : bulkhead
-                        : side || y == 0 || y == 6 || z == start || z == end - 1 ? bedrock : air;
+                        : side || y == 0 || y == 6 || z == start || z == end - 1 ? wall : air;
                 var actual = cells.get(cell(view, x, y, z));
                 if (!expected.equals(actual)) fail(facing + " " + pages + " x=" + x + " y=" + y + " z=" + z + "：期待 " + expected + "，實得 " + actual);
             }
@@ -138,7 +139,7 @@ class M7ExploreDoorLayoutTest {
                 if (x == 3 && y == 6 && z == 0) expected = ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, frame.outwardFacing());
                 else if (z == 0 && middleX && middleY) expected = ModBlocks.QUANTUM_BULKHEAD.getDefaultState().with(QuantumBulkheadBlock.OPEN, front);
                 else if (middleY && middleZ && (middleX || connected)) expected = Blocks.AIR.getDefaultState();
-                else expected = Blocks.BEDROCK.getDefaultState();
+                else expected = ShellTargets.target(frame.outwardFacing(), x, y, z); // M9 T6A（修訂 R-7、R-13）：入口艙的外殼照裝飾表。
                 var actual = cells.get(ChamberSpaceCoordinates.block(frame, x, y, z));
                 if (!expected.equals(actual)) fail(facing + " " + pages + " front=" + front + " connected=" + connected + " 入口 x=" + x + " y=" + y + " z=" + z
                         + "：期待 " + expected + "，實得 " + actual);
@@ -216,8 +217,12 @@ class M7ExploreDoorLayoutTest {
         return HexFormat.of().formatHex(sha.digest());
     }
 
-    /** M9（spec 第 13 節）：panel=0、lamp=0 比照 home_marker=false 視同沒有（M9 之前的輸出沒有它們）；兩個值另由 {@link #requireCorridorAppearanceDefaults} 斷言。 */
+    /**
+     * M9（spec 第 13 節）：panel=0、lamp=0 比照 home_marker=false 視同沒有（M9 之前的輸出沒有它們）；兩個值另由 {@link #requireCorridorAppearanceDefaults} 斷言。
+     * M9 T6A（spec 文末修訂 R-13）：合金（任何 deco、facing）寫成 v1.3 的 {@code minecraft:bedrock{}}，digest 期望值不變；材質另由逐格測試與 {@code M9CorridorShellTest} 核對。
+     */
     private static String describe(BlockState state) {
+        if (state.isOf(ModBlocks.ADAPTIVE_ALLOY)) return "minecraft:bedrock{}";
         var parts = new TreeMap<String, String>();
         for (var property : state.getProperties()) parts.put(property.getName(), value(state, property));
         parts.remove("home_marker", "false");

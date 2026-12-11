@@ -38,8 +38,9 @@ import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtHelper;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.registry.Registries;
-import net.minecraft.state.property.BooleanProperty;
+import net.minecraft.state.property.DirectionProperty;
 import net.minecraft.state.property.IntProperty;
+import net.minecraft.state.property.Properties;
 import net.minecraft.state.property.Property;
 import net.minecraft.util.math.Direction;
 import org.junit.jupiter.api.BeforeAll;
@@ -58,6 +59,11 @@ class M9BlockStateResourceTest {
     /** lamp 0～5 的燈條材質名（spec 5.5）。 */
     private static final List<String> LAMP_TEXTURES = List.of("off", "idle", "ready", "active", "passage", "dead");
     private static final Map<Direction, Integer> FACING_Y = Map.of(Direction.NORTH, 0, Direction.EAST, 90, Direction.SOUTH, 180, Direction.WEST, 270);
+    /** 合金 deco 1～9 的名稱（spec 文末修訂 R-3、R-4；模型與材質是 {@code adaptive_alloy_<名稱>}）；index 0（一般合金）不用。 */
+    private static final List<String> DECO_NAMES = List.of("", "strip", "frame_strip", "frame_dot", "floor_cross", "floor_core", "wall_pillar", "wall_vent",
+            "wall_grille", "ceiling_core");
+    /** 發光的裝飾種類（修訂 R-4：燈條、燈點、光線、光柱、光核；通風口與格柵不發光）。 */
+    private static final Set<Integer> LIT_DECO = Set.of(1, 2, 3, 4, 5, 6, 9);
     /** 十字上的 9 個 panel（row 或 col 是 2；spec 5.4）。明列，不與 production 用同一個公式推導（審查 T1 Q-M4）。 */
     private static final Set<Integer> CROSS_PANELS = Set.of(3, 8, 11, 12, 13, 14, 15, 18, 23);
     /** 原版 1.21 的 vanilla 模型 id 省略 namespace 時是 {@code minecraft}。 */
@@ -106,16 +112,22 @@ class M9BlockStateResourceTest {
                 () -> assertEquals(0, ModBlocks.CHAMBER_CONTROLLER.getDefaultState().get(ChamberControllerBlock.LAMP), "預設 lamp=0"));
     }
 
+    /** spec 文末修訂 R-2（V18）：合金以 {@code deco}（原版 IntProperty 0～9）與 {@code facing}（原版 HORIZONTAL_FACING）取代 {@code strip}，共 40 個狀態。 */
     @Test
-    void alloyHasTwoStrips() {
+    void alloyHasFortyStates() {
         var manager = ModBlocks.ADAPTIVE_ALLOY.getStateManager();
         assertAll(
                 () -> assertEquals("quantumchamber:adaptive_alloy", Registries.BLOCK.getId(ModBlocks.ADAPTIVE_ALLOY).toString(), "合金的方塊 id"),
-                () -> assertSame(AdaptiveAlloyBlock.STRIP, manager.getProperty("strip"), "合金有 strip 屬性"),
-                () -> assertEquals(BooleanProperty.class, AdaptiveAlloyBlock.STRIP.getClass(), "strip 是原版 BooleanProperty"),
-                () -> assertEquals(Set.of("strip"), manager.getProperties().stream().map(Property::getName).collect(Collectors.toSet()), "只有 strip"),
-                () -> assertEquals(2, manager.getStates().size(), "strip 兩個狀態"),
-                () -> assertFalse(ModBlocks.ADAPTIVE_ALLOY.getDefaultState().get(AdaptiveAlloyBlock.STRIP), "預設 strip=false"));
+                () -> assertSame(AdaptiveAlloyBlock.DECO, manager.getProperty("deco"), "合金有 deco 屬性"),
+                () -> assertEquals(IntProperty.class, AdaptiveAlloyBlock.DECO.getClass(), "deco 是原版 IntProperty"),
+                () -> assertEquals(IntStream.rangeClosed(0, 9).boxed().collect(Collectors.toSet()), Set.copyOf(AdaptiveAlloyBlock.DECO.getValues()), "deco 值域 0～9"),
+                () -> assertSame(Properties.HORIZONTAL_FACING, AdaptiveAlloyBlock.FACING, "facing 是原版 HORIZONTAL_FACING"),
+                () -> assertSame(AdaptiveAlloyBlock.FACING, manager.getProperty("facing"), "合金有 facing 屬性"),
+                () -> assertEquals(DirectionProperty.class, AdaptiveAlloyBlock.FACING.getClass(), "facing 是原版 DirectionProperty"),
+                () -> assertEquals(Set.of("deco", "facing"), manager.getProperties().stream().map(Property::getName).collect(Collectors.toSet()), "只有 deco 與 facing"),
+                () -> assertEquals(40, manager.getStates().size(), "deco×facing＝10×4"),
+                () -> assertEquals(0, ModBlocks.ADAPTIVE_ALLOY.getDefaultState().get(AdaptiveAlloyBlock.DECO), "預設 deco=0"),
+                () -> assertEquals(Direction.NORTH, ModBlocks.ADAPTIVE_ALLOY.getDefaultState().get(AdaptiveAlloyBlock.FACING), "預設 facing=north"));
     }
 
     // ---- 舊 NBT（spec 7.3） ----
@@ -132,8 +144,14 @@ class M9BlockStateResourceTest {
                     .with(QuantumBulkheadBlock.MEMBRANE, MembraneState.SEALED_X), decodedBulkhead, path + "：舊艙門讀成 panel=0，其他屬性照舊"));
             checks.add(() -> assertEquals(ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, Direction.EAST),
                     decodedController, path + "：舊 Controller 讀成 lamp=0，facing 照舊"));
-            checks.add(() -> assertEquals(ModBlocks.ADAPTIVE_ALLOY.getDefaultState(), decodedAlloy, path + "：沒有屬性的合金讀成 strip=false"));
-            checks.add(() -> assertFalse(decodedAlloy.get(AdaptiveAlloyBlock.STRIP), path + "：strip 預設 false"));
+            checks.add(() -> assertEquals(ModBlocks.ADAPTIVE_ALLOY.getDefaultState(), decodedAlloy, path + "：沒有屬性的合金讀成 deco=0、facing=north"));
+            checks.add(() -> assertEquals(0, decodedAlloy.get(AdaptiveAlloyBlock.DECO), path + "：deco 讀成 0"));
+            checks.add(() -> assertEquals(Direction.NORTH, decodedAlloy.get(AdaptiveAlloyBlock.FACING), path + "：facing 讀成 north"));
+            // spec 文末修訂 R-2、V18：T5 時期帶 strip（true 或 false）的合金，兩條路徑都略過不認得的 strip，讀成 deco=0、facing=north（硬斷言）。
+            for (String strip : List.of("true", "false")) {
+                BlockState decodedStrip = decode(path, blockNbt("quantumchamber:adaptive_alloy", Map.of("strip", strip)));
+                checks.add(() -> assertEquals(ModBlocks.ADAPTIVE_ALLOY.getDefaultState(), decodedStrip, path + "：strip=" + strip + " 的合金讀成 deco=0、facing=north"));
+            }
             // 與預設狀態比對之外，直接斷言新屬性的值（預設值被改壞時上面的比對仍會成立；審查 T1 Q-M8）。
             checks.add(() -> assertEquals(0, decodedBulkhead.get(QuantumBulkheadBlock.PANEL), path + "：panel 讀成 0"));
             checks.add(() -> assertEquals(0, decodedController.get(ChamberControllerBlock.LAMP), path + "：lamp 讀成 0"));
@@ -141,7 +159,7 @@ class M9BlockStateResourceTest {
         assertAll(checks);
     }
 
-    /** 三種方塊的每個狀態（含非預設的 panel、lamp、strip）經兩條路徑寫出再讀回，都得到同一個狀態（審查 T1 Q-M8）。 */
+    /** 三種方塊的每個狀態（含非預設的 panel、lamp、deco、facing）經兩條路徑寫出再讀回，都得到同一個狀態（審查 T1 Q-M8）。 */
     @Test
     void everyStateRoundTripsThroughNbtHelperAndCodec() {
         List<String> wrong = new ArrayList<>();
@@ -155,7 +173,7 @@ class M9BlockStateResourceTest {
                 if (!state.equals(viaCodec)) wrong.add("BlockState.CODEC：" + state + " → " + viaCodec);
             }
         }
-        assertEquals(520 + 24 + 2, count, "bulkhead、Controller、合金的全部狀態");
+        assertEquals(520 + 24 + 40, count, "bulkhead、Controller、合金的全部狀態");
         assertEquals(List.of(), first(wrong), "寫出再讀回不同（共 " + wrong.size() + " 處）");
     }
 
@@ -258,16 +276,37 @@ class M9BlockStateResourceTest {
             checks.add(() -> assertEquals(wantY, variant.has("y") ? variant.get("y").getAsInt() : 0, state + " 的 y 旋轉"));
         }
         JsonObject alloy = variants("adaptive_alloy");
+        // 修訂 R-4 預先允許的 floor_cross 替代對應：blockstate 引用了 adaptive_alloy_floor_cross_ew 就照替代對應驗，否則照 y 旋轉驗。
+        boolean floorCrossAlternate = alloy.toString().contains(NS + "block/adaptive_alloy_floor_cross_ew");
         for (BlockState state : ModBlocks.ADAPTIVE_ALLOY.getStateManager().getStates()) {
             var matched = matching(state, alloy);
             checks.add(() -> assertEquals(1, matched.size(), state + " 恰好一個 variant：" + matched));
             if (matched.size() != 1) continue;
             JsonElement entry = matched.getFirst();
-            if (state.get(AdaptiveAlloyBlock.STRIP)) {
-                checks.add(() -> assertTrue(entry.isJsonObject() && entry.getAsJsonObject().get("model").getAsString().equals(NS + "block/adaptive_alloy_strip"),
-                        "strip=true 對到 adaptive_alloy_strip：" + entry));
+            int deco = state.get(AdaptiveAlloyBlock.DECO);
+            Direction facing = state.get(AdaptiveAlloyBlock.FACING);
+            if (deco != 0) {
+                // spec 文末修訂 R-4（V18）：deco=k 對到 adaptive_alloy_<名稱k>、y 依 facing；deco=4 另接受預先允許的替代對應（north／south → floor_cross、east／west →
+                // floor_cross_ew，不旋轉），blockstate 是哪一種就驗哪一種。
+                checks.add(() -> assertTrue(entry.isJsonObject(), state + " 對到單一 variant：" + entry));
+                if (!entry.isJsonObject()) continue;
+                var variant = entry.getAsJsonObject();
+                String model = variant.get("model").getAsString();
+                int y = variant.has("y") ? variant.get("y").getAsInt() : 0;
+                if (deco == 4 && floorCrossAlternate) {
+                    String want = NS + "block/adaptive_alloy_floor_cross" + (facing.getAxis() == Direction.Axis.X ? "_ew" : "");
+                    checks.add(() -> assertEquals(want, model, state + " 的替代對應模型"));
+                    checks.add(() -> assertEquals(0, y, state + " 的替代對應不旋轉"));
+                } else {
+                    String want = NS + "block/adaptive_alloy_" + DECO_NAMES.get(deco);
+                    int wantY = FACING_Y.get(facing);
+                    checks.add(() -> assertEquals(want, model, state + " 的模型"));
+                    checks.add(() -> assertEquals(wantY, y, state + " 的 y 旋轉"));
+                }
+                checks.add(() -> assertFalse(variant.has("x"), state + " 不繞 x 旋轉"));
+                checks.add(() -> assertFalse(variant.has("uvlock") && variant.get("uvlock").getAsBoolean(), state + " 不用 uvlock（頂面的圖要跟著 y 旋轉）"));
             } else {
-                checks.add(() -> assertTrue(entry.isJsonArray(), "strip=false 是隨機 variant 陣列：" + entry));
+                checks.add(() -> assertTrue(entry.isJsonArray(), state + "：deco=0 是隨機 variant 陣列（四個 facing 都同一個）：" + entry));
                 if (!entry.isJsonArray()) continue;
                 var models = new ArrayList<String>();
                 entry.getAsJsonArray().forEach(element -> models.add(element.getAsJsonObject().get("model").getAsString()));
@@ -275,6 +314,8 @@ class M9BlockStateResourceTest {
                 checks.add(() -> assertTrue(n >= 2 && n <= 4, "合金變化圖 N 在 2～4 之間：" + n));
                 var wanted = IntStream.rangeClosed(1, n).mapToObj(i -> NS + "block/adaptive_alloy_" + i).toList();
                 checks.add(() -> assertEquals(wanted, models, "隨機 variant 依序是 adaptive_alloy_1～_N"));
+                entry.getAsJsonArray().forEach(element -> checks.add(() -> assertFalse(element.getAsJsonObject().has("y") || element.getAsJsonObject().has("x"),
+                        state + "：一般合金不旋轉：" + element)));
             }
         }
         // 拼板模型：parent 是 template，a＝tile(row, col)、b＝tile(row, 4−col)，tile 的檔名序號是 row×5＋col（spec 5.5）。
@@ -288,8 +329,25 @@ class M9BlockStateResourceTest {
         }
         checks.add(() -> assertFaces(model("quantum_bulkhead_cross_template"), Map.of("south", "#a", "west", "#a", "north", "#b", "east", "#b", "up", "#base", "down", "#base"),
                 "quantum_bulkhead_cross_template"));
-        checks.add(() -> assertFaces(model("adaptive_alloy_strip"), Map.of("south", "#strip", "west", "#strip", "north", "#strip", "east", "#strip", "up", "#base", "down", "#base"),
-                "adaptive_alloy_strip"));
+        // spec 文末修訂 R-4（V18）：三個模板只有上色面是 #deco、其餘五面 #base、六面都帶 cullface；9 個裝飾模型的 parent 是對應的模板，base＝adaptive_alloy_1、
+        // deco＝同名材質（adaptive_alloy_strip 是改寫的既有檔）。
+        for (String template : List.of("face", "floor", "ceiling")) {
+            String painted = paintedFace(template);
+            Map<String, String> faces = new HashMap<>();
+            for (String face : List.of("down", "up", "north", "south", "west", "east")) faces.put(face, face.equals(painted) ? "#deco" : "#base");
+            String name = "adaptive_alloy_" + template + "_template";
+            checks.add(() -> assertFaces(model(name), faces, name));
+            checks.add(() -> assertEquals("#base", model(name).getAsJsonObject("textures").get("particle").getAsString(), name + " 的 particle"));
+        }
+        for (int deco = 1; deco <= 9; deco++) {
+            String name = "adaptive_alloy_" + DECO_NAMES.get(deco);
+            JsonObject decoration = model(name);
+            String parent = NS + "block/adaptive_alloy_" + decoTemplate(deco) + "_template";
+            checks.add(() -> assertEquals(parent, decoration.get("parent").getAsString(), name + " 的 parent"));
+            checks.add(() -> assertEquals(NS + "block/adaptive_alloy_1", decoration.getAsJsonObject("textures").get("base").getAsString(), name + " 的 base"));
+            checks.add(() -> assertEquals(NS + "block/" + name, decoration.getAsJsonObject("textures").get("deco").getAsString(), name + " 的 deco 材質"));
+            checks.add(() -> assertFalse(decoration.has("elements"), name + " 不自己定義幾何（沿用模板）"));
+        }
         for (int lamp = 0; lamp <= 5; lamp++) {
             JsonObject lampModel = model(LAMP_MODELS.get(lamp));
             String label = LAMP_MODELS.get(lamp);
@@ -358,7 +416,9 @@ class M9BlockStateResourceTest {
         required.add(NS + "block/chamber_controller_face");
         for (var lamp : LAMP_TEXTURES) required.add(NS + "block/chamber_lamp_" + lamp);
         required.add(NS + "block/adaptive_alloy_strip");
-        checks.add(() -> assertTrue(textures.containsAll(required), "spec 5.5 列的材質都有模型引用：缺 " + required.stream().filter(t -> !textures.contains(t)).toList()));
+        // spec 文末修訂 R-4：另 8 張裝飾材質。
+        for (int deco = 2; deco <= 9; deco++) required.add(NS + "block/adaptive_alloy_" + DECO_NAMES.get(deco));
+        checks.add(() -> assertTrue(textures.containsAll(required), "spec 5.5 與修訂 R-4 列的材質都有模型引用：缺 " + required.stream().filter(t -> !textures.contains(t)).toList()));
         assertAll(checks);
     }
 
@@ -460,9 +520,32 @@ class M9BlockStateResourceTest {
         }
         checks.add(() -> assertEquals(9, CROSS_PANELS.size(), "十字明列 9 格"));
         checks.add(() -> assertEquals(new TreeSet<>(CROSS_PANELS), litPanels, "會發光的 panel 恰為十字 9 格 {3,8,11,12,13,14,15,18,23}"));
+        // spec 文末修訂 R-4（V31 的 T6A 部分）：合金的光照依 deco：燈條、燈點、光線、光柱、光核發光，一般合金、通風口、格柵不發光；不看 facing。精確值在 T7（plan [P-5]）。
         for (BlockState state : ModBlocks.ADAPTIVE_ALLOY.getStateManager().getStates()) {
-            boolean strip = state.get(AdaptiveAlloyBlock.STRIP);
-            checks.add(() -> assertEquals(strip, state.getLuminance() > 0, state + "：一般合金不發光，燈條格發光：" + state.getLuminance()));
+            boolean lit = LIT_DECO.contains(state.get(AdaptiveAlloyBlock.DECO));
+            checks.add(() -> assertEquals(lit, state.getLuminance() > 0, state + "：只有發光的裝飾種類發光：" + state.getLuminance()));
+            BlockState north = state.with(AdaptiveAlloyBlock.FACING, Direction.NORTH);
+            checks.add(() -> assertEquals(north.getLuminance(), state.getLuminance(), state + "：光照不看 facing"));
+        }
+        assertAll(checks);
+    }
+
+    /**
+     * spec 文末修訂 R-3「上色面」、R-4（V18；讀模型 JSON 的行為測試）：9 個裝飾模型沿 parent 鏈解析之後，恰有一個面畫裝飾圖（同名材質），它是側面類的 north、地板類的 up、
+     * 天花板的 down；其他五面都是一般合金的 {@code adaptive_alloy_1}。
+     */
+    @Test
+    void decorationTemplatesPaintOnlyOneFace() throws IOException {
+        List<Executable> checks = new ArrayList<>();
+        for (int deco = 1; deco <= 9; deco++) {
+            String name = "adaptive_alloy_" + DECO_NAMES.get(deco);
+            Map<String, String> faces = resolvedFaces(NS + "block/" + name);
+            String painted = paintedFace(decoTemplate(deco));
+            checks.add(() -> assertEquals(Set.of("down", "up", "north", "south", "west", "east"), faces.keySet(), name + " 六個面"));
+            for (var face : faces.entrySet()) {
+                String want = face.getKey().equals(painted) ? NS + "block/" + name : NS + "block/adaptive_alloy_1";
+                checks.add(() -> assertEquals(want, face.getValue(), name + " 的 " + face.getKey() + " 面"));
+            }
         }
         assertAll(checks);
     }
@@ -482,6 +565,43 @@ class M9BlockStateResourceTest {
 
     private static <T extends Comparable<T>> boolean sameValue(BlockState a, BlockState b, Property<T> property) {
         return a.get(property).equals(b.get(property));
+    }
+
+    /** 裝飾種類的模板（修訂 R-4）：地板十字與地板中心用 floor、天花板核心用 ceiling，其餘（正面類、內壁類）用 face。 */
+    private static String decoTemplate(int deco) {
+        return deco == 4 || deco == 5 ? "floor" : deco == 9 ? "ceiling" : "face";
+    }
+
+    /** 模板的上色面（修訂 R-3、R-4）：face 是 north、floor 是 up、ceiling 是 down。 */
+    private static String paintedFace(String template) {
+        return switch (template) {
+            case "floor" -> "up";
+            case "ceiling" -> "down";
+            default -> "north";
+        };
+    }
+
+    /** 模型沿 parent 鏈解析之後，每個面的材質（elements 取最近一個有 elements 的模型，textures 由子模型覆蓋父模型；同 {@link #everyTextureVariableResolvesAlongTheParentChain}）。 */
+    private static Map<String, String> resolvedFaces(String root) throws IOException {
+        List<JsonObject> chain = new ArrayList<>();
+        for (String id = qualify(root); id != null && chain.size() <= 16; ) {
+            String path = modelPath(id);
+            JsonObject json = M9BlockStateResourceTest.class.getResource(path) != null ? json(path)
+                    : JsonParser.parseString(VANILLA_MODELS.getOrDefault(id, "{}")).getAsJsonObject();
+            chain.add(json);
+            id = json.has("parent") ? qualify(json.get("parent").getAsString()) : null;
+        }
+        Map<String, String> textureMap = new HashMap<>();
+        for (int index = chain.size() - 1; index >= 0; index--) {
+            if (chain.get(index).has("textures")) {
+                for (var texture : chain.get(index).getAsJsonObject("textures").entrySet()) textureMap.put(texture.getKey(), texture.getValue().getAsString());
+            }
+        }
+        Map<String, String> faces = new HashMap<>();
+        chain.stream().filter(json -> json.has("elements") && !json.getAsJsonArray("elements").isEmpty()).findFirst()
+                .ifPresent(elements -> elements.getAsJsonArray("elements").forEach(element -> element.getAsJsonObject().getAsJsonObject("faces").entrySet()
+                        .forEach(face -> faces.put(face.getKey(), resolveTexture(face.getValue().getAsJsonObject().get("texture").getAsString(), textureMap)))));
+        return faces;
     }
 
     /** 省略 namespace 的模型 id 補上 {@code minecraft:}（原版 cube_all 的 parent 寫成 {@code block/cube}）。 */

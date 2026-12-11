@@ -123,7 +123,8 @@ final class M7HomePassageSupport {
     /**
      * 艙體範圍（外擴一格）的方塊狀態，加上 Controller 以外的 block entity NBT（Controller 的狀態欄位由協調器維護，不是 PREPARE 的寫入；它的方塊狀態照樣比對）。
      * M9 T4（spec 第 13 節的精確替換）：方塊狀態先經 {@code M5GameTestSupport.withoutAppearance}，Controller 的 {@code lamp}、bulkhead 的 {@code panel} 與合金的
-     * {@code strip} 設成預設值（只這三個屬性、只這三種方塊，其餘不變；這三個值由協調器的外觀維護寫入，另以具名斷言核對，V19、V20、V25）。{@link #snapshotDiff}
+     * {@code deco}、{@code facing}（T6A 由 {@code strip} 換成這兩個）設成預設值（只這些屬性、只這三種方塊，其餘不變；這些值由協調器的外觀維護寫入，另以具名斷言核對，
+     * V19、V20、V25）。{@link #snapshotDiff}
      * 比的是這裡存下的值，所以跟著用同一個正規化。
      */
     static Map<String, Object> chamberSnapshot(ServerWorld world, ChamberFrame frame) {
