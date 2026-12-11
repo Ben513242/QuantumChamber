@@ -124,7 +124,7 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
                 hold[0] = M5GameTestSupport.holdEntityStorage(e.c, world, M5GameTestSupport.preloadArea(e.frame), e.hooks);
             }, station -> general(e, station.row().sessionUuid(), label, (since, log) -> {
                 var world = station.destination();
-                M7HomeClosureGameTests.until(c, label + "/rewritten", 600, () -> M5GameTestSupport.controller(world, e.frame) != placed[0], e.step(() -> {
+                M7HomeClosureGameTests.until(c, label + "/rewritten", 600, M9PrepareWaitSupport.polling(log, e.server, () -> M5GameTestSupport.controller(world, e.frame) != placed[0]), e.step(() -> {
                     int established = e.server.getTicks();
                     int first = since + 200 * Math.max(1, (established - since + 199) / 200);
                     hold[0].release();
@@ -158,10 +158,10 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
                 general(e, sid, label, (since, log) -> M9PrepareWaitSupport.pollUntil(c, e::nextTick, log, since + 202, () -> {
                     M9PrepareWaitSupport.requirePrompts(log, List.of(e.f.players.get(0)), List.of(e.f.players.get(1)), since, M9PrepareWaitSupport.LOADING, 1, since + 203, label);
                     hold[0].release();
-                    M7HomeClosureGameTests.until(c, label + "/refused", 190, () -> attempts[0] >= 1, e.step(() -> {
+                    M7HomeClosureGameTests.until(c, label + "/refused", 190, M9PrepareWaitSupport.polling(log, e.server, () -> attempts[0] >= 1), e.step(() -> {
                         int failed = e.server.getTicks();
                         c.assertTrue(failed < since + 399, "M9_T9_FIXTURE（" + label + "）：提交失敗要在第 400 tick 的時點之前：failed=" + failed + " since=" + since);
-                        M7HomeClosureGameTests.until(c, label + "/ready", 400, () -> M7HomePassageSupport.ready(e.homeRow(), e.journal, sid), e.step(() -> {
+                        M7HomeClosureGameTests.until(c, label + "/ready", 400, M9PrepareWaitSupport.polling(log, e.server, () -> M7HomePassageSupport.ready(e.homeRow(), e.journal, sid)), e.step(() -> {
                             int ready = e.server.getTicks();
                             int next = since + 200 * ((ready - since) / 200 + 1);
                             M9PrepareWaitSupport.pollUntil(c, e::nextTick, log, next + 2, () -> {

@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.test.GameTestException;
 import net.minecraft.test.TestContext;
@@ -16,6 +17,8 @@ import net.minecraft.test.TestContext;
  * <li>段開始的 server tick 由 production 的簿記讀（反射、只讀）：舊列 {@code CollapseService.Track.prepare.since}，一般門列與 HOME 列 {@code HomePassage.Row.prepareSince}。</li>
  * <li>{@link Log} 逐 tick 讀掉每位玩家的 actionbar，記下 M9 提示與讀到它的 server tick（{@link M5GameTestSupport#hud} 的 {@code m9Overlays}）。</li>
  * <li>提示在那個 server tick 的 END（塌縮流程）送出，GameTest 的 callback 在下一個 tick 才讀到，所以「段開始後第 200k tick 送出」的讀到時點是段開始＋200k 或＋200k＋1。</li>
+ * <li>T9 修正輪 1（CI 48789810658）：讀到的 tick 只有在逐 tick 讀時才等於送出的 tick＋0／＋1。建立 {@link Log} 之後到觀察結束，每個等待都要逐 tick 讀（{@link #pollUntil}，
+ *     或把判斷式包在 {@link #polling} 裡）；{@link Log} 在讀到提示而上一次讀不是前一個 tick 時丟出 {@code M9_T9_FIXTURE}，不讓留在佇列裡的舊提示被記成新的 tick。</li>
  * </ul>
  * key 寫成字面，RED 階段 production 還沒有這些 key 也能編譯。
  */
@@ -65,11 +68,16 @@ final class M9PrepareWaitSupport {
     /** 一則 M9 提示：讀到它的 server tick 與 key。 */
     record Seen(int tick, String key) { }
 
-    /** 逐 tick 讀掉每位玩家的 actionbar（建立時先丟掉舊封包），記下 M9 提示（只讀）。 */
+    /**
+     * 逐 tick 讀掉每位玩家的 actionbar（建立時先丟掉舊封包、記下建立的 server tick），記下 M9 提示（只讀）。T9 修正輪 1：這次讀到 M9 提示，而上一次讀（或建立）不是前一個
+     * tick 時，丟出 {@code M9_T9_FIXTURE}：中間沒有讀的期間送出的提示會留在佇列裡，讀到的 tick 不是送出的 tick。
+     */
     static final class Log {
         private final Map<ConnectedGameTestPlayer, List<Seen>> seen = new LinkedHashMap<>();
+        private int last;
 
         Log(List<ConnectedGameTestPlayer> players) {
+            last = players.getFirst().player().getServer().getTicks();
             for (var player : players) {
                 M5GameTestSupport.hud(player);
                 seen.put(player, new ArrayList<>());
@@ -77,7 +85,15 @@ final class M9PrepareWaitSupport {
         }
 
         void poll(int tick) {
-            seen.forEach((player, list) -> M5GameTestSupport.hud(player).m9Overlays().forEach(key -> list.add(new Seen(tick, key))));
+            int previous = last;
+            last = Math.max(last, tick);
+            seen.forEach((player, list) -> {
+                var keys = M5GameTestSupport.hud(player).m9Overlays();
+                if (!keys.isEmpty() && tick > previous + 1)
+                    throw new GameTestException("M9_T9_FIXTURE：讀 actionbar 有空檔（上次 tick " + previous + "、這次 tick " + tick + "），提示讀到的 tick 不可信："
+                            + player.player().getName().getString() + "=" + keys);
+                keys.forEach(key -> list.add(new Seen(tick, key)));
+            });
         }
 
         List<Seen> of(ConnectedGameTestPlayer player) { return List.copyOf(seen.get(player)); }
@@ -87,6 +103,14 @@ final class M9PrepareWaitSupport {
             seen.forEach((player, list) -> text.append(player.player().getName().getString()).append('=').append(list).append(' '));
             return text.toString().trim();
         }
+    }
+
+    /** T9 修正輪 1：等待的判斷式在每次判斷之前先讀一次 {@code log}（{@code whenTicks}／{@code until} 每個 tick 判斷一次，所以等待期間也逐 tick 讀）。 */
+    static BooleanSupplier polling(Log log, MinecraftServer server, BooleanSupplier condition) {
+        return () -> {
+            log.poll(server.getTicks());
+            return condition.getAsBoolean();
+        };
     }
 
     /** 排下一個 test tick 的 callback（失敗時走該案的收尾）：M5 run 用 {@link #next}，M7 的 {@code HomeEntry} 用 {@code e::nextTick}。 */

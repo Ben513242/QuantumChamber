@@ -1426,17 +1426,17 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         collapsedToUniverse(context, origin, hooks, List.of(outsider.player().getUuid()), (resolved, universe, sid, chamber, id) -> {
             var hold = M5GameTestSupport.holdEntityStorage(context, universe, M5GameTestSupport.preloadArea(frame), hooks);
             var log = new M9PrepareWaitSupport.Log(List.of(origin.connection, outsider));
-            whenTicks(context, resolved + 1, 40, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0, entered -> {
+            whenTicks(context, resolved + 1, 40, M9PrepareWaitSupport.polling(log, server, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0), entered -> {
                 int since = M9PrepareWaitSupport.legacySince(server, sid);
                 M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, since + 402, () -> { int polled = (int) context.getTick();
                     M9PrepareWaitSupport.requirePrompts(log, List.of(origin.connection), List.of(outsider), since, M9PrepareWaitSupport.LOADING, 2, since + 403,
                             "舊列 LOADING");
                     hold.release();
-                    whenTicks(context, polled + 1, 500, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                    whenTicks(context, polled + 1, 500, M9PrepareWaitSupport.polling(log, server, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY")), readyAt -> {
                         int ready = server.getTicks();
                         int next = since + 200 * ((ready - since) / 200 + 1);
                         M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, next + 2, () -> {
-                            M9PrepareWaitSupport.requireNone(log, List.of(origin.connection, outsider), since + 403, next + 3, "舊列 LOADING：提交 PASSAGE_READY 之後");
+                            M9PrepareWaitSupport.requireNone(log, List.of(origin.connection, outsider), ready, next + 3, "舊列 LOADING：提交 PASSAGE_READY 之後");
                             LOGGER.info("M9_WAIT_LOADING since={} ready={} hold={} log={}", since, ready, hold.hits(), log);
                             releaseThenComplete(context, hooks, new LinkedHashMap<>(), "舊列 LOADING", 20, () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
                         });
@@ -1475,9 +1475,9 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
             q.changeGameMode(GameMode.CREATIVE); q.setNoGravity(true);
             standIn(q, universe, frame, 3.5, 1, 3.5);
             var log = new M9PrepareWaitSupport.Log(List.of(origin.connection, outsider));
-            whenTicks(context, resolved + 1, 40, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0, entered -> {
+            whenTicks(context, resolved + 1, 40, M9PrepareWaitSupport.polling(log, server, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0), entered -> {
                 int since = M9PrepareWaitSupport.legacySince(server, sid);
-                whenTicks(context, entered + 1, 900, () -> M9PrepareWaitSupport.legacyPreloadedAt(server, sid) >= 0, preloaded -> {
+                whenTicks(context, entered + 1, 900, M9PrepareWaitSupport.polling(log, server, () -> M9PrepareWaitSupport.legacyPreloadedAt(server, sid) >= 0), preloaded -> {
                     int established = M9PrepareWaitSupport.legacyPreloadedAt(server, sid);
                     int first = since + 200 * Math.max(1, (established - since + 199) / 200);
                     M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, first + 202, () -> { int polled = (int) context.getTick();
@@ -1485,11 +1485,11 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                                 "舊列 OCCUPIED");
                         context.assertTrue(q.isAlive() && M5GameTestSupport.state(journal, sid).equals("COLLAPSING"), "M9_T9_FIXTURE：Q 擋著期間重做不致死、仍在準備");
                         standIn(q, universe, frame, 3.5, 1, -4.5);
-                        whenTicks(context, polled + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                        whenTicks(context, polled + 1, 400, M9PrepareWaitSupport.polling(log, server, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY")), readyAt -> {
                             int ready = server.getTicks();
                             int next = since + 200 * ((ready - since) / 200 + 1);
                             M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, next + 2, () -> {
-                                M9PrepareWaitSupport.requireNone(log, List.of(origin.connection, outsider), first + 203, next + 3, "舊列 OCCUPIED：提交 PASSAGE_READY 之後");
+                                M9PrepareWaitSupport.requireNone(log, List.of(origin.connection, outsider), ready, next + 3, "舊列 OCCUPIED：提交 PASSAGE_READY 之後");
                                 LOGGER.info("M9_WAIT_OCCUPIED since={} preloaded={} ready={} log={}", since, established, ready, log);
                                 releaseThenComplete(context, hooks, new LinkedHashMap<>(), "舊列 OCCUPIED", 20,
                                         () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
@@ -1520,17 +1520,17 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                     state -> Optional.ofNullable(state.records().get(sid)).filter(record -> record.state() == SessionState.PASSAGE_READY).isPresent()
                             && Optional.ofNullable(state.flushedRecords().get(sid)).filter(record -> record.state() == SessionState.COLLAPSING).isPresent()), hooks);
             var log = new M9PrepareWaitSupport.Log(List.of(origin.connection, outsider));
-            whenTicks(context, resolved + 1, 40, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0, entered -> {
+            whenTicks(context, resolved + 1, 40, M9PrepareWaitSupport.polling(log, server, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0), entered -> {
                 int since = M9PrepareWaitSupport.legacySince(server, sid);
                 M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, since + 202, () -> { int polled = (int) context.getTick();
                     M9PrepareWaitSupport.requirePrompts(log, List.of(origin.connection), List.of(outsider), since, M9PrepareWaitSupport.LOADING, 1, since + 203,
                             "舊列 readyPaused 之前的載入");
                     hold.release();
-                    whenTicks(context, polled + 1, 190, () -> flush.failures() == 1, failedAt -> {
+                    whenTicks(context, polled + 1, 190, M9PrepareWaitSupport.polling(log, server, () -> flush.failures() == 1), failedAt -> {
                         int failed = server.getTicks();
                         context.assertTrue(failed < since + 399 && M5GameTestSupport.doorAll(world, frame, true, MembraneState.NONE),
                                 "M9_T9_FIXTURE：提交失敗要在第 400 tick 的時點之前、門已交還一般開門：failed=" + failed + " since=" + since);
-                        whenTicks(context, failedAt + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                        whenTicks(context, failedAt + 1, 400, M9PrepareWaitSupport.polling(log, server, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY")), readyAt -> {
                             int ready = server.getTicks();
                             int next = since + 200 * ((ready - since) / 200 + 1);
                             M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, next + 2, () -> {
@@ -1568,10 +1568,10 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
             var authorities = CollapseAuthorities.get(server);
             var hold = M5GameTestSupport.holdEntityStorage(context, universe, M5GameTestSupport.preloadArea(frame), hooks);
             var log = new M9PrepareWaitSupport.Log(List.of(origin.connection, outsider));
-            whenTicks(context, resolved + 1, 40, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0, entered -> {
+            whenTicks(context, resolved + 1, 40, M9PrepareWaitSupport.polling(log, server, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0), entered -> {
                 int since = M9PrepareWaitSupport.legacySince(server, sid);
-                whenTicks(context, entered + 1, 900, () -> server.getTicks() >= since + 250 && authorities.projection(chamber, id).value()
-                        .filter(entry -> entry.status() == ProjectionLedger.Entry.Status.PENDING).isPresent(), pendingAt -> {
+                whenTicks(context, entered + 1, 900, M9PrepareWaitSupport.polling(log, server, () -> server.getTicks() >= since + 250 && authorities.projection(chamber, id).value()
+                        .filter(entry -> entry.status() == ProjectionLedger.Entry.Status.PENDING).isPresent()), pendingAt -> {
                     var fault = M5GameTestSupport.installCheckedReadFault(context, ProjectionLedger.FILE_NAME, 0, 2, hooks);
                     var other = new ProjectionLedger.Entry(UUID.randomUUID(), id, dev.quantumchamber.universe.DimensionRole.OVERWORLD, frame.controllerPos().add(64, 0, 0),
                             frame.outwardFacing(), ProjectionLedger.Entry.Status.PENDING);
@@ -1587,9 +1587,9 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                         var loading = log.of(origin.connection).stream().filter(seen -> seen.key().equals(M9PrepareWaitSupport.LOADING)).toList();
                         context.assertTrue(loading.size() == 1 && (loading.getFirst().tick() - since == 200 || loading.getFirst().tick() - since == 201),
                                 "M9_WAIT_PROMPT_WRONG（舊列 CONFIRMING）：原因成立之前，時點 200 恰有一則 " + M9PrepareWaitSupport.LOADING + "（段開始 tick " + since + "）：" + loading);
-                        whenTicks(context, polled + 1, 800, () -> !authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER), converged -> {
+                        whenTicks(context, polled + 1, 800, M9PrepareWaitSupport.polling(log, server, () -> !authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER)), converged -> {
                             hold.release();
-                            whenTicks(context, converged + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                            whenTicks(context, converged + 1, 400, M9PrepareWaitSupport.polling(log, server, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY")), readyAt -> {
                                 LOGGER.info("M9_WAIT_CONFIRMING since={} established={} log={}", since, established, log);
                                 releaseThenComplete(context, hooks, new LinkedHashMap<>(), "舊列 CONFIRMING", 20,
                                         () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
@@ -1628,9 +1628,9 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
             var hold = M5GameTestSupport.holdEntityStorage(context, universe, M5GameTestSupport.preloadArea(frame), hooks);
             var log = new M9PrepareWaitSupport.Log(List.of(origin.connection, outsider));
             var damaged = local(frame, 6, 3, 3);
-            whenTicks(context, resolved + 1, 40, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0, entered -> {
+            whenTicks(context, resolved + 1, 40, M9PrepareWaitSupport.polling(log, server, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0), entered -> {
                 int since = M9PrepareWaitSupport.legacySince(server, sid);
-                whenTicks(context, entered + 1, 900, () -> M5GameTestSupport.controller(universe, frame) != placed, rewritten -> {
+                whenTicks(context, entered + 1, 900, M9PrepareWaitSupport.polling(log, server, () -> M5GameTestSupport.controller(universe, frame) != placed), rewritten -> {
                     int established = server.getTicks();
                     int first = since + 200 * Math.max(1, (established - since + 199) / 200);
                     hold.release();
@@ -1638,7 +1638,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                         M9PrepareWaitSupport.requireSlots(log, List.of(origin.connection), List.of(outsider), since, established, M9PrepareWaitSupport.UNSTABLE, 2, first + 203,
                                 "舊列 UNSTABLE");
                         context.assertTrue(M5GameTestSupport.state(journal, sid).equals("COLLAPSING"), "M9_T9_FIXTURE：一直被改動期間不會準備完成");
-                        whenTicks(context, polled + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                        whenTicks(context, polled + 1, 400, M9PrepareWaitSupport.polling(log, server, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY")), readyAt -> {
                             LOGGER.info("M9_WAIT_UNSTABLE since={} established={} log={}", since, established, log);
                             releaseThenComplete(context, hooks, new LinkedHashMap<>(), "舊列 UNSTABLE", 20, () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
                         }, () -> "停止改動之後沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid), hooks);
