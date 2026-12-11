@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "A": {
+      "item": "minecraft:amethyst_shard"
+    },
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "O": {
+      "item": "minecraft:obsidian"
+    }
+  },
+  "pattern": [
+    "IOI",
+    "OAO",
+    "IOI"
+  ],
+  "result": {
+    "count": 8,
+    "id": "quantumchamber:adaptive_alloy"
+  }
+}

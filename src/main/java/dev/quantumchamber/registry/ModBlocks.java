@@ -34,17 +34,20 @@ public final class ModBlocks {
     }
 
     /**
-     * 三種方塊共用的明確設定（M9 spec 6.1.2；取代原本的 {@code Settings.copy(Blocks.BEDROCK)}）。逐項照 1.21 的 {@code Blocks.BEDROCK}（javap：
+     * 三種方塊共用的明確設定（M9 spec 6.1.2；取代原本的 {@code Settings.copy(Blocks.BEDROCK)}）。地圖顏色、樂器與生怪照 1.21 的 {@code Blocks.BEDROCK}（javap：
      * {@code create().mapColor(STONE_GRAY).instrument(BASEDRUM).strength(-1, 3600000).dropsNothing().allowsSpawning(Blocks::never)}），其餘保留
-     * {@code create()} 的預設，所以不透光、實心、完整碰撞與剔除都和以前相同。與基岩不同的只有：活塞 BLOCK（沿用）、金屬類聲音（[Ctl-fix1-24]）、依狀態的光照
-     * （各方塊的 {@code luminance}，spec 5.4）。M9 T1 先維持基岩的強度（不可破壞）與「沒有掉落」；硬度、工具與掉落表在 T6 一起改。
+     * {@code create()} 的預設，所以不透光、實心、完整碰撞與剔除都和以前相同。與基岩不同的是：活塞 BLOCK（沿用）、金屬類聲音（[Ctl-fix1-24]）、依狀態的光照
+     * （各方塊的 {@code luminance}，spec 5.4），以及 M9 T6 的生存取得（spec 6.1.2）：硬度 25、爆炸抗性仍是 3,600,000、{@code requiresTool()}（配合
+     * {@code minecraft:mineable/pickaxe} 與 {@code minecraft:needs_iron_tool}，鐵鎬以上才掉落），掉落改由掉落表（不再 {@code dropsNothing()}；
+     * {@code lootTableKey} 留空時原版推導成 {@code quantumchamber:blocks/<id>}，javap：{@code AbstractBlock.getLootTableKey}）。挖得動與掉落之外的閘門（維度、生存挖掘的定義、
+     * 放置、凋零與終界龍的 tag）見 {@code SurvivalMining}、各方塊的 {@code calcBlockBreakingDelta}／{@code getPlacementState} 與 {@code data/minecraft/tags/block}（spec 6.1.7、6.1.8）。
      */
     private static AbstractBlock.Settings chamberSettings() {
         return AbstractBlock.Settings.create()
                 .mapColor(MapColor.STONE_GRAY)
                 .instrument(NoteBlockInstrument.BASEDRUM)
-                .strength(-1.0F, 3_600_000.0F)
-                .dropsNothing()
+                .requiresTool()
+                .strength(25.0F, 3_600_000.0F)
                 .allowsSpawning((state, world, pos, type) -> false)
                 .pistonBehavior(PistonBehavior.BLOCK)
                 .sounds(BlockSoundGroup.NETHERITE);

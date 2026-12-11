@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_adaptive_alloy": {
+      "conditions": {
+        "items": [
+          {
+            "items": "quantumchamber:adaptive_alloy"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "has_the_recipe": {
+      "conditions": {
+        "recipe": "quantumchamber:chamber_controller"
+      },
+      "trigger": "minecraft:recipe_unlocked"
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_adaptive_alloy"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "quantumchamber:chamber_controller"
+    ]
+  }
+}

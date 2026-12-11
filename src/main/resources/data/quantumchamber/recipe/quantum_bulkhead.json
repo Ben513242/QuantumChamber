@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "A": {
+      "item": "quantumchamber:adaptive_alloy"
+    },
+    "E": {
+      "item": "minecraft:ender_pearl"
+    },
+    "S": {
+      "item": "minecraft:amethyst_shard"
+    }
+  },
+  "pattern": [
+    "ASA",
+    "SES",
+    "ASA"
+  ],
+  "result": {
+    "count": 5,
+    "id": "quantumchamber:quantum_bulkhead"
+  }
+}

@@ -60,9 +60,17 @@ public final class ChamberControllerBlock extends BlockWithEntity implements Blo
         return CODEC;
     }
 
+    /** M9 spec 6.1.7「放置」（[D-37]）：只在原版維度放得下（所有遊戲模式）；其他維度回 null，server 端對放置者送 {@code m9.place_refused}。 */
     @Override
-    public BlockState getPlacementState(ItemPlacementContext context) {
+    public @Nullable BlockState getPlacementState(ItemPlacementContext context) {
+        if (!SurvivalMining.placementAllowed(context)) return null;
         return getDefaultState().with(FACING, context.getHorizontalPlayerFacing().getOpposite());
+    }
+
+    /** M9 spec 6.1.7 閘門 1（維度閘門）：平行宇宙與走廊裡回 0（client 與 server 同樣算）；原版維度照原版（硬度、工具）。 */
+    @Override
+    protected float calcBlockBreakingDelta(BlockState state, PlayerEntity player, net.minecraft.world.BlockView world, BlockPos pos) {
+        return SurvivalMining.gatedBreakingDelta(world, player, super.calcBlockBreakingDelta(state, player, world, pos));
     }
 
     @Override

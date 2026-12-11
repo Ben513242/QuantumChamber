@@ -1416,3 +1416,20 @@ M9 plan Task 5（spec 6.1.3、6.1.5、6.1.6、[D-32]～[D-35]；V24～V26）。�
   - `M9TestHooks.pauseProjectionAppearance` 與 `ProjectionAppearancePauseMixin` 不變：外殼轉換在 `maintainProjectionAppearance` 裡，暫停一併涵蓋（`m9_old_bedrock_projection_repair_with_pause` 的 `pausedRefreshKeepsBedrockShell` 是直接證據）。
   - 斷言的精確替換：原艙外殼改斷言「外殼格（基岩或合金）」（`WorldChamberBlockView.cellAt`；`M1ChamberGameTests`、`M11PersistenceProbe`、`M12PersistenceProbe`）；投影外殼改斷言合金（`M5UniverseProjectionGameTests`、`M5CollapseWindows`、`M5CollapseRevisitChains`）；磁碟證據的方塊名常數 `M5CollapseFixture.BEDROCK` 改成 `ADAPTIVE_ALLOY`（`quantumchamber:adaptive_alloy`）。
   - `M2PersistenceProbe`、`M11PersistenceProbe`、`M12PersistenceProbe` 沒有任何 gate 執行（推論，T1 盤點 I-05）：照 spec 改，只以編譯與審查驗證，列 M9 note 的技術債表。
+
+## M9 T6：生存取得（預期數字與測試接點）
+
+M9 plan Task 6（spec 6.1.2、6.1.4、6.1.7、6.1.8 與 v1.3 勘誤 E-1、[D-36]～[D-40]、[D-43]、[D-44]；V27～V32）。三種方塊硬度 25、`requiresTool()`、掉落改由掉落表（`data/quantumchamber/loot_table/blocks/`），加入 `minecraft:mineable/pickaxe`、`minecraft:needs_iron_tool`（T1 已有 `wither_immune`、`dragon_immune`）；3 個有序配方與 3 個隱藏的配方書進度。生存挖掘的定義與閘門在 `SurvivalMining`：維度閘門（三種方塊的 `calcBlockBreakingDelta`，平行宇宙與走廊回 0）、開始挖（`ChamberMaintenanceInteraction.attack` 的 server 分支，在非法封包 guard 之後）、挖完（`PlayerBlockBreakEvents.BEFORE`；已登記原艙的控制器在這裡經 `dismantleOrigin` 生存拆除、依 `canHarvest` 掉落後回 false）；放置閘門（三種方塊的 `getPlacementState`，非原版維度回 null，所有遊戲模式）。client 分支只經純函式 `ChamberMaintenanceInteraction.clientAttack`（非創造、非旁觀一律 PASS）。提示 `message.quantumchamber.m9.place_refused`、`mine_refused`、`mine_refused_projection`（`M9Feedback`）。
+
+- 預期數字（T6 之後；以實測為準，實測不同時結案報告寫明差異）：
+  - default GameTest：177 → 186（`M1ChamberGameTests` 加 9 案：`m9_unregistered_blocks_drop`、`m9_powered_unreconciled_or_redstone_refused`、`m9_idle_origin_shell_drops_then_a0r`、`m9_survival_dismantle_controller`、`m9_repower_during_mining_refused_by_before`、`m9_wither_and_tnt_cannot_duplicate`、`m9_recipes_craft_spec_counts`、`m9_recipe_book_unlocks_on_shard_and_alloy`、`m9_blocks_mine_back_with_correct_tool`；batch 名稱等於方法名稱）。
+  - M5 GameTest：71 → 76（`M5UniverseProjectionGameTests` 加 5 案：`m9_other_end_trip_blocks_mining_and_dismantle`（catalog 增量 0）、`m9_dismantle_makes_projection_dead_and_a9_minable`、`m9_universe_blocks_unminable`、`m9_place_refused_survival`、`m9_place_refused_creative`（這四案 catalog 增量 1）；batch 是 `m5_universe_m9_<方法名稱去掉 m9_>`）。
+  - M7 各段不變（`Main` 36、`Entry` 25、`Corridor` 38；`M7HomeFeedbackTest` 只改前首碼清單，方法不變，inventory 不變）。
+  - JUnit：新類別 `M9OriginShellConversionTest`（4，T6 Step 0）、`M9SurvivalMiningRuleTest`（3）、`M9ClientAttackTest`（3）、`M9RecipeResourceTest`（1）；`M9BlockSettingsTest` 加 `hardnessToolDrops`、`M9LangTest` 加 `survivalMessagesInBothLocales`（各 +1）；合計 +13。不進 M7 inventory（plan [P-2]）。
+  - accept-check：`-M7Game` 與 T5 相同（`Main:36,Corridor:38,Select:28,Passage:24,HomeDoor:23,Entry:25,EntryTrip:14,ExploreSelect:22,ExploreDoor:15,ExploreTrip:10`）；`-Rows 86 -Phases 172 -NegCount 826 -RecoveryPhases 25 -CollapsePhases 69 -JUnit <實測>`。
+- 測試的寫法（只在 testmod）：
+  - fake 生存玩家用 `ConnectedGameTestPlayer`（讀得到 actionbar），手上鐵鎬（或石鎬）。開始挖用原生 `processBlockBreakingAction(START_DESTROY_BLOCK)`（Fabric 在開頭觸發 `AttackBlockCallback`）；callback 的回傳值另以模組自己的 handler（default）或 `AttackBlockCallback.EVENT.invoker()`（M5 run）直接呼叫核對。挖完直接呼叫 `tryBreakBlock`：原版 `finishMining` 在進度足夠時呼叫的就是它，Fabric 的 BEFORE 注入在它的 `onBreak` 之前（javap、Fabric 原始碼）；這樣不必真的等鐵鎬挖約 6 秒。
+  - 「同艙另一端有旅程」以 `SuperpositionSessionManager.claimProvisional`（暫占：撤銷 A 在記憶體裡的核對、presence BUSY、`permitsRemoval` 為假）造出；收尾 `cancelProvisional`。
+  - V28 的走廊格是走廊世界（`SuperpositionWorld.KEY`）裡遠離走廊頁的一格（`(-50000, 64, -50000)`，授權寫入、強制載入那個 chunk）：閘門只看維度，結果與走廊頁的艙門相同。
+  - V29 照 v1.3 勘誤 E-1：tag 成員、`WitherEntity.canDestroy`（1.21 Yarn 的 `public static boolean canDestroy(BlockState)`，以 `BlockTags.WITHER_IMMUNE` 判斷）、爆炸抗性、已登記有電的原艙旁引爆 TNT；不斷言直接呼叫 `World.breakBlock` 沒有掉落（勘誤節改列已知限制，README 的已知限制在 T15 加）。
+  - M9 T6 Step 0（spec 第 13 節、plan [P-12]）：`M5GameTestSupport.hud` 與 `M7HomeEntryGameTests.hud` 的 `overlays` 濾掉 `message.quantumchamber.m9.` 開頭的 key（只濾這個前首碼），以精確清單或空集合斷言 actionbar 的既有案例不受 M9 提示影響；濾掉的 key 放在 `m9Overlays`，M9 的案例以它做具名斷言。`overlayKeys` 與 `M4CandidateDoorGameTests.messages` 不動（controller 的決定，T1 盤點 O-15、O-80～O-89）。

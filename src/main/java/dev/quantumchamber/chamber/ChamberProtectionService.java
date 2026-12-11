@@ -75,6 +75,15 @@ public final class ChamberProtectionService {
                         && record.instanceKind() == ChamberInstanceKind.ORIGIN && !record.destroyed());
     }
 
+    /**
+     * M9 spec 6.1.7 定義第 4 點（{@code SurvivalMining}）：這個 server 已附掛的 chamber registry；{@code world} 不是附掛的 server 目前的 exact live world、或還沒附掛
+     * （開服之前、停服之後）時空。只讀已發布的參照，不讀 PersistentState。生存挖掘以它判斷「server 已附掛 registry」，不沿用 {@link #mayMutate} 在沒有附掛時放行的行為。
+     */
+    Optional<ChamberRegistry> attachedRegistry(ServerWorld world) {
+        if (attachedRegistry == null || world.getServer() != attachedServer || attachedServer.getWorld(world.getRegistryKey()) != world) return Optional.empty();
+        return Optional.of(attachedRegistry);
+    }
+
     boolean completeOriginRemoval(ChamberOriginAuthority authority) {
         boolean removed = attachedRegistry != null && new ChamberLifecycleService(attachedRegistry).completeRemoval(authority);
         if (removed) reconciledOffOrigins.remove(authority.chamberUuid());

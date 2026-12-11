@@ -3,6 +3,7 @@ package dev.quantumchamber.chamber;
 import dev.quantumchamber.registry.ModBlocks;
 import dev.quantumchamber.universe.DimensionRole;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
+import net.minecraft.block.BlockState;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
@@ -10,7 +11,12 @@ import net.minecraft.util.ActionResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
-/** 只在伺服器核對當下世界身分，再提交 Origin 維護。 */
+/**
+ * 只在伺服器核對當下世界身分，再提交 Origin 維護。
+ * <p>M9 T6（spec 6.1.7、[D-43]、[D-44]、V32）：攻擊合金、艙門、控制器時——client 分支只經純函式 {@link #clientAttack} 回傳（非創造、非旁觀一律 PASS，能不能挖只由 server
+ * 判斷）；server 分支在既有的 {@code ServerWorld} 檢查與非法封包 guard 之後，非創造、非旁觀的玩家交給 {@link SurvivalMining#onAttack}（取代生存模式一律回
+ * {@code DISMANTLE_REQUIRES_CREATIVE} 的行為；key 保留）。創造模式的拆除路徑與字句不變。
+ */
 public final class ChamberMaintenanceInteraction {
     private ChamberMaintenanceInteraction() { }
 
@@ -39,17 +45,20 @@ public final class ChamberMaintenanceInteraction {
 
     private static ActionResult attack(PlayerEntity player, World world, BlockPos pos) {
         if (world.isClient) {
-            if (!world.getBlockState(pos).isOf(ModBlocks.CHAMBER_CONTROLLER)) return ActionResult.PASS;
-            if (player.isSpectator()) return ActionResult.FAIL;
-            return world.getBlockEntity(pos) instanceof ChamberControllerBlockEntity controller
-                    && (controller.chamberUuid() != null || controller.instanceKind() != ChamberInstanceKind.ORIGIN)
-                    ? ActionResult.SUCCESS : ActionResult.PASS;
+            var target = ClientTarget.of(world.getBlockState(pos));
+            var controller = target == ClientTarget.CONTROLLER && world.getBlockEntity(pos) instanceof ChamberControllerBlockEntity entity ? entity : null;
+            return clientAttack(player.isCreative(), player.isSpectator(), target, controller != null && controller.chamberUuid() != null,
+                    controller == null ? ChamberInstanceKind.ORIGIN : controller.instanceKind());
         }
         if (!(world instanceof ServerWorld serverWorld)) return ActionResult.PASS;
         // 非法封包先交回原生 guard；非 PASS 會觸發 Fabric 座標同步，不能用它拒絕未載入遠端目標。
         if (player.getWorld() != world || !player.canInteractWithBlockAt(pos, 1.0)
                 || pos.getY() >= world.getTopY() || !world.canPlayerModifyAt(player, pos)
                 || !world.isChunkLoaded(pos)) return ActionResult.PASS;
+        // M9 spec 6.1.7 閘門 2（[D-43]、[D-44]）：guard 之後才判斷（guard 之前讀方塊或回非 PASS 會對未載入或越界的格觸發同步載入）。非創造、非旁觀的玩家開始挖三種方塊
+        // 一律交給 SurvivalMining.onAttack；Controller 不再一律回 DISMANTLE_REQUIRES_CREATIVE（之後那一行只剩旁觀會走到）。
+        var target = world.getBlockState(pos);
+        if (!player.isCreative() && !player.isSpectator() && SurvivalMining.isChamberBlock(target)) return SurvivalMining.onAttack(serverWorld, pos, target, player);
         if (!world.getBlockState(pos).isOf(ModBlocks.CHAMBER_CONTROLLER)) return ActionResult.PASS;
         var role = DimensionRole.fromVanillaKey(world.getRegistryKey());
         var state = ChamberRegistryState.get(serverWorld.getServer());
@@ -58,6 +67,7 @@ public final class ChamberMaintenanceInteraction {
                 && entity instanceof ChamberControllerBlockEntity controller
                 && controller.chamberUuid() == null && controller.instanceKind() == ChamberInstanceKind.ORIGIN
                 && state.registry().findAt(role.get(), pos).isEmpty()) return ActionResult.PASS;
+        // M9 T6 起只剩旁觀走到這裡（非創造、非旁觀已交給 SurvivalMining.onAttack）；字句與 key 照舊。
         if (!player.isCreative() || player.isSpectator()) {
             return result(player, false, Message.DISMANTLE_REQUIRES_CREATIVE);
         }
@@ -73,7 +83,38 @@ public final class ChamberMaintenanceInteraction {
         return result(player, removed, removed ? Message.DISMANTLED : Message.DISMANTLE_FAILED);
     }
 
-    private static OriginContext resolve(ServerWorld world, BlockPos pos, PlayerEntity player) {
+    /**
+     * M9 V32（spec 6.1.7 第 4 點、[D-43]）：client 端的攻擊判斷（純函式；client 分支只經這裡回傳，{@code M9ClientAttackTest} 以原始碼守門）。輸入只有遊戲模式、是否旁觀、
+     * 方塊種類與 client 端看到的 Controller 資料：
+     * <ul>
+     * <li>不是三種方塊：PASS（照原版）。</li>
+     * <li>旁觀：FAIL（原版 client 對旁觀在呼叫 callback 之前就限制挖掘，這一列走不到）。</li>
+     * <li>非創造、非旁觀：一律 PASS，不看 client 端的 Controller 資料（之後加了 block entity 同步也不變）；能不能挖只由 server 的閘門 2、3 判斷。client 回非 PASS 時生存模式
+     *     永遠進不了挖掘狀態（Fabric 原始碼、javap，spec 6.1.7 第 4 點）。</li>
+     * <li>創造模式：與 M8 相同：Controller 帶 chamber UUID 或不是 ORIGIN 時 SUCCESS（送開始挖給 server 的拆除），其他 PASS。</li>
+     * </ul>
+     */
+    static ActionResult clientAttack(boolean creative, boolean spectator, ClientTarget target, boolean controllerHasChamber, ChamberInstanceKind controllerKind) {
+        if (target == ClientTarget.OTHER) return ActionResult.PASS;
+        if (spectator) return ActionResult.FAIL;
+        if (!creative) return ActionResult.PASS;
+        return target == ClientTarget.CONTROLLER && (controllerHasChamber || controllerKind != ChamberInstanceKind.ORIGIN) ? ActionResult.SUCCESS : ActionResult.PASS;
+    }
+
+    /** {@link #clientAttack} 的方塊種類（client 端看到的方塊）。 */
+    enum ClientTarget {
+        ALLOY, BULKHEAD, CONTROLLER, OTHER;
+
+        static ClientTarget of(BlockState state) {
+            if (state.isOf(ModBlocks.ADAPTIVE_ALLOY)) return ALLOY;
+            if (state.isOf(ModBlocks.QUANTUM_BULKHEAD)) return BULKHEAD;
+            if (state.isOf(ModBlocks.CHAMBER_CONTROLLER)) return CONTROLLER;
+            return OTHER;
+        }
+    }
+
+    /** 原艙身分核對（創造模式拆除與 M9 生存拆除 {@code SurvivalMining} 共用）：不成立時 null。 */
+    static OriginContext resolve(ServerWorld world, BlockPos pos, PlayerEntity player) {
         if (player.isSpectator() || player.getWorld() != world || !world.getBlockState(pos).isOf(ModBlocks.CHAMBER_CONTROLLER)) return null;
         var role = DimensionRole.fromVanillaKey(world.getRegistryKey());
         var state = ChamberRegistryState.get(world.getServer());
@@ -119,6 +160,6 @@ public final class ChamberMaintenanceInteraction {
         String key() { return key; }
     }
 
-    private record OriginContext(ChamberControllerBlockEntity controller, ChamberRecord record,
+    record OriginContext(ChamberControllerBlockEntity controller, ChamberRecord record,
             ChamberOriginAuthority authority, ChamberLifecycleService lifecycle) { }
 }

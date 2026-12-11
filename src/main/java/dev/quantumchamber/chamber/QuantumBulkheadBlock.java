@@ -9,6 +9,7 @@ import net.minecraft.block.ShapeContext;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.fluid.Fluid;
 import net.minecraft.fluid.FluidState;
+import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.state.StateManager;
 import net.minecraft.state.property.BooleanProperty;
 import net.minecraft.state.property.EnumProperty;
@@ -38,6 +39,8 @@ import org.jetbrains.annotations.Nullable;
  * blockVision 都由碰撞或外框推導；量子膜是薄平面，所以這四項依 state 覆寫：只有關門維持 bedrock 的行為。
  *
  * <p>M9 門板拼圖的位置 {@link #PANEL}（spec 5.2）只影響模型與光照，不影響形狀、碰撞、opacity、流體與 {@link ChamberDetector} 的判定。
+ *
+ * <p>M9 T6（spec 6.1.7）：非原版維度挖不動（{@link #calcBlockBreakingDelta} 回 0）、放不下（{@link #getPlacementState} 回 null，所有遊戲模式），判斷在 {@link SurvivalMining}。
  */
 public final class QuantumBulkheadBlock extends Block implements FluidFillable {
     public static final BooleanProperty OPEN = Properties.OPEN;
@@ -172,6 +175,18 @@ public final class QuantumBulkheadBlock extends Block implements FluidFillable {
     @Override
     protected boolean canBucketPlace(BlockState state, Fluid fluid) {
         return false;
+    }
+
+    /** M9 spec 6.1.7 閘門 1（維度閘門）：平行宇宙與走廊（含走廊的艙門）裡回 0（client 與 server 同樣算）；原版維度照原版（硬度、工具）。 */
+    @Override
+    protected float calcBlockBreakingDelta(BlockState state, PlayerEntity player, BlockView world, BlockPos pos) {
+        return SurvivalMining.gatedBreakingDelta(world, player, super.calcBlockBreakingDelta(state, player, world, pos));
+    }
+
+    /** M9 spec 6.1.7「放置」（[D-37]）：只在原版維度放得下（放下的是預設狀態：關門、{@code panel=0}）；其他維度回 null，server 端對放置者送 {@code m9.place_refused}。 */
+    @Override
+    public @Nullable BlockState getPlacementState(ItemPlacementContext context) {
+        return SurvivalMining.placementAllowed(context) ? getDefaultState() : null;
     }
 
     @Override
