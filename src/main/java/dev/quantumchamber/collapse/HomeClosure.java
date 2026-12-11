@@ -10,6 +10,7 @@ import dev.quantumchamber.chamber.ChamberDoorService;
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberInstanceKind;
 import dev.quantumchamber.chamber.M7HomeFeedback;
+import dev.quantumchamber.chamber.M9Feedback;
 import dev.quantumchamber.chamber.WorldChamberBlockView;
 import dev.quantumchamber.corridor.CorridorPageManager;
 import dev.quantumchamber.persistence.ChunkSaveCheckpoint;
@@ -19,11 +20,13 @@ import dev.quantumchamber.persistence.HomeSessionRecord;
 import dev.quantumchamber.persistence.HomeSessionRecord.AllCrossed;
 import dev.quantumchamber.persistence.HomeSessionRecord.Close;
 import dev.quantumchamber.persistence.HomeSessionRecord.CloseReason;
+import dev.quantumchamber.persistence.HomeSessionRecord.Destination;
 import dev.quantumchamber.persistence.HomeSessionRecord.DoorGoal;
 import dev.quantumchamber.persistence.HomeSessionRecord.EntryStopped;
 import dev.quantumchamber.persistence.HomeSessionRecord.Expired;
 import dev.quantumchamber.persistence.HomeSessionRecord.None;
 import dev.quantumchamber.persistence.HomeSessionRecord.ParticipantClosed;
+import dev.quantumchamber.persistence.HomeSessionRecord.PrepareTimedOut;
 import dev.quantumchamber.persistence.HomeSessionRecord.RestartClosed;
 import dev.quantumchamber.persistence.HomeSessionRecord.RootStop;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
@@ -200,8 +203,11 @@ public final class HomeClosure {
      * StopReason 空。HOME 列（M7 列）、SOURCE 列一律不回；回傳的 Close 一定通過 {@link HomeSessionRecord} 的正式矩陣。{@link #decide} 與 {@link #participantClose} 不產生這個原因。
      */
     public static Optional<Close> prepareTimeout(HomeSessionRecord row, long observedAt, long now) {
-        // M9 T11 RED 骨架：還沒有決策。
-        return Optional.empty();
+        var h = row.home();
+        if (observedAt != now || row.homeSelected() || !row.selected() || row.state() != SessionState.COLLAPSING || !(h.closeIntent() instanceof None)
+                || h.stopReason().isPresent() || !cleaned(row) || row.explore().filter(explore -> explore.destination() instanceof Destination.Universe).isEmpty())
+            return Optional.empty();
+        return valid(row, new Close(CloseReason.PREPARE_TIMEOUT, observedAt, DoorGoal.OPEN, new PrepareTimedOut(observedAt)));
     }
 
     private static Optional<Close> valid(HomeSessionRecord row, Close close) {
@@ -396,6 +402,12 @@ public final class HomeClosure {
      */
     private static void notifyClosed(MinecraftServer server, HomeSessionRecord row) {
         if (!(row.home().closeIntent() instanceof Close close)) return;
+        if (close.reason() == CloseReason.PREPARE_TIMEOUT) {
+            for (var person : row.participants())
+                if (!row.home().crossed().contains(person.playerUuid()))
+                    M9Feedback.actionbar(server.getPlayerManager().getPlayer(person.playerUuid()), M9Feedback.Message.PREPARE_TIMED_OUT);
+            return;
+        }
         var reason = switch (close.reason()) {
             case ROOT_DISABLED, ROOT_INVALID_STRUCTURE, ROOT_DESTROYED, ROOT_IDENTITY_MISMATCH -> M7HomeFeedback.Reason.RETURN_STOPPED;
             default -> row.state() == SessionState.PASSAGE_READY ? M7HomeFeedback.Reason.PASSAGE_CLOSED : null;

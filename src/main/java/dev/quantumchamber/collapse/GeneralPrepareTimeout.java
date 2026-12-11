@@ -52,12 +52,15 @@ final class GeneralPrepareTimeout {
 
     /** spec 2.3、2.4：取消的每一種結果之後這個 tick 怎麼走（純函式，窮舉）。{@code unchanged}：取消之後 journal 仍是這個 tick 開頭讀到的列（current＝flushed＝它，沒有未確認的寫入）。 */
     static Next afterCancel(HomeClosure.PrepareTimeoutResult result, boolean unchanged) {
-        throw new UnsupportedOperationException("M9 T11 RED 骨架");
+        return switch (Objects.requireNonNull(result, "result")) {
+            case CLOSED -> Next.ENDED;
+            case NOT_MINTED, NOT_CHECKED -> unchanged ? Next.ADVANCE : Next.HALT;
+        };
     }
 
     /** 這個 tick 要不要嘗試取消（純函式）：這一段已逾時（上限 {@code limit}），而且在取消自己的退避期之外。 */
     static boolean attemptCancel(long since, long now, long limit, CollapseBackoff cancel) {
-        return false; // M9 T11 RED 骨架
+        return PrepareTimeout.expired(since, now, limit) && cancel.ready(now);
     }
 
     private final MinecraftServer server;
@@ -82,7 +85,37 @@ final class GeneralPrepareTimeout {
      * 取消自己的退避（HomePassage 的 per-SID 簿記，獨立於決定 PAUSED 的那一份）；{@code stationSealable} 只在 PAUSED 時呼叫（見類別說明）。
      */
     boolean advance(HomeSessionRecord row, int since, int now, HomePassage.PrepareStep step, boolean prepared, CollapseBackoff cancel, BooleanSupplier stationSealable) {
-        return true; // M9 T11 RED 骨架：還沒有逾時。
+        var sid = row.sessionUuid();
+        var segment = segment(sid, since);
+        if (step == HomePassage.PrepareStep.WAIT) segment.lastWait = STATION_WAIT;
+        int limit = PrepareTimeout.limitTicks();
+        if (!PrepareTimeout.expired(since, now, limit)) return true;
+        if (!segment.warned) {
+            segment.warned = true;
+            LOGGER.warn(LOG_MARKER, "PREPARE 逾時：一般門旅程同一段 PREPARE 滿 {} ticks 仍未提交 PASSAGE_READY，取消這一趟（當站的門恢復一般開門，要親手重新關門才再出發）：session={} chamber={} "
+                    + "目的地={} 最後一次等待的原因：{}，段開始 tick {}", limit, sid, row.chamberUuid(), destination(row), lastWait(segment, step, prepared), since);
+        }
+        if (!attemptCancel(since, now, limit, cancel)) return true;
+        if (step == HomePassage.PrepareStep.PAUSED && stationSealable.getAsBoolean()) {
+            LOGGER.debug(LOG_MARKER, "一般門旅程 PREPARE 已逾時，但當站權威已是會封存的失效：這個 tick 不取消，退避期過後先封存：session={} chamber={}", sid, row.chamberUuid());
+            return true;
+        }
+        var result = HomeClosure.onPrepareTimedOut(server, row, server.getOverworld().getTime());
+        return switch (afterCancel(result, unchanged(row))) {
+            case ENDED -> {
+                LOGGER.info(LOG_MARKER, "PREPARE 逾時，這一趟已取消（一般門旅程；checked 結案 PREPARE_TIMEOUT，由回程終局 owner 收尾：當站的門改為一般開門；不重抽，目的宇宙保留）：session={} "
+                        + "chamber={} 目的地={}", sid, row.chamberUuid(), destination(row));
+                yield false;
+            }
+            case ADVANCE -> {
+                cancel.failed(now);
+                if (result == HomeClosure.PrepareTimeoutResult.NOT_MINTED && notMintedWarned.put(sid, Boolean.TRUE) == null)
+                    LOGGER.warn(LOG_MARKER, "一般門旅程準備逾時的取消沒有提交（結案的前提這個 tick 不成立，沒有 mint）：依取消自己的退避（{} ticks 後，tick {}）重試；這個 tick 照常準備：session={} chamber={}",
+                            cancel.delayTicks(), cancel.retryAtTick(), sid, row.chamberUuid());
+                yield true;
+            }
+            case HALT -> false;
+        };
     }
 
     /** HomePassage 的目的端等待（{@code destinationWait}）：記下這一段最後一次等待的原因，給逾時 WARN 用。不在 PREPARE（{@code since < 0}）時不記。 */

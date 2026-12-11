@@ -35,6 +35,7 @@ import dev.quantumchamber.persistence.HomeSessionRecord.Seal;
 import dev.quantumchamber.persistence.HomeSessionRecord.Selected;
 import dev.quantumchamber.persistence.HomeSessionRecord.Unselected;
 import dev.quantumchamber.persistence.SessionRecoveryRecord.Participant;
+import dev.quantumchamber.persistence.SessionRecoveryRecord.SpaceLease;
 import dev.quantumchamber.superposition.SessionState;
 import dev.quantumchamber.universe.DimensionRole;
 import dev.quantumchamber.universe.UniverseId;
@@ -43,6 +44,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.util.math.BlockBox;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
@@ -116,7 +118,7 @@ class M9GeneralTimeoutDecisionTest {
                 () -> assertEquals(Optional.empty(), HomeClosure.prepareTimeout(general(STAY, SessionState.COLLAPSING, -1, List.of(), true, Optional.empty()), now, now),
                         "留在當站（Destination=SOURCE）"),
                 () -> assertEquals(Optional.empty(), HomeClosure.prepareTimeout(general(ELSEWHERE, SessionState.COLLAPSING, -1, List.of(), false, Optional.empty()), now, now),
-                        "還有人沒返還"),
+                        "還有人沒返還（租約還在）"),
                 () -> assertEquals(Optional.empty(), HomeClosure.prepareTimeout(row.withClose(participantClose), now, now), "已有 CLOSE（參與者先關門）"));
     }
 
@@ -151,7 +153,7 @@ class M9GeneralTimeoutDecisionTest {
                 general(candidate, SessionState.SEALED, -1, List.of(), true, Optional.of(ExploreSeal.PROJECTION_FAILED)));
     }
 
-    /** 已選 {@code candidate} 的一般門列；{@code returned} 為假時第一位還沒返還；{@code opened} 是 -1 表示沒開過通道。 */
+    /** 已選 {@code candidate} 的一般門列；{@code returned} 為假時第一位還沒返還（走廊租約還在）；{@code opened} 是 -1 表示沒開過通道。 */
     private static HomeSessionRecord general(QuantumCandidate candidate, SessionState state, long opened, List<UUID> crossed, boolean returned, Optional<ExploreSeal> seal) {
         var context = new CandidatePolicySnapshot(Identifier.of("quantumchamber:m6_profiles_v1"), 3, 2, 5, 20, 75, 0, 4096, bytes(41), new SourceFamilyRef.Catalog(STATION, DimensionRole.OVERWORLD));
         var key = new DoorKey(SID, 2, DoorKey.DoorWallSide.NEGATIVE_LATERAL);
@@ -173,7 +175,9 @@ class M9GeneralTimeoutDecisionTest {
                 ChamberInstanceKind.PROJECTION);
         var people = List.of(new Participant(FIRST, Vec3d.ZERO, Vec3d.ZERO, 0, 0, new NbtCompound(), returned),
                 new Participant(SECOND, Vec3d.ZERO, Vec3d.ZERO, 0, 0, new NbtCompound(), true));
-        return new HomeSessionRecord(SID, CHAMBER, root, entry, people, List.of(), state, home, explore);
+        // 還有人沒返還時走廊的租約還在（列的驗證：沒返還就不能是空租約）。
+        var leases = returned ? List.<SpaceLease>of() : List.of(new SpaceLease(3, new BlockBox(670000, 64, 670000, 670006, 70, 670006)));
+        return new HomeSessionRecord(SID, CHAMBER, root, entry, people, leases, state, home, explore);
     }
 
     private static CandidateBytes bytes(int seed) {
