@@ -65,7 +65,8 @@
     },
     "PrepareWait": {
       "classes": [
-        "M7PrepareWaitGameTests"
+        "M7PrepareWaitGameTests",
+        "M7PrepareTimeoutGameTests"
       ]
     }
   },
@@ -452,6 +453,13 @@
       "quantumchamber:m1_empty|m7preparewaitgametests.m7_home_m9_general_no_wait_prompt_while_paused_windows",
       "quantumchamber:m1_empty|m7preparewaitgametests.m7_home_m9_home_no_wait_prompt_while_paused_windows",
       "quantumchamber:m1_empty|m7preparewaitgametests.m7_home_m9_home_wait_root_unknown_windows",
+      "quantumchamber:m1_empty|m7preparetimeoutgametests.m7_home_m9_general_prepare_timeout_closes_windows",
+      "quantumchamber:m1_empty|m7preparetimeoutgametests.m7_home_m9_general_timeout_cancel_restored_retries_bounded_windows",
+      "quantumchamber:m1_empty|m7preparetimeoutgametests.m7_home_m9_general_timeout_vs_close_participant_first_windows",
+      "quantumchamber:m1_empty|m7preparetimeoutgametests.m7_home_m9_general_timeout_vs_close_timeout_first_windows",
+      "quantumchamber:m1_empty|m7preparetimeoutgametests.m7_home_m9_general_power_loss_restarts_segment_windows",
+      "quantumchamber:m1_empty|m7preparetimeoutgametests.m7_home_m9_general_timeout_rollforward_halts_tick_windows",
+      "quantumchamber:m1_empty|m7preparetimeoutgametests.m7_home_m9_general_timeout_vs_station_seal_windows",
       "quantumchamber:m1_empty|m7explorecorridorgametests.explore_corridor_publishes_candidates_beside_home_door",
       "quantumchamber:m1_empty|m7explorecorridorgametests.a_corridor_station1_positive_stays_candidate",
       "quantumchamber:m1_empty|m7explorecorridorgametests.station_rules_follow_entry_universe",

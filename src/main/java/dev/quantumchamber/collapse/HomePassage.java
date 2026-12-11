@@ -102,6 +102,8 @@ import org.slf4j.LoggerFactory;
  *     結案。</li>
  * <li>M8 T12（M8 spec 5.2；選了「留在這裡」的一般門列，Destination＝SOURCE）：提交塌縮與其他一般門列相同，之後沒有通道、沒有結案，也不擁有當站的門；由本類改門、存檔、移除列
  *     （{@link #sourceCollapsing}）。</li>
+ * <li>M9 T11（M9 spec 2.2～2.4、[D-2]、[D-4]；前往另一個宇宙的一般門列）：PREPARE 的準備 5 分鐘逾時在 {@link GeneralPrepareTimeout}，本類只在 {@link #generalCollapsing} 的
+ *     {@link #prepareStep} 之後、推進之前呼叫它；結案經 T4 檔 {@link HomeClosure#onPrepareTimedOut}。HOME 列沒有上限（[Q24]）。</li>
  * </ul>
  * 只在 server thread 執行；每一則 log 都帶 {@link CollapseService#LOG_MARKER}。
  */
@@ -159,10 +161,13 @@ public final class HomePassage {
     private final DestinationPreparer destinations;
     /** M8 T10：一般門列的跨越（目的宇宙的傳送與到達提示）。 */
     private final UniverseCrossing crossing = new UniverseCrossing();
+    /** M9 T11：一般門列的準備 5 分鐘逾時（{@link GeneralPrepareTimeout}；結案經 {@link HomeClosure#onPrepareTimedOut}）。 */
+    private final GeneralPrepareTimeout timeouts;
 
     HomePassage(MinecraftServer server, Collection<HomeSessionRecord> startupRows) {
         this.server = Objects.requireNonNull(server, "server");
         this.destinations = new DestinationPreparer(server);
+        this.timeouts = new GeneralPrepareTimeout(server);
         for (var row : startupRows) {
             startupHome.add(row.sessionUuid());
             if (row.state() == SessionState.PASSAGE_READY && row.home().closeIntent() instanceof None) startupReady.add(row.sessionUuid());
@@ -533,6 +538,9 @@ public final class HomePassage {
             technicalWait(row, state, now, check, "PREPARE");
             return check;
         });
+        // M9 T11（spec 2.3、[D-2]）：物理訊號確認仍在 PREPARE、當站權威沒有判出封存之後，推進之前判斷逾時（GeneralPrepareTimeout）；取消成立或寫出結果不明時這個 tick 不再推進。
+        if (step.step() != PrepareStep.LEAVE && step.step() != PrepareStep.SEAL
+                && !timeouts.advance(row, state.prepareSince, now, step.step(), state.prepared, state.cancelBackoff, () -> sealReason(entryCheck(row), true).isPresent())) return;
         switch (step.step()) {
             case LEAVE -> leavePrepare(row, state, now);
             case PAUSED -> releaseDoor(row, state, now);
@@ -640,6 +648,7 @@ public final class HomePassage {
 
     /** 目的端的等待：下一個 tick 再試；同一段等待超過 {@link CollapseService#WAIT_WARN_TICKS} ticks 記一次 WARN。 */
     private void destinationWait(HomeSessionRecord row, Row state, int now, String what) {
+        timeouts.waited(row.sessionUuid(), state.prepareSince, what);
         if (!state.destinationWait.waiting(now)) return;
         LOGGER.warn(LOG_MARKER, "一般門旅程等待目的宇宙超過 {} ticks（不重抽、不換目的地，繼續等待）：session={} chamber={} 正在等：{}，自 tick {}", CollapseService.WAIT_WARN_TICKS,
                 row.sessionUuid(), row.chamberUuid(), what, state.destinationWait.since());
@@ -2135,6 +2144,7 @@ public final class HomePassage {
      */
     void retainAll(Set<UUID> sids) {
         for (var sid : destinations.held()) if (!sids.contains(sid)) destinations.release(sid);
+        timeouts.retainAll(sids);
         for (var entry : rows.entrySet())
             if (!sids.contains(entry.getKey())) abandonPending(entry.getKey(), entry.getValue(), "列已由回程終局 owner 收尾移除（根事件、到期或其他結案）");
         rows.keySet().retainAll(sids);
@@ -2163,6 +2173,8 @@ public final class HomePassage {
         EntryWatch entry;
         /** 提交被拒之後的退避（200→12000 ticks，新 instance 沒有退避）。 */
         final CollapseBackoff backoff = new CollapseBackoff();
+        /** M9 T11（spec 2.3、[D-2]）：一般門列準備逾時的取消自己的退避（200→12000）；獨立於 {@link #backoff}，取消失敗不讓列進 PAUSED（{@link GeneralPrepareTimeout}）。 */
+        final CollapseBackoff cancelBackoff = new CollapseBackoff();
         /** 本 instance 的 live 提交被拒過：之後不再 live 重試，等返還到 DORMANT。 */
         boolean liveFailed;
         /** WARN 的去重：寫入種類 → 最近一次的去重鍵。 */

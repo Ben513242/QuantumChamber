@@ -56,7 +56,8 @@ import org.slf4j.LoggerFactory;
  * 留在當站（SOURCE）的列不開通道、不結案，{@link HomeSessionRecord} 的驗證會拒絕。
  * <ul>
  * <li><b>決策</b>：{@link #decide} 依共同矩陣與優先序（已凍結的 CLOSE → 已 latch 的原艙停止 → 全跨／開服收尾／到期）決定可 mint 的結案；參與者關門只經
- *     {@link #onParticipantClose}，B 停止只經 {@link #onEntryStopped}，無事件的 {@link #step} 不補造 actor、時間或訊號。RESTART_CLOSED 只給開服當下由 {@link #startup} 擷取的
+ *     {@link #onParticipantClose}，B 停止只經 {@link #onEntryStopped}，一般門列的準備逾時（M9 spec 2.3、D-4）只經 {@link #onPrepareTimedOut}（決策 {@link #prepareTimeout}），
+ *     無事件的 {@link #step} 不補造 actor、時間或訊號。RESTART_CLOSED 只給開服當下由 {@link #startup} 擷取的
  *     集合，持本 instance 的 UUID。SEALED 的列只有 AUTHORITY_UNREADABLE 可能在這裡結案：曾 READY 的以 RESTART_CLOSED；已選 HOME 而原艙已停止的以 ROOT_*，不論開過通道沒有。
  *     其他封存原因不論永久、可重試或限重啟重試，都不在這裡結案（{@link HomeSessionRecord#sealBlocksClose}）。</li>
  * <li><b>凍結</b>：NONE→CLOSE 只經 {@link SessionRecoveryState#latchHomeClose} 與本類在事件 guard 內建立的一次性 {@link CloseMint}；未 checked 前只收斂、不改門。</li>
@@ -67,8 +68,8 @@ import org.slf4j.LoggerFactory;
  *     要核 B 時，先釋放同 SID 的 A 票再取 ≤4 refs、200 tick 的 B 收尾票；取不到或票期內未就緒時 WARN、沿 per-SID 退避重取，退避到上限仍失敗再記一則 ERROR。
  *     checked 移除、退避都釋放票。B 本來就載入時不取票。</li>
  * </ul>
- * 只在 server thread 執行；三個入口（{@link #step}、{@link #onParticipantClose}、{@link #onEntryStopped}）的核對與寫入都在該 SID 的 session operation guard 內
- * （M7 spec §9.1 :249），同 SID 已有進行中的操作時不寫入（參與者關門與 B 停止訊號另記一則 WARN）。每一則 log 都帶 {@link CollapseService#LOG_MARKER}（不屬於任何 session 的帶 {@link CollapseService#TICK_LOG_MARKER}）。
+ * 只在 server thread 執行；四個入口（{@link #step}、{@link #onParticipantClose}、{@link #onEntryStopped}、{@link #onPrepareTimedOut}）的核對與寫入都在該 SID 的 session operation guard 內
+ * （M7 spec §9.1 :249），同 SID 已有進行中的操作時不寫入（參與者關門、B 停止訊號與準備逾時另記一則 WARN）。每一則 log 都帶 {@link CollapseService#LOG_MARKER}（不屬於任何 session 的帶 {@link CollapseService#TICK_LOG_MARKER}）。
  */
 public final class HomeClosure {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
@@ -193,6 +194,16 @@ public final class HomeClosure {
                 new ParticipantClosed(actor, HomeSessionRecord.Phase.valueOf(phase.name()), observedAt)));
     }
 
+    /**
+     * M9 T11（M9 spec 2.3 一般門列第 2、3 點、D-4；V02）：一般門列準備逾時的結案。只對合格列在 {@code observedAt==now} 回 {@code Close(PREPARE_TIMEOUT, observedAt, OPEN,
+     * PrepareTimedOut(observedAt))}：RecordVersion 3（有 Explore）、已選一般門、{@code Destination=UNIVERSE}、COLLAPSING（因此不是 SEALED）、全員 Returned、lease 空、CloseIntent＝NONE、
+     * StopReason 空。HOME 列（M7 列）、SOURCE 列一律不回；回傳的 Close 一定通過 {@link HomeSessionRecord} 的正式矩陣。{@link #decide} 與 {@link #participantClose} 不產生這個原因。
+     */
+    public static Optional<Close> prepareTimeout(HomeSessionRecord row, long observedAt, long now) {
+        // M9 T11 RED 骨架：還沒有決策。
+        return Optional.empty();
+    }
+
     private static Optional<Close> valid(HomeSessionRecord row, Close close) {
         if (close == null) return Optional.empty();
         try { row.withClose(close); return Optional.of(close); }
@@ -301,6 +312,33 @@ public final class HomeClosure {
         if (latched != null) converge(server, journal, latched);
     }
 
+    /** {@link #onPrepareTimedOut} 的結果：CLOSE 已 checked（之後的交接已嘗試）、沒有 mint（前提不成立或同 SID 有進行中的操作）、mint 了但 latch 沒有 checked（包含 roll-forward 待確認）。 */
+    public enum PrepareTimeoutResult { CLOSED, NOT_MINTED, NOT_CHECKED }
+
+    /**
+     * M9 T11 正式事件入口：一般門列的準備逾時（M9 spec 2.3 一般門列、2.4、D-4；由 {@code HomePassage} 在逾時的 tick 呼叫，{@code observedAt} 是當下的 game time）。在這個 SID 的
+     * session operation guard 內核：列 settled、沒有排隊中的原艙根事件，再以 {@link #prepareTimeout} 決策；通過就經既有的 {@link #latch} checked 凍結（提示由 {@link #notifyClosed}
+     * 送；roll-forward 待確認的，確認之後由 {@link #noticeAfterConfirmed} 補送），checked 時當場經既有的 {@link #converge} 交接（上鎖事件 4 的 B latch → B 門一般開門 → 原生 checkpoint →
+     * 收據 → checked 移除）。latch 沒有 checked 時不改門，WARN 沿 {@link #warn} 的去重。同 SID 已有進行中的操作時不寫入、記一則 WARN（同一 SID 只記一次）。
+     */
+    public static PrepareTimeoutResult onPrepareTimedOut(MinecraftServer server, HomeSessionRecord row, long observedAt) {
+        if (!server.isOnThread()) return PrepareTimeoutResult.NOT_MINTED;
+        var pages = CorridorPageManager.forServer(server);
+        if (refusedUnderGuard(server, pages, row, "準備逾時被拒")) return PrepareTimeoutResult.NOT_MINTED;
+        return pages.exclusiveOperation(row.sessionUuid(), () -> prepareTimeoutInGuard(server, row, observedAt));
+    }
+
+    private static PrepareTimeoutResult prepareTimeoutInGuard(MinecraftServer server, HomeSessionRecord row, long observedAt) {
+        var journal = SessionRecoveryState.get(server);
+        if (!settled(journal, row) || HomeRootFence.queued(server, row.sessionUuid())) return PrepareTimeoutResult.NOT_MINTED;
+        var close = prepareTimeout(row, observedAt, server.getOverworld().getTime());
+        if (close.isEmpty()) return PrepareTimeoutResult.NOT_MINTED;
+        var latched = latch(server, journal, row, close.get());
+        if (latched == null) return PrepareTimeoutResult.NOT_CHECKED;
+        converge(server, journal, latched);
+        return PrepareTimeoutResult.CLOSED;
+    }
+
     /** exact B 當下的停止訊號：結構或 Controller 不符為 INVALID，沒有即時紅石輸入為 LOW；鄰域未 FULL 或正常時為空。 */
     private static Optional<EntrySignal> entrySignal(ServerWorld world, ChamberFrame frame) {
         if (!CollapseService.neighborhoodLoaded(world, frame)) return Optional.empty();
@@ -354,6 +392,7 @@ public final class HomeClosure {
      * M7 T7-2（設計稿 8.1；spec §8 :221、§11 :322；plan :383、:395）：結案凍結 checked 之後的在地提示，對 cohort 中在線、不在 Crossed 的參與者各一則（比照 M5 的
      * {@code notifyNotCrossed}；已到 A 的人不再收到）。結案原因是原艙停止（ROOT_*）時「回程已停止，回家的選擇已保留」；否則原列是 PASSAGE_READY 時沿用 M5 的「量子通道已關閉」，
      * 一般門列只會是這一則（M8 spec 5.5）；其他情況不提示。提示不是 log，送不出時不做事。
+     * <p>M9 T11（M9 spec 2.3 一般門列第 4 點）：結案原因是 {@code PREPARE_TIMEOUT} 時改送「目的地準備逾時，這趟已取消」（{@code m9.prepare_timed_out}），對象相同（逾時時全員都還沒跨越）。
      */
     private static void notifyClosed(MinecraftServer server, HomeSessionRecord row) {
         if (!(row.home().closeIntent() instanceof Close close)) return;

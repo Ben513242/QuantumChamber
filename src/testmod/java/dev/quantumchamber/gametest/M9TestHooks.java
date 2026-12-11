@@ -27,7 +27,9 @@ import org.slf4j.LoggerFactory;
  * 兩個 T8 開關都是整個 server 一份（同時只能有一個持有者），恢復規則與外觀維護暫停相同（{@link #hold}）。
  * <ul>
  * <li>準備逾時上限的覆寫（T10，spec 2.2「GameTest 以 testmod 的接點縮短」）：{@code PrepareTimeoutLimitMixin} 讀 {@link #prepareTimeoutLimit}；{@link #overridePrepareTimeoutLimit}。</li>
- * <li>同 tick 先後（T10，plan [P-14] 的 V06 (2b)「逾時先」）：{@code CollapseTickEndHookMixin} 在塌縮流程 tick 結束時呼叫 {@link #collapseTickEnded}；{@link #afterCollapseTick}。</li>
+ * <li>同 tick 先後（T10，plan [P-14] 的 V06 (2b)「逾時先」）：{@code CollapseTickEndHookMixin} 在塌縮流程 tick 結束時呼叫 {@link #collapseTickEnded}；{@link #afterCollapseTick}。
+ *     T11 的一般門列也在同一個 tick 推進（{@code HomePassage} 由 {@code CollapseService.tick} 呼叫），所以同一個接點也適用。</li>
+ * <li>一般門列逾時結案的 latch 拒絕注入（T11，spec V06 (1)）：{@code HomeCloseLatchRejectMixin} 讀 {@link #timeoutLatchRejected}；{@link #rejectTimeoutLatch}。</li>
  * </ul>
  */
 public final class M9TestHooks {
@@ -203,6 +205,60 @@ public final class M9TestHooks {
             if (failure instanceof net.minecraft.test.GameTestException test) throw test;
             if (failure != null) throw new net.minecraft.test.GameTestException("（" + label + "）塌縮流程 tick 結束之後的動作丟出：" + failure);
         }
+    }
+
+    /** T11 的一般門列逾時結案的 latch 拒絕注入（{@link #rejectTimeoutLatch}）；沒有裝時為 null。 */
+    private static final java.util.concurrent.atomic.AtomicReference<LatchReject> LATCH_REJECT = new java.util.concurrent.atomic.AtomicReference<>();
+
+    /**
+     * 一般門列逾時結案的 latch 拒絕注入（T11，spec V06 (1)）：{@code HomeCloseLatchRejectMixin} 在 {@code SessionRecoveryState.latchHomeClose} 的 HEAD 讀 {@link #timeoutLatchRejected}。
+     * 裝著時，{@code sid} 的每一次 {@code PREPARE_TIMEOUT} latch 都記下嘗試的 server tick；前 {@code failures} 次回 REJECTED（寫入之前被拒）。恢復規則比照 {@link #hold}：已被持有時先丟出、
+     * 什麼都不登記；hooks 釋放或 test 結束（含 tickLimit 逾時）時一定移除，只清自己的持有者。只在 server thread 呼叫。
+     */
+    static LatchReject rejectTimeoutLatch(TestContext context, M2CorridorGameTests.TestHooks hooks, net.minecraft.server.MinecraftServer server, java.util.UUID sid, int failures) {
+        if (LATCH_REJECT.get() != null) throw new IllegalStateException("M9_TEST_HOOK_RESIDUE：一般門列逾時結案的 latch 拒絕注入已被持有（同一時間只能有一個持有者）");
+        var reject = new LatchReject(server, sid, failures);
+        hooks.add(() -> LATCH_REJECT.compareAndSet(reject, null));
+        M5GameTestSupport.gameTestState(context).addListener(new TestListener() {
+            @Override public void onStarted(GameTestState test) { }
+            @Override public void onPassed(GameTestState test, TestRunContext run) { release(test); }
+            @Override public void onFailed(GameTestState test, TestRunContext run) { release(test); }
+            @Override public void onRetry(GameTestState lastState, GameTestState nextState, TestRunContext run) { }
+
+            private void release(GameTestState test) {
+                if (LATCH_REJECT.compareAndSet(reject, null)) LOGGER.warn("M9_TEST_HOOK_RESIDUE test={} hook=一般門列逾時結案的 latch 拒絕注入 failed={}：test 結束時仍裝著（hooks 沒有釋放，"
+                        + "例如 tickLimit 逾時），已由 TestListener 移除", test, test.isFailed());
+            }
+        });
+        if (!LATCH_REJECT.compareAndSet(null, reject)) throw new IllegalStateException("M9_TEST_HOOK_RESIDUE：一般門列逾時結案的 latch 拒絕注入已被持有（同一時間只能有一個持有者）");
+        return reject;
+    }
+
+    /** {@code HomeCloseLatchRejectMixin} 呼叫：這次 latch 要被拒時回拒絕的原因，否則 null。只看 {@code PREPARE_TIMEOUT} 的結案、裝著時指定的 SID 與 server。 */
+    public static RuntimeException timeoutLatchRejected(dev.quantumchamber.persistence.HomeSessionRecord next, net.minecraft.server.MinecraftServer owner) {
+        var reject = LATCH_REJECT.get();
+        if (reject == null || next == null || owner != reject.server || !reject.sid.equals(next.sessionUuid())
+                || !(next.home().closeIntent() instanceof dev.quantumchamber.persistence.HomeSessionRecord.Close close)
+                || close.reason() != dev.quantumchamber.persistence.HomeSessionRecord.CloseReason.PREPARE_TIMEOUT) return null;
+        reject.attempts.add(owner.getTicks());
+        if (reject.remaining <= 0) return null;
+        reject.remaining--;
+        return new IllegalStateException("M9 T11 GameTest 受控：一般門列逾時結案的 latch 在寫入之前被拒");
+    }
+
+    /** 一般門列逾時結案的 latch 拒絕注入的持有者（{@link #rejectTimeoutLatch}）。 */
+    static final class LatchReject {
+        private final net.minecraft.server.MinecraftServer server;
+        private final java.util.UUID sid;
+        private final java.util.List<Integer> attempts = new java.util.concurrent.CopyOnWriteArrayList<>();
+        private volatile int remaining;
+
+        private LatchReject(net.minecraft.server.MinecraftServer server, java.util.UUID sid, int failures) {
+            this.server = server; this.sid = sid; this.remaining = failures;
+        }
+
+        /** 每一次 {@code PREPARE_TIMEOUT} latch 的 server tick（被拒與成立的都算）。 */
+        java.util.List<Integer> attempts() { return java.util.List.copyOf(attempts); }
     }
 
     /**
