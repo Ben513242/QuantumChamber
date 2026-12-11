@@ -65,7 +65,11 @@
     },
     "PrepareWait": {
       "classes": [
-        "M7PrepareWaitGameTests",
+        "M7PrepareWaitGameTests"
+      ]
+    },
+    "PrepareTimeout": {
+      "classes": [
         "M7PrepareTimeoutGameTests"
       ]
     }

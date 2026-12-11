@@ -1349,6 +1349,16 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 - `ci-rule-check.ps1` 的 `-M7Segment` 多 `PrepareWait`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：PrepareWait root 缺席` 拒絕。
 - 測試接點：段開始的 server tick 以反射讀 production 的 `CollapseService.Track.prepare.since`（舊列）與 `HomePassage.Row.prepareSince`（一般門列、HOME 列），只讀（`M9PrepareWaitSupport`）。HOME 列 ROOT 一案要跑過 6000 ticks（本機約 70 秒）。450 秒回報線（plan 6.2 估 `PrepareWait` 約 340 秒，含 T12 的一案）。
 
+### M9 GameTest 段 PrepareTimeout（M9 T11，使用者第 32 題選項 1）
+
+一般門列準備的 5 分鐘逾時（`M7PrepareTimeoutGameTests`，spec 2.2～2.4、2.6、V05、V06（一般門列））自成一段；其他規則照上五節。舊列的逾時在 M5 run（`M5UniversePassageGameTests` 的 `m5_universe_m9_old_*`）。
+
+- 分配：T11 的 test commit 先把新類別暫放 `PrepareWait`，CI commit 才建段並移出：`PrepareWait` 9（不變）、`PrepareTimeout` 7，十三段合計 Windows 259、Ubuntu 54（`windows.gametest` 199 → 206，`portable.gametest` 53 不變）。
+- batch：都是 `m7_home_m9_general_…_windows`，以 `m7_home` 開頭、全是 `_windows`，Ubuntu 在這一段沒有案例，由最後一個 step 以 `M7_SEGMENT_PLATFORM_SKIP` 具名略過。
+- CI（`m7-validation`）：在 PrepareWait 段的兩個 step 之後加「執行 M7 PrepareTimeout 段 GameTest」（`.superpowers/m7-preparetimeout`，20 分）與「確認 M7 PrepareTimeout 段精確集合與隔離」（10 分），artifact 是 `m7-preparetimeout-<平台>`；兩處段名守門都加上 `PrepareTimeout`。job 上限（150 分）與每個 step 的上限不變。
+- `ci-rule-check.ps1` 的 `-M7Segment` 多 `PrepareTimeout`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：PrepareTimeout root 缺席` 拒絕。
+- 450 秒回報線（plan 6.2 估 `PrepareTimeout` 約 210 秒；多出的第七案約 22 秒）。
+
 ### M7 idle 卡住時的執行緒快照（使用者 2026-11-25「讓 CI 卡住時自動留快照（建議）」）
 
 CI 45569149943（`238ade6`）的 Windows 走廊段卡住超過 90 秒、被 idle 守門結束時沒有執行緒快照，查不到根因。現在 `gates.ps1 -Mode M7Runtime` 的 `Invoke-Gradle` 在 idle 判定成立、送 `stop` 之前，先呼叫 `Save-M7IdleThreadDumps`。總時限 600 秒、idle 90 秒與判定成立後的 60 秒 grace 都沒有改。快照之後、寫 `stop` 之前再判一次 Gradle 是否已退出（T5-5 Step 0，快照審查 M-1）：快照期間已自行退出就不寫 `stop`，`execution.json` 的 `stdinStop` 照實記 `false`，判定仍是 FAIL、reason 不變。
@@ -1498,3 +1508,18 @@ M9 plan Task 10（spec 2.2～2.4、2.6、[D-1]～[D-3]、[D-29]；V01、V04、V0
   - V06 (4) 注入的是 QUARANTINED（寫出前 CAS 不符）；ROLL_FORWARD_PENDING 要在 flush 期間另有 roll-forward 寫入才會發生，兩者在 `LegacyPrepareTimeout.afterTerminate` 是同一個分支，由 JUnit `afterTerminateMapsEveryStatus` 核對。T11 Step 0 起 READY 的暫緩在到期那一刻不放開（以「那個 tick READY 暫緩的次數不變」鑑別停止推進），收斂回 COLLAPSING 之後在暫緩中直接斷言新的一段開始的 tick 晚於到期的 tick，再放開等 READY。
   - 注意（T11 Step 0，T10 規格 M-4）：`CollapseSuspendMixin`（`suspendCollapse`、`installStepPause`）讓舊列的推進暫停時，被暫停的 tick 不判斷逾時，但這一段的計時（`Prepare.since`）照走；在 PREPARE 中暫停超過 6000 ticks（或縮短後的上限）再放開，放開的那個 tick 就會逾時取消。符合 spec 2.2「PREPARE 段內一律計時」，之後的測試這樣用時要先把上限調大。
   - T11 Step 0（T10 品質 M-1～M-3）：`LegacyPrepareTimeout.afterTick` 逐筆隔離例外（`isolated`，一筆丟出不影響其他筆、也不往外丟，失敗的留到下一個 tick 重試，WARN「準備逾時的取消之後的逐筆處置（…）丟出例外…」依 SID 與原因去重）；「結果不明」的 SID 之後已不是 COLLAPSING 時不再當成逾時發起的取消（INFO 一則）；寫出結果不明的 WARN 改用自己的去重鍵（「塌縮流程的寫出結果不明的準備逾時的取消沒有完成…」，仍含「準備逾時的取消沒有完成」）。
+
+## M9 T11：一般門列的準備逾時（預期數字與測試接點）
+
+M9 plan Task 11（spec 2.2～2.4、2.6、[D-1]、[D-2]、[D-4]；V02 的決策部分、V05、V06（一般門列））。上限沿用 `PrepareTimeout.limitTicks()`；判斷、取消結果的分流（ENDED／ADVANCE／HALT）、每段一則逾時 WARN 在 `GeneralPrepareTimeout`（每個 `HomePassage` 一份），`HomePassage.generalCollapsing` 只在 `prepareStep` 之後、LEAVE 與 SEAL 之外的三步之前呼叫；取消自己的 per-SID 退避是 `HomePassage.Row.cancelBackoff`（獨立於決定 PAUSED 的 `backoff`）。結案唯一經 T4 檔 `HomeClosure` 的新入口 `onPrepareTimedOut`（guard 內核對 spec 2.3 第 2 點、mint `Close(PREPARE_TIMEOUT, observedAt, OPEN, PrepareTimedOut(observedAt))`、經既有 `latch`，checked 時當場經既有 `converge` 收尾）；`notifyClosed` 對未跨越的在線參與者送 `message.quantumchamber.m9.prepare_timed_out`（roll-forward 待確認的在確認之後補送）。PAUSED 期間到期、而當站權威已是會封存的失效時，這個 tick 不取消（退避期過後先封存；逾時的 CLOSE 要等 B 合法才收得完）。log：每段一則 WARN「PREPARE 逾時：一般門旅程…」、INFO「PREPARE 逾時，這一趟已取消（一般門旅程；…」；latch 沒有 checked 時是 HomeClosure 既有的 WARN「回程結案尚未 checked（狀態）…」。
+
+- 預期數字（T11 之後；以實測為準）：
+  - M7：`PrepareTimeout` 7（`m7_home_m9_general_prepare_timeout_closes_windows`（V05）、`…_timeout_cancel_restored_retries_bounded_windows`（V06 (1)）、`…_timeout_vs_close_participant_first_windows`（(2a)）、`…_timeout_vs_close_timeout_first_windows`（(2b)）、`…_power_loss_restarts_segment_windows`（(3)）、`…_timeout_rollforward_halts_tick_windows`（(4)）、`…_timeout_vs_station_seal_windows`（spec 2.6「進入 SEALED 先於逾時」））；其他段不變。
+  - default、M5 GameTest 不變。
+  - JUnit：新類別 `M9GeneralTimeoutDecisionTest`（3）、`M9GeneralPrepareTimeoutTest`（3）；`M9LegacyPrepareTimeoutTest` 加 `isolatedKeepsGoingAfterAFailure`（T11 Step 0）；合計 +7。不進 M7 inventory（plan [P-2]）。
+  - accept-check 的 `-M7Game` 從 T11 起多 `PrepareTimeout:7`（Tier 3 時以實測為準）。
+- 測試接點（只在 testmod）：
+  - 上限與同 tick 先後沿用 T10 的 `M9TestHooks.overridePrepareTimeoutLimit`、`afterCollapseTick`（`HomePassage` 在 `CollapseService.tick` 內推進，`CollapseTickEndHookMixin` 同樣涵蓋一般門列）。
+  - V06 (1)：一般門列的 latch 是 roll-forward，寫出失敗只會是 ROLL_FORWARD_PENDING，所以以 `M9TestHooks.rejectTimeoutLatch`（`HomeCloseLatchRejectMixin` 在 `SessionRecoveryState.latchHomeClose` 的 HEAD 回 REJECTED，只對指定 SID 的 `PREPARE_TIMEOUT`）造「寫入之前被拒」。
+  - V06 (4)：既有的 journal flush 探針讓逾時結案的那一次寫出失敗，得到真的 ROLL_FORWARD_PENDING；同一刻放開目的世界 entity storage 的保留，照常推進的話那個 tick 會寫投影（鑑別停止推進）。
+  - 排程：每個 callback 只排一筆，`atServerTick` 再執行時略過（原版 `GameTestState` 重排 hash map 時正在執行的那一筆可能再執行一次，T11 RED 實測過一次）。
