@@ -71,6 +71,48 @@ class M9LegacyPrepareTimeoutTest {
                 () -> assertEquals(List.of("boom：注入的例外"), failed, "丟出的交給失敗的處置"));
     }
 
+    /**
+     * M9 T12 Step 0（T11 品質 M-1）：{@code CollapseService.terminated} 的釋放丟出（例外注入）時不 forget：收斂成移除的那一筆仍在待處理、下一個 tick 重試；WARN 去重只留這一筆，重試成功時
+     * 才一起清掉。釋放沒有丟出時，forget 排在釋放之後。這裡以 {@link LegacyPrepareTimeout#releaseThenForget} 與 {@link LegacyPrepareTimeout#isolated} 照 {@code afterTick} 的接法組起來；
+     * {@code forget} 照 {@link LegacyPrepareTimeout#forget} 清待處理與 WARN 去重。
+     */
+    @Test
+    void releaseFailureKeepsTheTimeoutMemoryForTheNextTick() {
+        var unresolved = new java.util.LinkedHashSet<>(List.of("S"));
+        var warned = new java.util.HashMap<String, String>();
+        var order = new ArrayList<String>();
+        boolean[] releaseFails = {true};
+        java.util.function.Predicate<String> convergedRemoval = sid -> {
+            LegacyPrepareTimeout.releaseThenForget(() -> {
+                order.add("release " + sid);
+                if (releaseFails[0]) throw new IllegalStateException("注入：釋放丟出");
+            }, () -> {
+                order.add("forget " + sid);
+                unresolved.remove(sid);
+                warned.remove(sid);
+            });
+            return true;
+        };
+        // 第一個 tick：釋放丟出。
+        for (var sid : LegacyPrepareTimeout.isolated(List.copyOf(unresolved), convergedRemoval, (sid, failure) -> warned.put(sid, failure.getMessage()))) {
+            unresolved.remove(sid);
+            warned.remove(sid);
+        }
+        var afterFailure = List.copyOf(order);
+        boolean keptAfterFailure = unresolved.contains("S") && warned.equals(java.util.Map.of("S", "注入：釋放丟出"));
+        // 第二個 tick：釋放成功。
+        releaseFails[0] = false;
+        for (var sid : LegacyPrepareTimeout.isolated(List.copyOf(unresolved), convergedRemoval, (sid, failure) -> warned.put(sid, failure.getMessage()))) {
+            unresolved.remove(sid);
+            warned.remove(sid);
+        }
+        assertAll(
+                () -> assertEquals(List.of("release S"), afterFailure, "釋放丟出時不 forget"),
+                () -> assertEquals(true, keptAfterFailure, "留在待處理、WARN 去重只有這一筆（下一個 tick 重試）"),
+                () -> assertEquals(List.of("release S", "release S", "forget S"), order, "重試成功：forget 排在釋放之後"),
+                () -> assertEquals(true, unresolved.isEmpty() && warned.isEmpty(), "重試成功之後待處理與 WARN 去重都清掉"));
+    }
+
     /** 不在 PREPARE（{@code since < 0}）或還沒到期時不嘗試；到期而在取消的退避期內也不嘗試。 */
     @Test
     void attemptCancelOnlyWhenExpiredAndOutsideItsBackoff() {

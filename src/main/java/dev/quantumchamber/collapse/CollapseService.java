@@ -1026,14 +1026,18 @@ public final class CollapseService {
     // ---- 共用（package-private 的幾個也由 OriginDoors 與 PassageService 呼叫：terminated、terminalFailed、neighborhoodLoaded、refresh(record)、warn、track、describe；
     // PassageService 另用 sealCommitted、sourceSignal） ----
 
-    /** checked 終局讀回確認之後：釋放 runtime 與來源 ticket（spec §5）與目的世界的 ticket（§9.1），不再追蹤這個 session。 */
+    /**
+     * checked 終局讀回確認之後：釋放 runtime 與來源 ticket（spec §5）與目的世界的 ticket（§9.1），不再追蹤這個 session。逾時的記憶（{@link LegacyPrepareTimeout#forget}）排在
+     * 釋放成功之後（{@link LegacyPrepareTimeout#releaseThenForget}，M9 T12 Step 0，T11 品質 M-1）：釋放丟出時留著，收斂成移除的那一筆下一個 tick 由 {@code afterTick} 重試。
+     */
     void terminated(SessionRecoveryRecord record) {
         var sid = record.sessionUuid();
-        tracks.remove(sid);
-        startupPassages.remove(sid);
-        timeouts.forget(sid);
-        sessions.releaseAfterTerminal(server, sid);
-        if (releaseDestination(sid)) LOGGER.info(LOG_MARKER, "session 已終局，釋放目的世界的 ticket：session={}", sid);
+        LegacyPrepareTimeout.releaseThenForget(() -> {
+            tracks.remove(sid);
+            startupPassages.remove(sid);
+            sessions.releaseAfterTerminal(server, sid);
+            if (releaseDestination(sid)) LOGGER.info(LOG_MARKER, "session 已終局，釋放目的世界的 ticket：session={}", sid);
+        }, () -> timeouts.forget(sid));
     }
 
     /** 終局沒有完成：依 (session, 寫入種類, 原因) 去重記 WARN；restore 類失敗之後以 session 為單位退避（§6、§11.2）。不改門。 */

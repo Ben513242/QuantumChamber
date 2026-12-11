@@ -55,6 +55,29 @@ class M9GeneralPrepareTimeoutTest {
         assertEquals(List.of(0L, 200L, 600L, 1400L, 3000L, 6200L, 12600L, 24600L, 36600L), attempts, "逾時那一刻嘗試，之後依 200→12000 的退避（相對到期的 tick）");
     }
 
+    /**
+     * M9 T12 Step 0（T11 品質 M-2；使用者 2026-12-12 07:3x 的裁示，spec 2.6）：PAUSED 而當站權威會封存 → 這個 tick 不取消；PAUSED 而不會封存 → 照常取消；WAIT、DESTINATION 一律照常、
+     * 而且不呼叫 {@code sealable}（那兩步已在 {@code prepareStep} 核過權威）。LEAVE 與 SEAL 不會走到逾時判斷，這裡只列會走到的三步。
+     */
+    @Test
+    void deferOnlyWhenPausedAndTheStationWouldSeal() {
+        var calls = new java.util.EnumMap<HomePassage.PrepareStep, Integer>(HomePassage.PrepareStep.class);
+        java.util.function.Function<HomePassage.PrepareStep, java.util.function.BooleanSupplier> sealable = step -> () -> {
+            calls.merge(step, 1, Integer::sum);
+            return true;
+        };
+        boolean pausedSealable = GeneralPrepareTimeout.defer(HomePassage.PrepareStep.PAUSED, sealable.apply(HomePassage.PrepareStep.PAUSED));
+        boolean pausedNotSealable = GeneralPrepareTimeout.defer(HomePassage.PrepareStep.PAUSED, () -> false);
+        boolean wait = GeneralPrepareTimeout.defer(HomePassage.PrepareStep.WAIT, sealable.apply(HomePassage.PrepareStep.WAIT));
+        boolean destination = GeneralPrepareTimeout.defer(HomePassage.PrepareStep.DESTINATION, sealable.apply(HomePassage.PrepareStep.DESTINATION));
+        assertAll(
+                () -> assertEquals(true, pausedSealable, "PAUSED＋會封存：不取消"),
+                () -> assertEquals(false, pausedNotSealable, "PAUSED＋不會封存：照常取消"),
+                () -> assertEquals(false, wait, "WAIT：照常取消"),
+                () -> assertEquals(false, destination, "DESTINATION：照常取消"),
+                () -> assertEquals(Map.of(HomePassage.PrepareStep.PAUSED, 1), Map.copyOf(calls), "只有 PAUSED 呼叫 sealable"));
+    }
+
     /** 不在 PREPARE（{@code since < 0}）或還沒到期時不嘗試；到期而在取消的退避期內也不嘗試。 */
     @Test
     void attemptCancelOnlyWhenExpiredAndOutsideItsBackoff() {

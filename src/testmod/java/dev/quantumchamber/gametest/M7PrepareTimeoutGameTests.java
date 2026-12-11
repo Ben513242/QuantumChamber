@@ -159,6 +159,48 @@ public final class M7PrepareTimeoutGameTests implements FabricGameTest {
     }
 
     /**
+     * V06 (1) 括號「門仍由 PREPARE 擁有（參與者關門仍會取消）」的直接斷言（M9 T12 Step 0，T11 規格 M-2；比照 T10 舊列的 {@code m5_universe_m9_old_timeout_backoff_participant_close_cancels}）：
+     * 逾時結案的 latch 在到期那一刻在寫入之前被拒（REJECTED）：列不變、門仍是 PREPARE 的 sealed 量子膜。取消自己的退避期內（到期 +50），甲親手關門仍照 PREPARE 期間的規則結束這一趟：
+     * 收據是 `PARTICIPANT_CLOSED`、列移除、門關上（門口淨空）、B latch 為真；沒有逾時的提示與取消成立的 INFO，逾時結案只嘗試過到期那一次。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_general_timeout_backoff_participant_close_cancels_windows", tickLimit = 3000)
+    public void m7_home_m9_general_timeout_backoff_participant_close_cancels_windows(TestContext c) {
+        var label = "m7_home_m9_general_timeout_backoff_participant_close_cancels_windows";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> {
+            var capture = capture(e);
+            M7ExploreDoorGameTests.prepare(e, 227, label, station -> held(e, station, label, held -> {
+                var sid = held.sid();
+                var witness = new LinkedHashMap<String, Boolean>();
+                var reject = M9TestHooks.rejectTimeoutLatch(e.c, e.hooks, e.server, sid, Integer.MAX_VALUE);
+                int expiry = e.server.getTicks() + 10;
+                held.expireAt(expiry);
+                clearHud(e);
+                afterCollapse(e, expiry, label + "/取消被拒", () -> {
+                    witness.put("cancelRejectedTheRowStays", untouched(e, held) && reject.attempts().equals(List.of(expiry)));
+                    witness.put("doorStillOwnedByPrepare", membrane(e));
+                }, () -> atServerTick(e, expiry + 50, () -> {
+                    witness.put("participantCloseStillCancels", M7HomePassageSupport.useDoor(e.b, e.frame, e.player(0)));
+                    afterCollapse(e, expiry + 50, label + "/參與者關門", () -> {
+                        var receipt = M7ExploreDoorGameTests.receipt(e, sid);
+                        witness.put("participantTerminal", gone(e, sid) && receipt != null && receipt.home().closeIntent() instanceof Close close
+                                && close.reason() == CloseReason.PARTICIPANT_CLOSED);
+                        witness.put("doorClosed", M7HomePassageSupport.plainDoor(e.b, e.frame, false));
+                        witness.put("latched", latched(e));
+                        witness.put("noCancelledInfoNorTimeoutPrompt", infos(capture, sid, CANCELLED_INFO) == 0
+                                && !m9(e.f.players.get(0)).contains(TIMED_OUT) && !m9(e.f.players.get(1)).contains(TIMED_OUT));
+                        witness.put("cancelAttemptedOnlyAtExpiry", reject.attempts().equals(List.of(expiry)));
+                    }, () -> {
+                        LOGGER.info("M9_GENERAL_TIMEOUT_BACKOFF_CLOSE expiry={} attempts={} witness={}", expiry, reject.attempts(), witness);
+                        requireAll(e, label, witness);
+                        M7ExploreFixture.awaitGone(e, sid, held.destination(), label, e::finish);
+                    });
+                }));
+            }));
+        });
+    }
+
+    /**
      * V06 (2a)（spec 2.6「參與者先」）：到期的那個 server tick，甲在 GameTest 的 callback（早於塌縮流程的 END tick）親手關門：PARTICIPANT_CLOSED 先在同 SID 的 guard 內成立並收尾，
      * 塌縮流程看到列已不在、不逾時。恰一個終局（收據是參與者關門），門關上（CLOSE_IF_CLEAR_ELSE_OPEN，門口淨空）、latch 為真，沒有逾時的提示、INFO 與 WARN，也沒有新 session。
      */

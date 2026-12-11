@@ -1358,6 +1358,7 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 - CI（`m7-validation`）：在 PrepareWait 段的兩個 step 之後加「執行 M7 PrepareTimeout 段 GameTest」（`.superpowers/m7-preparetimeout`，20 分）與「確認 M7 PrepareTimeout 段精確集合與隔離」（10 分），artifact 是 `m7-preparetimeout-<平台>`；兩處段名守門都加上 `PrepareTimeout`。job 上限（150 分）與每個 step 的上限不變。
 - `ci-rule-check.ps1` 的 `-M7Segment` 多 `PrepareTimeout`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：PrepareTimeout root 缺席` 拒絕。
 - 450 秒回報線（plan 6.2 估 `PrepareTimeout` 約 210 秒；多出的第七案約 22 秒）。
+- M9 T12 Step 0（T11 規格 M-2）：加 `m7_home_m9_general_timeout_backoff_participant_close_cancels_windows`（V06 (1)「參與者關門仍會取消」的直接斷言），`PrepareTimeout` 7 → 8，`windows.gametest` 206 → 207。
 
 ### M7 idle 卡住時的執行緒快照（使用者 2026-11-25「讓 CI 卡住時自動留快照（建議）」）
 
@@ -1511,10 +1512,10 @@ M9 plan Task 10（spec 2.2～2.4、2.6、[D-1]～[D-3]、[D-29]；V01、V04、V0
 
 ## M9 T11：一般門列的準備逾時（預期數字與測試接點）
 
-M9 plan Task 11（spec 2.2～2.4、2.6、[D-1]、[D-2]、[D-4]；V02 的決策部分、V05、V06（一般門列））。上限沿用 `PrepareTimeout.limitTicks()`；判斷、取消結果的分流（ENDED／ADVANCE／HALT）、每段一則逾時 WARN 在 `GeneralPrepareTimeout`（每個 `HomePassage` 一份），`HomePassage.generalCollapsing` 只在 `prepareStep` 之後、LEAVE 與 SEAL 之外的三步之前呼叫；取消自己的 per-SID 退避是 `HomePassage.Row.cancelBackoff`（獨立於決定 PAUSED 的 `backoff`）。結案唯一經 T4 檔 `HomeClosure` 的新入口 `onPrepareTimedOut`（guard 內核對 spec 2.3 第 2 點、mint `Close(PREPARE_TIMEOUT, observedAt, OPEN, PrepareTimedOut(observedAt))`、經既有 `latch`，checked 時當場經既有 `converge` 收尾）；`notifyClosed` 對未跨越的在線參與者送 `message.quantumchamber.m9.prepare_timed_out`（roll-forward 待確認的在確認之後補送）。PAUSED 期間到期、而當站權威已是會封存的失效時，這個 tick 不取消（退避期過後先封存；逾時的 CLOSE 要等 B 合法才收得完）。log：每段一則 WARN「PREPARE 逾時：一般門旅程…」、INFO「PREPARE 逾時，這一趟已取消（一般門旅程；…」；latch 沒有 checked 時是 HomeClosure 既有的 WARN「回程結案尚未 checked（狀態）…」。
+M9 plan Task 11（spec 2.2～2.4、2.6、[D-1]、[D-2]、[D-4]；V02 的決策部分、V05、V06（一般門列））。上限沿用 `PrepareTimeout.limitTicks()`；判斷、取消結果的分流（ENDED／ADVANCE／HALT）、每段一則逾時 WARN 在 `GeneralPrepareTimeout`（每個 `HomePassage` 一份），`HomePassage.generalCollapsing` 只在 `prepareStep` 之後、LEAVE 與 SEAL 之外的三步之前呼叫；取消自己的 per-SID 退避是 `HomePassage.Row.cancelBackoff`（獨立於決定 PAUSED 的 `backoff`）。結案唯一經 T4 檔 `HomeClosure` 的新入口 `onPrepareTimedOut`（guard 內核對 spec 2.3 第 2 點、mint `Close(PREPARE_TIMEOUT, observedAt, OPEN, PrepareTimedOut(observedAt))`、經既有 `latch`，checked 時當場經既有 `converge` 收尾）；`notifyClosed` 對未跨越的在線參與者送 `message.quantumchamber.m9.prepare_timed_out`（roll-forward 待確認的在確認之後補送）。PAUSED 期間到期、而當站權威已是會封存的失效時，這個 tick 不取消（退避期過後先封存；逾時的 CLOSE 要等 B 合法才收得完；T12 Step 0 起每段一則 INFO「一般門旅程 PREPARE 已逾時，但當站權威已是會封存的失效：不取消這一趟…」）。log：每段一則 WARN「PREPARE 逾時：一般門旅程…」（T12 Step 0 起字句中性：「接著嘗試取消這一趟…」）、INFO「PREPARE 逾時，這一趟已取消（一般門旅程；…」；latch 沒有 checked 時是 HomeClosure 既有的 WARN「回程結案尚未 checked（狀態）…」。
 
 - 預期數字（T11 之後；以實測為準）：
-  - M7：`PrepareTimeout` 7（`m7_home_m9_general_prepare_timeout_closes_windows`（V05）、`…_timeout_cancel_restored_retries_bounded_windows`（V06 (1)）、`…_timeout_vs_close_participant_first_windows`（(2a)）、`…_timeout_vs_close_timeout_first_windows`（(2b)）、`…_power_loss_restarts_segment_windows`（(3)）、`…_timeout_rollforward_halts_tick_windows`（(4)）、`…_timeout_vs_station_seal_windows`（spec 2.6「進入 SEALED 先於逾時」））；其他段不變。
+  - M7：`PrepareTimeout` 7（`m7_home_m9_general_prepare_timeout_closes_windows`（V05）、`…_timeout_cancel_restored_retries_bounded_windows`（V06 (1)）、`…_timeout_vs_close_participant_first_windows`（(2a)）、`…_timeout_vs_close_timeout_first_windows`（(2b)）、`…_power_loss_restarts_segment_windows`（(3)）、`…_timeout_rollforward_halts_tick_windows`（(4)）、`…_timeout_vs_station_seal_windows`（spec 2.6「進入 SEALED 先於逾時」））；其他段不變。T12 Step 0 加 `…_timeout_backoff_participant_close_cancels_windows`（V06 (1) 的參與者關門，T11 規格 M-2），`PrepareTimeout` 8。
   - default、M5 GameTest 不變。
   - JUnit：新類別 `M9GeneralTimeoutDecisionTest`（3）、`M9GeneralPrepareTimeoutTest`（3）；`M9LegacyPrepareTimeoutTest` 加 `isolatedKeepsGoingAfterAFailure`（T11 Step 0）；合計 +7。不進 M7 inventory（plan [P-2]）。
   - accept-check 的 `-M7Game` 從 T11 起多 `PrepareTimeout:7`（Tier 3 時以實測為準）。

@@ -229,7 +229,17 @@ final class LegacyPrepareTimeout {
         return done;
     }
 
-    /** 這個 SID 已終局（{@code CollapseService.terminated}）：丟掉它的退避與「結果不明」的記憶。 */
+    /**
+     * 終局之後的收尾順序（M9 T12 Step 0，T11 品質 M-1；純函式的組合）：先 {@code release}（{@code CollapseService.terminated} 的釋放 runtime、來源與目的世界的票，可能丟出），
+     * 它沒有丟出才 {@code forget}（{@link #forget}）。釋放丟出時不 forget：{@link #afterTick} 收斂成移除的那一筆仍在 {@code unresolved}、下一個 tick 重試（釋放與上鎖都是冪等的），
+     * WARN 去重的那一筆在重試成功時才清，不會留下沒有對應的記憶。
+     */
+    static void releaseThenForget(Runnable release, Runnable forget) {
+        release.run();
+        forget.run();
+    }
+
+    /** 這個 SID 已終局（{@code CollapseService.terminated}，釋放成功之後，{@link #releaseThenForget}）：丟掉它的退避與「結果不明」的記憶。 */
     void forget(UUID sid) {
         cancelBackoff.remove(sid);
         unresolved.remove(sid);

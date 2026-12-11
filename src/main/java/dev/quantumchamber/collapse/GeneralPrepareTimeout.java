@@ -63,16 +63,26 @@ final class GeneralPrepareTimeout {
         return PrepareTimeout.expired(since, now, limit) && cancel.ready(now);
     }
 
+    /**
+     * 要嘗試取消的這個 tick 是否改成不取消（純函式；M9 T12 Step 0，T11 品質 M-2）：只有 PAUSED（那個 tick 沒有核當站權威）而且當站權威已是會封存的失效（{@code sealable}）時為真，
+     * 等退避期過後由 {@code prepareStep} 先封存（使用者 2026-12-12 07:3x 的裁示，spec 2.6；理由見類別說明）。WAIT 與 DESTINATION 已在 {@code prepareStep} 核過權威，不呼叫
+     * {@code sealable}。
+     */
+    static boolean defer(HomePassage.PrepareStep step, BooleanSupplier sealable) {
+        return step == HomePassage.PrepareStep.PAUSED && sealable.getAsBoolean();
+    }
+
     private final MinecraftServer server;
     /** 每個 SID 目前這一段 PREPARE 的簿記（段開始的 tick 不同就換新）。 */
     private final Map<UUID, Segment> segments = new HashMap<>();
     /** 「結案的前提不成立、沒有 mint」的 WARN 已記過的 SID（每個 SID 一則；離開 journal 時移除）。 */
     private final Map<UUID, Boolean> notMintedWarned = new HashMap<>();
 
-    /** 一段 PREPARE 的簿記：段開始的 server tick、逾時 WARN 記過沒有、最後一次等待的原因。 */
+    /** 一段 PREPARE 的簿記：段開始的 server tick、逾時 WARN 記過沒有、「不取消」的 INFO 記過沒有、最後一次等待的原因。 */
     private static final class Segment {
         final int since;
         boolean warned;
+        boolean deferLogged;
         String lastWait;
         Segment(int since) { this.since = since; }
     }
@@ -92,12 +102,18 @@ final class GeneralPrepareTimeout {
         if (!PrepareTimeout.expired(since, now, limit)) return true;
         if (!segment.warned) {
             segment.warned = true;
-            LOGGER.warn(LOG_MARKER, "PREPARE 逾時：一般門旅程同一段 PREPARE 滿 {} ticks 仍未提交 PASSAGE_READY，取消這一趟（當站的門恢復一般開門，要親手重新關門才再出發）：session={} chamber={} "
-                    + "目的地={} 最後一次等待的原因：{}，段開始 tick {}", limit, sid, row.chamberUuid(), destination(row), lastWait(segment, step, prepared), since);
+            // M9 T12 Step 0（T11 品質 M-5）：中性字句。PAUSED 而當站權威會封存、或一直沒有 mint 時並不取消，不取消的原因另記（INFO 每段一則、沒有 mint 的 WARN 每個 SID 一則）。
+            LOGGER.warn(LOG_MARKER, "PREPARE 逾時：一般門旅程同一段 PREPARE 滿 {} ticks 仍未提交 PASSAGE_READY，接著嘗試取消這一趟（取消成立時當站的門恢復一般開門，要親手重新關門"
+                    + "才再出發；沒有取消時另記原因）：session={} chamber={} 目的地={} 最後一次等待的原因：{}，段開始 tick {}", limit, sid, row.chamberUuid(), destination(row),
+                    lastWait(segment, step, prepared), since);
         }
         if (!attemptCancel(since, now, limit, cancel)) return true;
-        if (step == HomePassage.PrepareStep.PAUSED && stationSealable.getAsBoolean()) {
-            LOGGER.debug(LOG_MARKER, "一般門旅程 PREPARE 已逾時，但當站權威已是會封存的失效：這個 tick 不取消，退避期過後先封存：session={} chamber={}", sid, row.chamberUuid());
+        if (defer(step, stationSealable)) {
+            if (!segment.deferLogged) {
+                segment.deferLogged = true;
+                LOGGER.info(LOG_MARKER, "一般門旅程 PREPARE 已逾時，但當站權威已是會封存的失效：不取消這一趟，退避期過後先封存（這一段 PREPARE 只記一次）：session={} chamber={}", sid,
+                        row.chamberUuid());
+            }
             return true;
         }
         var result = HomeClosure.onPrepareTimedOut(server, row, server.getOverworld().getTime());
@@ -138,7 +154,11 @@ final class GeneralPrepareTimeout {
         return segment;
     }
 
-    /** 取消之後 journal 仍是這個 tick 開頭讀到的列：current＝flushed＝{@code row}、沒有未確認的 roll-forward、沒有送出中的寫出、沒有隔離。 */
+    /**
+     * 取消之後 journal 仍是這個 tick 開頭讀到的列：current＝flushed＝{@code row}、沒有未確認的 roll-forward、沒有送出中的寫出、沒有隔離。
+     * <p>這是 T4 檔 {@code HomeClosure.settled}（private）的逐字複本（M9 T12 Step 0，T11 品質 M-6）：保護檔不放寬可見性，所以這裡另寫一份，兩者的條件必須相同；改其中一份時
+     * 另一份一起改（改 {@code HomeClosure} 要先問使用者）。
+     */
     private boolean unchanged(HomeSessionRecord row) {
         var journal = SessionRecoveryState.get(server);
         var sid = row.sessionUuid();
