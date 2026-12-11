@@ -1118,7 +1118,7 @@ strict 趟抽樣（T4 B2b-4，B2b3-M1）：CI 44107563893 的「執行 M7 獨立
 
 CI 45508192969（`852f27c`）的 Windows「執行 M7 獨立 GameTest」step 耗時 602 秒（Gradle 597 秒，`Invoke-Gradle` 總時限 600 秒），超過約 450 秒的回報線；T5-3 fix2 再加 2 案，T5-4～T7 的案例大多也會加在 `M7HomeCorridorGameTests`。使用者選「拆成兩段」：M7 GameTest 依測試類別拆成兩段，各自一次 Gradle 呼叫、各自的總時限 600 秒與 idle 90 秒（數值沒有改），約 450 秒的回報線改為逐段計算。測試內容、斷言與時限都不變；遊戲程式沒有改。
 
-- 分配（`m7-inventory.json` schema 5 的 `gametestSegments`，段名區分大小寫）。本機的 `m7-ci-gametest.ps1`、testmod mixin、`gates.ps1 -Mode M7GameTest` 與 run-all 都從這份清單讀段名；CI 不是，`m7-validation` 的 step 依段名寫死（目前是 `Main`、`Corridor`、`Select`、`Passage`、`HomeDoor`、`Entry`、`EntryTrip`、`ExploreSelect`、`ExploreDoor`、`ExploreTrip`，見下一節、「M7 GameTest 第五段 Passage」「M7 GameTest 第六段 HomeDoor」與「M7 GameTest 第七段 Entry、第八段 EntryTrip」）。日後加段（或改段名、改順序）時，除了改清單，還要在 `m7-validation` 新增該段的執行、驗證、上傳三個 step，並更新「確認 M7 精確集合與隔離」裡的段名守門（見下方 CI）與最後一個 step「確認 M7 各 GameTest 段都已執行」的段名字串（T5-5 Step 0，見「M7 各段的最後重驗與 ci-rule-check fixture」）；只改清單時，CI 會以 `M7_CI_SEGMENT_SET` 失敗，不會靜默少跑新段：
+- 分配（`m7-inventory.json` schema 5 的 `gametestSegments`，段名區分大小寫）。本機的 `m7-ci-gametest.ps1`、testmod mixin、`gates.ps1 -Mode M7GameTest` 與 run-all 都從這份清單讀段名；CI 不是，`m7-validation` 的 step 依段名寫死（目前是 `Main`、`Corridor`、`Select`、`Passage`、`HomeDoor`、`Entry`、`EntryTrip`、`ExploreSelect`、`ExploreDoor`、`ExploreTrip`、`ExploreEntry`，見下一節、「M7 GameTest 第五段 Passage」「M7 GameTest 第六段 HomeDoor」與「M7 GameTest 第七段 Entry、第八段 EntryTrip」）。日後加段（或改段名、改順序）時，除了改清單，還要在 `m7-validation` 新增該段的執行、驗證、上傳三個 step，並更新「確認 M7 精確集合與隔離」裡的段名守門（見下方 CI）與最後一個 step「確認 M7 各 GameTest 段都已執行」的段名字串（T5-5 Step 0，見「M7 各段的最後重驗與 ci-rule-check fixture」）；只改清單時，CI 會以 `M7_CI_SEGMENT_SET` 失敗，不會靜默少跑新段：
   - `Main`：`M7HomeSpikeGameTests`、`M7HomeClosureGameTests`、`M7HomeEntryTicketGameTests`，另含全部非規模 JUnit（`portable.junit`＋`<平台>.junit`）與兩個 JAR。
   - `Corridor`：`M7HomeCorridorGameTests`、`M7HomeAuthorityGameTests`、`M7RearmGameTests`、`M7SealReleaseGameTests`，只跑 GameTest（不跑 JUnit、不封裝）。（兩段時期；T5-4 加第三段之後 `M7HomeAuthorityGameTests` 移到 `Select`，見下一節。）
   - 理由：會繼續長大的是走廊類別，所以它那一段只配較輕的類別，留最多餘量；`Main` 留收尾類（Closure、B 收尾票）與 Spike（平台／scope 基線，也是 `ci-rule-check.ps1` M7 fixture 的 source mutation 對象）。兩段在 Ubuntu 也都有案例（走廊類別全是 `_windows`）。以 CI 45508192969 的各案 time、每 batch 約 0.73 秒、固定開銷（編譯、開服、停服；Main 另加 JUnit 與封裝）估 Windows CI：`Main` 約 367 秒、`Corridor` 約 328 秒；派工建議的「走廊＋B 收尾票一段」約 378／317 秒，走廊那段的餘量較少。
@@ -1133,7 +1133,7 @@ CI 45508192969（`852f27c`）的 Windows「執行 M7 獨立 GameTest」step 耗�
 
   三個 GameTest 段合計 Windows 101、Ubuntu 54。T5-4 fix1 之後是 `Main` JUnit 59、`Select` 25、合計 Windows 98；T5-5 在 `portable.junit` 加 `M7HomeAttachActionTest` 5 案（兩平台），在 `M7HomeSelectGameTests` 加 3 案（全是 `_windows`）。拆成兩段時（`62dacdd` 之後）是 `Corridor` 41／18、合計 Windows 77、Ubuntu 53（與拆段前相同）；T5-4 Step 0 之後 `Corridor` 43／19、合計 79／54。
 - 段名與清單的核對（啟動前與 `-VerifyOnly` 都做）：
-  - `m7-ci-gametest.ps1 -Segment` 必須明確指定（`Scale` 或 `gametestSegments` 的段名，目前是 `Main`、`Corridor`、`Select`、`Passage`、`HomeDoor`、`Entry`、`EntryTrip`、`ExploreSelect`、`ExploreDoor`、`ExploreTrip`），不再有預設值；不給是 `M7_SEGMENT_REQUIRED`，不在清單（含大小寫不同）是 `M7_SEGMENT_UNKNOWN`。`inventory` 不是 schema 5 是 `M7_INVENTORY_SCHEMA`。
+  - `m7-ci-gametest.ps1 -Segment` 必須明確指定（`Scale` 或 `gametestSegments` 的段名，目前是 `Main`、`Corridor`、`Select`、`Passage`、`HomeDoor`、`Entry`、`EntryTrip`、`ExploreSelect`、`ExploreDoor`、`ExploreTrip`、`ExploreEntry`），不再有預設值；不給是 `M7_SEGMENT_REQUIRED`，不在清單（含大小寫不同）是 `M7_SEGMENT_UNKNOWN`。`inventory` 不是 schema 5 是 `M7_INVENTORY_SCHEMA`。
   - 每段至少一個 `M7*GameTests` 類別（`M7_GAME_SEGMENT_FORM`）；同一類別不得出現兩次（`M7_GAME_SEGMENT_OVERLAP`）；原始碼宣告 `m7_home` GameTest 的類別都要列入某一段（遺漏是 `M7_GAME_SEGMENT_CLASS_UNLISTED`），列入的類別都要有宣告（`M7_GAME_SEGMENT_CLASS_UNDECLARED`），不分平台；本段在本平台至少一案（`M7_GAME_SEGMENT_EMPTY`）。
   - 本平台全部 M7 GameTest 與原始碼宣告的 exact 核對（`M7_DECLARATION_SET`）照舊對每一段都做；各段的 exact 集合是其中屬於本段類別的部分。
 - 同一個 JVM 內的選取：`build.gradle` 的 `gameTestM7` 把 `-Pm7GameSegment`（沒給是 `disabled`）轉成 `-Dquantumchamber.m7game.segment`，並以 `-Dquantumchamber.m7game.inventory` 傳入同一份 `m7-inventory.json`。`M4LegacyGameTestFilterMixin` 的 M7 分支在平台篩選之後只留該段類別的案例：段名不在清單（`M7_SEGMENT_UNKNOWN`）、清單讀不到或格式不符（`M7_SEGMENT_INVENTORY`、`M7_SEGMENT_FORM`）、類別重複（`M7_SEGMENT_OVERLAP`）、JVM 內 `m7_home` 的類別集合與各段聯集不符（`M7_SEGMENT_CLASS_SET`）、選到 0 案（`M7_SEGMENT_EMPTY`），都在開跑前丟出。（原本另有「本段選到的類別與清單不符」的 `M7_SEGMENT_CLASS_MISMATCH`，但選到的類別由同一份清單篩出、必然相等，T5-5 Step 0 依拆段審查 M3 刪除；XML 的類別另由 `m7-ci-gametest.ps1` 核對。）類別以 `TestFunction.templatePath()` 的前綴辨識（原版 `TestFunctions`：類別 simple name 小寫＋「.」＋方法名稱小寫），不由 batch 名稱推斷。`onlyBatches`（RED 取證用）照舊在之後套用。
@@ -1329,6 +1329,16 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 - `ci-rule-check.ps1` 的 `-M7Segment` 多 `ExploreTrip`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：ExploreTrip root 缺席` 拒絕。
 - 450 秒回報線改為十段各自計算。
 
+### M9 GameTest 段 ExploreEntry（M9 T8，使用者第 32 題選項 1）
+
+從投影艙出發、Dead Chamber、`/reload` 失敗之後出發、未選定時回當站，以及 M9 的投影艙出發被拒提示（`M7ExploreDepartureGameTests`）由 `Entry` 移出，自成一段；其他規則照上三節。
+
+- 分配：T8 的 production commit 先把投影艙出發被拒的 8 案加在 `Entry`（`M7ExploreDepartureGameTests` 10 → 18，`Entry` 25 → 33），CI commit 才建段並移出：`Entry` 15（只剩 `M7HomeEntryGameTests`）、`ExploreEntry` 18，十一段合計 Windows 243、Ubuntu 54（`windows.gametest` 182 → 190，`portable.gametest` 53 不變）。
+- batch：既有 10 案是 `m7_home_explore_<案>_windows`，T8 的 8 案是 `m7_home_m9_projection_reject_<案>_windows`；都以 `m7_home` 開頭、全是 `_windows`，Ubuntu 在這一段沒有案例，由最後一個 step 以 `M7_SEGMENT_PLATFORM_SKIP` 具名略過。
+- CI（`m7-validation`）：在 ExploreTrip 段的兩個 step 之後加「執行 M7 ExploreEntry 段 GameTest」（`.superpowers/m7-exploreentry`，20 分）與「確認 M7 ExploreEntry 段精確集合與隔離」（10 分），artifact 是 `m7-exploreentry-<平台>`；兩處段名守門都加上 `ExploreEntry`。同一筆把 `m7-validation` 的 job `timeout-minutes` 90 → 150（使用者第 32 題選項 1：M9 加四段之後估 97～110 分；回報線約 120 分）。每個執行 step 20 分、驗證 step 10 分的上限不變。
+- `ci-rule-check.ps1` 的 `-M7Segment` 多 `ExploreEntry`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：ExploreEntry root 缺席` 拒絕。
+- 450 秒回報線改為十一段各自計算（plan 6.2 估 `Entry` 約 266 秒、`ExploreEntry` 約 307 秒）。重型 job 依使用者 2026-12-11 的輕量裁示只在 `main`、tag 與手動 dispatch 跑。
+
 ### M7 idle 卡住時的執行緒快照（使用者 2026-11-25「讓 CI 卡住時自動留快照（建議）」）
 
 CI 45569149943（`238ade6`）的 Windows 走廊段卡住超過 90 秒、被 idle 守門結束時沒有執行緒快照，查不到根因。現在 `gates.ps1 -Mode M7Runtime` 的 `Invoke-Gradle` 在 idle 判定成立、送 `stop` 之前，先呼叫 `Save-M7IdleThreadDumps`。總時限 600 秒、idle 90 秒與判定成立後的 60 秒 grace 都沒有改。快照之後、寫 `stop` 之前再判一次 Gradle 是否已退出（T5-5 Step 0，快照審查 M-1）：快照期間已自行退出就不寫 `stop`，`execution.json` 的 `stdinStop` 照實記 `false`，判定仍是 FAIL、reason 不變。
@@ -1448,3 +1458,17 @@ M9 plan Task 6A（spec 文末「修訂（2026-12-11，使用者第 37～40 題�
   - `M7HomeDoorLayoutTest.canonical`、`M7ExploreDoorLayoutTest.describe` 把合金（任何 `deco`、`facing`）寫成 v1.3 的 `minecraft:bedrock{}`，digest 期望值不變；材質另由逐格測試與 `M9CorridorShellTest` 核對（spec 文末修訂 R-13）。
   - `m9_column_passage_and_projection` 的投影艙燈號：供電、同艙另一端有旅程時實測是 3（B5）；燈號 4（B6）要這一站自己的旅程提交 PASSAGE_READY，M5 run 造不出來，這一案以授權寫入改 Controller 的燈號、同一個 tick 直接呼叫 `ChamberColumnEmitter.emit`（emitter 只讀方塊的燈號）。
 - 已知（spec 文末修訂 R-11）：T4 testmod 以基岩建的 A 轉成帶裝飾的合金之後是否仍過，由 Tier 3 的 `m7-home-probe` 確認（T6A 不跑原生探針）。
+
+## M9 T8：出發被拒的提示（預期數字與測試接點）
+
+M9 plan Task 8（spec 3.1～3.4、[D-7]、[D-27]；V09、V10）。`SuperpositionSessionManager` 在 `start`／`startHome` 回 REJECTED 的同一步把原因（`StartRejection` 五類）記在 `StartRejectionHandoff`，gateway 的 `consumeStartRejection` 讀一次；去重、同一 tick 的紀錄與送出在 `StartRejectionNotices`（供電協調器以 `observe` 包住 `start`，一次刷新沒有走到 `start` 時清除；`ChamberControllerBlock.onUse` 以 `controllerClicked` 決定要不要送艙體字句）。提示是 `message.quantumchamber.m9.start_rejected.*`（`M9Feedback`）。
+
+- 預期數字（T8 之後；以實測為準）：
+  - default GameTest：190 → 198（`M2CorridorGameTests` 加 8 案：`m9_reject_participant_busy`、`m9_reject_platform_unsupported`、`m9_reject_data_unavailable`、`m9_reject_corridor_full`、`m9_reject_journal_unavailable`、`m9_reject_controller_click_by_participant`、`m9_reject_controller_click_from_outside`、`m9_reject_prompts_are_read_only`；batch 名稱等於方法名稱；入場與原生 checkpoint 只在 Windows，其他平台略過）。
+  - M7：`ExploreEntry` 18（`M7ExploreDepartureGameTests` 加 8 案，見上方「M9 GameTest 段 ExploreEntry」）、`Entry` 15；`windows.gametest` 182 → 190。
+  - JUnit：新類別 `M9StartRejectionTest`（5）、`M9LangTest` 加 `startRejectedMessagesInBothLocales`（+1）；合計 +6。不進 M7 inventory（plan [P-2]）。
+  - accept-check 的 `-M7Game` 從 T8 起是 `Main:36,Corridor:38,Select:28,Passage:24,HomeDoor:23,Entry:15,EntryTrip:14,ExploreSelect:22,ExploreDoor:15,ExploreTrip:10,ExploreEntry:18`（Tier 3 時以實測為準）。
+- 測試接點（只在 testmod）：
+  - 共用步驟 `M9StartRejectionSupport`：`Watch`（參與者的 `m9Overlays`、比較器 7、燈號 2、以反射唯讀協調器的去重紀錄）、`dedupe`（逐 tick 監看：199 ticks 內不送，第 199 tick 強制刷新仍不送，第 200 tick 強制刷新再送；每個 callback 只排下一個 tick）、`categoryChange`、`resolved`、`requireClickPrompts`。
+  - 原因的造法：PARTICIPANT_BUSY 原艙照 H03 以真旅程（Z 艙兩人出發、乙斷線、Z 斷電 → RETURNING、甲被送回之後走進 A），投影艙以塌縮 fixture 佔用參與者；PLATFORM_UNSUPPORTED 用 `CheckpointPlatformFault`；DATA_UNAVAILABLE 用 discovery 的 checked 讀取失敗（`M5GameTestSupport.installCheckedReadFault`）；CORRIDOR_FULL 用 `M9TestHooks.fillCorridor`（`M9CorridorCapacityFaultMixin` 在 `reserveInitial`／`reserveHomeInitial` 開頭丟出與真實容量不足同型別的 ISE）；JOURNAL_UNAVAILABLE 用 journal flush 探針讓初始 ARMING 的寫出在開頭失敗（`M5GameTestSupport.FlushFault`）。
+  - 只讀案以 `M9TestHooks.silenceStartRejectionPrompts`（`StartRejectionPromptSwitchMixin` 在 `StartRejectionNotices.send` 開頭取消）關掉送出，比較兩次的 `start` 回傳、比較器、燈號、journal、registry 與 runtime／走廊／票。
