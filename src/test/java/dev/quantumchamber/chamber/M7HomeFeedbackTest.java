@@ -28,7 +28,9 @@ class M7HomeFeedbackTest {
     private static final Pattern UUID_LIKE = Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
     /** 「SID」當成一個詞（英文的 inside 之類不算）。 */
     private static final Pattern SID_WORD = Pattern.compile("(?i)\\bsid\\b");
-    private static final List<String> PREFIXES =List.of("message.quantumchamber.m7.", "title.quantumchamber.m7.", "message.quantumchamber.maintenance.", "message.quantumchamber.m8.");
+    /** M9 T6（spec 第 13 節、V08）：精確增加 m9 的前首碼，m9 的字句也受兩份 locale 同 key 與不帶識別字的守門（不刪任何前首碼）。 */
+    private static final List<String> PREFIXES =List.of("message.quantumchamber.m7.", "title.quantumchamber.m7.", "message.quantumchamber.maintenance.", "message.quantumchamber.m8.",
+            "message.quantumchamber.m9.");
 
     /** 每個原因都有 key（互不重複），而且 zh_tw、en_us 都有非空白的翻譯（mutation「en_us 缺一個 key」的殺手）。 */
     @Test void everyReasonHasKeyInBothLocales() throws Exception {
