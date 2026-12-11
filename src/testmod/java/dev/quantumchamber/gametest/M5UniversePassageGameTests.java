@@ -1906,6 +1906,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                         && !M9PrepareTimeoutSupport.m9(origin.connection).contains(M9PrepareTimeoutSupport.TIMED_OUT));
                 witness.put("doorPlainOpenAfterLeavingPrepare", doorAll(world, frame, true, MembraneState.NONE));
             }, () -> {
+                context.assertTrue(!witness.containsValue(false), "到期同 tick 斷電要先退回 WAITING、不逾時（V06 (3)）：" + witness);
                 context.setBlockState(DormantOrigin.POWER, Blocks.REDSTONE_BLOCK);
                 M9PrepareTimeoutSupport.atServerTick(context, hooks, expiry + 3, () -> moveOutside(p, frame));
                 M9PrepareTimeoutSupport.atServerTick(context, hooks, expiry + 6, () -> moveInside(p, frame));
