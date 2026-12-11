@@ -1548,6 +1548,113 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         });
     }
 
+    /**
+     * M9 T9（spec 2.5、V07；CONFIRMING）：舊列 PREPARE 中本艙的 PENDING 確認之後（第一次寫入由 entity storage 保留擋住），另一座艙在 U 的投影寫入讀回受控失敗兩次
+     * （fixture 同 {@code prepare_waits_while_another_projection_write_is_unconfirmed}；以權威為單位退避 200→400，約 600 ticks 未確認）：{@code project} 停在 projection ledger
+     * 未確認。注入當下或之後的連續兩個時點，艙內的參與者 P 各恰收到一則 {@code prepare_wait.confirming}（之前的時點只能是載入）；艙外的參與者 N 一則都沒有。收斂之後放開保留，
+     * 準備完成、提交 PASSAGE_READY。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_wait_confirming", tickLimit = 2400)
+    public void m5_universe_m9_wait_confirming(TestContext context) {
+        begin(context, "m5_universe_m9_wait_confirming");
+        var server = context.getWorld().getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame;
+        var outsider = extraPlayer(context, hooks, frame);
+        collapsedToUniverse(context, origin, hooks, List.of(outsider.player().getUuid()), (resolved, universe, sid, chamber, id) -> {
+            var authorities = CollapseAuthorities.get(server);
+            var hold = M5GameTestSupport.holdEntityStorage(context, universe, M5GameTestSupport.preloadArea(frame), hooks);
+            var log = new M9PrepareWaitSupport.Log(List.of(origin.connection, outsider));
+            whenTicks(context, resolved + 1, 40, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0, entered -> {
+                int since = M9PrepareWaitSupport.legacySince(server, sid);
+                whenTicks(context, entered + 1, 900, () -> authorities.projection(chamber, id).value()
+                        .filter(entry -> entry.status() == ProjectionLedger.Entry.Status.PENDING).isPresent(), pendingAt -> {
+                    var fault = M5GameTestSupport.installCheckedReadFault(context, ProjectionLedger.FILE_NAME, 0, 2, hooks);
+                    var other = new ProjectionLedger.Entry(UUID.randomUUID(), id, dev.quantumchamber.universe.DimensionRole.OVERWORLD, frame.controllerPos().add(64, 0, 0),
+                            frame.outwardFacing(), ProjectionLedger.Entry.Status.PENDING);
+                    var written = authorities.writeProjection(other);
+                    context.assertTrue(written.status() == CollapseAuthorities.WriteResult.Status.WRITE_FAILED && authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER),
+                            "M9_T9_FIXTURE：另一座艙的投影寫入讀回失敗、投影 ledger 未確認：" + written.status() + " hits=" + fault.hits());
+                    int established = server.getTicks();
+                    int first = since + 200 * Math.max(1, (established - since + 199) / 200);
+                    M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, first + 202, () -> { int polled = (int) context.getTick();
+                        context.assertTrue(authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER), "M9_T9_FIXTURE：到第二個時點投影 ledger 仍未確認：hits=" + fault.hits());
+                        M9PrepareWaitSupport.requireSlots(log, List.of(origin.connection), List.of(outsider), since, established, M9PrepareWaitSupport.CONFIRMING, 2, first + 203,
+                                "舊列 CONFIRMING");
+                        whenTicks(context, polled + 1, 800, () -> !authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER), converged -> {
+                            hold.release();
+                            whenTicks(context, converged + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                                LOGGER.info("M9_WAIT_CONFIRMING since={} established={} log={}", since, established, log);
+                                releaseThenComplete(context, hooks, new LinkedHashMap<>(), "舊列 CONFIRMING", 20,
+                                        () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
+                            }, () -> "收斂、放開保留之後沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid), hooks);
+                        }, () -> "TEST_BUDGET 投影 ledger 沒有收斂：hits=" + fault.hits(), hooks);
+                    });
+                }, () -> "TEST_BUDGET 本艙的 PENDING 沒有確認：record=" + M5GameTestSupport.state(journal, sid), hooks);
+            }, () -> "RESOLVE 之後沒有進入 PREPARE：record=" + M5GameTestSupport.state(journal, sid), hooks);
+        });
+    }
+
+    /**
+     * M9 T9（spec 2.5、V07；UNSTABLE）：舊列的重做（PENDING 已確認、投影 Controller 已在；重做不等 entity storage）。預載範圍的 entity storage 由保留擋住 checkpoint，所以重做寫入
+     * 之後停在 checkpoint 未就緒（載入）；看到重做已寫入（Controller 的 block entity 換掉）之後放開保留，並且每個 tick 以授權寫入把一格不變量 cell 改成 AIR：checkpoint 之前的再驗
+     * 每次都要修復（{@code repairedBeforeComplete}，不變量 cell 一直被改動）。開始改動當下或之後的連續兩個時點，艙內的參與者 P 各恰收到一則 {@code prepare_wait.unstable}
+     * （之前的時點只能是載入）；艙外的參與者 N 一則都沒有。停止改動之後 checkpoint、COMPLETE、提交 PASSAGE_READY。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_wait_unstable", tickLimit = 2400)
+    public void m5_universe_m9_wait_unstable(TestContext context) {
+        begin(context, "m5_universe_m9_wait_unstable");
+        var server = context.getWorld().getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame;
+        var outsider = extraPlayer(context, hooks, frame);
+        collapsedToUniverse(context, origin, hooks, List.of(outsider.player().getUuid()), (resolved, universe, sid, chamber, id) -> {
+            M5GameTestSupport.forceProjectionChunks(universe, frame, hooks);
+            var pending = CollapseAuthorities.get(server).writeProjection(new ProjectionLedger.Entry(chamber, id, dev.quantumchamber.universe.DimensionRole.OVERWORLD,
+                    frame.controllerPos(), frame.outwardFacing(), ProjectionLedger.Entry.Status.PENDING));
+            dev.quantumchamber.collapse.ProjectionProtectionIndex.get(server).confirmed(pending);
+            universe.setBlockState(frame.controllerPos(), ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, frame.outwardFacing()));
+            var placed = M5GameTestSupport.controller(universe, frame);
+            if (!pending.succeeded() || placed == null) {
+                hooks.release(); context.assertTrue(false, "M9_T9_FIXTURE：PENDING 已確認、Controller 已在：" + pending.status()); return;
+            }
+            var hold = M5GameTestSupport.holdEntityStorage(context, universe, M5GameTestSupport.preloadArea(frame), hooks);
+            var log = new M9PrepareWaitSupport.Log(List.of(origin.connection, outsider));
+            var damaged = local(frame, 6, 3, 3);
+            whenTicks(context, resolved + 1, 40, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0, entered -> {
+                int since = M9PrepareWaitSupport.legacySince(server, sid);
+                whenTicks(context, entered + 1, 900, () -> M5GameTestSupport.controller(universe, frame) != placed, rewritten -> {
+                    int established = server.getTicks();
+                    int first = since + 200 * Math.max(1, (established - since + 199) / 200);
+                    hold.release();
+                    damageEachTick(context, hooks, universe, damaged, log, first + 202, () -> { int polled = (int) context.getTick();
+                        M9PrepareWaitSupport.requireSlots(log, List.of(origin.connection), List.of(outsider), since, established, M9PrepareWaitSupport.UNSTABLE, 2, first + 203,
+                                "舊列 UNSTABLE");
+                        context.assertTrue(M5GameTestSupport.state(journal, sid).equals("COLLAPSING"), "M9_T9_FIXTURE：一直被改動期間不會準備完成");
+                        whenTicks(context, polled + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                            LOGGER.info("M9_WAIT_UNSTABLE since={} established={} log={}", since, established, log);
+                            releaseThenComplete(context, hooks, new LinkedHashMap<>(), "舊列 UNSTABLE", 20, () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
+                        }, () -> "停止改動之後沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid), hooks);
+                    });
+                }, () -> "TEST_BUDGET 重做沒有寫入：record=" + M5GameTestSupport.state(journal, sid), hooks);
+            }, () -> "RESOLVE 之後沒有進入 PREPARE：record=" + M5GameTestSupport.state(journal, sid), hooks);
+        });
+    }
+
+    /** M9 T9：從下一個 tick 起每個 tick 讀 {@code log}、以授權寫入把 {@code cell} 改成 AIR，讀到 server tick 不小於 {@code until} 之後（同一個 callback，已改過）執行 {@code then}。 */
+    private static void damageEachTick(TestContext context, M2CorridorGameTests.TestHooks hooks, ServerWorld world, BlockPos cell, M9PrepareWaitSupport.Log log, int until,
+            Runnable then) {
+        M9PrepareWaitSupport.next(context, hooks).after(() -> {
+            int now = context.getWorld().getServer().getTicks();
+            log.poll(now);
+            if (now >= until) { then.run(); return; }
+            ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(cell, Blocks.AIR.getDefaultState()));
+            damageEachTick(context, hooks, world, cell, log, until, then);
+        });
+    }
+
     /** 把玩家移到投影區域座標 (x, y, z) 的位置（M9 T9；同 {@code M5UniverseProjectionGameTests.standAt}）。 */
     private static void standIn(ServerPlayerEntity player, ServerWorld world, ChamberFrame frame, double x, double y, double z) {
         var at = ChamberSpaceCoordinates.position(frame, x, y, z);

@@ -51,6 +51,167 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
         });
     }
 
+    /**
+     * 一般門列 OCCUPIED：目的宇宙物化之後（生成地形之前）先造「上次出現過、還沒完成」：這座艙在目的宇宙的 PENDING 已確認、投影 Controller 已在（重做，不致死、有人就等），
+     * 非參與者 Q（創造模式、不受重力）站在目的地的投影 volume 裡。甲在段開始後第 200、400 tick 各恰收到一則 {@code prepare_wait.occupied}；乙（艙外）沒有。之後甲親手關門取消。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_general_wait_occupied_windows", tickLimit = 3000)
+    public void m7_home_m9_general_wait_occupied_windows(TestContext c) {
+        var label = "m7_home_m9_general_wait_occupied_windows";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> {
+            var q = M7ExploreFixture.visitor(e).player();
+            M7ExploreDoorGameTests.travel(e, 201, label, world -> redoSite(e, world, label), station -> {
+                q.changeGameMode(net.minecraft.world.GameMode.CREATIVE); q.setNoGravity(true);
+                var at = ChamberSpaceCoordinates.position(e.frame, 3.5, 1, 3.5);
+                c.assertTrue(q.teleport(station.destination(), at.x, at.y, at.z, Set.of(), 0, 0), "M9_T9_FIXTURE（" + label + "）：Q 站在目的地的投影 volume 裡");
+                q.setVelocity(Vec3d.ZERO);
+                general(e, station.row().sessionUuid(), label, (since, log) -> M9PrepareWaitSupport.pollUntil(c, e::nextTick, log, since + 402, () -> {
+                    M9PrepareWaitSupport.requireSlots(log, List.of(e.f.players.get(0)), List.of(e.f.players.get(1)), since, since, M9PrepareWaitSupport.OCCUPIED, 2, since + 403, label);
+                    c.assertTrue(q.isAlive(), "M9_T9_FIXTURE（" + label + "）：重做不致死");
+                    cancelByDoor(e, station.destination(), label);
+                }));
+            });
+        });
+    }
+
+    /**
+     * 一般門列 CONFIRMING：目的宇宙的第一次寫入由 entity storage 保留擋住；進 PREPARE 之後，另一座艙在目的宇宙的投影寫入讀回受控失敗兩次（投影 ledger 約 600 ticks 未確認；
+     * 當站權威與目的端都停在確認資料）。注入當下或之後的連續兩個時點，甲各恰收到一則 {@code prepare_wait.confirming}（之前的時點只能是載入）；乙沒有。之後甲親手關門取消。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_general_wait_confirming_windows", tickLimit = 3000)
+    public void m7_home_m9_general_wait_confirming_windows(TestContext c) {
+        var label = "m7_home_m9_general_wait_confirming_windows";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> {
+            M7ExploreDoorGameTests.travel(e, 202, label,
+                    world -> M5GameTestSupport.holdEntityStorage(e.c, world, M7HomeEntryTicketGameTests.homeChunks(e.frame), e.hooks), station ->
+                    general(e, station.row().sessionUuid(), label, (since, log) -> {
+                        var authorities = CollapseAuthorities.get(e.server);
+                        e.hooks.add(() -> M7HomePassageSupport.healLedger(e.server));
+                        var fault = M5GameTestSupport.installCheckedReadFault(c, ProjectionLedger.FILE_NAME, 0, 2, e.hooks);
+                        var other = new ProjectionLedger.Entry(UUID.randomUUID(), M7ExploreFixture.destination(station.row()), DimensionRole.OVERWORLD,
+                                e.frame.controllerPos().add(64, 0, 0), e.frame.outwardFacing(), ProjectionLedger.Entry.Status.PENDING);
+                        var written = authorities.writeProjection(other);
+                        c.assertTrue(written.status() == CollapseAuthorities.WriteResult.Status.WRITE_FAILED && authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER),
+                                "M9_T9_FIXTURE（" + label + "）：另一座艙的投影寫入讀回失敗、投影 ledger 未確認：" + written.status() + " hits=" + fault.hits());
+                        int established = e.server.getTicks();
+                        int first = since + 200 * Math.max(1, (established - since + 199) / 200);
+                        M9PrepareWaitSupport.pollUntil(c, e::nextTick, log, first + 202, () -> {
+                            c.assertTrue(authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER), "M9_T9_FIXTURE（" + label + "）：到第二個時點投影 ledger 仍未確認");
+                            M9PrepareWaitSupport.requireSlots(log, List.of(e.f.players.get(0)), List.of(e.f.players.get(1)), since, established, M9PrepareWaitSupport.CONFIRMING, 2,
+                                    first + 203, label);
+                            cancelByDoor(e, station.destination(), label);
+                        });
+                    }));
+        });
+    }
+
+    /**
+     * 一般門列 UNSTABLE：同 OCCUPIED 先造重做的現場（沒有 Q），目的宇宙預載範圍的 entity storage 由保留擋住 checkpoint；看到重做已寫入（Controller 的 block entity 換掉）之後放開保留，
+     * 每個 tick 以授權寫入把一格不變量 cell 改成 AIR（checkpoint 之前的再驗每次都要修復）。開始改動當下或之後的連續兩個時點，甲各恰收到一則 {@code prepare_wait.unstable}
+     * （之前的時點只能是載入）；乙沒有。之後甲親手關門取消。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_general_wait_unstable_windows", tickLimit = 3000)
+    public void m7_home_m9_general_wait_unstable_windows(TestContext c) {
+        var label = "m7_home_m9_general_wait_unstable_windows";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> {
+            var placed = new dev.quantumchamber.chamber.ChamberControllerBlockEntity[1];
+            var hold = new M5TestHooks.EntityStorageHold[1];
+            M7ExploreDoorGameTests.travel(e, 203, label, world -> {
+                placed[0] = redoSite(e, world, label);
+                hold[0] = M5GameTestSupport.holdEntityStorage(e.c, world, M5GameTestSupport.preloadArea(e.frame), e.hooks);
+            }, station -> general(e, station.row().sessionUuid(), label, (since, log) -> {
+                var world = station.destination();
+                M7HomeClosureGameTests.until(c, label + "/rewritten", 600, () -> M5GameTestSupport.controller(world, e.frame) != placed[0], e.step(() -> {
+                    int established = e.server.getTicks();
+                    int first = since + 200 * Math.max(1, (established - since + 199) / 200);
+                    hold[0].release();
+                    var cell = dev.quantumchamber.chamber.ChamberGeometry.localToWorld(e.frame, 6, 3, 3);
+                    damageEachTick(e, world, cell, log, first + 202, () -> {
+                        M9PrepareWaitSupport.requireSlots(log, List.of(e.f.players.get(0)), List.of(e.f.players.get(1)), since, established, M9PrepareWaitSupport.UNSTABLE, 2,
+                                first + 203, label);
+                        cancelByDoor(e, world, label);
+                    });
+                }), e.step(() -> { throw new GameTestException("M9_T9_FIXTURE（" + label + "）：重做沒有寫入：row=" + e.homeRow()); }));
+            }));
+        });
+    }
+
+    /**
+     * 一般門列 PAUSED（spec 2.5：提交 PASSAGE_READY 被拒之後的退避期間不擁有門、不送）：先以 entity storage 保留擋到段開始後第 200 tick（甲恰收到一則載入）再放開；第一次
+     * COLLAPSING→PASSAGE_READY 的寫出受控失敗（testmod 的 journal flush 探針），一般門列在退避期（200 ticks）內暫停、當站的門交還一般開門。退避期內的時點不送（之後不補送）；
+     * 退避期過後重試提交成功，下一個時點過後也沒有提示。之後甲親手關門結束這一趟。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_general_no_wait_prompt_while_paused_windows", tickLimit = 3000)
+    public void m7_home_m9_general_no_wait_prompt_while_paused_windows(TestContext c) {
+        var label = "m7_home_m9_general_no_wait_prompt_while_paused_windows";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> {
+            var hold = new M5TestHooks.EntityStorageHold[1];
+            int[] attempts = {0};
+            M7ExploreDoorGameTests.travel(e, 204, label,
+                    world -> hold[0] = M5GameTestSupport.holdEntityStorage(e.c, world, M7HomeEntryTicketGameTests.homeChunks(e.frame), e.hooks), station -> {
+                var sid = station.row().sessionUuid();
+                failFirstReady(e, sid, attempts);
+                general(e, sid, label, (since, log) -> M9PrepareWaitSupport.pollUntil(c, e::nextTick, log, since + 202, () -> {
+                    M9PrepareWaitSupport.requirePrompts(log, List.of(e.f.players.get(0)), List.of(e.f.players.get(1)), since, M9PrepareWaitSupport.LOADING, 1, since + 203, label);
+                    hold[0].release();
+                    M7HomeClosureGameTests.until(c, label + "/refused", 190, () -> attempts[0] >= 1, e.step(() -> {
+                        int failed = e.server.getTicks();
+                        c.assertTrue(failed < since + 399, "M9_T9_FIXTURE（" + label + "）：提交失敗要在第 400 tick 的時點之前：failed=" + failed + " since=" + since);
+                        M7HomeClosureGameTests.until(c, label + "/ready", 400, () -> M7HomePassageSupport.ready(e.homeRow(), e.journal, sid), e.step(() -> {
+                            int ready = e.server.getTicks();
+                            int next = since + 200 * ((ready - since) / 200 + 1);
+                            M9PrepareWaitSupport.pollUntil(c, e::nextTick, log, next + 2, () -> {
+                                c.assertTrue(ready - failed >= 195 && attempts[0] == 2, "M9_T9_FIXTURE（" + label + "）：退避期過後才重試成功：failed=" + failed + " ready=" + ready);
+                                M9PrepareWaitSupport.requireNone(log, List.of(e.f.players.get(0), e.f.players.get(1)), since + 203, next + 3, label + "：退避期內的時點不送、之後不補送");
+                                cancelByDoor(e, station.destination(), label);
+                            });
+                        }), e.step(() -> { throw new GameTestException("M9_T9_FIXTURE（" + label + "）：退避之後沒有 READY：row=" + e.homeRow()); }));
+                    }), e.step(() -> { throw new GameTestException("M9_T9_FIXTURE（" + label + "）：提交 PASSAGE_READY 的寫出沒有被注入失敗：row=" + e.homeRow()); }));
+                }));
+            });
+        });
+    }
+
+    /**
+     * HOME 列 PAUSED：A 準備票第一張不 FULL（{@code blockRootFull} 擋 1 張），之後重取 FULL、第一次 COLLAPSING→PASSAGE_READY 的寫出受控失敗（{@code Writes.failReady}）：READY_PAUSED
+     * 期間（200 ticks）B 門交還一般開門、不送。提交失敗之前的時點都是 {@code home_wait.root}；失敗之後到 READY 再過一個時點都沒有提示。之後收尾。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_home_no_wait_prompt_while_paused_windows", tickLimit = 2400)
+    public void m7_home_m9_home_no_wait_prompt_while_paused_windows(TestContext c) {
+        var d = new M7HomePassageSupport.Dormant(c, 112);
+        d.guard(() -> {
+            var label = "m7_home_m9_home_no_wait_prompt_while_paused_windows";
+            M7HomePassageSupport.blockRootFull(d.sid, 1, d.hooks);
+            d.writes.failReady = 1;
+            var log = new M9PrepareWaitSupport.Log(List.of(d.p.f.players.getFirst()));
+            d.enterFromOutside(() -> home(d, label, since -> M7HomeClosureGameTests.until(c, label + "/refused", 900, () -> {
+                log.poll(d.server.getTicks());
+                return d.writes.readyAttempts >= 1;
+            }, d.step(() -> {
+                int failed = d.server.getTicks();
+                int slots = Math.max(0, (failed - 2 - since) / 200);
+                c.assertTrue(slots >= 1, "M9_T9_FIXTURE（" + label + "）：提交失敗之前至少經過一個時點：since=" + since + " failed=" + failed);
+                M9PrepareWaitSupport.requireSlots(log, List.of(d.p.f.players.getFirst()), List.of(), since, since, M9PrepareWaitSupport.ROOT, slots, failed, label + "：提交失敗之前");
+                M7HomeClosureGameTests.until(c, label + "/ready", 400, () -> {
+                    log.poll(d.server.getTicks());
+                    return M7HomePassageSupport.ready(d.row(), d.journal, d.sid);
+                }, d.step(() -> {
+                    int ready = d.server.getTicks();
+                    int next = since + 200 * ((ready - since) / 200 + 1);
+                    M9PrepareWaitSupport.pollUntil(c, d::nextTick, log, next + 2, () -> {
+                        c.assertTrue(ready - failed >= 195 && d.writes.readyAttempts == 2, "M9_T9_FIXTURE（" + label + "）：退避期過後才重試成功：failed=" + failed + " ready=" + ready);
+                        M9PrepareWaitSupport.requireNone(log, List.of(d.p.f.players.getFirst()), failed, next + 3, label + "：READY_PAUSED 期間的時點不送、之後不補送");
+                        d.closeOut(label, d::finish);
+                    });
+                }), d.step(() -> { throw new GameTestException("M9_T9_FIXTURE（" + label + "）：退避之後沒有 READY：row=" + d.row()); }));
+            }), d.step(() -> { throw new GameTestException("M9_T9_FIXTURE（" + label + "）：READY 的提交沒有被注入失敗：row=" + d.row()); }))));
+        });
+    }
+
     // ---- HOME 列 ----
 
     /**
@@ -77,7 +238,7 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
     }
 
     /**
-     * HOME 列 CONFIRMING（spec 2.5 的 HOME 表）：PREPARE 的閘門 tick 之前，另一座艙在同一個 B 宇宙的投影寫入讀回受控失敗三次（{@code CheckedNbtFileReadFaultMixin}；fixture 同
+     * HOME 列 CONFIRMING（spec 2.5 的 HOME 表）：PREPARE 的閘門 tick 之前，另一座艙在同一個 B 宇宙的投影寫入讀回受控失敗兩次（{@code CheckedNbtFileReadFaultMixin}，以權威為單位退避 200→400，約 600 ticks 未確認；fixture 同
      * {@code M7HomePassageGameTests.prepare_waits_while_projection_ledger_unconfirmed}）：B 的核對不是 VALID（技術等待），A 準備票照常。參與者在段開始後第 200、400 tick
      * 各恰收到一則 {@code prepare_wait.confirming}。之後 ledger 收斂、READY，收尾。
      */
@@ -91,7 +252,7 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
                     () -> M7HomePassageSupport.collapsing(d.row(), d.journal, d.sid), d.step(() -> {
                 var authorities = CollapseAuthorities.get(d.server);
                 d.hooks.add(() -> M7HomePassageSupport.healLedger(d.server));
-                var fault = M5GameTestSupport.installCheckedReadFault(c, ProjectionLedger.FILE_NAME, 0, 3, d.hooks);
+                var fault = M5GameTestSupport.installCheckedReadFault(c, ProjectionLedger.FILE_NAME, 0, 2, d.hooks);
                 var other = new ProjectionLedger.Entry(UUID.randomUUID(), d.p.entry.universeId(), DimensionRole.OVERWORLD, d.p.frame.controllerPos().add(64, 0, 0),
                         d.p.frame.outwardFacing(), ProjectionLedger.Entry.Status.PENDING);
                 var written = authorities.writeProjection(other);
@@ -99,13 +260,46 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
                         "M9_T9_FIXTURE（" + label + "）：另一座艙的投影寫入讀回失敗、投影 ledger 未確認：" + written.status() + " hits=" + fault.hits());
                 home(d, label, since -> M9PrepareWaitSupport.pollUntil(c, d::nextTick, log, since + 402, () -> {
                     c.assertTrue(authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER),
-                            "M9_T9_FIXTURE（" + label + "）：到第 400 tick 投影 ledger 仍未確認（三次讀回失敗）：hits=" + fault.hits());
+                            "M9_T9_FIXTURE（" + label + "）：到第 400 tick 投影 ledger 仍未確認（兩次讀回失敗）：hits=" + fault.hits());
                     M9PrepareWaitSupport.requirePrompts(log, List.of(d.p.f.players.getFirst()), List.of(), since, M9PrepareWaitSupport.CONFIRMING, 2, since + 403, label);
                     M7HomeClosureGameTests.until(c, label + "/ready", 1600, () -> M7HomePassageSupport.ready(d.row(), d.journal, d.sid),
                             d.step(() -> d.closeOut(label, d::finish)),
                             d.step(() -> { throw new GameTestException("M9_T9_FIXTURE（" + label + "）：ledger 收斂之後沒有 READY：row=" + d.row()); }));
                 }));
             }), d.step(() -> { throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED（" + label + "）：走進 B 之後沒有提交 COLLAPSING：row=" + d.row()); })));
+        });
+    }
+
+    /**
+     * HOME 列 ROOT（A 的核對 UNKNOWN）：A 準備票 FULL 之後，以 {@code M7HomePassageGameTests.injectUnknown}（設 {@code ChamberRegistryState.loadError} → 同步呼叫
+     * {@code HomePassage.tick} → 還原）注入一次「FULL 之後 UNKNOWN」：HomePassage 釋放票、自身退避 200 ticks（HOME_CHECK_WAIT）。退避期間經過的時點（段開始後第 200 tick），
+     * 參與者恰收到一則 {@code home_wait.root}；退避之後重取、READY，下一個時點過後沒有提示。之後收尾。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_home_wait_root_unknown_windows", tickLimit = 1400)
+    public void m7_home_m9_home_wait_root_unknown_windows(TestContext c) {
+        var d = new M7HomePassageSupport.Dormant(c, 113);
+        d.guard(() -> {
+            var label = "m7_home_m9_home_wait_root_unknown_windows";
+            var log = new M9PrepareWaitSupport.Log(List.of(d.p.f.players.getFirst()));
+            d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/acquired", 40, () -> M7HomePassageSupport.rootTickets(d.server, d.sid) > 0, d.step(() -> {
+                int since = M9PrepareWaitSupport.homeSince(d.server, d.sid);
+                c.assertTrue(since >= 0, "M9_T9_FIXTURE（" + label + "）：取票時已在 PREPARE");
+                M7HomePassageGameTests.injectUnknown(c, d, "M9 T9");
+                M9PrepareWaitSupport.pollUntil(c, d::nextTick, log, since + 202, () -> {
+                    M9PrepareWaitSupport.requirePrompts(log, List.of(d.p.f.players.getFirst()), List.of(), since, M9PrepareWaitSupport.ROOT, 1, since + 203, label);
+                    M7HomeClosureGameTests.until(c, label + "/ready", 400, () -> {
+                        log.poll(d.server.getTicks());
+                        return M7HomePassageSupport.ready(d.row(), d.journal, d.sid);
+                    }, d.step(() -> {
+                        int ready = d.server.getTicks();
+                        int next = since + 200 * ((ready - since) / 200 + 1);
+                        M9PrepareWaitSupport.pollUntil(c, d::nextTick, log, next + 2, () -> {
+                            M9PrepareWaitSupport.requireNone(log, List.of(d.p.f.players.getFirst()), since + 203, next + 3, label + "：READY 之後");
+                            d.closeOut(label, d::finish);
+                        });
+                    }), d.step(() -> { throw new GameTestException("M9_T9_FIXTURE（" + label + "）：退避之後沒有 READY：row=" + d.row()); }));
+                });
+            }), d.step(() -> { throw new GameTestException("M9_T9_FIXTURE（" + label + "）：PREPARE 沒有取 A 準備票：row=" + d.row()); })));
         });
     }
 
@@ -128,6 +322,44 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
         M7HomeClosureGameTests.until(d.c, label + "/prepare", 200, () -> M9PrepareWaitSupport.homeSince(d.server, d.sid) >= 0,
                 d.step(() -> then.accept(M9PrepareWaitSupport.homeSince(d.server, d.sid))),
                 d.step(() -> { throw new GameTestException("PREPARE_NOT_REACHED（" + label + "）：HOME 列沒有進到 PREPARE：row=" + d.row()); }));
+    }
+
+    /**
+     * 目的宇宙裡「上次出現過、還沒完成」的投影（重做的現場；比照 M5 {@code prepare_waits_for_a_player_in_the_destination_volume_and_warns_once_after_six_hundred_ticks}）：強制載入
+     * 投影的 chunk，這座艙在目的宇宙的 PENDING 已確認並登記，投影 Controller 已在。回傳放好的 Controller 的 block entity（重做一定會換掉它）。
+     */
+    private static dev.quantumchamber.chamber.ChamberControllerBlockEntity redoSite(HomeEntry e, net.minecraft.server.world.ServerWorld world, String label) {
+        M5GameTestSupport.forceProjectionChunks(world, e.frame, e.hooks);
+        var id = M7ExploreFixture.destination(e.homeRow());
+        var pending = CollapseAuthorities.get(e.server).writeProjection(new ProjectionLedger.Entry(e.chamber, id, DimensionRole.OVERWORLD, e.frame.controllerPos(),
+                e.frame.outwardFacing(), ProjectionLedger.Entry.Status.PENDING));
+        dev.quantumchamber.collapse.ProjectionProtectionIndex.get(e.server).confirmed(pending);
+        world.setBlockState(e.frame.controllerPos(), dev.quantumchamber.registry.ModBlocks.CHAMBER_CONTROLLER.getDefaultState()
+                .with(dev.quantumchamber.chamber.ChamberControllerBlock.FACING, e.frame.outwardFacing()));
+        var placed = M5GameTestSupport.controller(world, e.frame);
+        e.c.assertTrue(pending.succeeded() && placed != null, "M9_T9_FIXTURE（" + label + "）：PENDING 已確認、Controller 已在：" + pending.status());
+        return placed;
+    }
+
+    /** 從下一個 tick 起每個 tick 讀 {@code log}、以授權寫入把 {@code cell} 改成 AIR；讀到 server tick 不小於 {@code until} 之後（不再改動）執行 {@code then}。 */
+    private static void damageEachTick(HomeEntry e, net.minecraft.server.world.ServerWorld world, net.minecraft.util.math.BlockPos cell, M9PrepareWaitSupport.Log log,
+            int until, Runnable then) {
+        e.nextTick(() -> {
+            int now = e.server.getTicks();
+            log.poll(now);
+            if (now >= until) { then.run(); return; }
+            dev.quantumchamber.chamber.ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(cell, net.minecraft.block.Blocks.AIR.getDefaultState()));
+            damageEachTick(e, world, cell, log, until, then);
+        });
+    }
+
+    /** 這個 SID 第一次 COLLAPSING→PASSAGE_READY 的 journal 寫出在寫出開頭受控失敗（之後照常）；{@code attempts[0]} 是嘗試次數。hooks 釋放時移除探針。 */
+    private static void failFirstReady(HomeEntry e, UUID sid, int[] attempts) {
+        M5GameTestSupport.installFlushProbe(e.c, state -> {
+            if (state.allSessions().get(sid) instanceof HomeSessionRecord now && state.allFlushedSessions().get(sid) instanceof HomeSessionRecord before
+                    && now.state() == SessionState.PASSAGE_READY && before.state() == SessionState.COLLAPSING && ++attempts[0] == 1)
+                throw new IllegalStateException("M9 T9 GameTest 受控：一般門列提交 PASSAGE_READY 的 journal 寫出失敗");
+        }, e.hooks);
     }
 
     @FunctionalInterface private interface Waiting { void accept(int since, M9PrepareWaitSupport.Log log); }

@@ -931,14 +931,14 @@ public final class M7HomePassageGameTests implements FabricGameTest {
     }
 
     /** {@link #injectUnknown} 的結果：注入的 server tick 與同步呼叫之後的推進計數。 */
-    private record Injected(int tick, Counts after) { }
+    record Injected(int tick, Counts after) { }
 
     /**
      * R2-I1 的注入（設計稿 10.2）：取票之後的下一個 tick 的回呼裡，設 {@code ChamberRegistryState.loadError}（private final，testmod 反射）→ 同步呼叫
      * {@code HomePassage.tick} → finally 還原。前提：票已在、B 膜已套上（這一次不寫門）、注入期間 {@code checkRoot(false)} 是 UNKNOWN。之後：同步呼叫推進一次（ticks 與
      * advanced 各加 1），A 準備票已釋放、沒有 StopReason。
      */
-    private static Injected injectUnknown(TestContext c, Dormant d, String which) {
+    static Injected injectUnknown(TestContext c, Dormant d, String which) {
         var registry = ChamberRegistryState.get(d.server);
         var row = d.row();
         c.assertTrue(rootTickets(d.server, d.sid) > 0 && collapsing(row, d.journal, d.sid), "ROOT_UNKNOWN_PRECONDITION（" + which + "）：注入那一 tick 票已在：refs="
