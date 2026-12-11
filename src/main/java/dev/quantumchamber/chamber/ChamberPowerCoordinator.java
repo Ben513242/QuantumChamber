@@ -25,7 +25,8 @@ public final class ChamberPowerCoordinator {
      */
     private static final java.util.Map<EntryFailureKey, String> ENTRY_FAILURES = new java.util.HashMap<>();
     /**
-     * M9 T4、T5：外觀維護寫入（拼板、燈號、外殼轉換）失敗的 WARN 去重（這座 Controller 的哪一種寫入 → 最近一次的例外類別名）；成功一次就移除。key 不持有世界物件（同 {@link #ENTRY_FAILURES}），
+     * M9 T4、T5：外觀維護寫入失敗的 WARN 去重（這座 Controller 的哪一種寫入 → 最近一次的例外類別名）；成功一次就移除。種類：原艙分支的「門板拼圖」「外殼轉換」，兩個分支的「燈號」，
+     * 投影分支的「投影的外觀維護」（條件判斷）、「投影的門板拼圖」「投影的外殼轉換」（M9 T6 Step 0，T5 品質席 Q-M2、Q-M8）。key 不持有世界物件（同 {@link #ENTRY_FAILURES}），
      * 只在 server thread 使用。
      */
     private static final java.util.Map<AppearanceFailureKey, String> APPEARANCE_FAILURES = new java.util.HashMap<>();
@@ -93,7 +94,7 @@ public final class ChamberPowerCoordinator {
             changeState(world, controller, next);
             var projection = new ChamberFrame(controllerPos, block.get(ChamberControllerBlock.FACING));
             // M9 spec 5.2 第 2(b) 點、6.1.6：已核實或 Dead Chamber、結構有效、bounds 已載入的投影補寫門板位置、外殼轉成合金與燈條（外觀維護集中在
-            // maintainProjectionAppearance，testmod 可暫停）。
+            // maintainProjectionAppearance，testmod 可暫停）。這裡的 appearance 只接條件判斷丟出的例外；拼板與外殼轉換各自在 maintainProjectionAppearance 裡另有一次 appearance。
             appearance(world, controllerPos, "投影的外觀維護", () -> {
                 if (entry.verifiedOrDead() && boundsLoaded(world, projection)
                         && new ChamberDetector().validate(new WorldChamberBlockView(world), projection).valid()) maintainProjectionAppearance(world, projection);
@@ -212,11 +213,16 @@ public final class ChamberPowerCoordinator {
      * M9 plan [P-4]：協調器投影分支的外觀維護寫入集中在這裡（T4：門板拼圖；T5：spec 6.1.6 的外殼轉換與燈條；不含燈號）。呼叫端已確認投影已核實或是 Dead Chamber、bounds 已載入、
      * 結構有效；已核實與 Dead Chamber 都要求投影端點合法，其中包含 projection ledger 與索引是 COMPLETE（{@code HomeEndpointAuthority.inspectEntry}），所以 PENDING 不會走到這裡
      * （交給寫入器）。testmod 的 {@code ProjectionAppearancePauseMixin} 在開頭依座標取消它（V19、V26 的「暫停協調器對投影的外觀維護」），所以簽章固定。外殼轉換寫了格時記一則 INFO。
+     * <p>M9 T6 Step 0（T5 品質席 Q-M2）：拼板與外殼轉換各自一次 {@link #appearance}（種類「投影的門板拼圖」「投影的外殼轉換」，各自的 WARN 去重 key），與原艙分支一致：拼板持續丟出時
+     * 外殼照轉，反之亦然。
      */
     private static void maintainProjectionAppearance(ServerWorld world, ChamberFrame frame) {
-        DoorPanels.assemble(world, frame);
-        int written = ShellTargets.convert(world, frame);
-        if (written > 0) LOGGER.info("投影艙的外殼轉成自適應合金：寫入 {} 格（world={} pos={}）", written, world.getRegistryKey().getValue(), frame.controllerPos());
+        var controllerPos = frame.controllerPos();
+        appearance(world, controllerPos, "投影的門板拼圖", () -> DoorPanels.assemble(world, frame));
+        appearance(world, controllerPos, "投影的外殼轉換", () -> {
+            int written = ShellTargets.convert(world, frame);
+            if (written > 0) LOGGER.info("投影艙的外殼轉成自適應合金：寫入 {} 格（world={} pos={}）", written, world.getRegistryKey().getValue(), controllerPos);
+        });
     }
 
     /**
@@ -232,11 +238,11 @@ public final class ChamberPowerCoordinator {
                                        BooleanSupplier permanentlySealedOnly) {
         Objects.requireNonNull(presence, "presence");
         if (presence == ChamberSessionGateway.Presence.NONE && (recorded == ChamberPowerState.OFF || recorded == ChamberPowerState.POWERED)) return true;
-        return !powered && !enabled && permanentlySealedOnly.getAsBoolean();
+        return releasesPermanentSeal(powered, enabled, permanentlySealedOnly);
     }
 
     /**
-     * 外觀維護寫入（{@code kind}：門板拼圖、燈號、外殼轉換或投影的外觀維護）：丟出的例外只記 WARN（以 Controller 的位置、寫入的種類與例外類別去重，成功一次就清），不往外丟，供電協調照常完成
+     * 外觀維護寫入（{@code kind}：見 {@link #APPEARANCE_FAILURES} 的種類清單）：丟出的例外只記 WARN（以 Controller 的位置、寫入的種類與例外類別去重，成功一次就清），不往外丟，供電協調照常完成
      * （刷新在 Controller 的排程刻與 neighbor update 裡，丟出會讓 server 停止）。
      */
     private static void appearance(ServerWorld world, BlockPos controllerPos, String kind, Runnable write) {
@@ -337,12 +343,12 @@ public final class ChamberPowerCoordinator {
             if(!powered)sessions.clearCandidateRetryRequiresLow();
             var presence = Objects.requireNonNull(sessions.presence(), "presence");
             if (presence == ChamberSessionGateway.Presence.BUSY) {
-                if (releasesPermanentSeal(powered, record, sessions)) return releasePermanentSeal(registry, uuid);
+                if (releasesPermanentSeal(powered, record.enabled(), sessions::permanentlySealedOnly)) return releasePermanentSeal(registry, uuid);
                 registry.setPowerState(uuid,powered && record.enabled() ? ChamberPowerState.POWERED : ChamberPowerState.RETURNING);
                 return ChamberState.ARMED;
             }
             if (presence == ChamberSessionGateway.Presence.COLLAPSE || presence == ChamberSessionGateway.Presence.PASSAGE) {
-                if (presence == ChamberSessionGateway.Presence.COLLAPSE && releasesPermanentSeal(powered, record, sessions))
+                if (presence == ChamberSessionGateway.Presence.COLLAPSE && releasesPermanentSeal(powered, record.enabled(), sessions::permanentlySealedOnly))
                     return releasePermanentSeal(registry, uuid);
                 // M5 塌縮狀態（spec §10.7）：不走 pending／needsReturn、不呼叫 returnToOrigin（斷電等即時訊號由塌縮流程處理）。
                 boolean poweredAndEnabled = powered && record.enabled();
@@ -487,9 +493,12 @@ public final class ChamberPowerCoordinator {
         if (controller != null && controller.instanceKind() == ChamberInstanceKind.PROJECTION) controller.clearCandidateRetryRequiresLow();
     }
 
-    /** M7 spec v1.6 D：原艙已停用、實際電位 LOW，而且這座艙只剩已 checked 的永久封存（先看停用與電位，條件不成立時不查 journal）。 */
-    private static boolean releasesPermanentSeal(boolean powered, ChamberRecord record, SessionActions sessions) {
-        return !powered && !record.enabled() && sessions.permanentlySealedOnly();
+    /**
+     * M7 spec v1.6 D：原艙已停用、實際電位 LOW，而且這座艙只剩已 checked 的永久封存（先看停用與電位，條件不成立時不查 journal）。{@link #reconcile} 的解除與 M9 外殼轉換的
+     * (4b)（{@link #convertsOriginShell}）共用這一份（M9 T6 Step 0，T5 品質席 Q-M4）。
+     */
+    private static boolean releasesPermanentSeal(boolean powered, boolean enabled, BooleanSupplier permanentlySealedOnly) {
+        return !powered && !enabled && permanentlySealedOnly.getAsBoolean();
     }
 
     /** M7 spec v1.6 D：解除保護（power state 設為 OFF，比較器 0）；封存列原樣保留，核對與解除保護照 {@code refreshNow} 的既有流程。 */

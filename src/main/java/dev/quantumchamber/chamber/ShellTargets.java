@@ -15,7 +15,8 @@ import net.minecraft.server.world.ServerWorld;
  *     位置只由 local 座標決定，世界座標經 {@link ChamberGeometry#localToWorld} 隨朝向換算，所以四個朝向都是 Controller 沿門平面左右相鄰的兩格。</li>
  * <li>轉換（{@link #convert}）：只換目前是基岩的格、只改 {@code strip} 與目標不同的合金；其他格（空氣、別的方塊）、門板、Controller、interior 一律不碰，也不補缺格。
  *     全部在 {@link ChamberProtectionService#authorizedMutation} 內以 {@link DoorPanels#FLAGS} 寫（不通知鄰格、不做形狀更新：貼著外殼的 observer 不觸發）。
- *     {@code M9AppearanceWriteGuardTest} 守門：外殼轉換恰一處寫入、旗標是 chamber 端的常數，合金的 {@code strip} 只由 {@link #target} 給出。誰在什麼條件下轉換見
+ *     {@code M9AppearanceWriteGuardTest} 守門：外殼轉換恰一處寫入、旗標是 chamber 端的常數，合金的 {@code strip} 只由 {@link #target} 給出；守門只掃 chamber package
+ *     （collapse 的 {@code ProjectionWriter} 只用 {@link #target} 當寫入目標，不在這個守門內）。誰在什麼條件下轉換見
  *     {@code ChamberPowerCoordinator}（spec 6.1.5 的 (1)～(4)、6.1.6）。</li>
  * </ul>
  */
@@ -52,8 +53,9 @@ public final class ShellTargets {
     }
 
     /**
-     * 把 {@code frame} 這座艙的外殼轉成合金（見類別說明），回傳寫了幾格（0＝已經轉好）。呼叫端確認轉換的條件、bounds 已載入、結構有效之後，在 server thread 呼叫
-     * （只查詢、不載入 chunk）。冪等；不寫 registry、journal、ledger。寫到一半丟出時已寫的格留著：外殼是基岩與合金混合，結構判定照樣有效（spec 6.1.3），下一次呼叫補完。
+     * 把 {@code frame} 這座艙的外殼轉成合金（見類別說明），回傳寫了幾格（0＝已經轉好）。呼叫端確認轉換的條件、bounds 已載入、結構有效之後，在 server thread 呼叫：bounds 已載入是
+     * 呼叫端的保證，這個方法本身不檢查（讀寫的都是已載入的格，所以不會載入 chunk）。冪等；不寫 registry、journal、ledger。寫到一半丟出時已寫的格留著：外殼是基岩與合金混合，
+     * 結構判定照樣有效（spec 6.1.3），下一次呼叫補完。
      */
     public static int convert(ServerWorld world, ChamberFrame frame) {
         Objects.requireNonNull(world, "world"); Objects.requireNonNull(frame, "frame");
