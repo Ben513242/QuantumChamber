@@ -1118,7 +1118,7 @@ strict 趟抽樣（T4 B2b-4，B2b3-M1）：CI 44107563893 的「執行 M7 獨立
 
 CI 45508192969（`852f27c`）的 Windows「執行 M7 獨立 GameTest」step 耗時 602 秒（Gradle 597 秒，`Invoke-Gradle` 總時限 600 秒），超過約 450 秒的回報線；T5-3 fix2 再加 2 案，T5-4～T7 的案例大多也會加在 `M7HomeCorridorGameTests`。使用者選「拆成兩段」：M7 GameTest 依測試類別拆成兩段，各自一次 Gradle 呼叫、各自的總時限 600 秒與 idle 90 秒（數值沒有改），約 450 秒的回報線改為逐段計算。測試內容、斷言與時限都不變；遊戲程式沒有改。
 
-- 分配（`m7-inventory.json` schema 5 的 `gametestSegments`，段名區分大小寫）。本機的 `m7-ci-gametest.ps1`、testmod mixin、`gates.ps1 -Mode M7GameTest` 與 run-all 都從這份清單讀段名；CI 不是，`m7-validation` 的 step 依段名寫死（目前是 `Main`、`Corridor`、`Select`、`Passage`、`HomeDoor`、`Entry`、`EntryTrip`、`ExploreSelect`、`ExploreDoor`、`ExploreTrip`、`ExploreEntry`，見下一節、「M7 GameTest 第五段 Passage」「M7 GameTest 第六段 HomeDoor」與「M7 GameTest 第七段 Entry、第八段 EntryTrip」）。日後加段（或改段名、改順序）時，除了改清單，還要在 `m7-validation` 新增該段的執行、驗證、上傳三個 step，並更新「確認 M7 精確集合與隔離」裡的段名守門（見下方 CI）與最後一個 step「確認 M7 各 GameTest 段都已執行」的段名字串（T5-5 Step 0，見「M7 各段的最後重驗與 ci-rule-check fixture」）；只改清單時，CI 會以 `M7_CI_SEGMENT_SET` 失敗，不會靜默少跑新段：
+- 分配（`m7-inventory.json` schema 5 的 `gametestSegments`，段名區分大小寫）。本機的 `m7-ci-gametest.ps1`、testmod mixin、`gates.ps1 -Mode M7GameTest` 與 run-all 都從這份清單讀段名；CI 不是，`m7-validation` 的 step 依段名寫死（目前是 `Main`、`Corridor`、`Select`、`Passage`、`HomeDoor`、`Entry`、`EntryTrip`、`ExploreSelect`、`ExploreDoor`、`ExploreTrip`、`ExploreEntry`、`PrepareWait`，見下一節、「M7 GameTest 第五段 Passage」「M7 GameTest 第六段 HomeDoor」與「M7 GameTest 第七段 Entry、第八段 EntryTrip」）。日後加段（或改段名、改順序）時，除了改清單，還要在 `m7-validation` 新增該段的執行、驗證、上傳三個 step，並更新「確認 M7 精確集合與隔離」裡的段名守門（見下方 CI）與最後一個 step「確認 M7 各 GameTest 段都已執行」的段名字串（T5-5 Step 0，見「M7 各段的最後重驗與 ci-rule-check fixture」）；只改清單時，CI 會以 `M7_CI_SEGMENT_SET` 失敗，不會靜默少跑新段：
   - `Main`：`M7HomeSpikeGameTests`、`M7HomeClosureGameTests`、`M7HomeEntryTicketGameTests`，另含全部非規模 JUnit（`portable.junit`＋`<平台>.junit`）與兩個 JAR。
   - `Corridor`：`M7HomeCorridorGameTests`、`M7HomeAuthorityGameTests`、`M7RearmGameTests`、`M7SealReleaseGameTests`，只跑 GameTest（不跑 JUnit、不封裝）。（兩段時期；T5-4 加第三段之後 `M7HomeAuthorityGameTests` 移到 `Select`，見下一節。）
   - 理由：會繼續長大的是走廊類別，所以它那一段只配較輕的類別，留最多餘量；`Main` 留收尾類（Closure、B 收尾票）與 Spike（平台／scope 基線，也是 `ci-rule-check.ps1` M7 fixture 的 source mutation 對象）。兩段在 Ubuntu 也都有案例（走廊類別全是 `_windows`）。以 CI 45508192969 的各案 time、每 batch 約 0.73 秒、固定開銷（編譯、開服、停服；Main 另加 JUnit 與封裝）估 Windows CI：`Main` 約 367 秒、`Corridor` 約 328 秒；派工建議的「走廊＋B 收尾票一段」約 378／317 秒，走廊那段的餘量較少。
@@ -1133,7 +1133,7 @@ CI 45508192969（`852f27c`）的 Windows「執行 M7 獨立 GameTest」step 耗�
 
   三個 GameTest 段合計 Windows 101、Ubuntu 54。T5-4 fix1 之後是 `Main` JUnit 59、`Select` 25、合計 Windows 98；T5-5 在 `portable.junit` 加 `M7HomeAttachActionTest` 5 案（兩平台），在 `M7HomeSelectGameTests` 加 3 案（全是 `_windows`）。拆成兩段時（`62dacdd` 之後）是 `Corridor` 41／18、合計 Windows 77、Ubuntu 53（與拆段前相同）；T5-4 Step 0 之後 `Corridor` 43／19、合計 79／54。
 - 段名與清單的核對（啟動前與 `-VerifyOnly` 都做）：
-  - `m7-ci-gametest.ps1 -Segment` 必須明確指定（`Scale` 或 `gametestSegments` 的段名，目前是 `Main`、`Corridor`、`Select`、`Passage`、`HomeDoor`、`Entry`、`EntryTrip`、`ExploreSelect`、`ExploreDoor`、`ExploreTrip`、`ExploreEntry`），不再有預設值；不給是 `M7_SEGMENT_REQUIRED`，不在清單（含大小寫不同）是 `M7_SEGMENT_UNKNOWN`。`inventory` 不是 schema 5 是 `M7_INVENTORY_SCHEMA`。
+  - `m7-ci-gametest.ps1 -Segment` 必須明確指定（`Scale` 或 `gametestSegments` 的段名，目前是 `Main`、`Corridor`、`Select`、`Passage`、`HomeDoor`、`Entry`、`EntryTrip`、`ExploreSelect`、`ExploreDoor`、`ExploreTrip`、`ExploreEntry`、`PrepareWait`），不再有預設值；不給是 `M7_SEGMENT_REQUIRED`，不在清單（含大小寫不同）是 `M7_SEGMENT_UNKNOWN`。`inventory` 不是 schema 5 是 `M7_INVENTORY_SCHEMA`。
   - 每段至少一個 `M7*GameTests` 類別（`M7_GAME_SEGMENT_FORM`）；同一類別不得出現兩次（`M7_GAME_SEGMENT_OVERLAP`）；原始碼宣告 `m7_home` GameTest 的類別都要列入某一段（遺漏是 `M7_GAME_SEGMENT_CLASS_UNLISTED`），列入的類別都要有宣告（`M7_GAME_SEGMENT_CLASS_UNDECLARED`），不分平台；本段在本平台至少一案（`M7_GAME_SEGMENT_EMPTY`）。
   - 本平台全部 M7 GameTest 與原始碼宣告的 exact 核對（`M7_DECLARATION_SET`）照舊對每一段都做；各段的 exact 集合是其中屬於本段類別的部分。
 - 同一個 JVM 內的選取：`build.gradle` 的 `gameTestM7` 把 `-Pm7GameSegment`（沒給是 `disabled`）轉成 `-Dquantumchamber.m7game.segment`，並以 `-Dquantumchamber.m7game.inventory` 傳入同一份 `m7-inventory.json`。`M4LegacyGameTestFilterMixin` 的 M7 分支在平台篩選之後只留該段類別的案例：段名不在清單（`M7_SEGMENT_UNKNOWN`）、清單讀不到或格式不符（`M7_SEGMENT_INVENTORY`、`M7_SEGMENT_FORM`）、類別重複（`M7_SEGMENT_OVERLAP`）、JVM 內 `m7_home` 的類別集合與各段聯集不符（`M7_SEGMENT_CLASS_SET`）、選到 0 案（`M7_SEGMENT_EMPTY`），都在開跑前丟出。（原本另有「本段選到的類別與清單不符」的 `M7_SEGMENT_CLASS_MISMATCH`，但選到的類別由同一份清單篩出、必然相等，T5-5 Step 0 依拆段審查 M3 刪除；XML 的類別另由 `m7-ci-gametest.ps1` 核對。）類別以 `TestFunction.templatePath()` 的前綴辨識（原版 `TestFunctions`：類別 simple name 小寫＋「.」＋方法名稱小寫），不由 batch 名稱推斷。`onlyBatches`（RED 取證用）照舊在之後套用。
@@ -1338,6 +1338,16 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 - CI（`m7-validation`）：在 ExploreTrip 段的兩個 step 之後加「執行 M7 ExploreEntry 段 GameTest」（`.superpowers/m7-exploreentry`，20 分）與「確認 M7 ExploreEntry 段精確集合與隔離」（10 分），artifact 是 `m7-exploreentry-<平台>`；兩處段名守門都加上 `ExploreEntry`。同一筆把 `m7-validation` 的 job `timeout-minutes` 90 → 150（使用者第 32 題選項 1：M9 加四段之後估 97～110 分；回報線約 120 分）。每個執行 step 20 分、驗證 step 10 分的上限不變。
 - `ci-rule-check.ps1` 的 `-M7Segment` 多 `ExploreEntry`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：ExploreEntry root 缺席` 拒絕。
 - 450 秒回報線改為十一段各自計算（plan 6.2 估 `Entry` 約 266 秒、`ExploreEntry` 約 307 秒）。重型 job 依使用者 2026-12-11 的輕量裁示只在 `main`、tag 與手動 dispatch 跑。
+
+### M9 GameTest 段 PrepareWait（M9 T9，使用者第 32 題選項 1）
+
+一般門列與 HOME 列準備的等待提示（`M7PrepareWaitGameTests`，spec 2.5、V07）自成一段；其他規則照上四節。舊列的等待提示在 M5 run（`M5UniversePassageGameTests` 的 `m5_universe_m9_wait_*`、`m5_universe_m9_no_wait_prompt_while_ready_paused`）。
+
+- 分配：T9 的 test commit 先把新類別暫放 `Passage`，CI commit 才建段並移出：`Passage` 24（不變）、`PrepareWait` 9，十二段合計 Windows 252、Ubuntu 54（`windows.gametest` 190 → 199，`portable.gametest` 53 不變）。T12 再加一般門列 TAKEOVER 一案。
+- batch：都是 `m7_home_m9_<general|home>_…_windows`，以 `m7_home` 開頭、全是 `_windows`，Ubuntu 在這一段沒有案例，由最後一個 step 以 `M7_SEGMENT_PLATFORM_SKIP` 具名略過。
+- CI（`m7-validation`）：在 ExploreEntry 段的兩個 step 之後加「執行 M7 PrepareWait 段 GameTest」（`.superpowers/m7-preparewait`，20 分）與「確認 M7 PrepareWait 段精確集合與隔離」（10 分），artifact 是 `m7-preparewait-<平台>`；兩處段名守門都加上 `PrepareWait`。job 上限（150 分）與每個 step 的上限不變。
+- `ci-rule-check.ps1` 的 `-M7Segment` 多 `PrepareWait`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：PrepareWait root 缺席` 拒絕。
+- 測試接點：段開始的 server tick 以反射讀 production 的 `CollapseService.Track.prepare.since`（舊列）與 `HomePassage.Row.prepareSince`（一般門列、HOME 列），只讀（`M9PrepareWaitSupport`）。HOME 列 ROOT 一案要跑過 6000 ticks（本機約 70 秒）。450 秒回報線（plan 6.2 估 `PrepareWait` 約 340 秒，含 T12 的一案）。
 
 ### M7 idle 卡住時的執行緒快照（使用者 2026-11-25「讓 CI 卡住時自動留快照（建議）」）
 

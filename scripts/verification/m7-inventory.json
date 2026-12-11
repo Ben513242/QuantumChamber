@@ -24,8 +24,7 @@
     "Passage": {
       "classes": [
         "M7HomePassageGameTests",
-        "M7ExploreSourceGameTests",
-        "M7PrepareWaitGameTests"
+        "M7ExploreSourceGameTests"
       ]
     },
     "HomeDoor": {
@@ -62,6 +61,11 @@
     "ExploreEntry": {
       "classes": [
         "M7ExploreDepartureGameTests"
+      ]
+    },
+    "PrepareWait": {
+      "classes": [
+        "M7PrepareWaitGameTests"
       ]
     }
   },
