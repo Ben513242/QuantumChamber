@@ -1240,11 +1240,16 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
                 default -> { }
             }
         }
-        return new Hud(List.copyOf(overlays), List.copyOf(titles));
+        return new Hud(overlays.stream().filter(key -> !key.startsWith(M5GameTestSupport.M9_KEY_PREFIX)).toList(), List.copyOf(titles),
+                overlays.stream().filter(key -> key.startsWith(M5GameTestSupport.M9_KEY_PREFIX)).toList());
     }
 
-    /** {@link #hud} 的結果：actionbar 的 key 與 title 系列封包的描述。 */
-    record Hud(List<String> overlays, List<String> titles) { }
+    /**
+     * {@link #hud} 的結果：actionbar 的 key 與 title 系列封包的描述。M9 spec 第 13 節（plan [P-12]，T6 Step 0）：{@code overlays} 不含 M9 提示的 key
+     * （{@code message.quantumchamber.m9.} 開頭，只濾這個前首碼），以精確清單或空集合斷言的既有案例不受 M9 新提示影響；濾掉的 key 依送出順序放在 {@code m9Overlays}，
+     * M9 的案例以它做具名斷言。
+     */
+    record Hud(List<String> overlays, List<String> titles, List<String> m9Overlays) { }
 
     private static final java.util.regex.Pattern UUID_LIKE = java.util.regex.Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 

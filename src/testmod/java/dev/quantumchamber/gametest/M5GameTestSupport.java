@@ -1479,14 +1479,25 @@ final class M5GameTestSupport {
                 default -> { }
             }
         }
-        return new Hud(List.copyOf(overlays), List.copyOf(titles));
+        return Hud.of(overlays, titles);
     }
+
+    /** M9 的 actionbar 提示的 key 前首碼（M9 spec 第 10 節）。{@link Hud#overlays} 濾掉以它開頭的 key，另放在 {@link Hud#m9Overlays}（M9 spec 第 13 節、plan [P-12]）。 */
+    static final String M9_KEY_PREFIX = "message.quantumchamber.m9.";
 
     /**
      * {@link #hud} 讀到的封包：{@code overlays} 是 actionbar 的翻譯 key（overlay 的 {@code GameMessageS2CPacket} 與 {@code OverlayMessageS2CPacket}；不是翻譯訊息時為文字），
      * {@code titles} 是 title 系列封包的描述（{@code fade <淡入>/<停留>/<淡出>}、{@code title <key>}、{@code subtitle <key>}、{@code clear}、{@code reset}）；兩者都依送出順序。
+     * <p>M9 spec 第 13 節（plan [P-12]，T6 Step 0）：{@code overlays} 不含 {@link #M9_KEY_PREFIX} 開頭的 key（只濾這個前首碼；M9 之前沒有這種 key，以精確清單或空集合斷言 actionbar 的
+     * 既有案例因此不受 M9 新提示影響）。濾掉的 key 依送出順序放在 {@code m9Overlays}，M9 的案例以它做具名斷言（V07、V09、V27、V28）。
      */
-    record Hud(List<String> overlays, List<String> titles) { }
+    record Hud(List<String> overlays, List<String> titles, List<String> m9Overlays) {
+        /** 把讀到的 actionbar 分成 M9 與其他（各自保持送出順序）。 */
+        static Hud of(List<String> all, List<String> titles) {
+            return new Hud(all.stream().filter(key -> !key.startsWith(M9_KEY_PREFIX)).toList(), List.copyOf(titles),
+                    all.stream().filter(key -> key.startsWith(M9_KEY_PREFIX)).toList());
+        }
+    }
 
     /** spec §20.9 的到達提示依送出順序的 title 封包：先明確送出淡入、停留、淡出 10／70／20 ticks，再送 title，沒有 subtitle（以字面值斷言，不信任 production 常數）。 */
     static List<String> arrivalTitle(String key) {

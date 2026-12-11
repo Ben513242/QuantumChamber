@@ -526,6 +526,10 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
             // 3. 停用：解除的那一次協調就轉；HOME 核對與 Dead Chamber 判定不變。
             var bController = (dev.quantumchamber.chamber.ChamberControllerBlockEntity) p.b.getBlockEntity(pos);
             context.assertTrue(lifecycle.setEnabled(p.chamber, false) && !world.isReceivingRedstonePower(pos), "管理員停用 A（A 沒有供電）");
+            // M9 T6 Step 0（T5 規格席 S-M2）：停用不觸發協調，所以這一刻外殼仍是舊格、power state 也還不是 OFF（前兩次刷新在 BUSY 下記成 RETURNING）。
+            // 有這個前提，下面「解除的那一次刷新就轉」才由這一案本身證明，不是更早的某次協調轉的。
+            context.assertTrue(M5GameTestSupport.legacyKept(world, p.frame) && power(registry, p.chamber) != ChamberPowerState.OFF,
+                    "M9_T5_PRECONDITION：停用還沒協調（外殼仍是舊格、power state 不是 OFF）：power=" + power(registry, p.chamber));
             var rootBefore = dev.quantumchamber.collapse.HomeEndpointAuthority.checkRoot(server, p.root, false);
             boolean deadBefore = dev.quantumchamber.collapse.HomeEndpointAuthority.deadChamber(p.b, bController);
             ChamberControllerBlock.refreshState(world, pos);

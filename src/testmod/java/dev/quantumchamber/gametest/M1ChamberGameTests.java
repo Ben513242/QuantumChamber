@@ -650,6 +650,8 @@ public final class M1ChamberGameTests implements FabricGameTest {
         var registry = ChamberRegistryState.get(context.getWorld().getServer()).registry();
         new ChamberLifecycleService(registry).setEnabled(uuid, false);
         moveToController(player, frame);
+        // M9 T6 Step 0（spec 第 13 節、plan 4.1）：這一段的情境是「有電或還沒核對」——停用只寫 registry、不觸發協調，Controller 仍有紅石輸入、power state 仍是 POWERED，
+        // 所以生存攻擊不拆除（斷言不改）。OFF、已核對時的生存拆除另見 m9_survival_dismantle_controller。
         player.changeGameMode(GameMode.SURVIVAL);
         nativeAttack(context, frame, player);
         assertOriginRemains(context, frame, uuid);
@@ -1818,8 +1820,8 @@ public final class M1ChamberGameTests implements FabricGameTest {
 
     /**
      * V25（技術席 PT-M6）：旅程中（presence ACTIVE，gateway 換成 test 的 {@link LampGateway}）不轉、燈條也不補：外殼在登記的那一次刷新就轉好，所以 ACTIVE 期間以授權寫入放回
-     * 一格基岩（local (0,3,3)）、把燈條格 local (2,6,0) 改成 {@code strip=false}，刷新兩次之後兩格都不變。之後在一次真正的轉換中（presence 回到 NONE 的那一次刷新），從轉換的那個
-     * tick 到之後 4 個 tick 每 tick 讀兩個貼著外殼、面向這兩格的 observer（艙外）：脈衝 0 次（{@code POWERED} 與排程的 tick 都沒有）；這次刷新把兩格轉回目標。外殼以
+     * 一格基岩（local (0,3,3)）、把燈條格 local (2,6,0) 改成 {@code strip=false}，刷新兩次之後兩格都不變。之後在一次真正的轉換中（presence 回到 NONE 的那一次刷新），step 0 在轉換之前讀、
+     * 轉換之後 step 1～4 每 tick 讀兩個貼著外殼、面向這兩格的 observer（艙外）：脈衝 0 次（{@code POWERED} 與排程的 tick 都沒有）；這次刷新把兩格轉回目標。外殼以
      * {@code FORCE_STATE} 寫入、不做形狀更新，observer 才不會觸發（原版推論）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_active_trip_not_converted_and_no_observer_pulse", tickLimit = 200)

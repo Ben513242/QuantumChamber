@@ -181,7 +181,7 @@ class M9AppearanceWriteGuardTest {
                 }
             }
         }
-        assertEquals(List.of(), problems, "拼板與燈號的寫入一律以 chamber 端旗標直接寫入");
+        assertEquals(List.of(), problems, "拼板、燈號與外殼轉換的寫入一律以 chamber 端旗標直接寫入（合金的 strip 只由 ShellTargets.target 給出）");
         assertTrue(panelWrites >= 1, "至少一處拼板寫入（DoorPanels）：" + panelWrites);
         assertEquals(1, lampWrites, "燈號恰一處寫入（ChamberPowerCoordinator.writeLamp）");
         assertEquals(1, shellWrites, "外殼轉換恰一處寫入（ShellTargets.convert）");

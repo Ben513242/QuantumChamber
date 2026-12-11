@@ -1943,7 +1943,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
      * <li>索引退化（未核實、也不是 Dead）：放回基岩、刷新 → 不轉；還原索引之後刷新 → 轉。</li>
      * <li>另一座艙（原艙沒有登記）的 COMPLETE 投影：Dead Chamber（燈號 5、比較器 0）。放回基岩、刷新 → 轉，燈號與比較器不變。</li>
      * </ol>
-     * catalog 增量 1。
+     * 第 1 點 COMPLETE 之後與第 3 點的轉換，各恰記一則投影的 INFO、寫入 192 格（依投影 Controller 的位置過濾；M9 T6 Step 0，T5 品質席 Q-M3）。catalog 增量 1。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_coordinator_converts_loaded_complete_only", tickLimit = 400)
     public void m9_coordinator_converts_loaded_complete_only(TestContext context) {
@@ -1970,11 +1970,15 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             ChamberControllerBlock.refreshState(universe, frame.controllerPos());
             witness.put("pendingNotConverted", M5GameTestSupport.bedrockShellCells(universe, frame) == M5GameTestSupport.SHELL_CELLS);
             index.confirmed(authorities.writeProjection(pending.entry().orElseThrow().withStatus(ProjectionLedger.Entry.Status.COMPLETE)));
+            int verifiedMark = origin.capture.entries().size();
             ChamberControllerBlock.refreshState(universe, frame.controllerPos());
             var controller = M5GameTestSupport.controller(universe, frame);
             witness.put("verified", gateway.entryStatus(universe, controller) == dev.quantumchamber.chamber.ChamberSessionGateway.EntryVerdict.VERIFIED);
             witness.put("verifiedConverted", M5GameTestSupport.shellMismatches(universe, frame).isEmpty()
                     && M5GameTestSupport.stripCells(universe, frame).equals(M5GameTestSupport.expectedStripCells(frame)));
+            // M9 T6 Step 0（T5 品質席 Q-M3）：這次轉換恰記一則投影的 INFO、寫入 192 格（依這座投影 Controller 的位置過濾）。
+            var verifiedInfos = projectionShellInfos(origin.capture, verifiedMark, frame);
+            witness.put("verifiedInfoOnce", verifiedInfos.size() == 1 && verifiedInfos.getFirst().contains("寫入 192 格"));
             int lamp = M5GameTestSupport.lamp(universe, frame), signal = comparator(universe, frame);
             M5GameTestSupport.bedrockShell(universe, frame);
             ChamberControllerBlock.refreshState(universe, frame.controllerPos());
@@ -2000,11 +2004,14 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             witness.put("otherIsDead", gateway.entryStatus(universe, otherController) == dev.quantumchamber.chamber.ChamberSessionGateway.EntryVerdict.DEAD
                     && M5GameTestSupport.lamp(universe, other) == 5 && comparator(universe, other) == 0);
             M5GameTestSupport.bedrockShell(universe, other);
+            int deadMark = origin.capture.entries().size();
             ChamberControllerBlock.refreshState(universe, other.controllerPos());
             witness.put("deadConvertedLampAndComparatorKept", M5GameTestSupport.shellMismatches(universe, other).isEmpty()
                     && M5GameTestSupport.stripCells(universe, other).equals(M5GameTestSupport.expectedStripCells(other))
                     && M5GameTestSupport.lamp(universe, other) == 5 && comparator(universe, other) == 0);
-            LOGGER.info("M9_COORDINATOR_SHELL witness={} lamp={} comparator={}", witness, lamp, signal);
+            var deadInfos = projectionShellInfos(origin.capture, deadMark, other);
+            witness.put("deadInfoOnce", deadInfos.size() == 1 && deadInfos.getFirst().contains("寫入 192 格"));
+            LOGGER.info("M9_COORDINATOR_SHELL witness={} lamp={} comparator={} infos={}/{}", witness, lamp, signal, verifiedInfos, deadInfos);
             hooks.release();
             context.assertTrue(!witness.containsValue(false), "協調器只轉已核實或 Dead 的 COMPLETE 投影：" + witness
                     + " own=" + M5GameTestSupport.shellMismatches(universe, frame) + " other=" + M5GameTestSupport.shellMismatches(universe, other));
@@ -2112,6 +2119,18 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
     private static void oldBedrockProjection(ServerWorld universe, ChamberFrame frame) {
         M5GameTestSupport.bedrockShell(universe, frame);
         M5GameTestSupport.resetPanels(universe, frame);
+    }
+
+    /**
+     * {@code capture} 第 {@code mark} 則之後、協調器記的投影外殼轉換 INFO（「投影艙的外殼轉成自適應合金：寫入 N 格（world=… pos=…）」），只留這座投影（Controller 的位置）的
+     * （M9 T6 Step 0，T5 品質席 Q-M3）。
+     */
+    private static List<String> projectionShellInfos(LogCapture capture, int mark, ChamberFrame frame) {
+        var entries = capture.entries();
+        return entries.subList(Math.min(mark, entries.size()), entries.size()).stream()
+                .filter(entry -> entry.level() == Level.INFO && entry.message().contains("投影艙的外殼轉成自適應合金")
+                        && entry.message().contains("pos=" + frame.controllerPos()))
+                .map(LogCapture.Entry::message).toList();
     }
 
     /** 這座艙 Controller 的比較器輸出。 */
