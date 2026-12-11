@@ -46,7 +46,14 @@ controller 的讀法與過渡（不是使用者裁示）：
 - 重型 CI 只在 `main`、tag 與手動 dispatch 跑；controller 在 T10～T14 這類高風險片之後、以及 Tier 3 之前手動觸發。
 - 已起草並兩席清零的 spec v1.4 修訂（第 37～40 題）照寫入，那是範圍修訂、不是結案文件；寫入後不另派文件審查。plan 的 T6A 改寫成輕量格式。
 
-## 最新：T6 結案（2026-12-11）
+## 最新：T6A 結案（2026-12-11）
+
+1. 改動（使用者第 37～40 題，spec v1.4 修訂節）：合金改成 `deco`（0～9）＋`facing`，取代 `strip`；外殼依 R-3 的位置表上裝飾（58 格，46 格發光），沿用 T5 的轉換路徑。能量柱 `ChamberColumnPattern`（純函式）＋`ChamberColumnEmitter`（Controller 排程刻，燈號 3、4，每次至多 12 個 `DUST`）。走廊頁改一般合金，入口艙照表。8 張材質是暫定圖，T7 定稿。commit：`f818d1c`（Step 0）、`7ed73a6`＋`541e442`（RED）、`d1251d5`（GREEN）。
+2. 驗證（Tier 1，HEAD `d1251d5` 各一輪）：`gradlew.bat test` 1430 通過、2 略過；default 190／190、M5 79／79；M7 Main、Corridor、ExploreTrip 都是 `M7_VERIFIED PASS`。T4 testmod 以基岩蓋的 A 轉成帶裝飾的合金之後是否仍過，由 Tier 3 的 `m7-home-probe` 確認。CI 待本 commit。
+3. 審查：一席 Approved，C0／I0／M3（M9 SDD `t6a/review.md`）；實作者自報的 8 項偏離都不算縮小驗收。兩筆 RED 單獨編譯不過（RED 期間用了沒提交的 production 骨架），不改歷史（M-1）。
+4. 遺留：排程刻送出能量柱的自動證據只有「原艙＋燈號 3」，投影艙與燈號 4 靠同一條呼叫鏈推得，T15 的 H05 人工 smoke 順便看投影艙那一側（M-3）；`M9StructureJudgmentTest` 兩個沒用到的 import 併入下一片 Step 0（M-2）。
+
+## （歷史）T6 結案（2026-12-11）
 
 1. 改動：合金、艙門、控制器可在生存模式取得（配方、掉落、`mineable/pickaxe`、`needs_iron_tool`、進度）。原版維度裡，艙沒電、沒在使用時，用鐵鎬以上挖得下並掉回方塊；宇宙與走廊裡挖不動也放不下。生存拆控制器和創造模式走同一個 `dismantleOrigin`。新邏輯放在新的小類別 `SurvivalMining`、`M9Feedback`。commit：`29699da`、`f88c022`（Step 0）、`7cc2091`（RED）、`c81a51d`＋`c086b9f`（GREEN；實作者 git add 失誤拆成兩筆，沒有 amend）。
 2. 驗證（Tier 1，裁示後的新流程，HEAD `c086b9f` 各一輪）：`gradlew.bat test` 1418 通過、2 略過；default 186／186、M5 76／76；M7 Main、Entry、Corridor 都是 `M7_VERIFIED PASS`。mutation 只留已做完的 s0；plan 原列的三個原始碼正則守門依裁示刪除。CI 待本 commit。
@@ -854,6 +861,6 @@ controller 的決定（不是使用者裁示）：
    - 變弱的 5 處（盤點的 B1～B5；Ubuntu 的 B6 只列不計）：B1 隨 `m7-ci-gametest.ps1` 的修改消失，B2 由 `gates.ps1` 那一行消除；剩下 fixture 與 workflow 的 B3、B4、B5，共 3 處，列進本檔的技術債表。Step0b 結案時要核實 B1、B2 確實消失。第 16 題選項說明寫「剩下 4 處」，是 controller 撰題時算錯：5 處只扣了 B1，漏扣 `gates.ps1` 那一行消掉的 B2。以盤點的編號為準，剩 3 處。
    - 舊 root 的重放（controller 的決定，不是使用者裁示）：修改之前留下的 M7 root 沒有新的 log manifest。不為了重放舊 root 而加「沒有 manifest 就退回只讀 `latest.log`」的退路，因為那會放寬檢查。定向驗證改為：用修改後的腳本跑一段新的 M7 GameTest，產生新 root，再用 `-VerifyOnly` 重放。
 3. （已完成）binding spec 起草 → 獨立審查清零：v1.3 於 2026-12-10 採用。plan → 獨立審查清零 → 問使用者（第 30～36 題，含 T4 檔 `HomeClosure` 的改法）→ 2026-12-10 採用。見「（歷史）接手核實、Step0b 收尾、第 22～36 題、spec 與 plan 採用」節。
-4. Subagent-Driven Development 實作 T1～T15（進行中：T1～T6 已結案，見本檔最上方的「最新：T6 結案」節與其後的歷史節；下一片是使用者第 37～40 題的新任務 T6A，排在 T7 之前（spec v1.4 已寫入）；2026-12-11 起依「使用者裁示：輕量驗證與開發節奏」節；逐片進度看 M9 SDD `progress.md`）；外觀材質截圖交使用者確認（T7，由 Claude 代操作，第 35 題）。
+4. Subagent-Driven Development 實作 T1～T15（進行中：T1～T6、T6A 已結案，見本檔最上方的「最新：T6A 結案」節與其後的歷史節；下一片是 T7（材質定稿與截圖確認，開始前先告知使用者時段）與 T8；2026-12-11 起依「使用者裁示：輕量驗證與開發節奏」節；逐片進度看 M9 SDD `progress.md`）；外觀材質截圖交使用者確認（T7，由 Claude 代操作，第 35 題）。
 5. 收尾：人工 smoke、試玩版（第 3 題）、整分支審查、結案文件。main、tag `m9`、工作樹退役各自另問。
 6. M9 之後：使用者 2026-12-11 15:5x 原話「M9 收尾後排一個測試分層整理任務，才可以加快開發速度」（起因是問「目前CI都是端到端測試嗎，有做測試分層嗎」）。controller 的讀法：M9 合併之後、下一個功能 milestone 之前排一個獨立任務，目標是縮短 CI 與本機完整回歸、讓 production 改動的回饋更快；M9 收尾問下一個 milestone 的範圍時列在最前面一起確認。M9 期間不做。
