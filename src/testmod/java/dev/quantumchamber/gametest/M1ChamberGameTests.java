@@ -1551,7 +1551,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
         var pos = frame.controllerPos();
         var player = participant(context, true);
         context.waitAndRun(2, () -> {
-            var gateway = new LampGateway();
+            var gateway = new LampGateway(world, pos);
             Runnable restore = useGateway(context, gateway);
             try {
                 var controller = ChamberGameTestBuilder.controller(context);
@@ -1605,7 +1605,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
         var player = participant(context, true);
         var observer = context.getAbsolutePos(ChamberGameTestBuilder.CONTROLLER.north());
         var wire = context.getAbsolutePos(ChamberGameTestBuilder.CONTROLLER.up());
-        var gateway = new LampGateway();
+        var gateway = new LampGateway(world, pos);
         // 收尾只做一次：成功路徑在完成之前呼叫；失敗與 tickLimit 逾時由 useGateway 的 TestListener 呼叫（callback 不再執行時也會換回 gateway、移走玩家）。
         var removed = new java.util.concurrent.atomic.AtomicBoolean();
         Runnable removePlayer = () -> { if (!removed.getAndSet(true)) world.getServer().getPlayerManager().remove(player); };
@@ -1836,7 +1836,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
         var shellObserver = oldCell.offset(along.getOpposite());
         var stripObserver = stripCell.offset(frame.outwardFacing());
         var observers = List.of(shellObserver, stripObserver);
-        var gateway = new LampGateway();
+        var gateway = new LampGateway(world, pos);
         Runnable restore = useGateway(context, gateway);
         Runnable cleanup = () -> { restore.run(); context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR); };
         context.waitAndRun(2, () -> {
@@ -2061,16 +2061,28 @@ public final class M1ChamberGameTests implements FabricGameTest {
         });
     }
 
-    /** M9 T4 的燈號序列用的 session gateway：presence 由 test 設定；{@code start} 回 STAGING（就緒）；返還一律成功並回到 NONE。其他方法用預設。 */
+    /**
+     * M9 T4 的燈號序列用的 session gateway：只對 {@code pos} 的 Controller（這個 test 的艙）回 test 設定的 presence、{@code start} 回 STAGING（就緒）、返還一律成功並回到 NONE；
+     * 其他艙的這三個方法交給建立時的 gateway。其他方法用預設。M9 T5（階段二實測）：原本對每一座艙都回同一個 presence，Controller 每 20 tick 排程刷新，前面 test
+     * 留下、沒有供電的艙在 ACTIVE 期間刷新時呼叫 returnToOrigin，把這個 test 的 presence 改回 NONE。
+     */
     private static final class LampGateway implements ChamberSessionGateway {
+        private final ServerWorld world;
+        private final BlockPos pos;
+        private final ChamberSessionGateway fallback = ChamberSessions.gateway();
         private Presence presence = Presence.NONE;
         private int starts;
-        @Override public Presence presence(net.minecraft.server.MinecraftServer server, UUID uuid) { return presence; }
-        @Override public StartResult start(ServerWorld world, ChamberControllerBlockEntity controller, List<UUID> participants) {
+        LampGateway(ServerWorld world, BlockPos pos) { this.world = world; this.pos = pos.toImmutable(); }
+        private boolean ours(ServerWorld w, ChamberControllerBlockEntity controller) { return w == world && controller.getPos().equals(pos); }
+        private boolean ours(UUID uuid) { return world.getBlockEntity(pos) instanceof ChamberControllerBlockEntity be && uuid.equals(be.chamberUuid()); }
+        @Override public Presence presence(net.minecraft.server.MinecraftServer server, UUID uuid) { return ours(uuid) ? presence : fallback.presence(server, uuid); }
+        @Override public StartResult start(ServerWorld w, ChamberControllerBlockEntity controller, List<UUID> participants) {
+            if (!ours(w, controller)) return fallback.start(w, controller, participants);
             starts++;
             return StartResult.STAGING;
         }
-        @Override public boolean returnToOrigin(ServerWorld world, ChamberControllerBlockEntity controller) {
+        @Override public boolean returnToOrigin(ServerWorld w, ChamberControllerBlockEntity controller) {
+            if (!ours(w, controller)) return fallback.returnToOrigin(w, controller);
             presence = Presence.NONE;
             return true;
         }
