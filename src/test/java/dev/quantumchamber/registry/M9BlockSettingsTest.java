@@ -1,5 +1,6 @@
 package dev.quantumchamber.registry;
 
+import static dev.quantumchamber.testsupport.SourceGuards.blankComments;
 import static dev.quantumchamber.testsupport.SourceGuards.repositoryRoot;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -107,18 +108,13 @@ class M9BlockSettingsTest {
                 "src/main/java/dev/quantumchamber/chamber/QuantumBulkheadBlock.java",
                 "src/main/java/dev/quantumchamber/chamber/DoorPanels.java",
                 "src/main/java/dev/quantumchamber/chamber/ChamberLamp.java")) {
-            String code = withoutComments(Files.readString(root.resolve(relative), StandardCharsets.UTF_8));
+            String code = blankComments(Files.readString(root.resolve(relative), StandardCharsets.UTF_8));
             checks.add(() -> assertFalse(MOD_ITEMS.matcher(code).find(), relative + " 的程式碼不得引用 ModItems"));
         }
-        // 去掉註解之後比對，註解裡出現這個字不算（審查 T1 Q-M1）。
-        String modBlocks = withoutComments(Files.readString(root.resolve("src/main/java/dev/quantumchamber/registry/ModBlocks.java"), StandardCharsets.UTF_8));
+        // 註解換成空白之後比對（SourceGuards.blankComments，字串常值原樣保留），註解裡出現這個字不算（審查 T1 Q-M1、T4 品質席 Q-M3）。
+        String modBlocks = blankComments(Files.readString(root.resolve("src/main/java/dev/quantumchamber/registry/ModBlocks.java"), StandardCharsets.UTF_8));
         checks.add(() -> assertTrue(Pattern.compile("\\bADAPTIVE_ALLOY\\s*=\\s*register\\(").matcher(modBlocks).find(), "ModBlocks 的程式碼註冊合金"));
         assertAll(checks);
-    }
-
-    /** 去掉 Java 註解（區塊註解與行註解），只留程式碼；字串內不會出現註解記號（列出的檔都沒有）。 */
-    private static String withoutComments(String text) {
-        return text.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("//[^\\r\\n]*", " ");
     }
 
 }

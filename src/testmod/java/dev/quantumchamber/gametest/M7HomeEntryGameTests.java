@@ -1010,12 +1010,15 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
     // ---------------------------------------------------------------- M9 T4：投影艙的燈號（spec 5.3、V20；plan Task 4）
 
     /**
-     * V20：投影艙的燈號跟著 Dead Chamber 與核實。fixture 是 T4 testmod 的 {@code M7HomeClosureGameTests.Projection}（只讀使用：正式登記的 A、同艙 COMPLETE 投影 B，
-     * B 沒有電）：
+     * V20：投影艙的燈號跟著 Dead Chamber 與核實；V19 與 spec 5.2 第 2(b) 點：協調器替已核實或 Dead 的投影補拼板，暫停接點（plan [P-4]）有作用（T4 兩席審查
+     * S-I1、Q-I1）。fixture 是 T4 testmod 的 {@code M7HomeClosureGameTests.Projection}（只讀使用：正式登記的 A、同艙 COMPLETE 投影 B，B 沒有電）。整段在同一個 tick 內
+     * 同步完成，中間沒有排程刷新；「改回 0」是以授權寫入把 B 的 25 格改回 {@code panel=0}（M8 時期寫的投影）：
      * <ol>
      * <li>B 已核實、沒電：燈號 0、比較器 0。</li>
-     * <li>A 斷電核對為 OFF，以正式拆除入口拆掉（registry 不再有 A）：B 是 Dead Chamber，同一次刷新燈號 5、比較器 0；燈號改變前後 B 的 block entity 是同一個物件，
-     *     ChamberState（INVALID）與 NBT 都不變。</li>
+     * <li>拼板：改回 0 → 刷新 → 25 格等於公式（已核實）；再改回 0、暫停外觀維護（{@code M9TestHooks.pauseProjectionAppearance}）→ 刷新 → 仍是 0；解除暫停、
+     *     索引退化（B 未核實、也不是 Dead）→ 刷新 → 仍是 0；還原索引（不刷新，B 維持 0）。</li>
+     * <li>A 斷電核對為 OFF，以正式拆除入口拆掉（registry 不再有 A）：B 是 Dead Chamber，同一次刷新燈號 5、比較器 0，25 格補成公式（Dead 也補）；燈號改變前後 B 的
+     *     block entity 是同一個物件，ChamberState（INVALID）與 NBT 都不變。</li>
      * <li>投影保護索引退化（以反射設定 {@code degraded}，本案收尾一定還原，比照 {@code M5GameTestSupport.rebuildProjectionAuthority}）：B 未核實，燈號 0、比較器 0。</li>
      * <li>索引還原：B 回到 Dead Chamber，燈號 5。</li>
      * </ol>
@@ -1038,6 +1041,24 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
             var b = controller(p.b, p.frame);
             c.assertTrue(b != null && gate().entryVerified(p.b, b), "M9_T4_PRECONDITION：B 是已核實的投影");
             witness.put("verifiedUnpoweredLampZero", lamp(p.b, p.frame) == 0 && comparator(p.b, p.frame) == 0);
+            // T4 兩席審查（規格 S-I1、品質 Q-I1）：協調器替投影補拼板（spec 5.2 第 2(b) 點）與暫停接點（plan [P-4]）。
+            // (1) 已核實：改回 0 → 刷新 → 補回公式。
+            c.assertTrue(resetPanels(p.b, p.frame), "M9_T4_PRECONDITION：B 的 25 格改回 panel=0");
+            ChamberControllerBlock.refreshState(p.b, pos);
+            witness.put("verifiedReassembles", M5GameTestSupport.panelMismatches(p.b, p.frame).isEmpty());
+            // (2) 暫停：再改回 0、暫停 → 刷新 → 仍是 0（燈號照寫，這裡仍是 0）。
+            c.assertTrue(resetPanels(p.b, p.frame), "M9_T4_PRECONDITION：B 的 25 格再改回 panel=0");
+            var resume = M9TestHooks.pauseProjectionAppearance(c, p.b, pos, hooks);
+            ChamberControllerBlock.refreshState(p.b, pos);
+            witness.put("pausedKeepsPanelsZero", M5GameTestSupport.panelsNot(p.b, p.frame, 0).isEmpty());
+            // (3) 解除暫停、索引退化（B 未核實、也不是 Dead）→ 刷新 → 仍是 0；還原索引，不刷新（B 維持 0，留給 Dead 的那一次刷新補）。
+            resume.run();
+            M4CandidateTestAccess.set(index, "degraded", dev.quantumchamber.collapse.SealedReason.AUTHORITY_UNREADABLE);
+            c.assertTrue(index.degradation().isPresent() && !gate().entryVerified(p.b, b) && !HomeEndpointAuthority.deadChamber(p.b, b),
+                    "M9_T4_PRECONDITION：索引退化之後 B 未核實、也不是 Dead");
+            ChamberControllerBlock.refreshState(p.b, pos);
+            witness.put("unverifiedKeepsPanelsZero", M5GameTestSupport.panelsNot(p.b, p.frame, 0).isEmpty());
+            M4CandidateTestAccess.set(index, "degraded", null);
             var nbt = b.createNbt(p.b.getRegistryManager());
             var stateBefore = b.chamberState();
             // A 斷電核對為 OFF，以正式拆除入口拆掉。
@@ -1050,6 +1071,7 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
                     "M9_T4_PRECONDITION：A 以正式入口拆除，B 是 Dead Chamber");
             ChamberControllerBlock.refreshState(p.b, pos);
             witness.put("deadLampFive", lamp(p.b, p.frame) == 5 && comparator(p.b, p.frame) == 0);
+            witness.put("deadReassembles", M5GameTestSupport.panelMismatches(p.b, p.frame).isEmpty());
             witness.put("sameBlockEntity", controller(p.b, p.frame) == b);
             witness.put("chamberStateAndNbtUnchanged", b.chamberState() == stateBefore && b.createNbt(p.b.getRegistryManager()).equals(nbt));
             // 索引退化：B 未核實。
@@ -1121,6 +1143,17 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
             hooks.releaseAfter(failure);
             throw failure;
         }
+    }
+
+    /**
+     * 投影 {@code frame} 的 25 格門以授權寫入改回 {@code panel=0}（M8 時期寫的投影；{@code NOTIFY_LISTENERS | FORCE_STATE}，比照 M5 的暫停案）。回傳 25 格是否都已是 0。
+     */
+    private static boolean resetPanels(ServerWorld world, ChamberFrame frame) {
+        ChamberProtectionService.get().authorizedMutation(() -> {
+            for (var cell : M5GameTestSupport.door(frame)) world.setBlockState(cell, dev.quantumchamber.chamber.QuantumBulkheadBlock.withPanel(world.getBlockState(cell), 0),
+                    net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE);
+        });
+        return M5GameTestSupport.panelsNot(world, frame, 0).isEmpty();
     }
 
     /** {@code world} 在 {@code frame} 的 Controller 方塊的燈號（不是 Controller 時 −1）。 */

@@ -48,7 +48,8 @@ class M9AppearanceWriteGuardTest {
         int allowedInBulkhead = 0;
         for (Path file : javaSources(root)) {
             String relative = root.relativize(file).toString().replace('\\', '/');
-            String text = Files.readString(file, StandardCharsets.UTF_8);
+            // 註解先換成等長空白（SourceGuards.blankComments，位置與行號不變；T4 品質席 Q-M3），說明文字裡的寫法不算。
+            String text = blankComments(Files.readString(file, StandardCharsets.UTF_8));
             List<Integer> references = new ArrayList<>();
             // 每個檔都抓限定名（{@code QuantumBulkheadBlock.PANEL}，含完整套件名）；參數的開頭是整個限定名的起點，writeReceiver 由這裡往前找 {@code .with(}。
             // bulkhead 自己的檔（以及 static import 的檔）另外抓裸字 {@code PANEL}（審查 T1 Q-I1：自己檔內兩種寫法都要抓）。裸字樣式排除前面是「.」的位置，兩者不重疊。
