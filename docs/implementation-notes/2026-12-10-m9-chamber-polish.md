@@ -2,7 +2,36 @@
 
 本檔記錄 M9 的範圍裁示、Step0 與之後各 task 的實際狀態。「範圍裁示（2026-12-10）」節是 M9 範圍的使用者決策來源，binding spec 依它定義技術契約。沿用 M8 的規則見「沿用 M8 的常駐規則」節與 AGENTS。
 
-## 最新：接手核實、Step0b 收尾、第 22～36 題、spec 與 plan 採用（2026-12-10，第二個對話）
+## 最新：T1～T3 結案（2026-12-10～11）
+
+三片都走 production 門檻：具名 RED→GREEN、plan 的 mutation、focused、本機完整回歸自然 `END ALL exit=0`、`m8-accept-check` `ACCEPT_FAILS=0`、規格與品質兩席 C0／I0、同 SHA CI 的 Windows 各 job success。三次完整回歸都沒有用到 AccessDenied、熔岩、變慢的重跑額度。使用者指示：2026-12-10 20:34「繼續，回歸過了直接做 T2」、22:15「T2 好了直接接 T3，無人職守自既做」、2026-12-11 07:0x「T3 好了直接接 T4」。controller 把 22:15 那句讀成：依既有規則連續往下做，需要使用者裁示的事記下來、跳過那條路（比照 M8 2026-12-09 的無人值守讀法）。T1～T3 期間沒有遇到需要裁示的事。
+
+### T1：方塊、屬性、資源、結構判定
+- commit：RED `489828b`、GREEN `5c6f9f8`（production 8 檔、資源 82 檔、既有測試 4 檔精確替換；T4 檔、testmod、腳本未改）、修正輪 1 `23ca51b`（只改 src/test 4 檔）。
+- Step 0 盤點（M9 SDD `t1/inventory.md`）：202 處，分配給 T1 10、T4 32、T5 29、T6 94、T13 7、不改 28、跨片 2。controller 依盤點的 7 項決定見 SDD `progress.md`「T1 Step 0 盤點」；其中兩項要在後續 task 結案時進本檔技術債表：CORRIDOR_FULL 的非容量失敗也顯示「走廊滿」（T8）、M11／M12／M2 probe 沒有 gate 執行（T5）。
+- mutation：plan 6 列加 m7b，修正輪再加 (a)、(b)、a2、c，都有具名殺手、逐位元組還原；修正輪前在舊守門上做 (b) 存活，證實品質席指出的盲區。
+- 完整回歸 `run-all-0d8a3065c8dd4a819a02a14d728d433c`（`5c6f9f8`，2 時 22 分），accept-check `-JUnit 1353`。CI：`5c6f9f8` run 48536604778、`23ca51b` run 48569252812，attempt 1 都是 12 個 job 全 success。
+- 審查：規格席 C0／I0／M4；品質席 C0／I1／M8 → 修正輪 1（Q-I1：`withOpen`／`withDoor` 保留 panel 的行為測試 520 個狀態、守門同時抓限定名與裸字）→ 同席窄審 C0／I0／M1。實作者自報的偏離（守門去註解、`cellOf` 改 public static、測試內放三個原版模型的最小內容等）兩席都判斷可接受。
+- 交給後續：S-M1 → T5；S-M2、Q-M7 → T4 Step 0；S-M3、Q-M2 → T6；Q-M5、F1-M1 → T4；`ProjectionWriter` 以完整 equals 比 Controller、T4 寫燈號後會衝突 → plan 排在 T4（[D-18]）。
+
+### T2：journal 的 PREPARE_TIMEOUT
+- commit：RED `adf8702`、GREEN `b615d22`（`HomeSessionRecord`、`HomeJournalCodec`、`HomeJournalBudget`，inventory 一行）。
+- mutation 7 列（plan 6 列加 controller 決定的 D1），都有具名殺手、逐位元組還原。
+- 完整回歸 `run-all-de34432986aa442189dacd09feda6166`（`b615d22`，2026-12-10 23:04～12-11 01:28），accept-check `-JUnit 1378`。這次跨過本機午夜，M7 GameTest 段沒有誤判，是取消「不得跨午夜」之後第一個真實跨日的正例。CI：run 48575729313，12 個 job 全 success。
+- 審查：規格席 C0／I0／M2；品質席 C0／I0／M3。
+- 範圍：T2 只承接 spec V02 的資料部分（列的形狀、codec、驗證、預算）；逾時的決策在 T11。
+- Minor：Q-M1、Q-M2 在 T3 Step 0（`7433b8a`）修；S-M1、Q-M3 列進本檔「M9 已知限制與技術債」節。
+
+### T3：projection ledger schema 2、SUPERSEDED 與索引 site 對齊
+- commit：Step 0 `7433b8a`（T2 審查的 Minor；`HomeSessionRecord` 只改註解，31 個 class 逐位元組相同）、RED `fbdee8b`（三個新測試類別；`compileTestJava` 92 個錯誤）、GREEN `0f31094`（`ProjectionLedger`、`CollapseAuthorities`、`ProjectionProtectionIndex`、`HomePassage`）。
+- mutation 13 列（plan 8 列加 S1～S5），加上 Step 0 的 Q-M2 一列，都有具名殺手、逐位元組還原。
+- 偏離（controller 的決定 D3，規格席判斷守住 plan 的意圖）：SUPERSEDED 在收錄時排除（`load`、`confirmed`、`reconcileSite` 三處），六個查詢不改。所以 plan mutation 表第 5 列從「查詢不排除 SUPERSEDED」改寫成「`load` 收進 SUPERSEDED」，殺手不變。
+- 完整回歸 `run-all-65cc0b43d61b42d699722c46399a3736`（`0f31094`，05:05～07:28），accept-check `-JUnit 1399`。CI：run 48647331438，12 個 job 全 success。
+- 審查：規格席 C0／I0／M4；品質席 C0／I0／M3（品質席另算過 HashMap bucket，確認 schema 1 的位元組比對是真的守門）。
+- Minor（兩席重疊兩項）在 T4 之前修成兩筆：`1afbe4e` test（fixture 不替 T12 決定判斷順序、每次寫入各自進 assertAll 子案、新增 WRITE_FAILED 之後 unconfirmed 的案與兩列 mutation）、`ac81856` docs（PPI 與 HP 的註解；javap 比對）。兩筆落在 T4 的審查與完整回歸範圍內。
+- 交給 T12：`#takeoverWriteTransitions` 依賴 [P-7]，寫進 T12 派工。
+
+## （歷史）接手核實、Step0b 收尾、第 22～36 題、spec 與 plan 採用（2026-12-10，第二個對話）
 
 使用者 2026-12-10 在新對話貼入接手提示詞（上一個對話交給使用者的那份），controller 依序執行。本節第一版（`7974b06`）記到 Step0b 的四筆 commit push 之前；第二版（`7dd048e`）補上同 SHA CI 的結果、午夜限制的取消、第 25～29 題與 spec 的採用；第三版補上 plan 的審查、第 30～36 題與 plan 的採用（本節最後一小節）。
 
@@ -665,11 +694,13 @@ controller 的決定（不是使用者裁示）：
 | `Read-M7RuntimeLog` 沒有斷言啟動前快照為空、所有 piece 都被選入（目前靠 hash 鏈保證） | 驗證腳本 | Step0b 審查 M-5 |
 | 讀當次日誌的 helper 已有 4 份幾乎相同的複本 | 驗證腳本 | Step0b 審查 M-6 |
 | 指令或其他 mod 直接呼叫 `World.breakBlock`（掉落）破壞受保護的艙格時，方塊仍在，但會掉出一份（原版推論；和 `/setblock … destroy` 同一類）；README 的已知限制補一句 | 玩法（已知行為） | spec 勘誤 E-1；第 36 題 |
+| `HomeSessionRecord.close()` 的 `default` 沒改成窮舉 switch（之後加 enum 值不會在編譯時提醒） | 程式 | T2 品質席 Q-M3 |
+| 近 16 MiB 頂格的 PREPARE_TIMEOUT 正式提交沒有自動測試；JUnit 以 fits 比較加頂格 padding 寫出，容量檢查和正式提交走同一個 `requireReserved`（T11 不測近 16 MiB） | 測試 | T2 規格席 S-M1 |
 
 ## 下一步
 
 1. （已完成）Step0 `52ef854` 已 push，同 SHA CI 48475460960 的 Windows 各 job 全 success（見「Step0 的同 SHA CI」）。
-2. Step0b，修跨午夜（第 15、16、20 題；目前狀態見本檔最上方的「最新」節：審查與 fixture 已完成，待同 SHA CI）：
+2. Step0b，修跨午夜（第 15、16、20 題；已結案，見「（歷史）接手核實、Step0b 收尾、第 22～36 題、spec 與 plan 採用」節）：
    - 起因：`scripts/verification/m7-ci-gametest.ps1` 第 213～215 行只讀 `raw/runtime/logs/latest.log` 找 mod 清單；phase 跨過本機午夜時，log4j 會把舊內容輪替成 `.log.gz`，造成 `M7_RUNTIME_MODS` 誤判。
    - 改法：沿用 `gate-evidence.ps1` 與 M7 T7-3 已修的 `m7-home-probe.ps1` 的做法，連同 phase 開始之後輪替出的 `.log.gz` 一起讀。SelfTest 補合成的跨日正例與負控，經一席審查、定向驗證、CI。修改範圍見本點下方，依第 16 題是三支腳本加 `gates.ps1` 一行。
    - 經過：先唯讀盤點 `scripts/verification` 裡其他讀 runtime log 的地方，含同一行呼叫的 `Assert-M6Runtime`；如果完整回歸還有別的腳本會因跨午夜而誤判，修那些腳本就超出第 15 題「只改那支腳本」的範圍，要先問使用者，問之前「不得跨午夜」照舊。先盤點是 controller 的安排，「超出範圍要先問」是 controller 對選項說明的讀法，都不是使用者裁示。
@@ -678,5 +709,5 @@ controller 的決定（不是使用者裁示）：
    - 變弱的 5 處（盤點的 B1～B5；Ubuntu 的 B6 只列不計）：B1 隨 `m7-ci-gametest.ps1` 的修改消失，B2 由 `gates.ps1` 那一行消除；剩下 fixture 與 workflow 的 B3、B4、B5，共 3 處，列進本檔的技術債表。Step0b 結案時要核實 B1、B2 確實消失。第 16 題選項說明寫「剩下 4 處」，是 controller 撰題時算錯：5 處只扣了 B1，漏扣 `gates.ps1` 那一行消掉的 B2。以盤點的編號為準，剩 3 處。
    - 舊 root 的重放（controller 的決定，不是使用者裁示）：修改之前留下的 M7 root 沒有新的 log manifest。不為了重放舊 root 而加「沒有 manifest 就退回只讀 `latest.log`」的退路，因為那會放寬檢查。定向驗證改為：用修改後的腳本跑一段新的 M7 GameTest，產生新 root，再用 `-VerifyOnly` 重放。
 3. （已完成）binding spec 起草 → 獨立審查清零：v1.3 於 2026-12-10 採用。plan → 獨立審查清零 → 問使用者（第 30～36 題，含 T4 檔 `HomeClosure` 的改法）→ 2026-12-10 採用。見本檔最上方的「最新」節。
-4. Subagent-Driven Development 實作 T1～T15（進行中，從 T1 開始）；外觀材質截圖交使用者確認（T7，由 Claude 代操作，第 35 題）。
+4. Subagent-Driven Development 實作 T1～T15（進行中：T1～T3 已結案，見本檔最上方的「最新」節；T4 的 GREEN `a3ae53b` 完整回歸已過，兩席審查的修正輪 1 與窄審中；T5 的草稿已備；逐片進度看 M9 SDD `progress.md`）；外觀材質截圖交使用者確認（T7，由 Claude 代操作，第 35 題）。
 5. 收尾：人工 smoke、試玩版（第 3 題）、整分支審查、結案文件。main、tag `m9`、工作樹退役各自另問。
