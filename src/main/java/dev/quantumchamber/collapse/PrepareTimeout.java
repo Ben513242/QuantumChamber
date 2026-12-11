@@ -7,8 +7,19 @@ package dev.quantumchamber.collapse;
 public final class PrepareTimeout {
     /** 等待提示的間隔：段開始滿 200 ticks（約 10 秒）送第一則，之後每 200 ticks（spec 2.5）。 */
     public static final int WAIT_PROMPT_TICKS = 200;
+    /** T10 RED 骨架：上限（GREEN 定為 6000）。 */
+    public static final int LIMIT_TICKS = 0;
 
     private PrepareTimeout() {}
+
+    /** T10 RED 骨架。 */
+    public static int limitTicks() { return LIMIT_TICKS; }
+
+    /** T10 RED 骨架。 */
+    public static boolean expired(long since, long now) { return expired(since, now, limitTicks()); }
+
+    /** T10 RED 骨架。 */
+    public static boolean expired(long since, long now, long limit) { return false; }
 
     /** {@code now} 是不是等待提示的時點：同一段 PREPARE 內、段開始後滿 200 起每 200 個 tick（以段開始為基準，不以上一則為基準）。 */
     public static boolean waitPromptDue(long since, long now) {

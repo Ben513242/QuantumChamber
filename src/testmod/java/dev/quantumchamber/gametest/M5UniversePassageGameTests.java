@@ -1671,4 +1671,348 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         player.teleport(world, at.x, at.y, at.z, java.util.Set.of(), 0, 0);
         player.setVelocity(Vec3d.ZERO);
     }
+
+    // ---- M9 T10：舊列的準備逾時（spec 2.2～2.4、2.6、V04、V06；共用步驟在 M9PrepareTimeoutSupport） ----
+
+    /**
+     * M9 T10（spec 2.3 舊列、V04）：PREPARE 擋在 PASSAGE_READY 之前（READY_HOLD），上限縮短到 20 ticks 之後到期。到期的那個 tick（塌縮流程結束時）：列 checked 移除；原艙 25 格門
+     * 一般開門；latch 為真；艙內的 P 與艙外的 N（都是在線的原參與者）各恰一則 {@code m9.prepare_timed_out}；「PREPARE 逾時」WARN 恰一則；目的宇宙的 catalog 與 discovery 保留；目的世界的票、
+     * runtime、來源票都已釋放。之後只斷電再供電不出發（比較器 3、燈號 1、latch 仍為真）；P 親手關門 → 以新 SID 出發（Windows；新 session 以正式 LOW 返還收尾）。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_old_prepare_timeout_cancels", tickLimit = 8000)
+    public void m5_universe_m9_old_prepare_timeout_cancels(TestContext context) {
+        begin(context, "m5_universe_m9_old_prepare_timeout_cancels");
+        var world = context.getWorld(); var server = world.getServer();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame; var capture = origin.capture; var p = origin.player();
+        var outsider = extraPlayer(context, hooks, frame);
+        M9PrepareTimeoutSupport.held(context, origin, hooks, List.of(outsider.player().getUuid()), held -> {
+            var witness = new LinkedHashMap<String, Boolean>();
+            int expiry = server.getTicks() + 20;
+            held.expireAt(expiry);
+            M9PrepareTimeoutSupport.m9(origin.connection); M9PrepareTimeoutSupport.m9(outsider);
+            M9PrepareTimeoutSupport.afterCollapse(context, hooks, expiry, "V04",
+                    () -> witness.putAll(M9PrepareTimeoutSupport.cancelled(context, frame, capture, held, List.of(origin.connection, outsider), 0)), () -> {
+                // 只斷電再供電：不出發，比較器 3、燈號 1，latch 仍為真。
+                context.setBlockState(DormantOrigin.POWER, Blocks.AIR);
+                M9PrepareTimeoutSupport.atServerTick(context, hooks, expiry + 5, () -> context.setBlockState(DormantOrigin.POWER, Blocks.REDSTONE_BLOCK));
+                M9PrepareTimeoutSupport.atServerTick(context, hooks, expiry + 40, () -> {
+                    witness.put("powerCycleDoesNotDepart", M7RearmGameTests.sessionsOf(server, held.chamber()).isEmpty());
+                    witness.put("comparator3Lamp1", M7RearmGameTests.comparator(world, frame) == 3 && M9PrepareTimeoutSupport.lamp(world, frame) == 1);
+                    witness.put("stillLatched", M9PrepareTimeoutSupport.latched(world, frame));
+                    witness.put("noSecondPrompt", M9PrepareTimeoutSupport.m9(origin.connection).isEmpty() && M9PrepareTimeoutSupport.m9(outsider).isEmpty());
+                    // 參與者親手關門 → 以新 SID 出發。
+                    p.addStatusEffect(new StatusEffectInstance(ModEffects.QUANTUM_STATE, 1_000_000));
+                    witness.put("participantCloses", interact(world, local(frame, 3, 3, 0), p).isAccepted() && doorAll(world, frame, false, MembraneState.NONE));
+                    witness.put("latchClearedByTheHandClose", !M9PrepareTimeoutSupport.latched(world, frame));
+                    M9PrepareTimeoutSupport.departedThenTeardown(context, hooks, origin, held, witness, "V04", () -> {
+                        LOGGER.info("M9_OLD_TIMEOUT_CANCELS since={} expiry={} witness={}", held.since(), expiry, witness);
+                        releaseThenComplete(context, hooks, witness, "舊列準備逾時（V04）：" + witness, 20, () -> true);
+                    });
+                });
+            });
+        });
+    }
+
+    /**
+     * M9 T10（spec 2.4、V06 (1)）：取消的 journal 寫出前兩次受控失敗（RESTORED）。到期的那一刻（準備完成之後、READY 擋著）第一次失敗：列還在、不送提示、門仍由 PREPARE 擁有
+     * （sealed 量子膜），這個 tick 照常推進（之後每個 tick 仍走到 READY 的提交，READY_HOLD 的次數增加）；「PREPARE 逾時」WARN 一則、取消失敗的 WARN 一則（同 SID、同原因去重）。
+     * 取消依自己的退避在到期 +200 再失敗、+600 成立（嘗試的 tick 恰為 0、200、600）：提示 P、N 各恰一則，其餘同 V04。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_old_timeout_cancel_restored_retries_bounded", tickLimit = 2600)
+    public void m5_universe_m9_old_timeout_cancel_restored_retries_bounded(TestContext context) {
+        begin(context, "m5_universe_m9_old_timeout_cancel_restored_retries_bounded");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame; var capture = origin.capture;
+        var outsider = extraPlayer(context, hooks, frame);
+        M9PrepareTimeoutSupport.held(context, origin, hooks, List.of(outsider.player().getUuid()), held -> {
+            var sid = held.sid();
+            whenTicks(context, (int) context.getTick() + 1, 900, () -> !prepared(capture, sid).isEmpty(), preparedAt -> {
+                var witness = new LinkedHashMap<String, Boolean>();
+                var fault = new M5GameTestSupport.FlushFault(server, "M9 T10 GameTest 受控：逾時取消的 journal 寫出失敗（RESTORED）", 2, state -> {
+                    var durable = state.flushedRecords().get(sid);
+                    return durable != null && durable.state() == SessionState.COLLAPSING && !state.records().containsKey(sid);
+                });
+                M5GameTestSupport.installFlushProbe(context, fault, hooks);
+                int expiry = server.getTicks() + 10;
+                held.expireAt(expiry);
+                M9PrepareTimeoutSupport.m9(origin.connection); M9PrepareTimeoutSupport.m9(outsider);
+                int[] holdHits = {-1};
+                M9PrepareTimeoutSupport.afterCollapse(context, hooks, expiry, "V06 (1) 第一次", () -> {
+                    witness.put("firstFailureKeepsTheRowAndSegment", journal.flushedRecords().containsKey(sid) && journal.records().containsKey(sid)
+                            && M9PrepareWaitSupport.legacySince(server, sid) == held.since() && fault.failures() == 1);
+                    witness.put("noPromptOnFailure", M9PrepareTimeoutSupport.m9(origin.connection).isEmpty() && M9PrepareTimeoutSupport.m9(outsider).isEmpty());
+                    witness.put("doorStillOwnedByPrepare", M5GameTestSupport.doorSealed(world, frame));
+                    witness.put("oneTimeoutWarnOneCancelWarn", M9PrepareTimeoutSupport.warns(capture, sid, M9PrepareTimeoutSupport.TIMEOUT_WARN) == 1
+                            && M9PrepareTimeoutSupport.warns(capture, sid, M9PrepareTimeoutSupport.CANCEL_WARN) == 1);
+                    holdHits[0] = held.hold().hits();
+                }, () -> {
+                    M9PrepareTimeoutSupport.atServerTick(context, hooks, expiry + 150, () -> {
+                        witness.put("prepareKeepsAdvancingDuringTheCancelBackoff", held.hold().hits() > holdHits[0]);
+                        witness.put("doorStillOwnedDuringTheBackoff", M5GameTestSupport.doorSealed(world, frame) && journal.flushedRecords().containsKey(sid));
+                    });
+                    M9PrepareTimeoutSupport.afterCollapse(context, hooks, expiry + 200, "V06 (1) 第二次", () -> {
+                        witness.put("secondFailureKeepsTheRow", journal.flushedRecords().containsKey(sid) && fault.failures() == 2);
+                        witness.put("cancelWarnDeduped", M9PrepareTimeoutSupport.warns(capture, sid, M9PrepareTimeoutSupport.CANCEL_WARN) == 1);
+                        witness.put("stillNoPrompt", M9PrepareTimeoutSupport.m9(origin.connection).isEmpty() && M9PrepareTimeoutSupport.m9(outsider).isEmpty());
+                    }, () -> M9PrepareTimeoutSupport.afterCollapse(context, hooks, expiry + 600, "V06 (1) 成立", () -> {
+                        witness.putAll(M9PrepareTimeoutSupport.cancelled(context, frame, capture, held, List.of(origin.connection, outsider), 1));
+                        witness.put("attemptsFollowTheirOwnBackoff", fault.ticks().equals(List.of(expiry, expiry + 200, expiry + 600)));
+                    }, () -> {
+                        LOGGER.info("M9_OLD_TIMEOUT_RESTORED expiry={} attempts={} witness={}", expiry, fault.ticks(), witness);
+                        releaseThenComplete(context, hooks, witness, "舊列逾時取消寫不出去（V06 (1)）：" + witness + " attempts=" + fault.ticks(), 20, () -> true);
+                    }));
+                });
+            }, () -> "M9_T10_FIXTURE：準備沒有完成：record=" + M5GameTestSupport.state(journal, sid), hooks);
+        });
+    }
+
+    /**
+     * M9 T10（spec 2.3、V06 (1)「門仍由 PREPARE 擁有（參與者關門仍會取消）」、[D-2] 取消的退避獨立）：取消的寫出受控失敗（RESTORED）之後、取消自己的退避期內，參與者 P 親手
+     * 關門仍照 PREPARE 期間的規則結束這一趟（PREPARE_DOOR_CLOSED 的終局；門關上、latch 為真），沒有逾時的提示與終局。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_old_timeout_backoff_participant_close_cancels", tickLimit = 1500)
+    public void m5_universe_m9_old_timeout_backoff_participant_close_cancels(TestContext context) {
+        begin(context, "m5_universe_m9_old_timeout_backoff_participant_close_cancels");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame; var capture = origin.capture; var p = origin.player();
+        M9PrepareTimeoutSupport.held(context, origin, hooks, List.of(), held -> {
+            var sid = held.sid();
+            var witness = new LinkedHashMap<String, Boolean>();
+            var fault = new M5GameTestSupport.FlushFault(server, "M9 T10 GameTest 受控：逾時取消的 journal 寫出失敗（RESTORED）", Integer.MAX_VALUE, state -> {
+                var durable = state.flushedRecords().get(sid);
+                return durable != null && durable.state() == SessionState.COLLAPSING && !state.records().containsKey(sid);
+            });
+            M5GameTestSupport.installFlushProbe(context, fault, hooks);
+            int expiry = server.getTicks() + 20;
+            held.expireAt(expiry);
+            M9PrepareTimeoutSupport.m9(origin.connection);
+            M9PrepareTimeoutSupport.afterCollapse(context, hooks, expiry, "V06 (1) 退避期內參與者關門",
+                    () -> witness.put("cancelFailedTheRowStays", journal.flushedRecords().containsKey(sid) && fault.failures() == 1), () -> {
+                M9PrepareTimeoutSupport.atServerTick(context, hooks, expiry + 50, () -> {
+                    fault.disarm();
+                    witness.put("participantCloseStillCancels", interact(world, local(frame, 3, 3, 0), p).isAccepted());
+                    witness.put("participantTerminal", M9PrepareTimeoutSupport.gone(journal, sid)
+                            && M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.PARTICIPANT_INFO) == 1
+                            && M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.CANCELLED_INFO) == 0);
+                    witness.put("doorClosed", doorAll(world, frame, false, MembraneState.NONE));
+                    witness.put("latched", M9PrepareTimeoutSupport.latched(world, frame));
+                    witness.put("noTimeoutPrompt", !M9PrepareTimeoutSupport.m9(origin.connection).contains(M9PrepareTimeoutSupport.TIMED_OUT));
+                    LOGGER.info("M9_OLD_TIMEOUT_BACKOFF_CLOSE expiry={} attempts={} witness={}", expiry, fault.ticks(), witness);
+                    releaseThenComplete(context, hooks, witness, "取消的退避期內參與者關門（V06 (1)）：" + witness, 20, () -> true);
+                });
+            });
+        });
+    }
+
+    /**
+     * M9 T10（spec 2.6、V06 (2a)「參與者先」）：到期的那個 server tick，參與者 P 在 GameTest 的 callback（早於塌縮流程的 END tick）親手關門：PREPARE_DOOR_CLOSED 的終局先成立，
+     * 塌縮流程看到列已不在、不逾時。恰一個終局（參與者關門），門關上、latch 為真，沒有逾時的提示、INFO 與 WARN，也沒有新 session。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_old_timeout_vs_close_participant_first", tickLimit = 1500)
+    public void m5_universe_m9_old_timeout_vs_close_participant_first(TestContext context) {
+        begin(context, "m5_universe_m9_old_timeout_vs_close_participant_first");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame; var capture = origin.capture; var p = origin.player();
+        M9PrepareTimeoutSupport.held(context, origin, hooks, List.of(), held -> {
+            var sid = held.sid();
+            var witness = new LinkedHashMap<String, Boolean>();
+            int expiry = server.getTicks() + 20;
+            held.expireAt(expiry);
+            M9PrepareTimeoutSupport.m9(origin.connection);
+            M9PrepareTimeoutSupport.atServerTick(context, hooks, expiry,
+                    () -> witness.put("participantClosesFirst", interact(world, local(frame, 3, 3, 0), p).isAccepted()));
+            M9PrepareTimeoutSupport.afterCollapse(context, hooks, expiry, "V06 (2a)", () -> {
+                witness.put("oneParticipantTerminal", M9PrepareTimeoutSupport.gone(journal, sid)
+                        && M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.PARTICIPANT_INFO) == 1);
+                witness.put("noTimeout", M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.CANCELLED_INFO) == 0
+                        && M9PrepareTimeoutSupport.warns(capture, sid, M9PrepareTimeoutSupport.TIMEOUT_WARN) == 0
+                        && M9PrepareTimeoutSupport.warns(capture, sid, M9PrepareTimeoutSupport.CANCEL_WARN) == 0);
+                witness.put("doorClosed", doorAll(world, frame, false, MembraneState.NONE));
+                witness.put("latched", M9PrepareTimeoutSupport.latched(world, frame));
+                witness.put("noTimeoutPrompt", !M9PrepareTimeoutSupport.m9(origin.connection).contains(M9PrepareTimeoutSupport.TIMED_OUT));
+                witness.put("noNewSession", M7RearmGameTests.sessionsOf(server, held.chamber()).isEmpty());
+            }, () -> {
+                LOGGER.info("M9_OLD_TIMEOUT_VS_CLOSE_PARTICIPANT_FIRST expiry={} witness={}", expiry, witness);
+                releaseThenComplete(context, hooks, witness, "同一 tick 參與者先（V06 (2a)）：" + witness, 20, () -> true);
+            });
+        });
+    }
+
+    /**
+     * M9 T10（spec 2.6、V06 (2b)「逾時先」；使用者 2026-12-11 23:4x 裁示「照現行程式，改驗收字句」）：到期的那個 tick 逾時先成立，參與者 P（有藥效、在艙內）在塌縮流程結束之後
+     * 才親手關門（plan [P-4] 的同 tick 接點）。逾時那一刻：逾時是唯一的終局（提示、WARN 各一則，沒有參與者關門的終局），門一般開門、latch 為真。P 這一下是沒有 session 擁有的
+     * 一般門切換：門關上、latch 清除，資格成立時以新 SID 出發（Windows；新 session 以正式 LOW 返還收尾）。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_old_timeout_vs_close_timeout_first", tickLimit = 8000)
+    public void m5_universe_m9_old_timeout_vs_close_timeout_first(TestContext context) {
+        begin(context, "m5_universe_m9_old_timeout_vs_close_timeout_first");
+        var world = context.getWorld(); var server = world.getServer();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame; var capture = origin.capture; var p = origin.player();
+        M9PrepareTimeoutSupport.held(context, origin, hooks, List.of(), held -> {
+            var sid = held.sid();
+            var witness = new LinkedHashMap<String, Boolean>();
+            int expiry = server.getTicks() + 20;
+            held.expireAt(expiry);
+            p.addStatusEffect(new StatusEffectInstance(ModEffects.QUANTUM_STATE, 1_000_000));
+            M9PrepareTimeoutSupport.m9(origin.connection);
+            M9PrepareTimeoutSupport.afterCollapse(context, hooks, expiry, "V06 (2b)", () -> {
+                witness.putAll(M9PrepareTimeoutSupport.cancelled(context, frame, capture, held, List.of(origin.connection), 0));
+                witness.put("noParticipantTerminal", M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.PARTICIPANT_INFO) == 0);
+                witness.put("participantClosesAPlainDoor", interact(world, local(frame, 3, 3, 0), p).isAccepted() && doorAll(world, frame, false, MembraneState.NONE));
+                witness.put("latchClearedByTheHandClose", !M9PrepareTimeoutSupport.latched(world, frame));
+                witness.put("stillOnlyTheTimeoutTerminal", M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.PARTICIPANT_INFO) == 0
+                        && M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.CANCELLED_INFO) == 1
+                        && M9PrepareTimeoutSupport.m9(origin.connection).isEmpty());
+            }, () -> M9PrepareTimeoutSupport.departedThenTeardown(context, hooks, origin, held, witness, "V06 (2b)", () -> {
+                LOGGER.info("M9_OLD_TIMEOUT_VS_CLOSE_TIMEOUT_FIRST expiry={} witness={}", expiry, witness);
+                releaseThenComplete(context, hooks, witness, "同一 tick 逾時先（V06 (2b)）：" + witness, 20, () -> true);
+            }));
+        });
+    }
+
+    /**
+     * M9 T10（spec 2.2、2.6、V06 (3)、[D-2]）：到期的同一個 tick 斷電（GameTest 的 callback，早於塌縮流程）：閘門推導先退回 WAITING，不逾時（列還在、沒有逾時的提示、INFO 與
+     * WARN，門一般開門）。恢復供電、P 走出再走進：新的一段從 0 起算，上一段的剩餘時間（0）過後仍不逾時，到新的一段滿同一個上限才逾時。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_old_power_loss_restarts_segment", tickLimit = 1500)
+    public void m5_universe_m9_old_power_loss_restarts_segment(TestContext context) {
+        begin(context, "m5_universe_m9_old_power_loss_restarts_segment");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame; var capture = origin.capture; var p = origin.player();
+        M9PrepareTimeoutSupport.held(context, origin, hooks, List.of(), held -> {
+            var sid = held.sid();
+            var witness = new LinkedHashMap<String, Boolean>();
+            int expiry = server.getTicks() + 20;
+            int limit = expiry - held.since();
+            held.expireAt(expiry);
+            M9PrepareTimeoutSupport.m9(origin.connection);
+            M9PrepareTimeoutSupport.atServerTick(context, hooks, expiry, () -> context.setBlockState(DormantOrigin.POWER, Blocks.AIR));
+            M9PrepareTimeoutSupport.afterCollapse(context, hooks, expiry, "V06 (3) 到期同 tick 斷電", () -> {
+                witness.put("backToWaitingNotCancelled", journal.flushedRecords().containsKey(sid) && M9PrepareWaitSupport.legacySince(server, sid) < 0);
+                witness.put("noTimeoutAtThePowerLossTick", M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.CANCELLED_INFO) == 0
+                        && M9PrepareTimeoutSupport.warns(capture, sid, M9PrepareTimeoutSupport.TIMEOUT_WARN) == 0
+                        && !M9PrepareTimeoutSupport.m9(origin.connection).contains(M9PrepareTimeoutSupport.TIMED_OUT));
+                witness.put("doorPlainOpenAfterLeavingPrepare", doorAll(world, frame, true, MembraneState.NONE));
+            }, () -> {
+                context.setBlockState(DormantOrigin.POWER, Blocks.REDSTONE_BLOCK);
+                M9PrepareTimeoutSupport.atServerTick(context, hooks, expiry + 3, () -> moveOutside(p, frame));
+                M9PrepareTimeoutSupport.atServerTick(context, hooks, expiry + 6, () -> moveInside(p, frame));
+                whenTicks(context, (int) context.getTick() + 6, 40, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0, entered -> {
+                    int since2 = M9PrepareWaitSupport.legacySince(server, sid);
+                    int expiry2 = since2 + limit;
+                    witness.put("newSegmentAfterTheReentry", since2 > expiry);
+                    M9PrepareTimeoutSupport.afterCollapse(context, hooks, expiry2 - 1, "V06 (3) 新的一段到期前一 tick", () -> witness.put("notExpiredBeforeItsOwnLimit",
+                            journal.flushedRecords().containsKey(sid) && M9PrepareWaitSupport.legacySince(server, sid) == since2
+                                    && M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.CANCELLED_INFO) == 0), () -> { });
+                    M9PrepareTimeoutSupport.afterCollapse(context, hooks, expiry2, "V06 (3) 新的一段到期", () -> witness.put("newSegmentExpiresAtItsOwnLimit",
+                            M9PrepareTimeoutSupport.gone(journal, sid) && M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.CANCELLED_INFO) == 1
+                                    && M9PrepareTimeoutSupport.warns(capture, sid, M9PrepareTimeoutSupport.TIMEOUT_WARN) == 1), () -> {
+                        LOGGER.info("M9_OLD_POWER_LOSS since={} expiry={} since2={} expiry2={} witness={}", held.since(), expiry, since2, expiry2, witness);
+                        releaseThenComplete(context, hooks, witness, "到期同 tick 斷電（V06 (3)）：" + witness, 20, () -> true);
+                    });
+                }, () -> "M9_T10_FIXTURE：走出再走進之後沒有進入新的一段 PREPARE：record=" + M5GameTestSupport.state(journal, sid), hooks);
+            });
+        });
+    }
+
+    /**
+     * M9 T10（spec 2.3、2.4、V06 (4)、[D-2]）：準備完成之後（READY 擋著），到期的那個 tick 放開 READY 的暫緩，同時讓取消的寫出結果不明（寫出之前 session 被隔離，終局回
+     * QUARANTINED）：那個 tick 停止推進：門不改（仍是 sealed 量子膜）、不提交 PASSAGE_READY、不送提示，取消失敗的 WARN 一則。之後 H3 的收斂回 COLLAPSING，PREPARE 從 0 重新起算，
+     * 照常提交 PASSAGE_READY，始終沒有逾時的提示。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_old_timeout_rollforward_halts_tick", tickLimit = 2400)
+    public void m5_universe_m9_old_timeout_rollforward_halts_tick(TestContext context) {
+        begin(context, "m5_universe_m9_old_timeout_rollforward_halts_tick");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame; var capture = origin.capture;
+        M9PrepareTimeoutSupport.held(context, origin, hooks, List.of(), held -> {
+            var sid = held.sid();
+            whenTicks(context, (int) context.getTick() + 1, 900, () -> !prepared(capture, sid).isEmpty(), preparedAt -> {
+                var witness = new LinkedHashMap<String, Boolean>();
+                var probe = new M9PrepareTimeoutSupport.QuarantineOnCancel(sid);
+                int expiry = server.getTicks() + 10;
+                held.expireAt(expiry);
+                M9PrepareTimeoutSupport.m9(origin.connection);
+                M9PrepareTimeoutSupport.atServerTick(context, hooks, expiry, () -> {
+                    held.hold().release();
+                    M5GameTestSupport.installFlushProbe(context, probe, hooks);
+                });
+                M9PrepareTimeoutSupport.afterCollapse(context, hooks, expiry, "V06 (4)", () -> {
+                    var flushed = journal.flushedRecords().get(sid);
+                    witness.put("cancelOutcomeUnknown", probe.hits() == 1 && journal.quarantinedSessions().contains(sid) && flushed != null
+                            && flushed.state() == SessionState.COLLAPSING);
+                    witness.put("doorUnchangedThisTick", M5GameTestSupport.doorSealed(world, frame));
+                    witness.put("noReadyThisTick", passageOpened(capture, sid) == 0
+                            && capture.marked(Level.WARN, CollapseService.LOG_MARKER.getName(), "提交 PASSAGE_READY", sid.toString()).isEmpty());
+                    witness.put("noPrompt", M9PrepareTimeoutSupport.m9(origin.connection).isEmpty());
+                    witness.put("oneCancelWarnNoTerminal", M9PrepareTimeoutSupport.warns(capture, sid, M9PrepareTimeoutSupport.CANCEL_WARN) == 1
+                            && M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.CANCELLED_INFO) == 0);
+                    held.limit().set(M9PrepareTimeoutSupport.UNSET);
+                }, () -> whenTicks(context, (int) context.getTick() + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                    witness.put("resumedFromZeroAfterConvergence", M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.RESUMED_INFO) == 1);
+                    witness.put("passageOpenedAfterConvergence", passageOpened(capture, sid) == 1);
+                    witness.put("neverPrompted", !M9PrepareTimeoutSupport.m9(origin.connection).contains(M9PrepareTimeoutSupport.TIMED_OUT));
+                    LOGGER.info("M9_OLD_TIMEOUT_HALTS expiry={} ready={} witness={}", expiry, readyAt, witness);
+                    releaseThenComplete(context, hooks, witness, "取消的寫出結果不明（V06 (4)）：" + witness, 20, () -> true);
+                }, () -> "M9_T10_FIXTURE：收斂之後沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid) + " quarantined="
+                        + journal.quarantinedSessions(), hooks));
+            }, () -> "M9_T10_FIXTURE：準備沒有完成：record=" + M5GameTestSupport.state(journal, sid), hooks);
+        });
+    }
+
+    /**
+     * M9 T10（spec 2.4、V06 (5)、[D-29]）：取消的寫出結果不明（QUARANTINED），之後在同一個 server instance 內收斂成移除（以 fixture 模擬「移除其實已落盤」：隔離中的 session 從
+     * flushed 拿掉，H3 的收斂因此 checked 移除）。視同取消已成立：原艙 latch 為真（收斂之前不設）、runtime 與票都釋放、不補送提示；門由無主量子膜的正規化改成一般開門。
+     * catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_old_timeout_converged_removal_latches", tickLimit = 1500)
+    public void m5_universe_m9_old_timeout_converged_removal_latches(TestContext context) {
+        begin(context, "m5_universe_m9_old_timeout_converged_removal_latches");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame; var capture = origin.capture;
+        M9PrepareTimeoutSupport.held(context, origin, hooks, List.of(), held -> {
+            var sid = held.sid();
+            var witness = new LinkedHashMap<String, Boolean>();
+            var probe = M5GameTestSupport.installFlushProbe(context, new M9PrepareTimeoutSupport.QuarantineOnCancel(sid), hooks);
+            int expiry = server.getTicks() + 20;
+            held.expireAt(expiry);
+            M9PrepareTimeoutSupport.m9(origin.connection);
+            M9PrepareTimeoutSupport.afterCollapse(context, hooks, expiry, "V06 (5) 取消的寫出結果不明", () -> {
+                witness.put("quarantinedOnCancel", probe.hits() == 1 && journal.quarantinedSessions().contains(sid));
+                witness.put("notLatchedBeforeConvergence", !M9PrepareTimeoutSupport.latched(world, frame));
+            }, () -> {
+                M9PrepareTimeoutSupport.removalLandedWhileQuarantined(journal, sid);
+                whenTicks(context, (int) context.getTick() + 1, 40, () -> M9PrepareTimeoutSupport.gone(journal, sid) && !journal.quarantinedSessions().contains(sid), removed -> {
+                    witness.put("latchedAfterConvergedRemoval", M9PrepareTimeoutSupport.latched(world, frame));
+                    witness.put("oneConvergedInfo", M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.CONVERGED_INFO) == 1
+                            && M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.CANCELLED_INFO) == 0);
+                    witness.put("noPromptReplayed", !M9PrepareTimeoutSupport.m9(origin.connection).contains(M9PrepareTimeoutSupport.TIMED_OUT));
+                    witness.put("runtimeAndTicketsReleased", M5GameTestSupport.destinationTickets(held.universe(), sid).isEmpty() && !M4CandidateTestAccess.runtimeHeld(sid)
+                            && !M4CandidateTestAccess.sourceTicketHeld(sid));
+                    whenTicks(context, removed + 1, 40, () -> doorAll(world, frame, true, MembraneState.NONE), opened -> {
+                        witness.put("presenceNone", ChamberSessions.gateway().presence(server, held.chamber()) == ChamberSessionGateway.Presence.NONE);
+                        LOGGER.info("M9_OLD_TIMEOUT_CONVERGED_REMOVAL expiry={} removed={} opened={} witness={}", expiry, removed, opened, witness);
+                        releaseThenComplete(context, hooks, witness, "取消收斂成移除（V06 (5)）：" + witness, 20, () -> true);
+                    }, () -> "M9_T10_FIXTURE：收斂成移除之後門沒有正規化成一般開門：witness=" + witness, hooks);
+                }, () -> "M9_T10_FIXTURE：隔離中的 session 沒有收斂成移除：quarantined=" + journal.quarantinedSessions() + " record="
+                        + M5GameTestSupport.state(journal, sid), hooks);
+            });
+        });
+    }
 }

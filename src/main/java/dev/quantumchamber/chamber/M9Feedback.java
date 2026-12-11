@@ -46,7 +46,9 @@ public final class M9Feedback {
         /** 準備的等待：目的地的艙體一直被改動（UNSTABLE）。 */
         PREPARE_WAIT_UNSTABLE("prepare_wait.unstable"),
         /** HOME 列的等待：確認原艙能不能回（ROOT）。 */
-        HOME_WAIT_ROOT("home_wait.root");
+        HOME_WAIT_ROOT("home_wait.root"),
+        /** 準備逾時，這一趟已取消（spec 2.3；舊列：在線參與者，一般門列：未跨越的在線參與者）。 */
+        PREPARE_TIMED_OUT("prepare_timed_out");
 
         private final String key;
 

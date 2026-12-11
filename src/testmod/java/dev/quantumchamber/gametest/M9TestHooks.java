@@ -25,7 +25,10 @@ import org.slf4j.LoggerFactory;
  *     的開頭呼叫 {@link #corridorFull}；以 {@link #fillCorridor} 開著期間，兩者都丟出與真實容量不足相同型別的 {@code IllegalStateException}。</li>
  * </ul>
  * 兩個 T8 開關都是整個 server 一份（同時只能有一個持有者），恢復規則與外觀維護暫停相同（{@link #hold}）。
- * 之後各片的接點（逾時上限、同 tick 先後）依 plan [P-4] 加在這裡。
+ * <ul>
+ * <li>準備逾時上限的覆寫（T10，spec 2.2「GameTest 以 testmod 的接點縮短」）：{@code PrepareTimeoutLimitMixin} 讀 {@link #prepareTimeoutLimit}；{@link #overridePrepareTimeoutLimit}。</li>
+ * <li>同 tick 先後（T10，plan [P-14] 的 V06 (2b)「逾時先」）：{@code CollapseTickEndHookMixin} 在塌縮流程 tick 結束時呼叫 {@link #collapseTickEnded}；{@link #afterCollapseTick}。</li>
+ * </ul>
  */
 public final class M9TestHooks {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber-testmod");
@@ -86,6 +89,121 @@ public final class M9TestHooks {
 
     /** {@code M9CorridorCapacityFaultMixin} 呼叫：走廊容量 fixture 是否開著。 */
     public static boolean corridorFull() { return !SWITCHES.isEmpty() && SWITCHES.containsKey(CORRIDOR_FULL); }
+
+    /** T10 的準備逾時上限覆寫：目前的持有者 token 與上限（ticks）；沒有覆寫時 token 為 null。 */
+    private static final Object[] LIMIT = new Object[2];
+
+    /**
+     * 準備逾時上限的覆寫（plan [P-4]，T10）：{@code PrepareTimeoutLimitMixin} 在 {@code PrepareTimeout.limitTicks()} 的開頭讀 {@link #prepareTimeoutLimit}。只在該案設定；
+     * {@link Limit#set} 隨時改值（測試以「到期的 server tick − 段開始」控制到期的那一個 tick）。恢復規則比照 {@link #hold}：已被持有時先丟出、什麼都不登記；hooks 釋放或
+     * test 結束（含 tickLimit 逾時）時一定恢復，只清自己的 token。只在 server thread 呼叫。
+     */
+    static Limit overridePrepareTimeoutLimit(TestContext context, M2CorridorGameTests.TestHooks hooks, int initial) {
+        synchronized (LIMIT) {
+            if (LIMIT[0] != null) throw new IllegalStateException("M9_TEST_HOOK_RESIDUE：準備逾時上限的覆寫已被持有（同一時間只能有一個持有者）");
+        }
+        var limit = new Limit();
+        hooks.add(limit::restore);
+        M5GameTestSupport.gameTestState(context).addListener(new TestListener() {
+            @Override public void onStarted(GameTestState test) { }
+            @Override public void onPassed(GameTestState test, TestRunContext run) { release(test); }
+            @Override public void onFailed(GameTestState test, TestRunContext run) { release(test); }
+            @Override public void onRetry(GameTestState lastState, GameTestState nextState, TestRunContext run) { }
+
+            private void release(GameTestState test) {
+                if (limit.restore()) LOGGER.warn("M9_TEST_HOOK_RESIDUE test={} hook=準備逾時上限的覆寫 failed={}：test 結束時仍覆寫著（hooks 沒有釋放，例如 tickLimit 逾時），"
+                        + "已由 TestListener 恢復", test, test.isFailed());
+            }
+        });
+        synchronized (LIMIT) {
+            if (LIMIT[0] != null) throw new IllegalStateException("M9_TEST_HOOK_RESIDUE：準備逾時上限的覆寫已被持有（同一時間只能有一個持有者）");
+            LIMIT[0] = limit;
+            LIMIT[1] = initial;
+        }
+        return limit;
+    }
+
+    /** {@code PrepareTimeoutLimitMixin} 呼叫：覆寫中的上限；沒有覆寫時 −1（照 production 的常數）。 */
+    public static int prepareTimeoutLimit() {
+        synchronized (LIMIT) { return LIMIT[0] == null ? -1 : (Integer) LIMIT[1]; }
+    }
+
+    /** 準備逾時上限覆寫的持有者（{@link #overridePrepareTimeoutLimit}）。 */
+    static final class Limit {
+        /** 改成 {@code ticks}（必須 ≥ 1）；已恢復時丟出。 */
+        void set(int ticks) {
+            if (ticks < 1) throw new IllegalArgumentException("上限至少 1 tick：" + ticks);
+            synchronized (LIMIT) {
+                if (LIMIT[0] != this) throw new IllegalStateException("準備逾時上限的覆寫已恢復，不能再改");
+                LIMIT[1] = ticks;
+            }
+        }
+
+        /** 恢復 production 的常數；回傳這次是否真的恢復（已恢復時 false）。 */
+        boolean restore() {
+            synchronized (LIMIT) {
+                if (LIMIT[0] != this) return false;
+                LIMIT[0] = null;
+                LIMIT[1] = null;
+                return true;
+            }
+        }
+    }
+
+    /** T10 同 tick 先後的接點：排定在某個 server tick、塌縮流程的 tick 結束之後執行的動作。 */
+    private static final java.util.List<AfterCollapseTick> AFTER = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /**
+     * 同 tick 先後（plan [P-4]、[P-14]，T10）：{@code CollapseTickEndHookMixin} 在 {@code CollapseService.tick()} 結束時呼叫 {@link #collapseTickEnded}；server tick 恰為
+     * {@code serverTick} 時執行 {@code action} 一次。{@code action} 丟出的例外不往 production 丟（mixin 在塌縮流程的 try 之外），記在回傳的物件，由測試在下一個 callback
+     * 以 {@link AfterCollapseTick#rethrow} 交給 GameTest。hooks 釋放或 test 結束時移除。
+     */
+    static AfterCollapseTick afterCollapseTick(TestContext context, M2CorridorGameTests.TestHooks hooks, net.minecraft.server.MinecraftServer server, int serverTick,
+            Runnable action) {
+        var entry = new AfterCollapseTick(server, serverTick, action);
+        hooks.add(() -> AFTER.remove(entry));
+        M5GameTestSupport.gameTestState(context).addListener(new TestListener() {
+            @Override public void onStarted(GameTestState test) { }
+            @Override public void onPassed(GameTestState test, TestRunContext run) { AFTER.remove(entry); }
+            @Override public void onFailed(GameTestState test, TestRunContext run) { AFTER.remove(entry); }
+            @Override public void onRetry(GameTestState lastState, GameTestState nextState, TestRunContext run) { }
+        });
+        AFTER.add(entry);
+        return entry;
+    }
+
+    /** {@code CollapseTickEndHookMixin} 呼叫：塌縮流程這個 tick 的推進已結束。 */
+    public static void collapseTickEnded() {
+        for (var entry : AFTER) {
+            if (entry.server.getTicks() != entry.serverTick) continue;
+            AFTER.remove(entry);
+            try { entry.action.run(); entry.ran = true; }
+            catch (RuntimeException | AssertionError failure) { entry.failure = failure; entry.ran = true; }
+        }
+    }
+
+    /** 排定在塌縮流程 tick 結束之後的動作（{@link #afterCollapseTick}）。 */
+    static final class AfterCollapseTick {
+        private final net.minecraft.server.MinecraftServer server;
+        private final int serverTick;
+        private final Runnable action;
+        private volatile boolean ran;
+        private volatile Throwable failure;
+
+        private AfterCollapseTick(net.minecraft.server.MinecraftServer server, int serverTick, Runnable action) {
+            this.server = server; this.serverTick = serverTick; this.action = action;
+        }
+
+        /** 已執行（含丟出例外）。 */
+        boolean ran() { return ran; }
+
+        /** 執行時丟出的例外原樣交給 GameTest（GameTestException 照原樣，其他包成 GameTestException）；沒有執行時以 {@code M9_T10_FIXTURE} 失敗。 */
+        void rethrow(String label) {
+            if (!ran) throw new net.minecraft.test.GameTestException("M9_T10_FIXTURE（" + label + "）：塌縮流程 tick " + serverTick + " 結束之後的動作沒有執行");
+            if (failure instanceof net.minecraft.test.GameTestException test) throw test;
+            if (failure != null) throw new net.minecraft.test.GameTestException("（" + label + "）塌縮流程 tick 結束之後的動作丟出：" + failure);
+        }
+    }
 
     /**
      * 開一個 T8 開關，順序比照 {@link #pauseProjectionAppearance}：已被持有時先丟 IllegalStateException、什麼都不登記；先在 hooks 登記恢復，再在這個 test 的

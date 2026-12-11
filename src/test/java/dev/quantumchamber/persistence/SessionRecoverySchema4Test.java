@@ -759,6 +759,37 @@ class SessionRecoverySchema4Test {
         assertAll(cases);
     }
 
+    /**
+     * M9 T10（spec 2.3 舊列第 2 點、[D-3]、M5§5 的第五種起點）：記憶體內的 {@code PREPARE_TIMED_OUT} 接受的起點與 {@code PREPARE_DOOR_CLOSED} 完全相同（PREPARE 中、
+     * 全員已返還、lease 空、Destination=UNIVERSE），而且不寫入任何檔案（成功的終局與參與者關門的一樣只移除 record）。
+     */
+    @Test void prepareTimedOutAcceptsExactlyLikePrepareDoorClosed() {
+        var universeSettled = settled(collapsing(measured(NEW, 1)));
+        var existingSettled = settled(collapsing(measured(EXISTING, 1)));
+        var sourceSettled = settled(collapsing(measured(SOURCE, 1)));
+        var returnedOnly = returned(collapsing(measured(NEW, 1)), A);
+        var notReturned = collapsing(measured(NEW, 1));
+        var ready = ready(settled(collapsing(measured(EXISTING, 1))));
+        var sealed = universeSettled.withCollapse(SessionState.SEALED, universeSettled.collapse().sealed(SealedReason.PROJECTION_FAILED));
+        var dormant = settled(measured(NEW, 1));
+        var cases = new ArrayList<Executable>();
+        for (var record : List.of(universeSettled, existingSettled, sourceSettled, returnedOnly, notReturned, ready, sealed, dormant)) cases.add(() -> {
+            var door = journal(record);
+            var doorResult = door.terminate(save(door, directory.resolve("door-" + UUID.randomUUID() + ".dat")), record, TerminalOrigin.PREPARE_DOOR_CLOSED);
+            var timeout = journal(record);
+            var timeoutResult = timeout.terminate(save(timeout, directory.resolve("timeout-" + UUID.randomUUID() + ".dat")), record,
+                    TerminalOrigin.PREPARE_TIMED_OUT);
+            assertEquals(doorResult.status(), timeoutResult.status(), "PREPARE_TIMED_OUT 與 PREPARE_DOOR_CLOSED 同樣判定：" + record.state());
+            assertEquals(door.records().containsKey(SESSION), timeout.records().containsKey(SESSION), "同樣移除或保留：" + record.state());
+        });
+        cases.add(() -> {
+            var state = journal(universeSettled);
+            assertEquals(TerminalResult.Status.REMOVED, state.terminate(save(state, directory.resolve("timeout-ok-" + UUID.randomUUID() + ".dat")), universeSettled,
+                    TerminalOrigin.PREPARE_TIMED_OUT).status(), "PREPARE 中、全員已返還、lease 空、UNIVERSE：可以逾時終局");
+        });
+        assertAll(cases);
+    }
+
     /** §11.3：flushed DORMANT MEASURED、來源 SourceFamilyRef.role() 不是 OVERWORLD、選中 NEW 或 EXISTING。 */
     @Test void unsupportedSourceCancelAcceptsOnlyNonOverworldDormantNewOrExisting() {
         record Row(String label, SessionRecoveryRecord record, boolean accepted) {}

@@ -590,7 +590,9 @@ public final class SessionRecoveryState extends PersistentState {
          */
         PREPARE_DOOR_CLOSED,
         /** §11.3：flushed DORMANT MEASURED、來源 SourceFamilyRef.role() 不是 OVERWORLD、選中的是 NEW 或 EXISTING 候選。 */
-        UNSUPPORTED_SOURCE_CANCEL;
+        UNSUPPORTED_SOURCE_CANCEL,
+        /** T10 RED 骨架。 */
+        PREPARE_TIMED_OUT;
 
         boolean accepts(SessionRecoveryRecord record) {
             return switch(this) {
@@ -601,6 +603,7 @@ public final class SessionRecoveryState extends PersistentState {
                         && record.candidateContext().orElseThrow().sourceFamilyRef().role()!=DimensionRole.OVERWORLD
                         && record.selectedCandidate().filter(chosen -> chosen instanceof QuantumCandidate.New
                             || chosen instanceof QuantumCandidate.Existing).isPresent();
+                case PREPARE_TIMED_OUT -> false;
             };
         }
         private static boolean preparing(SessionRecoveryRecord record) {

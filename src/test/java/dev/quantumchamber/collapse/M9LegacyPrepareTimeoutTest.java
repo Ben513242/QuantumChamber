@@ -1,0 +1,74 @@
+package dev.quantumchamber.collapse;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import dev.quantumchamber.persistence.SessionRecoveryState.TerminalResult;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+/**
+ * M9 T10（spec 2.3、2.4、[D-2]、V06 (1)(4) 的決策部分）：舊列逾時的純決策（{@link LegacyPrepareTimeout}）。
+ * <ul>
+ * <li>取消（checked 終局）的每一種結果之後這個 tick 怎麼走：已終局；寫出之前被拒或寫出失敗而還原時照常推進；寫出結果不明時停止推進。</li>
+ * <li>取消的嘗試只在逾時之後、而且在自己的 per-SID 退避（200→12000，獨立於 {@code Track.backoff}）之外。</li>
+ * </ul>
+ */
+class M9LegacyPrepareTimeoutTest {
+    /** spec 2.3：REMOVED → 收尾；REJECTED／RESTORED → 照常推進；QUARANTINED／ROLL_FORWARD_PENDING → 這個 tick 停止推進。每一種結果都有對應（窮舉）。 */
+    @Test
+    void afterTerminateMapsEveryStatus() {
+        var expected = new EnumMap<TerminalResult.Status, LegacyPrepareTimeout.Next>(TerminalResult.Status.class);
+        expected.put(TerminalResult.Status.REMOVED, LegacyPrepareTimeout.Next.ENDED);
+        expected.put(TerminalResult.Status.REJECTED, LegacyPrepareTimeout.Next.ADVANCE);
+        expected.put(TerminalResult.Status.RESTORED, LegacyPrepareTimeout.Next.ADVANCE);
+        expected.put(TerminalResult.Status.QUARANTINED, LegacyPrepareTimeout.Next.HALT);
+        expected.put(TerminalResult.Status.ROLL_FORWARD_PENDING, LegacyPrepareTimeout.Next.HALT);
+        assertEquals(TerminalResult.Status.values().length, expected.size(), "fixture：每一種終局結果都列出");
+        var actual = new EnumMap<TerminalResult.Status, LegacyPrepareTimeout.Next>(TerminalResult.Status.class);
+        for (var status : TerminalResult.Status.values()) actual.put(status, LegacyPrepareTimeout.afterTerminate(status));
+        assertEquals(expected, actual);
+    }
+
+    /**
+     * spec 2.3、2.4、[D-2]：逾時之前不嘗試；逾時之後第一個 tick 就嘗試；取消一直失敗時，依自己的退避 200、400、800、…、12000（之後固定 12000）重試，
+     * 不是每個 tick 重試。這裡只用取消自己的 {@link CollapseBackoff}，不經 {@code Track.backoff}。
+     */
+    @Test
+    void cancelAttemptsFollowTheirOwnBackoffUpTo12000() {
+        long since = 1000, limit = 6000, expiry = since + limit;
+        var cancel = new CollapseBackoff();
+        var attempts = new ArrayList<Long>();
+        for (long now = since; now <= expiry + 40_000; now++) {
+            if (LegacyPrepareTimeout.attemptCancel(since, now, limit, cancel)) {
+                attempts.add(now - expiry);
+                cancel.failed(now);
+            }
+        }
+        assertEquals(List.of(0L, 200L, 600L, 1400L, 3000L, 6200L, 12600L, 24600L, 36600L), attempts,
+                "逾時那一刻嘗試，之後依 200→12000 的退避（相對到期的 tick）");
+    }
+
+    /** 不在 PREPARE（{@code since < 0}）或還沒到期時不嘗試；到期而在取消的退避期內也不嘗試。 */
+    @Test
+    void attemptCancelOnlyWhenExpiredAndOutsideItsBackoff() {
+        var fresh = new CollapseBackoff();
+        var backingOff = new CollapseBackoff();
+        backingOff.failed(10_000);
+        Map<String, Boolean> actual = Map.of(
+                "since<0", LegacyPrepareTimeout.attemptCancel(-1, 1_000_000, 6000, fresh),
+                "5999", LegacyPrepareTimeout.attemptCancel(0, 5999, 6000, fresh),
+                "6000", LegacyPrepareTimeout.attemptCancel(0, 6000, 6000, fresh),
+                "退避期內", LegacyPrepareTimeout.attemptCancel(0, 10_199, 6000, backingOff),
+                "退避期過", LegacyPrepareTimeout.attemptCancel(0, 10_200, 6000, backingOff));
+        assertAll(
+                () -> assertEquals(false, actual.get("since<0")),
+                () -> assertEquals(false, actual.get("5999")),
+                () -> assertEquals(true, actual.get("6000")),
+                () -> assertEquals(false, actual.get("退避期內")),
+                () -> assertEquals(true, actual.get("退避期過")));
+    }
+}

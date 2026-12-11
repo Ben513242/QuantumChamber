@@ -102,6 +102,19 @@ class M9LangTest {
         assertAll(checks);
     }
 
+    /** M9 T10（spec 第 10 節、2.3）：準備逾時取消的提示，兩份 locale 都有，zh_tw 逐字等於 spec（★ 取自選項說明的原句），en_us 等於 spec。 */
+    @Test
+    void prepareTimedOutMessageInBothLocales() throws IOException {
+        JsonObject zh = lang("zh_tw");
+        JsonObject en = lang("en_us");
+        String key = "message.quantumchamber.m9.prepare_timed_out";
+        assertAll(
+                () -> assertTrue(zh.has(key) && en.has(key), "兩份 locale 都有 " + key),
+                () -> assertEquals("目的地準備逾時，這趟已取消", zh.has(key) ? zh.get(key).getAsString() : null, "zh_tw 逐字等於 spec 第 10 節"),
+                () -> assertEquals("Destination preparation timed out; this trip has been cancelled.", en.has(key) ? en.get(key).getAsString() : null,
+                        "en_us 等於 spec 第 10 節"));
+    }
+
     private static JsonObject lang(String locale) throws IOException {
         String path = "/assets/quantumchamber/lang/" + locale + ".json";
         try (InputStream stream = M9LangTest.class.getResourceAsStream(path)) {
