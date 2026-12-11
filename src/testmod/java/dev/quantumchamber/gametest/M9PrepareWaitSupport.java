@@ -1,0 +1,168 @@
+package dev.quantumchamber.gametest;
+
+import dev.quantumchamber.collapse.CollapseService;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.test.GameTestException;
+import net.minecraft.test.TestContext;
+
+/**
+ * M9 T9（spec 2.5、V07）：準備的等待提示的 GameTest 共用步驟，舊列（M5 run 的 {@code M5UniversePassageGameTests}）與一般門列、HOME 列（{@code M7PrepareWaitGameTests}）都用。
+ * <ul>
+ * <li>段開始的 server tick 由 production 的簿記讀（反射、只讀）：舊列 {@code CollapseService.Track.prepare.since}，一般門列與 HOME 列 {@code HomePassage.Row.prepareSince}。</li>
+ * <li>{@link Log} 逐 tick 讀掉每位玩家的 actionbar，記下 M9 提示與讀到它的 server tick（{@link M5GameTestSupport#hud} 的 {@code m9Overlays}）。</li>
+ * <li>提示在那個 server tick 的 END（塌縮流程）送出，GameTest 的 callback 在下一個 tick 才讀到，所以「段開始後第 200k tick 送出」的讀到時點是段開始＋200k 或＋200k＋1。</li>
+ * </ul>
+ * key 寫成字面，RED 階段 production 還沒有這些 key 也能編譯。
+ */
+final class M9PrepareWaitSupport {
+    static final String PREFIX = "message.quantumchamber.m9.";
+    static final String LOADING = PREFIX + "prepare_wait.loading";
+    static final String OCCUPIED = PREFIX + "prepare_wait.occupied";
+    static final String CONFIRMING = PREFIX + "prepare_wait.confirming";
+    static final String UNSTABLE = PREFIX + "prepare_wait.unstable";
+    static final String ROOT = PREFIX + "home_wait.root";
+
+    private M9PrepareWaitSupport() {}
+
+    /** 舊列這一段 PREPARE 開始的 server tick（{@code CollapseService.Track.prepare.since}，反射、只讀）；沒有簿記或不在 PREPARE 時 -1。 */
+    @SuppressWarnings("unchecked")
+    static int legacySince(MinecraftServer server, UUID sid) {
+        var service = ((Map<MinecraftServer, ?>) M4CandidateTestAccess.get(CollapseService.class, "INSTANCES")).get(server);
+        if (service == null) return -1;
+        var track = ((Map<UUID, ?>) M4CandidateTestAccess.get(service, "tracks")).get(sid);
+        if (track == null) return -1;
+        var prepare = M4CandidateTestAccess.get(track, "prepare");
+        return prepare == null ? -1 : (int) M4CandidateTestAccess.get(prepare, "since");
+    }
+
+    /** 舊列這一段 PREPARE 的目的世界預載完成的 server tick（{@code CollapseService.Track.prepare.preloadedAt}，反射、只讀）；還沒完成或不在 PREPARE 時 -1。 */
+    @SuppressWarnings("unchecked")
+    static int legacyPreloadedAt(MinecraftServer server, UUID sid) {
+        var service = ((Map<MinecraftServer, ?>) M4CandidateTestAccess.get(CollapseService.class, "INSTANCES")).get(server);
+        if (service == null) return -1;
+        var track = ((Map<UUID, ?>) M4CandidateTestAccess.get(service, "tracks")).get(sid);
+        if (track == null) return -1;
+        var prepare = M4CandidateTestAccess.get(track, "prepare");
+        return prepare == null ? -1 : (int) M4CandidateTestAccess.get(prepare, "preloadedAt");
+    }
+
+    /** 一般門列與 HOME 列這一段 PREPARE 開始的 server tick（{@code HomePassage.Row.prepareSince}，反射、只讀）；沒有簿記或不在 PREPARE 時 -1。 */
+    @SuppressWarnings("unchecked")
+    static int homeSince(MinecraftServer server, UUID sid) {
+        var service = ((Map<MinecraftServer, ?>) M4CandidateTestAccess.get(CollapseService.class, "INSTANCES")).get(server);
+        if (service == null) return -1;
+        var passage = M4CandidateTestAccess.get(service, "homePassage");
+        if (passage == null) return -1;
+        var row = ((Map<UUID, ?>) M4CandidateTestAccess.get(passage, "rows")).get(sid);
+        return row == null ? -1 : (int) M4CandidateTestAccess.get(row, "prepareSince");
+    }
+
+    /** 一則 M9 提示：讀到它的 server tick 與 key。 */
+    record Seen(int tick, String key) { }
+
+    /** 逐 tick 讀掉每位玩家的 actionbar（建立時先丟掉舊封包），記下 M9 提示（只讀）。 */
+    static final class Log {
+        private final Map<ConnectedGameTestPlayer, List<Seen>> seen = new LinkedHashMap<>();
+
+        Log(List<ConnectedGameTestPlayer> players) {
+            for (var player : players) {
+                M5GameTestSupport.hud(player);
+                seen.put(player, new ArrayList<>());
+            }
+        }
+
+        void poll(int tick) {
+            seen.forEach((player, list) -> M5GameTestSupport.hud(player).m9Overlays().forEach(key -> list.add(new Seen(tick, key))));
+        }
+
+        List<Seen> of(ConnectedGameTestPlayer player) { return List.copyOf(seen.get(player)); }
+
+        @Override public String toString() {
+            var text = new StringBuilder();
+            seen.forEach((player, list) -> text.append(player.player().getName().getString()).append('=').append(list).append(' '));
+            return text.toString().trim();
+        }
+    }
+
+    /** 排下一個 test tick 的 callback（失敗時走該案的收尾）：M5 run 用 {@link #next}，M7 的 {@code HomeEntry} 用 {@code e::nextTick}。 */
+    interface Next { void after(Runnable body); }
+
+    /** M5 run 的 {@link Next}：下一個 test tick，失敗時先釋放 hooks（{@link M5GameTestSupport#at}）。 */
+    static Next next(TestContext c, M2CorridorGameTests.TestHooks hooks) { return body -> M5GameTestSupport.at(c, c.getTick() + 1, hooks, body); }
+
+    /**
+     * 從下一個 test tick 起逐 tick 讀 {@code log}，讀到 server tick 不小於 {@code until} 的那一次之後（同一個 callback 裡）執行 {@code then}。每個 callback 只排下一個 tick
+     * （比照 {@code M9StartRejectionSupport.quiet}：一次排很多個 callback，原版 {@code GameTestState} 逐一執行時可能重複執行）。
+     */
+    static void pollUntil(TestContext c, Next next, Log log, int until, Runnable then) {
+        next.after(() -> {
+            int now = c.getWorld().getServer().getTicks();
+            log.poll(now);
+            if (now >= until) then.run();
+            else pollUntil(c, next, log, until, then);
+        });
+    }
+
+    /**
+     * spec V07：{@code insiders} 每人恰收到 {@code count} 則 {@code key}，第 k 則（k＝1..count）在段開始後第 200k tick 送出（讀到的 server tick 減段開始是 200k 或 200k＋1）；
+     * {@code outsiders} 一則都沒有。只看 server tick 小於 {@code before} 的紀錄（之後的另以 {@link #requireNone} 斷言）。
+     */
+    static void requirePrompts(Log log, List<ConnectedGameTestPlayer> insiders, List<ConnectedGameTestPlayer> outsiders, int since, String key, int count,
+            int before, String label) {
+        for (var insider : insiders) {
+            var got = log.of(insider).stream().filter(seen -> seen.tick() < before).toList();
+            boolean ok = got.size() == count;
+            for (int k = 0; ok && k < count; k++) {
+                int offset = got.get(k).tick() - since - 200 * (k + 1);
+                ok = got.get(k).key().equals(key) && (offset == 0 || offset == 1);
+            }
+            if (!ok) throw new GameTestException("M9_WAIT_PROMPT_WRONG（" + label + "）：艙內參與者 " + insider.player().getName().getString() + " 要在段開始（tick " + since
+                    + "）後第 200、400… tick 各恰收到一則 " + key + "（共 " + count + " 則）：" + got);
+        }
+        requireNone(log, outsiders, Integer.MIN_VALUE, before, label + "（艙外的參與者）");
+    }
+
+    /**
+     * 擋住的原因要等目的世界預載完成才成立的類別（OCCUPIED、CONFIRMING、UNSTABLE）：預載的時間不定（CI 上常超過 200 ticks），所以只要求從 server tick {@code establishedAt}
+     * 當下或之後的第一個時點起連續 {@code count} 個時點，{@code insiders} 每人各恰收到一則 {@code key}；之前的時點只能是 {@link #LOADING}（預載）；每則提示都落在時點上
+     * （段開始後 200k 或 200k＋1 讀到）、同一個時點至多一則。{@code outsiders} 一則都沒有。只看 server tick 小於 {@code before} 的紀錄。回傳第一個要求的時點（段開始後的 tick 數）。
+     */
+    static int requireSlots(Log log, List<ConnectedGameTestPlayer> insiders, List<ConnectedGameTestPlayer> outsiders, int since, int establishedAt, String key, int count,
+            int before, String label) {
+        int first = Math.max(1, (establishedAt - since + 199) / 200);
+        for (var insider : insiders) {
+            var got = log.of(insider).stream().filter(seen -> seen.tick() < before).toList();
+            var bySlot = new LinkedHashMap<Integer, String>();
+            String problem = null;
+            for (var seen : got) {
+                int offset = seen.tick() - since;
+                int slot = offset / 200;
+                if (slot < 1 || offset % 200 > 1) { problem = "不在時點上：" + seen; break; }
+                if (bySlot.put(slot, seen.key()) != null) { problem = "同一個時點不只一則：" + seen; break; }
+                if (slot < first && !seen.key().equals(LOADING)) { problem = "原因成立之前的時點只能是預載：" + seen; break; }
+                if (slot >= first && !seen.key().equals(key)) { problem = "類別不符：" + seen; break; }
+            }
+            for (int slot = first; problem == null && slot < first + count; slot++)
+                if (!bySlot.containsKey(slot)) problem = "時點 " + (200 * slot) + " 沒有提示";
+            if (problem == null && bySlot.keySet().stream().anyMatch(slot -> slot >= first + count)) problem = "要求的時點之後還有提示";
+            if (problem != null) throw new GameTestException("M9_WAIT_PROMPT_WRONG（" + label + "）：艙內參與者 " + insider.player().getName().getString() + "（段開始 tick " + since
+                    + "，原因成立 tick " + establishedAt + "，第一個要求的時點 " + (200 * first) + "）：" + problem + "；全部：" + got);
+        }
+        requireNone(log, outsiders, Integer.MIN_VALUE, before, label + "（艙外的參與者）");
+        return 200 * first;
+    }
+
+    /** {@code players} 在 server tick [{@code from}, {@code before}) 讀到的 M9 提示是空的。 */
+    static void requireNone(Log log, List<ConnectedGameTestPlayer> players, int from, int before, String label) {
+        for (var player : players) {
+            var got = log.of(player).stream().filter(seen -> seen.tick() >= from && seen.tick() < before).toList();
+            if (!got.isEmpty()) throw new GameTestException("M9_WAIT_PROMPT_UNEXPECTED（" + label + "）：" + player.player().getName().getString()
+                    + " 不應收到 M9 提示（tick " + from + "～" + before + "）：" + got);
+        }
+    }
+}

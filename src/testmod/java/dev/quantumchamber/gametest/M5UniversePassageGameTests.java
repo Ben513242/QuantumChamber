@@ -1408,4 +1408,150 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         return true;
     }
 
+    // ---- M9 T9：準備的等待提示（spec 2.5、V07；舊列） ----
+
+    /**
+     * M9 T9（spec 2.5、V07；LOADING）：舊列 PREPARE 被擋在載入（RESOLVE 之後以 {@code holdEntityStorage} 保留預載範圍的 entity storage：預載還沒 FULL 時是預載、FULL 之後是
+     * 第一次出現之前的 entity storage，兩者都是 LOADING）。艙內的參與者 P 在段開始後第 200、400 tick 各恰收到一則 {@code prepare_wait.loading}；艙外的參與者 N 一則都沒有。
+     * 之後放開保留：準備完成、提交 PASSAGE_READY，下一個時點過後仍沒有任何 M9 提示。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_wait_loading", tickLimit = 1600)
+    public void m5_universe_m9_wait_loading(TestContext context) {
+        begin(context, "m5_universe_m9_wait_loading");
+        var server = context.getWorld().getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame;
+        var outsider = extraPlayer(context, hooks, frame);
+        collapsedToUniverse(context, origin, hooks, List.of(outsider.player().getUuid()), (resolved, universe, sid, chamber, id) -> {
+            var hold = M5GameTestSupport.holdEntityStorage(context, universe, M5GameTestSupport.preloadArea(frame), hooks);
+            var log = new M9PrepareWaitSupport.Log(List.of(origin.connection, outsider));
+            whenTicks(context, resolved + 1, 40, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0, entered -> {
+                int since = M9PrepareWaitSupport.legacySince(server, sid);
+                M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, since + 402, () -> { int polled = (int) context.getTick();
+                    M9PrepareWaitSupport.requirePrompts(log, List.of(origin.connection), List.of(outsider), since, M9PrepareWaitSupport.LOADING, 2, since + 403,
+                            "舊列 LOADING");
+                    hold.release();
+                    whenTicks(context, polled + 1, 500, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                        int ready = server.getTicks();
+                        int next = since + 200 * ((ready - since) / 200 + 1);
+                        M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, next + 2, () -> {
+                            M9PrepareWaitSupport.requireNone(log, List.of(origin.connection, outsider), since + 403, next + 3, "舊列 LOADING：提交 PASSAGE_READY 之後");
+                            LOGGER.info("M9_WAIT_LOADING since={} ready={} hold={} log={}", since, ready, hold.hits(), log);
+                            releaseThenComplete(context, hooks, new LinkedHashMap<>(), "舊列 LOADING", 20, () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
+                        });
+                    }, () -> "放開保留之後沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid) + " log=" + log, hooks);
+                });
+            }, () -> "RESOLVE 之後沒有進入 PREPARE：record=" + M5GameTestSupport.state(journal, sid), hooks);
+        });
+    }
+
+    /**
+     * M9 T9（spec 2.5、V07；OCCUPIED）：舊列的重做被玩家擋住（fixture 同 {@code prepare_waits_for_a_player_in_the_destination_volume_and_warns_once_after_six_hundred_ticks}：
+     * PENDING 已確認、投影 Controller 已在，創造模式的 Q 站在投影 volume 裡；重做不致死，有人就等）。預載完成（{@code Prepare.preloadedAt}）當下或之後的連續兩個時點，艙內的
+     * 參與者 P 各恰收到一則 {@code prepare_wait.occupied}（預載完成之前的時點只能是載入）；艙外的參與者 N 一則都沒有。Q 離開之後準備完成、提交 PASSAGE_READY，下一個時點過後
+     * 沒有提示。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_wait_occupied", tickLimit = 2400)
+    public void m5_universe_m9_wait_occupied(TestContext context) {
+        begin(context, "m5_universe_m9_wait_occupied");
+        var server = context.getWorld().getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame;
+        var outsider = extraPlayer(context, hooks, frame);
+        collapsedToUniverse(context, origin, hooks, List.of(outsider.player().getUuid()), (resolved, universe, sid, chamber, id) -> {
+            M5GameTestSupport.forceProjectionChunks(universe, frame, hooks);
+            var pending = CollapseAuthorities.get(server).writeProjection(new ProjectionLedger.Entry(chamber, id, dev.quantumchamber.universe.DimensionRole.OVERWORLD,
+                    frame.controllerPos(), frame.outwardFacing(), ProjectionLedger.Entry.Status.PENDING));
+            dev.quantumchamber.collapse.ProjectionProtectionIndex.get(server).confirmed(pending);
+            universe.setBlockState(frame.controllerPos(), ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, frame.outwardFacing()));
+            if (!pending.succeeded() || M5GameTestSupport.controller(universe, frame) == null) {
+                hooks.release(); context.assertTrue(false, "M9_T9_FIXTURE：PENDING 已確認、Controller 已在：" + pending.status()); return;
+            }
+            var connection = new ConnectedGameTestPlayer(context.getWorld());
+            hooks.add(connection::close);
+            var q = connection.player();
+            q.changeGameMode(GameMode.CREATIVE); q.setNoGravity(true);
+            standIn(q, universe, frame, 3.5, 1, 3.5);
+            var log = new M9PrepareWaitSupport.Log(List.of(origin.connection, outsider));
+            whenTicks(context, resolved + 1, 40, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0, entered -> {
+                int since = M9PrepareWaitSupport.legacySince(server, sid);
+                whenTicks(context, entered + 1, 900, () -> M9PrepareWaitSupport.legacyPreloadedAt(server, sid) >= 0, preloaded -> {
+                    int established = M9PrepareWaitSupport.legacyPreloadedAt(server, sid);
+                    int first = since + 200 * Math.max(1, (established - since + 199) / 200);
+                    M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, first + 202, () -> { int polled = (int) context.getTick();
+                        M9PrepareWaitSupport.requireSlots(log, List.of(origin.connection), List.of(outsider), since, established, M9PrepareWaitSupport.OCCUPIED, 2, first + 203,
+                                "舊列 OCCUPIED");
+                        context.assertTrue(q.isAlive() && M5GameTestSupport.state(journal, sid).equals("COLLAPSING"), "M9_T9_FIXTURE：Q 擋著期間重做不致死、仍在準備");
+                        standIn(q, universe, frame, 3.5, 1, -4.5);
+                        whenTicks(context, polled + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                            int ready = server.getTicks();
+                            int next = since + 200 * ((ready - since) / 200 + 1);
+                            M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, next + 2, () -> {
+                                M9PrepareWaitSupport.requireNone(log, List.of(origin.connection, outsider), first + 203, next + 3, "舊列 OCCUPIED：提交 PASSAGE_READY 之後");
+                                LOGGER.info("M9_WAIT_OCCUPIED since={} preloaded={} ready={} log={}", since, established, ready, log);
+                                releaseThenComplete(context, hooks, new LinkedHashMap<>(), "舊列 OCCUPIED", 20,
+                                        () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
+                            });
+                        }, () -> "Q 離開之後沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid) + " log=" + log, hooks);
+                    });
+                }, () -> "TEST_BUDGET 預載沒有完成：record=" + M5GameTestSupport.state(journal, sid), hooks);
+            }, () -> "RESOLVE 之後沒有進入 PREPARE：record=" + M5GameTestSupport.state(journal, sid), hooks);
+        });
+    }
+
+    /**
+     * M9 T9（spec 2.5、V07；舊列 {@code readyPaused}）：先以 entity storage 保留擋到段開始後第 200 tick（P 恰收到一則載入），之後放開；準備完成時提交 PASSAGE_READY 的 journal 寫出
+     * 受控失敗一次（同 {@code ready_write_failure_restores_backs_off_and_opens_the_door_plainly}），PREPARE 在 per-session 退避期（200 ticks）內暫停、原艙門交還一般開門。
+     * 第 400 tick 的時點落在退避期內：不送（之後不補送）；退避期過後重試提交成功，下一個時點過後也沒有提示。艙外的參與者 N 一則都沒有。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_no_wait_prompt_while_ready_paused", tickLimit = 1800)
+    public void m5_universe_m9_no_wait_prompt_while_ready_paused(TestContext context) {
+        begin(context, "m5_universe_m9_no_wait_prompt_while_ready_paused");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame;
+        var outsider = extraPlayer(context, hooks, frame);
+        collapsedToUniverse(context, origin, hooks, List.of(outsider.player().getUuid()), (resolved, universe, sid, chamber, id) -> {
+            var hold = M5GameTestSupport.holdEntityStorage(context, universe, M5GameTestSupport.preloadArea(frame), hooks);
+            var flush = M5GameTestSupport.installFlushProbe(context, new M5GameTestSupport.FlushFault(server, "M9 T9 GameTest 受控：提交 PASSAGE_READY 的 journal 寫出失敗", 1,
+                    state -> Optional.ofNullable(state.records().get(sid)).filter(record -> record.state() == SessionState.PASSAGE_READY).isPresent()
+                            && Optional.ofNullable(state.flushedRecords().get(sid)).filter(record -> record.state() == SessionState.COLLAPSING).isPresent()), hooks);
+            var log = new M9PrepareWaitSupport.Log(List.of(origin.connection, outsider));
+            whenTicks(context, resolved + 1, 40, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0, entered -> {
+                int since = M9PrepareWaitSupport.legacySince(server, sid);
+                M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, since + 202, () -> { int polled = (int) context.getTick();
+                    M9PrepareWaitSupport.requirePrompts(log, List.of(origin.connection), List.of(outsider), since, M9PrepareWaitSupport.LOADING, 1, since + 203,
+                            "舊列 readyPaused 之前的載入");
+                    hold.release();
+                    whenTicks(context, polled + 1, 190, () -> flush.failures() == 1, failedAt -> {
+                        int failed = server.getTicks();
+                        context.assertTrue(failed < since + 399 && M5GameTestSupport.doorAll(world, frame, true, MembraneState.NONE),
+                                "M9_T9_FIXTURE：提交失敗要在第 400 tick 的時點之前、門已交還一般開門：failed=" + failed + " since=" + since);
+                        whenTicks(context, failedAt + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                            int ready = server.getTicks();
+                            int next = since + 200 * ((ready - since) / 200 + 1);
+                            M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, next + 2, () -> {
+                                context.assertTrue(ready - failed >= 195 && flush.ticks().size() == 2, "M9_T9_FIXTURE：退避期過後才重試成功：failed=" + failed + " ready=" + ready);
+                                M9PrepareWaitSupport.requireNone(log, List.of(origin.connection, outsider), since + 203, next + 3,
+                                        "舊列 readyPaused：第 400 tick 的時點在退避期內、之後不補送");
+                                LOGGER.info("M9_WAIT_READY_PAUSED since={} failed={} ready={} log={}", since, failed, ready, log);
+                                releaseThenComplete(context, hooks, new LinkedHashMap<>(), "舊列 readyPaused", 20, () -> true);
+                            });
+                        }, () -> "退避之後沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid) + " flushes=" + flush.ticks(), hooks);
+                    }, () -> "TEST_BUDGET 提交 PASSAGE_READY 的寫出沒有在第 400 tick 之前被注入失敗：record=" + M5GameTestSupport.state(journal, sid) + " flushes="
+                            + flush.ticks(), hooks);
+                });
+            }, () -> "RESOLVE 之後沒有進入 PREPARE：record=" + M5GameTestSupport.state(journal, sid), hooks);
+        });
+    }
+
+    /** 把玩家移到投影區域座標 (x, y, z) 的位置（M9 T9；同 {@code M5UniverseProjectionGameTests.standAt}）。 */
+    private static void standIn(ServerPlayerEntity player, ServerWorld world, ChamberFrame frame, double x, double y, double z) {
+        var at = ChamberSpaceCoordinates.position(frame, x, y, z);
+        player.teleport(world, at.x, at.y, at.z, java.util.Set.of(), 0, 0);
+        player.setVelocity(Vec3d.ZERO);
+    }
 }

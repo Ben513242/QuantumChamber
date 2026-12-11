@@ -24,7 +24,8 @@
     "Passage": {
       "classes": [
         "M7HomePassageGameTests",
-        "M7ExploreSourceGameTests"
+        "M7ExploreSourceGameTests",
+        "M7PrepareWaitGameTests"
       ]
     },
     "HomeDoor": {
@@ -438,6 +439,9 @@
       "quantumchamber:m1_empty|m7exploredeparturegametests.m7_home_m9_projection_reject_controller_click_participant_windows",
       "quantumchamber:m1_empty|m7exploredeparturegametests.m7_home_m9_projection_reject_controller_click_outside_windows",
       "quantumchamber:m1_empty|m7exploredeparturegametests.m7_home_m9_projection_reject_first_reason_windows",
+      "quantumchamber:m1_empty|m7preparewaitgametests.m7_home_m9_general_wait_loading_windows",
+      "quantumchamber:m1_empty|m7preparewaitgametests.m7_home_m9_home_wait_root_hold_never_cancels_windows",
+      "quantumchamber:m1_empty|m7preparewaitgametests.m7_home_m9_home_wait_confirming_windows",
       "quantumchamber:m1_empty|m7explorecorridorgametests.explore_corridor_publishes_candidates_beside_home_door",
       "quantumchamber:m1_empty|m7explorecorridorgametests.a_corridor_station1_positive_stays_candidate",
       "quantumchamber:m1_empty|m7explorecorridorgametests.station_rules_follow_entry_universe",
