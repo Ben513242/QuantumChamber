@@ -31,8 +31,8 @@ import net.minecraft.util.math.Box;
  * ledger 的 PENDING／COMPLETE、§6.5 的實體交叉檢查與 §9.2 的衝突都由 F4b-2 判斷），也不記 log（結果帶著原因與 cause，由 F4b-2 依 session 記錄）。只在
  * server thread 呼叫。
  * <ul>
- * <li><b>目標方塊</b>：shell（7×7×7 的邊界）為自適應合金，M9 起 Controller 左右兩格 local (2,6,0)、(4,6,0) 是燈條格 {@code strip=true}、其餘 {@code strip=false}
- *     （{@link ShellTargets#target}，spec 6.1.6、[D-35]；M8 以前是基岩，舊投影在修復時轉成合金）；local (3,6,0) 為 Controller，{@code FACING}＝outwardFacing，block entity 是方塊新建的預設值，不複製
+ * <li><b>目標方塊</b>：shell（7×7×7 的邊界）為自適應合金，M9 T6A 起依位置帶裝飾（{@code deco}、{@code facing}，spec 文末修訂 R-3 的表，以 {@code outwardFacing} 換算）
+ *     （{@link ShellTargets#target}，spec 6.1.6、修訂 R-5；M8 以前是基岩、T5 時期只有燈條，舊投影在修復時轉成目標）；local (3,6,0) 為 Controller，{@code FACING}＝outwardFacing，block entity 是方塊新建的預設值，不複製
  *     來源艙的身分欄位；門板 25 格（local x、y 1..5，z 0）為 bulkhead，{@code open=true}、{@code membrane=none}，M9 起另帶門板位置 {@code panel}（{@link DoorPanels#panel}，
  *     spec 5.2）。第一次寫入另把 interior 5×5×5 清成 AIR。</li>
  * <li><b>Controller 的比對</b>（M9 spec [D-18]）：Controller 格只比方塊與 {@code FACING}，不比燈號 {@code lamp}（供電協調在投影寫入之後改燈號；若照舊逐格 {@code equals}，
@@ -164,7 +164,7 @@ public final class ProjectionWriter {
 
     /**
      * 這個模式要驗證的每一格與它的目標狀態，依 local 座標固定的順序：第一次寫入是整個 7×7×7（interior 為 AIR），修復只有不變量 cell（shell、Controller、門）。門格的目標帶
-     * M9 的門板位置（spec 5.2），外殼格的目標是合金與燈條（{@link ShellTargets#target}，spec 6.1.6）；Controller 的目標燈號是預設的 0，但比對時不看燈號（{@link #matches}）。
+     * M9 的門板位置（spec 5.2），外殼格的目標是合金與依位置的裝飾（{@link ShellTargets#target}，spec 6.1.6、修訂 R-5）；Controller 的目標燈號是預設的 0，但比對時不看燈號（{@link #matches}）。
      */
     static Map<BlockPos, BlockState> targets(ChamberFrame frame, Mode mode) {
         var controller = ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, frame.outwardFacing());
@@ -181,7 +181,7 @@ public final class ProjectionWriter {
             } else if (z == 0 && x > 0 && x < last && y > 0 && y < last) {
                 target = QuantumBulkheadBlock.withPanel(door, DoorPanels.panel(frame.outwardFacing(), x, y));
             } else {
-                target = shell ? ShellTargets.target(x, y, z) : air;
+                target = shell ? ShellTargets.target(frame.outwardFacing(), x, y, z) : air;
             }
             result.put(ChamberGeometry.localToWorld(frame, x, y, z), target);
         }
@@ -196,7 +196,7 @@ public final class ProjectionWriter {
 
     /**
      * 這一格是否已是目標（M9 spec [D-18]）：Controller 格只比方塊與 {@code FACING}（燈號由供電協調維護，不是寫入器的目標）；其他格逐格 {@code equals}（門格含 {@code panel}，
-     * 外殼含合金的 {@code strip}，所以基岩的舊外殼與被改成一般合金的燈條格都會被修復；interior 照舊）。
+     * 外殼含合金的 {@code deco}、{@code facing}，所以基岩的舊外殼、T5 時期只有燈條的合金、被改成一般合金或 {@code facing} 被改掉的裝飾格都會被修復；interior 照舊）。
      */
     private static boolean matches(ChamberFrame frame, BlockPos pos, BlockState current, BlockState target) {
         if (pos.equals(frame.controllerPos())) {

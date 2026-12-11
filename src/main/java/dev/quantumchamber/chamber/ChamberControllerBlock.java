@@ -165,6 +165,8 @@ public final class ChamberControllerBlock extends BlockWithEntity implements Blo
         refreshState(world, pos);
         scheduleRefresh(world, pos);
         ChamberGlowEmitter.emit(world, pos);
+        // M9 T6A（spec 文末修訂 R-8）：燈號 3、4 時的艙心能量柱；在刷新之後，看到的是這一次剛寫好的燈號。
+        ChamberColumnEmitter.emit(world, pos);
     }
 
     @Override

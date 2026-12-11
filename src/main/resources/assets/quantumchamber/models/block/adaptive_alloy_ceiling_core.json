@@ -1,0 +1,7 @@
+{
+  "parent": "quantumchamber:block/adaptive_alloy_ceiling_template",
+  "textures": {
+    "base": "quantumchamber:block/adaptive_alloy_1",
+    "deco": "quantumchamber:block/adaptive_alloy_ceiling_core"
+  }
+}

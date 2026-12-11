@@ -5,6 +5,7 @@ import dev.quantumchamber.chamber.ChamberControllerBlockEntity;
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberInstanceKind;
 import dev.quantumchamber.chamber.QuantumBulkheadBlock;
+import dev.quantumchamber.chamber.ShellTargets;
 import dev.quantumchamber.registry.ModBlocks;
 import dev.quantumchamber.persistence.SessionSemantics;
 import java.util.UUID;
@@ -28,8 +29,9 @@ public final class SessionEntranceAllocator {
         }
         if(semantics==SessionSemantics.LATERAL_BUFF_MAINTAINED && connectionOpen && (x==0 || x==6)
                 && y>0 && y<6 && z>0 && z<6) return Blocks.AIR.getDefaultState();
+        // M9 T6A（spec 文末修訂 R-7，[D-49]）：剩下的邊界格正好是 ShellTargets.isShell 的 192 格，入口艙的外殼套用和艙相同的裝飾表（入口 frame 的朝向）。
         return x == 0 || x == 6 || y == 0 || y == 6 || z == 0 || z == 6
-                ? Blocks.BEDROCK.getDefaultState() : Blocks.AIR.getDefaultState();
+                ? ShellTargets.target(frame.outwardFacing(), x, y, z) : Blocks.AIR.getDefaultState();
     }
     static void identify(ServerWorld world, ChamberFrame frame, UUID chamberUuid) {
         if (!(world.getBlockEntity(frame.controllerPos()) instanceof ChamberControllerBlockEntity controller)) {

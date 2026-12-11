@@ -140,7 +140,7 @@ public final class CorridorGeometry {
             this(view,frontOpen,rearOpen,semantics,home ? HomeDoorLayout.Mode.HOME_ONLY : HomeDoorLayout.Mode.LEGACY);
         }
         /**
-         * {@code mode} 只決定側門格：有 HOME 門時，{@link HomeDoorLayout} 的 25 格是帶 HOME 標記的 bulkhead；其餘側門格是一般 bulkhead 或牆（bedrock）。
+         * {@code mode} 只決定側門格：有 HOME 門時，{@link HomeDoorLayout} 的 25 格是帶 HOME 標記的 bulkhead；其餘側門格是一般 bulkhead 或牆（一般合金；M9 T6A 之前是 bedrock）。
          * 入口 overlay 與其他格三種模式相同（M7 spec §4.2、M8 spec 3.1）。有 HOME 門的走廊只用 lateral 語意。
          */
         Builder(CorridorPageManager.MappingView view, boolean frontOpen, boolean rearOpen,SessionSemantics semantics,HomeDoorLayout.Mode mode) {
@@ -160,7 +160,8 @@ public final class CorridorGeometry {
                 if (hasEntrance(view) && logicalZ >= 0 && logicalZ <= 6) continue;
                 boolean side=x==0 || x==6;
                 boolean shell=side || y==0 || y==6 || logicalZ==view.aliasStartBlock() || logicalZ==view.aliasEndBlock()-1;
-                BlockState state=shell ? Blocks.BEDROCK.getDefaultState() : Blocks.AIR.getDefaultState();
+                // M9 T6A（spec 文末修訂 R-7，[D-49]）：走廊頁的外殼是一般合金（deco=0、facing=north），不加裝飾；HOME 走廊改為牆的側門格也是它。
+                BlockState state=shell ? ModBlocks.ADAPTIVE_ALLOY.getDefaultState() : Blocks.AIR.getDefaultState();
                 if (side && y>0 && y<6 && Math.floorMod(logicalZ,8)>=1 && Math.floorMod(logicalZ,8)<=5) {
                     if (mode.homeDoor() && HomeDoorLayout.isHomeCell(x,y,logicalZ)) {
                         state=ModBlocks.QUANTUM_BULKHEAD.getDefaultState().with(QuantumBulkheadBlock.HOME_MARKER,true);

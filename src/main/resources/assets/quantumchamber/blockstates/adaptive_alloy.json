@@ -1,10 +1,45 @@
 {
   "variants": {
-    "strip=false": [
+    "deco=0": [
       { "model": "quantumchamber:block/adaptive_alloy_1" },
       { "model": "quantumchamber:block/adaptive_alloy_2" },
       { "model": "quantumchamber:block/adaptive_alloy_3" }
     ],
-    "strip=true": { "model": "quantumchamber:block/adaptive_alloy_strip" }
+    "deco=1,facing=north": { "model": "quantumchamber:block/adaptive_alloy_strip" },
+    "deco=1,facing=east": { "model": "quantumchamber:block/adaptive_alloy_strip", "y": 90 },
+    "deco=1,facing=south": { "model": "quantumchamber:block/adaptive_alloy_strip", "y": 180 },
+    "deco=1,facing=west": { "model": "quantumchamber:block/adaptive_alloy_strip", "y": 270 },
+    "deco=2,facing=north": { "model": "quantumchamber:block/adaptive_alloy_frame_strip" },
+    "deco=2,facing=east": { "model": "quantumchamber:block/adaptive_alloy_frame_strip", "y": 90 },
+    "deco=2,facing=south": { "model": "quantumchamber:block/adaptive_alloy_frame_strip", "y": 180 },
+    "deco=2,facing=west": { "model": "quantumchamber:block/adaptive_alloy_frame_strip", "y": 270 },
+    "deco=3,facing=north": { "model": "quantumchamber:block/adaptive_alloy_frame_dot" },
+    "deco=3,facing=east": { "model": "quantumchamber:block/adaptive_alloy_frame_dot", "y": 90 },
+    "deco=3,facing=south": { "model": "quantumchamber:block/adaptive_alloy_frame_dot", "y": 180 },
+    "deco=3,facing=west": { "model": "quantumchamber:block/adaptive_alloy_frame_dot", "y": 270 },
+    "deco=4,facing=north": { "model": "quantumchamber:block/adaptive_alloy_floor_cross" },
+    "deco=4,facing=east": { "model": "quantumchamber:block/adaptive_alloy_floor_cross", "y": 90 },
+    "deco=4,facing=south": { "model": "quantumchamber:block/adaptive_alloy_floor_cross", "y": 180 },
+    "deco=4,facing=west": { "model": "quantumchamber:block/adaptive_alloy_floor_cross", "y": 270 },
+    "deco=5,facing=north": { "model": "quantumchamber:block/adaptive_alloy_floor_core" },
+    "deco=5,facing=east": { "model": "quantumchamber:block/adaptive_alloy_floor_core", "y": 90 },
+    "deco=5,facing=south": { "model": "quantumchamber:block/adaptive_alloy_floor_core", "y": 180 },
+    "deco=5,facing=west": { "model": "quantumchamber:block/adaptive_alloy_floor_core", "y": 270 },
+    "deco=6,facing=north": { "model": "quantumchamber:block/adaptive_alloy_wall_pillar" },
+    "deco=6,facing=east": { "model": "quantumchamber:block/adaptive_alloy_wall_pillar", "y": 90 },
+    "deco=6,facing=south": { "model": "quantumchamber:block/adaptive_alloy_wall_pillar", "y": 180 },
+    "deco=6,facing=west": { "model": "quantumchamber:block/adaptive_alloy_wall_pillar", "y": 270 },
+    "deco=7,facing=north": { "model": "quantumchamber:block/adaptive_alloy_wall_vent" },
+    "deco=7,facing=east": { "model": "quantumchamber:block/adaptive_alloy_wall_vent", "y": 90 },
+    "deco=7,facing=south": { "model": "quantumchamber:block/adaptive_alloy_wall_vent", "y": 180 },
+    "deco=7,facing=west": { "model": "quantumchamber:block/adaptive_alloy_wall_vent", "y": 270 },
+    "deco=8,facing=north": { "model": "quantumchamber:block/adaptive_alloy_wall_grille" },
+    "deco=8,facing=east": { "model": "quantumchamber:block/adaptive_alloy_wall_grille", "y": 90 },
+    "deco=8,facing=south": { "model": "quantumchamber:block/adaptive_alloy_wall_grille", "y": 180 },
+    "deco=8,facing=west": { "model": "quantumchamber:block/adaptive_alloy_wall_grille", "y": 270 },
+    "deco=9,facing=north": { "model": "quantumchamber:block/adaptive_alloy_ceiling_core" },
+    "deco=9,facing=east": { "model": "quantumchamber:block/adaptive_alloy_ceiling_core", "y": 90 },
+    "deco=9,facing=south": { "model": "quantumchamber:block/adaptive_alloy_ceiling_core", "y": 180 },
+    "deco=9,facing=west": { "model": "quantumchamber:block/adaptive_alloy_ceiling_core", "y": 270 }
   }
 }

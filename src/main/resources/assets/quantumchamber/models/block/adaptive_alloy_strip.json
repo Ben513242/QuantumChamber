@@ -1,22 +1,7 @@
 {
-  "parent": "minecraft:block/block",
+  "parent": "quantumchamber:block/adaptive_alloy_face_template",
   "textures": {
-    "particle": "quantumchamber:block/adaptive_alloy_1",
     "base": "quantumchamber:block/adaptive_alloy_1",
-    "strip": "quantumchamber:block/adaptive_alloy_strip"
-  },
-  "elements": [
-    {
-      "from": [0,0,0],
-      "to": [16,16,16],
-      "faces": {
-        "down": {"uv":[0,0,16,16],"texture":"#base","cullface":"down"},
-        "up": {"uv":[0,0,16,16],"texture":"#base","cullface":"up"},
-        "north": {"uv":[0,0,16,16],"texture":"#strip","cullface":"north"},
-        "south": {"uv":[0,0,16,16],"texture":"#strip","cullface":"south"},
-        "west": {"uv":[0,0,16,16],"texture":"#strip","cullface":"west"},
-        "east": {"uv":[0,0,16,16],"texture":"#strip","cullface":"east"}
-      }
-    }
-  ]
+    "deco": "quantumchamber:block/adaptive_alloy_strip"
+  }
 }
