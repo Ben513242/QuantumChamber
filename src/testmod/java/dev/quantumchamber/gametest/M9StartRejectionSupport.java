@@ -102,27 +102,29 @@ final class M9StartRejectionSupport {
      * 每位參與者恰收到一則 {@code key}（那個 tick 的排程刷新若先送了，強制刷新不再送，合起來仍是一則）。之後執行 {@code then}（在第 200 tick 的 callback 裡）。
      */
     static void dedupe(Watch w, String key, String label, Runnable then) {
-        quiet(w, w.c().getTick() + 1, w.world().getServer().getTicks(), key, label, then);
+        quiet(w, w.c().getTick() + 1, w.world().getServer().getTicks(), false, key, label, then);
     }
 
     /**
      * {@link #dedupe} 的逐 tick 監看：每個 callback 只排下一個 tick（不一次排 200 個：原版 {@code GameTestState} 在逐一執行排程時，同一輪大量新增會讓 hash map 重排，
-     * 正在執行的那一個可能被再執行一次）。距上一則的 server tick 數由 callback 當下讀，不靠 test tick 推算。
+     * 正在執行的那一個可能被再執行一次）。距上一則的 server tick 數由 callback 當下讀，不靠 test tick 推算。{@code saw199} 記第 199 tick 的分支已執行：
+     * elapsed 跳號（例如由 198 直接到 200）時第 200 tick 的分支丟出，不悄悄略過 199 的檢查（T8 審查 M-5）。
      */
-    private static void quiet(Watch w, long tick, int sent, String key, String label, Runnable then) {
+    private static void quiet(Watch w, long tick, int sent, boolean saw199, String key, String label, Runnable then) {
         w.at(tick, () -> {
             int elapsed = w.world().getServer().getTicks() - sent;
             if (elapsed < 199) {
                 w.requireNone(label + "（上一則之後第 " + elapsed + " tick）");
                 w.requireReady(label + "（上一則之後第 " + elapsed + " tick）");
-                quiet(w, tick + 1, sent, key, label, then);
+                quiet(w, tick + 1, sent, false, key, label, then);
             } else if (elapsed == 199) {
                 w.requireNone(label + "（第 199 tick，刷新之前）");
                 w.refresh();
                 w.requireNone(label + "（第 199 tick 的刷新）");
                 w.requireReady(label + "（第 199 tick）");
-                quiet(w, tick + 1, sent, key, label, then);
+                quiet(w, tick + 1, sent, true, key, label, then);
             } else if (elapsed == 200) {
+                if (!saw199) throw new GameTestException("M9_REJECT_TICK_DRIFT（" + label + "）：逐 tick 監看跳過了第 199 tick（直接到第 200 tick）");
                 w.refresh();
                 w.requireEach(key, label + "（第 200 tick 的刷新）");
                 w.requireReady(label + "（第 200 tick）");

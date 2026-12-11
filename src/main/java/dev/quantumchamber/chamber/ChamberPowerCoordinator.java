@@ -49,14 +49,17 @@ public final class ChamberPowerCoordinator {
         var target = new RefreshTarget(world, controllerPos.toImmutable());
         var refreshing = REFRESHING.get();
         if (!refreshing.add(target)) return;
-        // M9 spec 3.3：一次刷新沒有走到 start 時清掉出發被拒提示的去重紀錄（StartRejectionNotices）。
-        StartRejectionNotices.beginRefresh(world, controllerPos);
+        // M9 spec 3.3：一次刷新沒有走到 start 時清掉出發被拒提示的去重紀錄（StartRejectionNotices）。提示的記帳丟出例外時只記 DEBUG（spec 3.4），
+        // 不能讓這座 Controller 卡在 REFRESHING，也不能蓋掉 refreshNow 的原例外（T8 審查 M-1）。
+        try { StartRejectionNotices.beginRefresh(world, controllerPos); }
+        catch (RuntimeException failure) { LOGGER.debug("出發被拒的提示：刷新開始的記帳丟出例外（不影響刷新）：{}", failure.toString()); }
         try {
             refreshNow(world, controllerPos);
         } finally {
-            StartRejectionNotices.endRefresh(world, controllerPos);
             refreshing.remove(target);
             if (refreshing.isEmpty()) REFRESHING.remove();
+            try { StartRejectionNotices.endRefresh(world, controllerPos); }
+            catch (RuntimeException failure) { LOGGER.debug("出發被拒的提示：刷新結束的記帳丟出例外（不影響刷新）：{}", failure.toString()); }
         }
     }
 

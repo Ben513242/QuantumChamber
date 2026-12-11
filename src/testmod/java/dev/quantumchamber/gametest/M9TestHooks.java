@@ -25,7 +25,7 @@ import org.slf4j.LoggerFactory;
  *     的開頭呼叫 {@link #corridorFull}；以 {@link #fillCorridor} 開著期間，兩者都丟出與真實容量不足相同型別的 {@code IllegalStateException}。</li>
  * </ul>
  * 兩個 T8 開關都是整個 server 一份（同時只能有一個持有者），恢復規則與外觀維護暫停相同（{@link #hold}）。
- * 之後各片的接點（逾時上限、出發被拒提示的開關、同 tick 先後）依 plan [P-4] 加在這裡。
+ * 之後各片的接點（逾時上限、同 tick 先後）依 plan [P-4] 加在這裡。
  */
 public final class M9TestHooks {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber-testmod");
