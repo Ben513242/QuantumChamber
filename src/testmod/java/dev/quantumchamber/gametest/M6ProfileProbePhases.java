@@ -561,7 +561,7 @@ public final class M6ProfileProbePhases {
             M1FoundationSessionFixture.set(source,frame.controllerPos(),false);
             ChamberProtectionService.get().authorizedMutation(() -> {
                 for(int x=0;x<7;x++)for(int y=0;y<7;y++)for(int z=0;z<7;z++) {
-                    var state=(x==0||x==6||y==0||y==6||z==0||z==6?Blocks.BEDROCK:Blocks.AIR).getDefaultState();
+                    var state=(x==0||x==6||y==0||y==6||z==0||z==6?ModBlocks.ADAPTIVE_ALLOY:Blocks.AIR).getDefaultState(); // M9 T5：合金外殼（spec 第 13 節）
                     if(z==0&&x>0&&x<6&&y>0&&y<6)state=ModBlocks.QUANTUM_BULKHEAD.getDefaultState();
                     source.setBlockState(ChamberGeometry.localToWorld(frame,x,y,z),state,3);
                 }

@@ -1399,3 +1399,20 @@ M9 plan Task 4（spec 5.2、5.3、[D-14]～[D-18]；V18～V21）。外觀維護�
 - 本機：`gates.ps1` 的 `Fresh-Game` 交給 `Invoke-Gradle` 的總時限 1200 → 2100 秒。這是同一個字面值，給經 `Fresh-Game` 的五個 mode：`Full`、`GameTest`（default）、`Legacy`、`M4NormalGameTest`、`M5GameTest`（它們的 scope 都不是 `m6`，所以一起變）；`M6GameTest` 的 180 秒不變。非 M6 時沒有 idle 檢查（照舊）。共用值一起改是 plan 採用時 controller 的決定，已告知使用者（plan 1.5）。
 - 回報線：本機任一 `Fresh-Game` 步驟、CI 的 M5 GameTest 步驟超過約 1600 秒（35 分的約 75%），先停下報使用者；再改上限是放寬時限，要先問使用者。
 - 生效時點：CI 的 35 分從本 commit 的同 SHA CI 起生效；本機的 2100 秒從本 commit 之後第一次跑 `Fresh-Game` 起生效（預計 M9 T5）。T4 在本 commit 之前跑的完整回歸以 1200 秒跑。
+
+## M9 T5：外殼合金轉換（預期數字與測試接點）
+
+M9 plan Task 5（spec 6.1.3、6.1.5、6.1.6、[D-32]～[D-35]；V24～V26）。外殼的目標與轉換寫入在 `ShellTargets`（燈條格 local (2,6,0)、(4,6,0) `strip=true`，其餘合金 `strip=false`；只換基岩、只改 `strip` 不對的合金，其他格不碰、不補）。原艙的轉換在 `ChamberPowerCoordinator` 原艙分支的身分核對與新登記之後、`reconcile` 之前（條件 (4a) presence NONE 而且 power state OFF 或 POWERED；(4b) 與 M7 v1.6 D 解除相同的即時條件：實際電位 LOW、已停用、只剩永久封存），投影的轉換在投影分支的 `maintainProjectionAppearance`（與拼板一起，可由 testmod 暫停）；`ProjectionWriter` 的外殼目標改成 `ShellTargets.target`。轉換寫了格時記一則 INFO（原艙「艙體 <UUID> 的外殼轉成自適應合金：寫入 N 格」、投影「投影艙的外殼轉成自適應合金：寫入 N 格」），例外只記 WARN、不擋協調。
+
+- 預期數字（T5 之後；以實測為準，實測不同時結案報告寫明差異）：
+  - default GameTest：172 → 177（`M1ChamberGameTests` 加 5 案：`m9_bedrock_origin_converts_on_registration`、`m9_alloy_origin_gets_strips_on_registration`、`m9_mixed_shell_valid_and_completed_next_refresh`、`m9_unregistered_and_incomplete_not_converted`、`m9_active_trip_not_converted_and_no_observer_pulse`；batch 名稱等於方法名稱）。
+  - M5 GameTest：64 → 71（`M5UniverseProjectionGameTests` 加 7 案：`m9_collapse_presence_not_converted`、`m9_old_seal_release_converts_same_refresh`（這兩案 catalog 增量 0）、`m9_first_write_is_alloy_with_strips`、`m9_strip_cell_restored_by_repair`、`m9_coordinator_converts_loaded_complete_only`、`m9_old_bedrock_projection_repair_with_pause`、`m9_old_bedrock_projection_without_pause`（這五案 catalog 增量 1）；batch 是 `m5_universe_m9_<方法名稱去掉 m9_>`）。
+  - M7 `Corridor` 段：36 → 38（`M7SealReleaseGameTests` 加 `m9_home_seal_release_converts_busy`、`m9_stale_off_sealed_not_converted`，batch `m7_home_m9_<案>_windows`，只在 Windows；`m7-inventory.json` 的 `windows.gametest` 180 → 182）。Windows 的 M7 GameTest 合計 233 → 235（`portable.gametest` 53 不變）。
+  - JUnit：`M9StructureJudgmentTest` 加 `stripTargetsAreTheTwoControllerNeighbours`（+1）；`M9AppearanceWriteGuardTest#appearanceWritesUseChamberFlags` 加外殼轉換的寫入點與 `strip` 的寫入守門（案數不變）。不進 M7 inventory（plan [P-2]）。
+  - accept-check：`-Rows 86 -Phases 172 -NegCount 826 -M7Game 'Main:36,Corridor:38,Select:28,Passage:24,HomeDoor:23,Entry:25,EntryTrip:14,ExploreSelect:22,ExploreDoor:15,ExploreTrip:10' -RecoveryPhases 25 -CollapsePhases 69 -JUnit <實測>`。M7 原生列不變（86 列、172 phase），M5 collapse 不變（69 phase）。
+- 測試接點與 fixture（只在 testmod）：
+  - `ChamberGameTestBuilder`、`M5GameTestSupport.buildBunkerChamber`、`M5CollapseFixture.placeChamber` 與各 probe 的蓋艙 fixture 改用自適應合金（spec 第 13 節的精確替換；結構判定兩種都接受）。驗轉換的案例以 `ChamberGameTestBuilder.buildWithShell`／`buildForSessionWithShell` 指定基岩；T4 檔 `M7HomeClosurePhases` 照舊以基岩蓋 A（不改，以 `m7-home-probe.ps1 -DoorState ordinary` 實跑確認）。
+  - `M5GameTestSupport` 的外殼 helper（test 自己由 local 座標推得，不讀 `ShellTargets`）：`shellCell`、`stripCell`、`alloyTarget`、`expectedStripCells`、`shellMismatches`、`bedrockShellCells`、`stripCells`、`revertShell`／`reverted`、`legacyShell`／`legacyKept`（四格基岩含燈條格 (4,6,0)、燈條格 (2,6,0) 改成一般合金）、`bedrockShell`（192 格基岩）。`projectionTarget` 的外殼格改成 `alloyTarget`。
+  - `M9TestHooks.pauseProjectionAppearance` 與 `ProjectionAppearancePauseMixin` 不變：外殼轉換在 `maintainProjectionAppearance` 裡，暫停一併涵蓋（`m9_old_bedrock_projection_repair_with_pause` 的 `pausedRefreshKeepsBedrockShell` 是直接證據）。
+  - 斷言的精確替換：原艙外殼改斷言「外殼格（基岩或合金）」（`WorldChamberBlockView.cellAt`；`M1ChamberGameTests`、`M11PersistenceProbe`、`M12PersistenceProbe`）；投影外殼改斷言合金（`M5UniverseProjectionGameTests`、`M5CollapseWindows`、`M5CollapseRevisitChains`）；磁碟證據的方塊名常數 `M5CollapseFixture.BEDROCK` 改成 `ADAPTIVE_ALLOY`（`quantumchamber:adaptive_alloy`）。
+  - `M2PersistenceProbe`、`M11PersistenceProbe`、`M12PersistenceProbe` 沒有任何 gate 執行（推論，T1 盤點 I-05）：照 spec 改，只以編譯與審查驗證，列 M9 note 的技術債表。

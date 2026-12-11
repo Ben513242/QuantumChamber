@@ -624,7 +624,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
             context.assertTrue(registry.findAt(DimensionRole.OVERWORLD, new BlockPos(x, bounds.getMinY(), z)).isEmpty(), "全部 bounds 無 ghost 保護");
         }
         context.assertTrue(context.getWorld().setBlockState(frame.controllerPos().add(0, -4, 3), Blocks.STONE.getDefaultState()), "普通 volume 修改恢復");
-        context.assertTrue(context.getWorld().getBlockState(frame.controllerPos().west(3)).isOf(Blocks.BEDROCK), "不自動拆其他 shell");
+        context.assertTrue(shellCellAt(context, frame.controllerPos().west(3)), "不自動拆其他 shell");
         context.getWorld().removeBlock(frame.controllerPos().add(0, -4, 3), false);
         context.getWorld().setBlockState(frame.controllerPos(), ModBlocks.CHAMBER_CONTROLLER.getDefaultState()
                 .with(ChamberControllerBlock.FACING, frame.outwardFacing()));
@@ -1345,8 +1345,8 @@ public final class M1ChamberGameTests implements FabricGameTest {
         context.waitAndRun(5, () -> {
             context.assertTrue(context.getWorld().getBlockState(door).isOf(dev.quantumchamber.registry.ModBlocks.QUANTUM_BULKHEAD), "bulkhead 未移動");
             context.assertTrue(context.getWorld().getBlockState(door.south()).isAir(), "bulkhead 未推入內部");
-            context.assertTrue(context.getWorld().getBlockState(frame.controllerPos().west(3)).isOf(Blocks.BEDROCK), "shell 保留");
-            context.assertTrue(context.getWorld().getBlockState(shell).isOf(Blocks.BEDROCK), "活塞目標 shell 未移動");
+            context.assertTrue(shellCellAt(context, frame.controllerPos().west(3)), "shell 保留");
+            context.assertTrue(shellCellAt(context, shell), "活塞目標 shell 未移動");
             context.assertTrue(context.getWorld().getBlockState(control.south()).isOf(Blocks.STONE), "外部控制組確實被活塞推動");
             context.complete();
         });
@@ -1935,6 +1935,11 @@ public final class M1ChamberGameTests implements FabricGameTest {
     /** 這座原艙的外殼轉換 INFO（「外殼轉成自適應合金」、含艙體 UUID）的訊息。 */
     private static List<String> conversionInfos(LogCapture capture, UUID chamber) {
         return capture.matching(org.apache.logging.log4j.Level.INFO, "外殼轉成自適應合金", chamber.toString()).stream().map(LogCapture.Entry::message).toList();
+    }
+
+    /** M9 T5（spec 第 13 節的精確替換，V24、V25）：外殼格是基岩或合金（{@code WorldChamberBlockView} 的外殼格；登記之後外殼會轉成合金）。 */
+    private static boolean shellCellAt(TestContext context, BlockPos pos) {
+        return new WorldChamberBlockView(context.getWorld()).cellAt(pos) == ChamberCell.BEDROCK;
     }
 
     /** 燈號、ChamberState 與比較器（{@link #state}）。 */

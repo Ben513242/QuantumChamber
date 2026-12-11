@@ -101,7 +101,7 @@ public final class M12PersistenceProbe implements ModInitializer {
                 require(registry.records().isEmpty(), "成功移除後 Registry record 必須消失");
                 assertCoverage(world, registry, uuid, false, false);
                 require(state.isDirty(), "移除必須標記持久狀態 dirty");
-                require(world.getBlockState(new BlockPos(12, 64, 14)).isOf(Blocks.BEDROCK), "移除 C 不得刪除外殼");
+                require(new WorldChamberBlockView(world).cellAt(new BlockPos(12, 64, 14)) == ChamberCell.BEDROCK, "移除 C 不得刪除外殼（外殼格：基岩或合金，M9 T5）");
             }
         }
         return uuid;
@@ -140,7 +140,7 @@ public final class M12PersistenceProbe implements ModInitializer {
 
     private static void buildFixture(ServerWorld world) {
         for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) {
-            BlockState block = ChamberGeometry.isShellCell(x, y, z) ? Blocks.BEDROCK.getDefaultState() : Blocks.AIR.getDefaultState();
+            BlockState block = ChamberGeometry.isShellCell(x, y, z) ? ModBlocks.ADAPTIVE_ALLOY.getDefaultState() : Blocks.AIR.getDefaultState(); // M9 T5：合金外殼
             if (z == 0 && x > 0 && x < 6 && y > 0 && y < 6) {
                 block = ModBlocks.QUANTUM_BULKHEAD.getDefaultState().with(QuantumBulkheadBlock.OPEN, true);
             }

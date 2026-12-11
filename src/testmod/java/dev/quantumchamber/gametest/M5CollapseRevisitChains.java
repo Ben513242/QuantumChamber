@@ -110,7 +110,7 @@ final class M5CollapseRevisitChains {
     private void damageProjection() {
         var world = fixture.universeWorld().orElseThrow(() -> new AssertionError("universeActive：EXISTING 收據之前 U 不是 ACTIVE"));
         fixture.holdProjectionChunk(world);
-        run.expect("projectionIntactBeforeDamage", world.getBlockState(damagedShell()).isOf(Blocks.BEDROCK) && world.getBlockState(interiorMarker()).isAir(),
+        run.expect("projectionIntactBeforeDamage", world.getBlockState(damagedShell()).isOf(dev.quantumchamber.registry.ModBlocks.ADAPTIVE_ALLOY) && world.getBlockState(interiorMarker()).isAir(),
                 () -> "shell=" + world.getBlockState(damagedShell()) + " interior=" + world.getBlockState(interiorMarker()));
         run.expect("shellProtectedBeforeDamage", !ChamberProtectionService.get().mayMutate(world, damagedShell()), () -> "COMPLETE 投影的 shell 不受保護");
         ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(damagedShell(), Blocks.GLASS.getDefaultState(), 3));

@@ -104,7 +104,7 @@ public final class M2PersistenceProbe implements ModInitializer {
         ChamberProtectionService.get().authorizedMutation(() -> {
             for(int x=0;x<7;x++) for(int y=0;y<7;y++) for(int z=0;z<7;z++) {
                 boolean shell=x==0 || x==6 || y==0 || y==6 || z==0 || z==6;
-                var block=shell ? Blocks.BEDROCK.getDefaultState() : Blocks.AIR.getDefaultState();
+                var block=shell ? ModBlocks.ADAPTIVE_ALLOY.getDefaultState() : Blocks.AIR.getDefaultState(); // M9 T5：合金外殼（spec 第 13 節）
                 if(z==0 && x>0 && x<6 && y>0 && y<6) block=ModBlocks.QUANTUM_BULKHEAD.getDefaultState().with(QuantumBulkheadBlock.OPEN,false);
                 source.setBlockState(ChamberGeometry.localToWorld(frame,x,y,z),block,3);
             }

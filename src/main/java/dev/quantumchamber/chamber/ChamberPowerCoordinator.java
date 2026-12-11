@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
@@ -24,7 +25,7 @@ public final class ChamberPowerCoordinator {
      */
     private static final java.util.Map<EntryFailureKey, String> ENTRY_FAILURES = new java.util.HashMap<>();
     /**
-     * M9 T4：外觀維護寫入（拼板、燈號）失敗的 WARN 去重（這座 Controller 的哪一種寫入 → 最近一次的例外類別名）；成功一次就移除。key 不持有世界物件（同 {@link #ENTRY_FAILURES}），
+     * M9 T4、T5：外觀維護寫入（拼板、燈號、外殼轉換）失敗的 WARN 去重（這座 Controller 的哪一種寫入 → 最近一次的例外類別名）；成功一次就移除。key 不持有世界物件（同 {@link #ENTRY_FAILURES}），
      * 只在 server thread 使用。
      */
     private static final java.util.Map<AppearanceFailureKey, String> APPEARANCE_FAILURES = new java.util.HashMap<>();
@@ -91,8 +92,9 @@ public final class ChamberPowerCoordinator {
             }
             changeState(world, controller, next);
             var projection = new ChamberFrame(controllerPos, block.get(ChamberControllerBlock.FACING));
-            // M9 spec 5.2 第 2(b) 點：已核實或 Dead Chamber、結構有效、bounds 已載入的投影補寫門板位置（外觀維護集中在 maintainProjectionAppearance，testmod 可暫停）。
-            appearance(world, controllerPos, "門板拼圖", () -> {
+            // M9 spec 5.2 第 2(b) 點、6.1.6：已核實或 Dead Chamber、結構有效、bounds 已載入的投影補寫門板位置、外殼轉成合金與燈條（外觀維護集中在
+            // maintainProjectionAppearance，testmod 可暫停）。
+            appearance(world, controllerPos, "投影的外觀維護", () -> {
                 if (entry.verifiedOrDead() && boundsLoaded(world, projection)
                         && new ChamberDetector().validate(new WorldChamberBlockView(world), projection).valid()) maintainProjectionAppearance(world, projection);
             });
@@ -136,6 +138,19 @@ public final class ChamberPowerCoordinator {
             if (loaded && new ChamberDetector().validate(new WorldChamberBlockView(world), frame).valid()) DoorPanels.assemble(world, frame);
         });
         var gateway = ChamberSessions.gateway();
+        // M9 spec 6.1.5（[D-33]、[D-35]）：外殼轉換。身分核對與新登記之後、reconcile 之前，所以新登記的艙在登記的同一次刷新轉好、解除永久封存的那一次刷新就轉（reconcile 以
+        // 同樣的即時條件解除）。條件 (1) registry 有紀錄而且沒有 destroyed（上面的身分核對已排除不符與 destroyed，這裡再讀一次紀錄）、(2) bounds 已載入、(3) 結構有效、(4) 見
+        // convertsOriginShell。寫入丟出只記 WARN，不擋協調（結構判定接受基岩，不轉也能用）。
+        appearance(world, controllerPos, "外殼轉換", () -> {
+            if (!loaded || !new ChamberDetector().validate(new WorldChamberBlockView(world), frame).valid()) return;
+            var record = registry.records().get(controller.chamberUuid());
+            if (record == null || record.destroyed()) return;
+            var chamber = record.chamberUuid();
+            if (!convertsOriginShell(ChamberSessions.localPresence(world, controllerPos), record.powerState(), powered, record.enabled(),
+                    () -> gateway.permanentlySealedOnly(world.getServer(), chamber))) return;
+            int written = ShellTargets.convert(world, frame);
+            if (written > 0) LOGGER.info("艙體 {} 的外殼轉成自適應合金：寫入 {} 格（world={} pos={}）", chamber, written, world.getRegistryKey().getValue(), controllerPos);
+        });
         // 這一次協調最後讀到的 presence（讀取丟出或回 null 時是 null）：量子膜的正規化沿用它，不再讀一次（F6-0，F5-2 quality Nit）。
         ChamberSessionGateway.Presence[] observed = {null};
         ChamberState next = reconcile(registry, controller.chamberUuid(), powered, controller.chamberState(),
@@ -194,15 +209,34 @@ public final class ChamberPowerCoordinator {
     }
 
     /**
-     * M9 plan [P-4]：協調器投影分支的外觀維護寫入集中在這裡（T4：門板拼圖；T5 起另含外殼轉換與燈條；不含燈號）。呼叫端已確認投影已核實或是 Dead Chamber、bounds 已載入、
-     * 結構有效。testmod 的 {@code ProjectionAppearancePauseMixin} 在開頭依座標取消它（V19、V26 的「暫停協調器對投影的外觀維護」），所以簽章固定。
+     * M9 plan [P-4]：協調器投影分支的外觀維護寫入集中在這裡（T4：門板拼圖；T5：spec 6.1.6 的外殼轉換與燈條；不含燈號）。呼叫端已確認投影已核實或是 Dead Chamber、bounds 已載入、
+     * 結構有效；已核實與 Dead Chamber 都要求投影端點合法，其中包含 projection ledger 與索引是 COMPLETE（{@code HomeEndpointAuthority.inspectEntry}），所以 PENDING 不會走到這裡
+     * （交給寫入器）。testmod 的 {@code ProjectionAppearancePauseMixin} 在開頭依座標取消它（V19、V26 的「暫停協調器對投影的外觀維護」），所以簽章固定。外殼轉換寫了格時記一則 INFO。
      */
     private static void maintainProjectionAppearance(ServerWorld world, ChamberFrame frame) {
         DoorPanels.assemble(world, frame);
+        int written = ShellTargets.convert(world, frame);
+        if (written > 0) LOGGER.info("投影艙的外殼轉成自適應合金：寫入 {} 格（world={} pos={}）", written, world.getRegistryKey().getValue(), frame.controllerPos());
     }
 
     /**
-     * 外觀維護寫入（{@code kind}：門板拼圖或燈號）：丟出的例外只記 WARN（以 Controller 的位置、寫入的種類與例外類別去重，成功一次就清），不往外丟，供電協調照常完成
+     * M9 spec 6.1.5 的條件 (4)（純函式，[D-33]）：
+     * <ul>
+     * <li>(4a) presence 是 NONE（同艙任何一端都沒有旅程），而且 registry 記的 power state 是 OFF 或 POWERED；</li>
+     * <li>(4b) 與 M7 v1.6 D 解除（{@link #releasesPermanentSeal}）相同的即時條件：這次刷新讀到的實際電位 LOW、紀錄已停用、只剩已 checked 的永久封存。不讀 registry 記的 power state
+     *     （可能是旅程開始之前留下的 OFF，v1.2 技術席 T2-M1），也不另判 presence（只剩永久封存時 presence 是 COLLAPSE 或 BUSY，[Ctl-fix2-2]）。先看停用與電位，不成立時不查 journal。</li>
+     * </ul>
+     * 其他（旅程中、還沒解除的永久封存、返還未完成）都不轉。
+     */
+    static boolean convertsOriginShell(ChamberSessionGateway.Presence presence, ChamberPowerState recorded, boolean powered, boolean enabled,
+                                       BooleanSupplier permanentlySealedOnly) {
+        Objects.requireNonNull(presence, "presence");
+        if (presence == ChamberSessionGateway.Presence.NONE && (recorded == ChamberPowerState.OFF || recorded == ChamberPowerState.POWERED)) return true;
+        return !powered && !enabled && permanentlySealedOnly.getAsBoolean();
+    }
+
+    /**
+     * 外觀維護寫入（{@code kind}：門板拼圖、燈號、外殼轉換或投影的外觀維護）：丟出的例外只記 WARN（以 Controller 的位置、寫入的種類與例外類別去重，成功一次就清），不往外丟，供電協調照常完成
      * （刷新在 Controller 的排程刻與 neighbor update 裡，丟出會讓 server 停止）。
      */
     private static void appearance(ServerWorld world, BlockPos controllerPos, String kind, Runnable write) {

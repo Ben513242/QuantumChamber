@@ -162,7 +162,8 @@ final class M5CollapseUnsupportedChain {
 
     /**
      * 以石牆圍住的原艙（比照 {@code M5GameTestSupport.buildBunkerChamber}，那裡是 private）：艙的區域座標 x −3..9、y −1..9、z −5..9 的邊界一圈石頭、其餘清空，再蓋 7×7×7 的艙
-     * （基岩外殼、關著的 25 格門、朝北的 Controller）。
+     * （外殼、關著的 25 格門、朝北的 Controller）。M9 T5（spec 第 13 節的精確替換）：外殼以自適應合金蓋。W10 的 crash phase 由固定 producer（M5 時期的程式）執行，不受這裡影響；
+     * restart 在現版把 producer 蓋的基岩外殼轉成合金，restart 的步驟不斷言外殼。
      */
     private static void buildBunker(ServerWorld world, ChamberFrame frame) {
         ChamberProtectionService.get().authorizedMutation(() -> {
@@ -173,7 +174,7 @@ final class M5CollapseUnsupportedChain {
                 if (boundary) state = Blocks.STONE.getDefaultState();
                 else if (!chamber) state = Blocks.AIR.getDefaultState();
                 else if (z == 0 && x > 0 && x < 6 && y > 0 && y < 6) state = ModBlocks.QUANTUM_BULKHEAD.getDefaultState().with(QuantumBulkheadBlock.OPEN, false);
-                else state = ChamberGeometry.isShellCell(x, y, z) ? Blocks.BEDROCK.getDefaultState() : Blocks.AIR.getDefaultState();
+                else state = ChamberGeometry.isShellCell(x, y, z) ? ModBlocks.ADAPTIVE_ALLOY.getDefaultState() : Blocks.AIR.getDefaultState();
                 world.setBlockState(ChamberSpaceCoordinates.block(frame, x, y, z), state, Block.NOTIFY_ALL);
             }
             world.setBlockState(frame.controllerPos(), ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, frame.outwardFacing()), Block.NOTIFY_ALL);

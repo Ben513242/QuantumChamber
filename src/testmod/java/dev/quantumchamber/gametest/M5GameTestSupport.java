@@ -724,7 +724,8 @@ final class M5GameTestSupport {
 
     /**
      * {@link NetherChamber} 與 {@link RemoteOrigin} 的 fixture 原艙：以艙的區域座標，外圍（x −3..9、y −1..9、z −5..9 的邊界）一圈石頭、其餘清空，再照
-     * {@link ChamberGameTestBuilder} 的配置蓋 7×7×7 的艙（基岩外殼、關著的 25 格門、朝北的 Controller）。F4b-3 從 {@code NetherChamber} 搬出來共用，內容不變。
+     * {@link ChamberGameTestBuilder} 的配置蓋 7×7×7 的艙（外殼、關著的 25 格門、朝北的 Controller）。F4b-3 從 {@code NetherChamber} 搬出來共用，內容不變。M9 T5（spec 第 13 節的
+     * 精確替換）：外殼以自適應合金蓋（原本是基岩；結構判定兩種都接受，語意不變）。
      */
     private static void buildBunkerChamber(ServerWorld world, ChamberFrame frame) {
         ChamberProtectionService.get().authorizedMutation(() -> {
@@ -735,7 +736,7 @@ final class M5GameTestSupport {
                 if (boundary) state = Blocks.STONE.getDefaultState();
                 else if (!chamber) state = Blocks.AIR.getDefaultState();
                 else if (z == 0 && x > 0 && x < 6 && y > 0 && y < 6) state = ModBlocks.QUANTUM_BULKHEAD.getDefaultState().with(QuantumBulkheadBlock.OPEN, false);
-                else state = ChamberGeometry.isShellCell(x, y, z) ? Blocks.BEDROCK.getDefaultState() : Blocks.AIR.getDefaultState();
+                else state = ChamberGeometry.isShellCell(x, y, z) ? ModBlocks.ADAPTIVE_ALLOY.getDefaultState() : Blocks.AIR.getDefaultState();
                 world.setBlockState(ChamberSpaceCoordinates.block(frame, x, y, z), state, Block.NOTIFY_ALL);
             }
             world.setBlockState(frame.controllerPos(), ModBlocks.CHAMBER_CONTROLLER.getDefaultState()
@@ -1062,9 +1063,10 @@ final class M5GameTestSupport {
 
     /**
      * spec §9.2 的投影在區域座標 (x, y, z)（0..6）的目標方塊，由 test 依 spec 自己寫出（不讀 production 的 {@code ProjectionWriter}）：local (3,6,0) 是
-     * {@code FACING}＝outwardFacing 的 Controller，門板 25 格是 {@code open=true}、{@code membrane=none} 的 bulkhead，其餘 shell 是 bedrock，interior 是 AIR。
+     * {@code FACING}＝outwardFacing 的 Controller，門板 25 格是 {@code open=true}、{@code membrane=none} 的 bulkhead，其餘 shell 是外殼，interior 是 AIR。
      * M9 T4（spec 第 13 節的精確替換，V19）：門格另帶門板位置 {@code panel}＝{@link #expectedPanel}（test 自己由世界座標推得）。Controller 的燈號由供電協調維護、
-     * 不是寫入的目標，比對只看方塊與 {@code FACING}（{@link #projectionMismatches}；spec [D-18]）。外殼的合金與燈條由 T5 改。
+     * 不是寫入的目標，比對只看方塊與 {@code FACING}（{@link #projectionMismatches}；spec [D-18]）。M9 T5（spec 第 13 節的精確替換，V26）：外殼格是合金，燈條格
+     * （local (2,6,0)、(4,6,0)）{@code strip=true}（{@link #alloyTarget}，test 自己由 local 座標推得）。
      */
     static BlockState projectionTarget(ChamberFrame frame, int x, int y, int z) {
         if (x == 3 && y == 6 && z == 0) return ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, frame.outwardFacing());
@@ -1072,7 +1074,7 @@ final class M5GameTestSupport {
             return QuantumBulkheadBlock.withPanel(ModBlocks.QUANTUM_BULKHEAD.getDefaultState().with(QuantumBulkheadBlock.OPEN, true)
                     .with(QuantumBulkheadBlock.MEMBRANE, MembraneState.NONE), expectedPanel(frame, x, y));
         }
-        return ChamberGeometry.isShellCell(x, y, z) ? Blocks.BEDROCK.getDefaultState() : Blocks.AIR.getDefaultState();
+        return ChamberGeometry.isShellCell(x, y, z) ? alloyTarget(x, y, z) : Blocks.AIR.getDefaultState();
     }
 
     /**

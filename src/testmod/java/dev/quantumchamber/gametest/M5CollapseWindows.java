@@ -1,6 +1,6 @@
 package dev.quantumchamber.gametest;
 
-import static dev.quantumchamber.gametest.M5CollapseFixture.BEDROCK;
+import static dev.quantumchamber.gametest.M5CollapseFixture.ADAPTIVE_ALLOY;
 import static dev.quantumchamber.gametest.M5CollapseFixture.FRAME;
 import static dev.quantumchamber.gametest.M5CollapseFixture.GLASS;
 import static dev.quantumchamber.gametest.M5CollapseFixture.GOLD_BLOCK;
@@ -808,7 +808,7 @@ final class M5CollapseWindows {
         evidence.put("firstCellOnDisk", first.toString());
         evidence.put("lastCellOnDisk", last.toString());
         run.expect("controllerOnDiskBeforeHalt", controllerBlock(controller), () -> "存檔之後磁碟上的 Controller 位置是 " + controller);
-        run.expect("halfWrittenOnDisk", BEDROCK.equals(first.name()) && !BEDROCK.equals(last.name()), () -> "第一格 " + first + "，最後一格 " + last);
+        run.expect("halfWrittenOnDisk", ADAPTIVE_ALLOY.equals(first.name()) && !ADAPTIVE_ALLOY.equals(last.name()), () -> "第一格 " + first + "，最後一格 " + last);
         run.expect("projectionPendingAtHalt", () -> M5CollapseDiskEvidence.projections(run.data()).equals(List.of(fixture.projection("PENDING"))),
                 () -> "projection ledger=" + fixture.projectionsOrError());
     }
@@ -821,7 +821,7 @@ final class M5CollapseWindows {
         var disk = fixture.diskBlock(world, FRAME.controllerPos());
         evidence.put("controllerOnDisk", disk.toString());
         run.expect("projectionWrittenInMemory", world.getBlockState(FRAME.controllerPos()).isOf(ModBlocks.CHAMBER_CONTROLLER)
-                && world.getBlockState(local(6, 6, 6)).isOf(Blocks.BEDROCK), () -> "U 的投影方塊還沒有寫入");
+                && world.getBlockState(local(6, 6, 6)).isOf(ModBlocks.ADAPTIVE_ALLOY), () -> "U 的投影方塊還沒有寫入");
         run.expect("projectionNotOnDiskAtHalt", !controllerBlock(disk), () -> "checkpoint 之前磁碟上已有 Controller：" + disk);
         run.expect("projectionPendingAtHalt", () -> M5CollapseDiskEvidence.projections(run.data()).equals(List.of(fixture.projection("PENDING"))),
                 () -> "projection ledger=" + fixture.projectionsOrError());
@@ -846,7 +846,7 @@ final class M5CollapseWindows {
         evidence.put("written", write.result().written());
         var disk = fixture.diskBlock(world, damagedShell());
         evidence.put("damagedShellOnDisk", disk.toString());
-        run.expect("repairedInMemory", world.getBlockState(damagedShell()).isOf(Blocks.BEDROCK) && world.getBlockState(interiorMarker()).isOf(Blocks.GOLD_BLOCK),
+        run.expect("repairedInMemory", world.getBlockState(damagedShell()).isOf(ModBlocks.ADAPTIVE_ALLOY) && world.getBlockState(interiorMarker()).isOf(Blocks.GOLD_BLOCK),
                 () -> "shell=" + world.getBlockState(damagedShell()) + " marker=" + world.getBlockState(interiorMarker()));
         run.expect("repairNotOnDiskAtHalt", GLASS.equals(disk.name()), () -> "checkpoint 之前磁碟上的 shell 是 " + disk);
     }
@@ -1323,12 +1323,12 @@ final class M5CollapseWindows {
         run.expect("controllerOnDiskAtRestart", controllerBlock(disk), () -> "磁碟上的 Controller 位置是 " + disk);
     }
 
-    /** W4b 的開服：磁碟上沒有投影方塊（Controller 位置不是 Controller，最後一格不是基岩）。 */
+    /** W4b 的開服：磁碟上沒有投影方塊（Controller 位置不是 Controller，最後一格不是投影的外殼：M9 T5 起是合金）。 */
     private static void noProjectionOnDiskAtRestart(M5CollapseRun run, M5CollapseFixture fixture) throws Exception {
         var world = fixture.universeWorld().orElseThrow();
         var controller = fixture.diskBlock(world, FRAME.controllerPos());
         var last = fixture.diskBlock(world, local(6, 6, 6));
-        run.expect("noProjectionOnDiskAtRestart", !controllerBlock(controller) && !BEDROCK.equals(last.name()),
+        run.expect("noProjectionOnDiskAtRestart", !controllerBlock(controller) && !ADAPTIVE_ALLOY.equals(last.name()),
                 () -> "磁碟上已有投影方塊：Controller 位置 " + controller + "，最後一格 " + last);
     }
 
@@ -1423,19 +1423,19 @@ final class M5CollapseWindows {
         prepared.afterReady().check(run, fixture);
     }
 
-    /** W4、W4b：READY 之前的 checkpoint 已把重寫的方塊存到磁碟（最後一格是基岩、Controller 在）。 */
+    /** W4、W4b：READY 之前的 checkpoint 已把重寫的方塊存到磁碟（最後一格是投影的外殼：M9 T5 起是合金；Controller 在）。 */
     private static void checkpointedBeforeReady(M5CollapseRun run, M5CollapseFixture fixture) throws Exception {
         var world = fixture.universeWorld().orElseThrow();
         var last = fixture.diskBlock(world, local(6, 6, 6));
         var controller = fixture.diskBlock(world, FRAME.controllerPos());
-        run.expect("checkpointedBeforeReady", BEDROCK.equals(last.name()) && controllerBlock(controller), () -> "READY 時磁碟上最後一格 " + last + "，Controller 位置 " + controller);
+        run.expect("checkpointedBeforeReady", ADAPTIVE_ALLOY.equals(last.name()) && controllerBlock(controller), () -> "READY 時磁碟上最後一格 " + last + "，Controller 位置 " + controller);
     }
 
     /** W6x：READY 之前的 checkpoint 已把修好的 shell 存到磁碟，interior 的標記保留（記憶體與磁碟）。 */
     private static void repairCheckpointedBeforeReady(M5CollapseRun run, M5CollapseFixture fixture) throws Exception {
         var world = fixture.universeWorld().orElseThrow();
         var shell = fixture.diskBlock(world, damagedShell());
-        run.expect("repairCheckpointedBeforeReady", BEDROCK.equals(shell.name()) && world.getBlockState(damagedShell()).isOf(Blocks.BEDROCK),
+        run.expect("repairCheckpointedBeforeReady", ADAPTIVE_ALLOY.equals(shell.name()) && world.getBlockState(damagedShell()).isOf(ModBlocks.ADAPTIVE_ALLOY),
                 () -> "READY 時磁碟上被改壞的 shell 是 " + shell);
         var marker = fixture.diskBlock(world, interiorMarker());
         run.expect("interiorMarkerKept", GOLD_BLOCK.equals(marker.name()) && world.getBlockState(interiorMarker()).isOf(Blocks.GOLD_BLOCK),

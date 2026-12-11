@@ -78,7 +78,8 @@ import net.minecraft.world.dimension.DimensionType;
 final class M5CollapseFixture implements M5CollapseRun.Context {
     /** 原艙：Controller 在 (8,70,8)、朝北（與 M4 recovery probe 相同的位置）。 */
     static final ChamberFrame FRAME = new ChamberFrame(new BlockPos(8, 70, 8), Direction.NORTH);
-    static final String BEDROCK = "minecraft:bedrock";
+    /** 投影外殼在磁碟上的方塊名（M9 T5 起投影的外殼是自適應合金，spec 6.1.6；原本是 {@code minecraft:bedrock}）。 */
+    static final String ADAPTIVE_ALLOY = "quantumchamber:adaptive_alloy";
     static final String GLASS = "minecraft:glass";
     static final String GOLD_BLOCK = "minecraft:gold_block";
 
@@ -181,7 +182,10 @@ final class M5CollapseFixture implements M5CollapseRun.Context {
         }
     }
 
-    /** M4 recovery probe 的原艙寫法（基岩外殼、bulkhead 門、Controller、上方紅石塊），另把門外的通道清成空氣（參與者在門外等待，不能卡在地形裡）。 */
+    /**
+     * M4 recovery probe 的原艙寫法（外殼、bulkhead 門、Controller、上方紅石塊），另把門外的通道清成空氣（參與者在門外等待，不能卡在地形裡）。M9 T5（spec 第 13 節的精確替換）：
+     * 外殼以自適應合金蓋（原本是基岩；結構判定兩種都接受，語意不變）。
+     */
     private void placeChamber() {
         var source = run.source();
         for (int x = -1; x <= 7; x++) for (int y = 0; y <= 9; y++) for (int z = -6; z < 0; z++) {
@@ -190,7 +194,7 @@ final class M5CollapseFixture implements M5CollapseRun.Context {
         ChamberProtectionService.get().authorizedMutation(() -> {
             for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) {
                 boolean shell = x == 0 || x == 6 || y == 0 || y == 6 || z == 0 || z == 6;
-                var block = shell ? Blocks.BEDROCK.getDefaultState() : Blocks.AIR.getDefaultState();
+                var block = shell ? ModBlocks.ADAPTIVE_ALLOY.getDefaultState() : Blocks.AIR.getDefaultState();
                 if (z == 0 && x > 0 && x < 6 && y > 0 && y < 6) block = ModBlocks.QUANTUM_BULKHEAD.getDefaultState();
                 source.setBlockState(ChamberGeometry.localToWorld(FRAME, x, y, z), block, 3);
             }

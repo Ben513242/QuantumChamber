@@ -458,7 +458,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         witness.put("doorOpensByTheExistingLogic", interact(universe, doorCell, b).isAccepted() && doorAll(universe, frame, true, MembraneState.NONE));
         // 破壞。
         for (var target : List.of(shell, frame.controllerPos(), doorCell)) b.interactionManager.tryBreakBlock(target);
-        witness.put("breakingRefused", universe.getBlockState(shell).isOf(Blocks.BEDROCK)
+        witness.put("breakingRefused", universe.getBlockState(shell).isOf(ModBlocks.ADAPTIVE_ALLOY)
                 && universe.getBlockState(frame.controllerPos()).isOf(ModBlocks.CHAMBER_CONTROLLER)
                 && M5GameTestSupport.doorIs(universe, doorCell, true, MembraneState.NONE));
         var interiorStone = local(frame, 2, 1, 2);
@@ -531,7 +531,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         long waterDeadlineTick=ticking+1L+200;
         int[] waterDiagnosticTick={ticking};
         whenTicks(context, ticking + 1, 200, () -> controlPistonPushed.getAsBoolean() && waterMoved.getAsBoolean() && pushSettled.getAsBoolean(), settled -> {
-            witness.put("pistonsCannotMoveInvariantCells", universe.getBlockState(local(frame, 6, 2, 4)).isOf(Blocks.BEDROCK)
+            witness.put("pistonsCannotMoveInvariantCells", universe.getBlockState(local(frame, 6, 2, 4)).isOf(ModBlocks.ADAPTIVE_ALLOY)
                     && M5GameTestSupport.doorIs(universe, local(frame, 3, 2, 0), true, MembraneState.NONE)
                     && universe.getBlockState(frame.controllerPos()).isOf(ModBlocks.CHAMBER_CONTROLLER)
                     && pistons.stream().noneMatch(pos -> universe.getBlockState(pos).get(PistonBlock.EXTENDED)));
@@ -764,7 +764,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                     witness.put("checkpointedTwiceBothWhilePending", calls.size() == 2 && calls.stream().allMatch(call -> call.observed().equals("FOUND PENDING")));
                     witness.put("checkpointCoversTheVolumeChunks", calls.stream().allMatch(call -> call.chunks().equals(volumeChunks(frame))));
                     witness.put("windowDamageRepairedBeforeComplete", capture.marked(Level.INFO, CollapseService.LOG_MARKER.getName(), "已修復 1 格",
-                            sid.toString()).size() == 1 && universe.getBlockState(damaged).isOf(Blocks.BEDROCK));
+                            sid.toString()).size() == 1 && universe.getBlockState(damaged).isOf(ModBlocks.ADAPTIVE_ALLOY));
                     witness.put("everyCellIsTheSpecTarget", M5GameTestSupport.projectionMismatches(universe, frame, false).isEmpty());
                     var complete = authorities.projection(chamber, id);
                     witness.put("completeAtTheOriginSite", complete.value().filter(entry -> entry.status() == ProjectionLedger.Entry.Status.COMPLETE

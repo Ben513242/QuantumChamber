@@ -109,7 +109,7 @@ public final class M11PersistenceProbe implements ModInitializer {
                 require(registry.records().isEmpty(), "成功後刪除 Registry record");
                 assertCoverage(world, registry, uuid, false);
                 require(state.isDirty(), "移除後必須標記 dirty");
-                require(world.getBlockState(new BlockPos(12, 64, 14)).isOf(Blocks.BEDROCK), "拆除不自動刪 shell");
+                require(new WorldChamberBlockView(world).cellAt(new BlockPos(12, 64, 14)) == ChamberCell.BEDROCK, "拆除不自動刪 shell（外殼格：基岩或合金，M9 T5）");
             }
         }
         LoggerFactory.getLogger("quantumchamber-testmod").info("M11 phase assertions passed phase={} uuid={} javaPID={}",
@@ -119,7 +119,7 @@ public final class M11PersistenceProbe implements ModInitializer {
     private static void buildTrustedFixture(ServerWorld world) {
         // 明示 trusted setup；不是 native edge，也不是人工新建艙體驗收。
         for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) {
-            BlockState block = ChamberGeometry.isShellCell(x, y, z) ? Blocks.BEDROCK.getDefaultState() : Blocks.AIR.getDefaultState();
+            BlockState block = ChamberGeometry.isShellCell(x, y, z) ? ModBlocks.ADAPTIVE_ALLOY.getDefaultState() : Blocks.AIR.getDefaultState(); // M9 T5：合金外殼
             if (z == 0 && x > 0 && x < 6 && y > 0 && y < 6) block = ModBlocks.QUANTUM_BULKHEAD.getDefaultState();
             world.setBlockState(ChamberGeometry.localToWorld(FRAME, x, y, z), block, 3);
         }
