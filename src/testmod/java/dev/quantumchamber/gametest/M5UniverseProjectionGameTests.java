@@ -2312,4 +2312,365 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             }
         });
     }
+
+    // ---------------------------------------------------------------- M9 T6：生存挖掘與放置（spec 6.1.7；V27 的 [P-3] 子情境、V28）
+    // M9 提示的 key 以字面值斷言（不讀 production 常數）。開始挖用原生 START_DESTROY_BLOCK（Fabric 在開頭觸發 AttackBlockCallback），callback 的回傳值另以
+    // AttackBlockCallback.EVENT.invoker() 直接呼叫核對；挖完直接呼叫 tryBreakBlock（原版 finishMining 呼叫的就是它；Fabric 的 BEFORE 注入在它的 onBreak 之前）。
+
+    private static final String MINE_REFUSED = "message.quantumchamber.m9.mine_refused";
+    private static final String MINE_REFUSED_PROJECTION = "message.quantumchamber.m9.mine_refused_projection";
+    private static final String PLACE_REFUSED = "message.quantumchamber.m9.place_refused";
+    private static final String DISMANTLE_REQUIRES_CREATIVE = "message.quantumchamber.maintenance.dismantle_requires_creative";
+    /** V28 的走廊格：走廊世界（{@code SuperpositionWorld.KEY}，y 0～255）裡遠離任何走廊頁的位置（這個 test 期間沒有走廊 session，沒有受保護的租約）。 */
+    private static final BlockPos CORRIDOR_SPOT = new BlockPos(-50_000, 64, -50_000);
+
+    /**
+     * V27（plan [P-3]：「同艙另一端有旅程」）：原艙 A（{@code DormantOrigin}，合金 fixture）登記、斷電協調到 OFF（保護解除）之後，同艙另一端開始旅程（{@code claimProvisional}：
+     * 暫占，撤銷 A 在記憶體裡的核對結果；presence BUSY）。生存玩家用鐵鎬：
+     * <ul>
+     * <li>挖外殼：開始挖被拒（{@code AttackBlockCallback} 回 FAIL、恰一則 {@code m9.mine_refused}），挖完也被 BEFORE 拒絕；方塊仍在、沒有掉落、不扣耐久。</li>
+     * <li>挖控制器：{@code permitsRemoval} 為假；開始挖被拒（沒有創造模式拆除的字句），挖完也被拒；控制器仍在、registry 紀錄不變，沒有孤兒紀錄。</li>
+     * <li>下一次協調（BUSY → power state RETURNING）之後挖控制器仍被拒。</li>
+     * </ul>
+     * 收尾時取消暫占。沒有配置宇宙，catalog 增量 0。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_other_end_trip_blocks_mining_and_dismantle", tickLimit = 400)
+    public void m9_other_end_trip_blocks_mining_and_dismantle(TestContext context) {
+        begin(context, "m9_other_end_trip_blocks_mining_and_dismantle");
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var world = context.getWorld(); var server = world.getServer(); var frame = origin.frame;
+        var pos = frame.controllerPos();
+        var shell = local(frame, 0, 3, 0);
+        origin.whenRegistered((registered, chamber) -> {
+            var witness = new LinkedHashMap<String, Boolean>();
+            var registry = ChamberRegistryState.get(server).registry();
+            context.setBlockState(DormantOrigin.POWER, Blocks.AIR);
+            ChamberControllerBlock.refreshState(world, pos);
+            context.assertTrue(registry.records().get(chamber).powerState() == dev.quantumchamber.chamber.ChamberPowerState.OFF
+                    && ChamberProtectionService.get().mayMutate(world, shell), "M9_T6_PRECONDITION：斷電協調到 OFF、保護解除");
+            var miner = origin.connection;
+            survival(miner, Items.IRON_PICKAXE);
+            var sid = UUID.randomUUID();
+            context.assertTrue(gate().claimProvisional(server, chamber, sid), "M9_T6_PRECONDITION：同艙另一端暫占");
+            hooks.add(() -> gate().cancelProvisional(server, chamber, sid));
+            context.assertTrue(!ChamberProtectionService.get().mayMutate(world, shell)
+                    && dev.quantumchamber.chamber.ChamberSessions.localPresence(world, pos) == dev.quantumchamber.chamber.ChamberSessionGateway.Presence.BUSY,
+                    "M9_T6_PRECONDITION：暫占撤銷了核對（受保護）、presence BUSY");
+            var record = registry.records().get(chamber);
+            var entity = M5GameTestSupport.controller(world, frame);
+            witness.put("shellRefused", refusedMining(miner, world, shell, ModBlocks.ADAPTIVE_ALLOY, MINE_REFUSED));
+            witness.put("removalNotPermitted", !dev.quantumchamber.chamber.ChamberCollapsePort.roots().permitsRemoval(registry, chamber));
+            witness.put("controllerRefused", refusedMining(miner, world, pos, ModBlocks.CHAMBER_CONTROLLER, MINE_REFUSED));
+            witness.put("registryUnchanged", record.equals(registry.records().get(chamber)));
+            witness.put("noOrphanRecord", M5GameTestSupport.controller(world, frame) == entity && !entity.isRemoved() && chamber.equals(entity.chamberUuid()));
+            ChamberControllerBlock.refreshState(world, pos);
+            witness.put("busyRefreshReturning", registry.records().get(chamber).powerState() == dev.quantumchamber.chamber.ChamberPowerState.RETURNING
+                    && !ChamberProtectionService.get().mayMutate(world, shell));
+            witness.put("controllerStillRefused", refusedMining(miner, world, pos, ModBlocks.CHAMBER_CONTROLLER, MINE_REFUSED)
+                    && registry.records().containsKey(chamber));
+            LOGGER.info("M9_OTHER_END_TRIP witness={} power={}", witness, registry.records().get(chamber).powerState());
+            hooks.release();
+            context.assertTrue(!witness.containsValue(false), "同艙另一端有旅程時挖不動、拆不了：" + witness);
+            awaitConvergedThenComplete(context, 0, 20);
+        });
+    }
+
+    /**
+     * V27（plan [P-3]：拆控制器之後投影 lamp＝5、A9）：原艙 A（{@code DormantOrigin}）經 NEW 塌縮建立宇宙 U（{@code resolvedUniverse}，暫停塌縮流程），test 在 U 寫這座艙的
+     * COMPLETE 投影（PENDING → 寫入 → COMPLETE，比照 {@link #m9_coordinator_converts_loaded_complete_only}），刷新之後投影已核實。之後以終局 API 移除這個 session，改寫一筆舊列的
+     * 永久封存（EXISTING_INELIGIBLE；presence COLLAPSE、只剩永久封存）：
+     * <ol>
+     * <li>只停用、還有電：協調之後仍受保護，生存玩家開始挖外殼就被拒（{@code m9.mine_refused}）。</li>
+     * <li>斷電：解除的那一次協調 OFF、比較器 0、保護解除（A9）。生存玩家用鐵鎬挖外殼，掉回一般合金；挖控制器，經 {@code dismantleOrigin} 拆除（registry 移除、恰掉一個控制器、
+     *     沒有 block entity 資料）。</li>
+     * <li>這座艙的投影刷新之後是 Dead Chamber：lamp＝5。</li>
+     * </ol>
+     * catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_dismantle_makes_projection_dead_and_a9_minable", tickLimit = 600)
+    public void m9_dismantle_makes_projection_dead_and_a9_minable(TestContext context) {
+        begin(context, "m9_dismantle_makes_projection_dead_and_a9_minable");
+        var world = context.getWorld(); var server = world.getServer();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame;
+        var pos = frame.controllerPos();
+        var shell = local(frame, 0, 3, 0);
+        resolvedUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+            M5GameTestSupport.forceProjectionChunks(universe, frame, hooks);
+            var witness = new LinkedHashMap<String, Boolean>();
+            var registry = ChamberRegistryState.get(server).registry();
+            var lifecycle = new dev.quantumchamber.chamber.ChamberLifecycleService(registry);
+            hooks.add(() -> lifecycle.setEnabled(chamber, true));
+            var gateway = dev.quantumchamber.chamber.ChamberSessions.gateway();
+            witness.put("projectionComplete", completeProjection(server, universe, frame, chamber, id));
+            ChamberControllerBlock.refreshState(universe, pos);
+            witness.put("projectionVerified", gateway.entryStatus(universe, M5GameTestSupport.controller(universe, frame))
+                    == dev.quantumchamber.chamber.ChamberSessionGateway.EntryVerdict.VERIFIED);
+            // 改成只剩舊列的永久封存。
+            cleanupFixtures(server, List.of(sid));
+            moveOutside(origin.player(), frame);
+            M5GameTestSupport.sealedFixture(server, M4CandidateTestAccess.origin(chamber, pos), Map.of(UUID.randomUUID(), true), SealedReason.EXISTING_INELIGIBLE, origin.owned);
+            context.assertTrue(dev.quantumchamber.chamber.ChamberSessions.localPresence(world, pos) == dev.quantumchamber.chamber.ChamberSessionGateway.Presence.COLLAPSE
+                    && gate().permanentlySealedOnly(server, chamber), "M9_T6_PRECONDITION：只剩舊列的永久封存（presence COLLAPSE）");
+            var miner = origin.connection;
+            survival(miner, Items.IRON_PICKAXE);
+            // 1. 只停用、還有電。
+            context.assertTrue(lifecycle.setEnabled(chamber, false), "管理員停用原艙");
+            ChamberControllerBlock.refreshState(world, pos);
+            context.assertTrue(world.isReceivingRedstonePower(pos) && registry.records().get(chamber).powerState() != dev.quantumchamber.chamber.ChamberPowerState.OFF,
+                    "M9_T6_PRECONDITION：停用、仍有電（還沒解除）");
+            witness.put("disabledPoweredRefused", refusedStart(miner, world, shell, MINE_REFUSED) && world.getBlockState(shell).isOf(ModBlocks.ADAPTIVE_ALLOY));
+            // 2. 斷電：A9。
+            context.setBlockState(DormantOrigin.POWER, Blocks.AIR);
+            ChamberControllerBlock.refreshState(world, pos);
+            witness.put("a9Released", registry.records().get(chamber).powerState() == dev.quantumchamber.chamber.ChamberPowerState.OFF && comparator(world, frame) == 0
+                    && ChamberProtectionService.get().mayMutate(world, shell));
+            witness.put("a9ShellMinedBack", minedBack(miner, world, shell, dev.quantumchamber.registry.ModItems.ADAPTIVE_ALLOY));
+            witness.put("a9ControllerDismantled", dismantledSurvival(miner, world, pos, chamber));
+            // 3. 投影變成 Dead Chamber。
+            ChamberControllerBlock.refreshState(universe, pos);
+            witness.put("projectionDead", gateway.entryStatus(universe, M5GameTestSupport.controller(universe, frame)) == dev.quantumchamber.chamber.ChamberSessionGateway.EntryVerdict.DEAD
+                    && M5GameTestSupport.lamp(universe, frame) == 5);
+            LOGGER.info("M9_DISMANTLE_A9 witness={} lamp={}", witness, M5GameTestSupport.lamp(universe, frame));
+            hooks.release();
+            context.assertTrue(!witness.containsValue(false), "A9 挖得動、拆得了，拆掉之後投影是 Dead Chamber：" + witness);
+            awaitConvergedThenComplete(context, 1, 20);
+        });
+    }
+
+    /**
+     * V28（[D-36]、[D-44]，v1.1 技術席 T-M4）：平行宇宙與走廊裡三種方塊挖不動。{@code resolvedUniverse} 之後 test 在 U 寫這座艙的 COMPLETE 投影，一位生存玩家（鐵鎬）站在
+     * 投影艙內：
+     * <ul>
+     * <li>投影艙的合金、艙門、控制器：{@code calcBlockBreakingDelta}＝0（同一格在主世界的原艙是同一種方塊、不是 0：維度閘門，不是硬度）；{@code AttackBlockCallback} 回 FAIL；
+     *     原生開始挖恰一則 {@code m9.mine_refused_projection}、沒有 {@code m9.mine_refused} 或 {@code maintenance.dismantle_requires_creative}；方塊仍在。</li>
+     * <li>走廊的艙門：走廊世界裡一格艙門（{@link #CORRIDOR_SPOT}，授權寫入、強制載入那個 chunk），玩家移到它前面：同上（閘門只看維度）。</li>
+     * </ul>
+     * catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_universe_blocks_unminable", tickLimit = 400)
+    public void m9_universe_blocks_unminable(TestContext context) {
+        begin(context, "m9_universe_blocks_unminable");
+        var world = context.getWorld(); var server = world.getServer();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame;
+        resolvedUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+            M5GameTestSupport.forceProjectionChunks(universe, frame, hooks);
+            var witness = new LinkedHashMap<String, Boolean>();
+            witness.put("projectionComplete", completeProjection(server, universe, frame, chamber, id));
+            var connection = M5UniverseSupport.extraPlayer(context, hooks, frame);
+            var p = connection.player();
+            survival(connection, Items.IRON_PICKAXE);
+            standAt(p, universe, frame, 3.5, 1, 3.5);
+            p.setNoGravity(true);
+            for (var cell : List.of(local(frame, 0, 3, 0), local(frame, 3, 3, 0), frame.controllerPos())) {
+                var block = universe.getBlockState(cell).getBlock();
+                var label = block.getTranslationKey();
+                witness.put("zeroDelta " + label, universe.getBlockState(cell).calcBlockBreakingDelta(p, universe, cell) == 0.0F);
+                witness.put("vanillaNotZero " + label, world.getBlockState(cell).isOf(block) && world.getBlockState(cell).calcBlockBreakingDelta(p, world, cell) > 0.0F);
+                witness.put("refused " + label, refusedStart(connection, universe, cell, MINE_REFUSED_PROJECTION) && universe.getBlockState(cell).isOf(block));
+            }
+            // 走廊的艙門。
+            var corridor = server.getWorld(dev.quantumchamber.superposition.SuperpositionWorld.KEY);
+            var door = CORRIDOR_SPOT;
+            corridorChunk(corridor, door, hooks);
+            ChamberProtectionService.get().authorizedMutation(() -> corridor.setBlockState(door, ModBlocks.QUANTUM_BULKHEAD.getDefaultState()));
+            hooks.add(() -> ChamberProtectionService.get().authorizedMutation(() -> corridor.setBlockState(door, Blocks.AIR.getDefaultState())));
+            p.teleport(corridor, door.getX() + 0.5, door.getY(), door.getZ() - 1.5, Set.of(), 0, 0);
+            p.setVelocity(Vec3d.ZERO);
+            witness.put("corridorZeroDelta", corridor.getBlockState(door).calcBlockBreakingDelta(p, corridor, door) == 0.0F);
+            witness.put("corridorRefused", refusedStart(connection, corridor, door, MINE_REFUSED_PROJECTION) && corridor.getBlockState(door).isOf(ModBlocks.QUANTUM_BULKHEAD));
+            LOGGER.info("M9_UNIVERSE_UNMINABLE witness={}", witness);
+            hooks.release();
+            context.assertTrue(!witness.containsValue(false), "平行宇宙與走廊裡挖不動：" + witness);
+            awaitConvergedThenComplete(context, 1, 20);
+        });
+    }
+
+    /**
+     * V28（[D-37]，v1.1 規格席 S-M6）：生存模式。{@code resolvedUniverse} 之後在 U 寫一座投影（只為了有地板與艙內空間），玩家站在投影艙內：三種方塊都放不下、物品不消耗、
+     * 恰一則 {@code m9.place_refused}；走廊世界（{@link #CORRIDOR_SPOT} 的石頭上）同樣；主世界照常放得下（物品消耗一個、沒有 M9 提示）。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_place_refused_survival", tickLimit = 400)
+    public void m9_place_refused_survival(TestContext context) {
+        placeRefused(context, "m9_place_refused_survival", GameMode.SURVIVAL);
+    }
+
+    /** V28（[D-37]、[Ctl-fix2-4]）：同 {@link #m9_place_refused_survival}，創造模式（宇宙與走廊裡也放不下；主世界照常放得下，創造模式不消耗物品）。catalog 增量 1。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_place_refused_creative", tickLimit = 400)
+    public void m9_place_refused_creative(TestContext context) {
+        placeRefused(context, "m9_place_refused_creative", GameMode.CREATIVE);
+    }
+
+    /** {@link #m9_place_refused_survival} 與 {@link #m9_place_refused_creative} 的本體。 */
+    private static void placeRefused(TestContext context, String name, GameMode mode) {
+        begin(context, name);
+        var world = context.getWorld(); var server = world.getServer();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame;
+        var items = List.of(dev.quantumchamber.registry.ModItems.ADAPTIVE_ALLOY, dev.quantumchamber.registry.ModItems.QUANTUM_BULKHEAD,
+                dev.quantumchamber.registry.ModItems.CHAMBER_CONTROLLER);
+        resolvedUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+            M5GameTestSupport.forceProjectionChunks(universe, frame, hooks);
+            var witness = new LinkedHashMap<String, Boolean>();
+            witness.put("projectionWritten", ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.FIRST_WRITE).status() == ProjectionWriter.Status.WRITTEN);
+            var connection = M5UniverseSupport.extraPlayer(context, hooks, frame);
+            var p = connection.player();
+            p.changeGameMode(mode);
+            p.setNoGravity(true);
+            // 平行宇宙：站在投影艙內，點地板（區域 (2,0,2) 的頂面），方塊會放在 (2,1,2)。
+            standAt(p, universe, frame, 3.5, 1, 3.5);
+            witness.putAll(refusedPlacements(connection, universe, local(frame, 2, 0, 2), items, "universe"));
+            // 走廊：遠離走廊頁的一塊石頭（授權寫入、強制載入那個 chunk）。
+            var corridor = server.getWorld(dev.quantumchamber.superposition.SuperpositionWorld.KEY);
+            var floor = CORRIDOR_SPOT;
+            corridorChunk(corridor, floor, hooks);
+            ChamberProtectionService.get().authorizedMutation(() -> corridor.setBlockState(floor, Blocks.STONE.getDefaultState()));
+            hooks.add(() -> ChamberProtectionService.get().authorizedMutation(() -> {
+                corridor.setBlockState(floor.up(), Blocks.AIR.getDefaultState());
+                corridor.setBlockState(floor, Blocks.AIR.getDefaultState());
+            }));
+            p.teleport(corridor, floor.getX() + 2.5, floor.getY() + 1, floor.getZ() + 0.5, Set.of(), 0, 0);
+            p.setVelocity(Vec3d.ZERO);
+            witness.putAll(refusedPlacements(connection, corridor, floor, items, "corridor"));
+            // 主世界：照常放得下。
+            var support = context.getAbsolutePos(new BlockPos(13, 1, 13));
+            world.setBlockState(support, Blocks.STONE.getDefaultState());
+            hooks.add(() -> { world.setBlockState(support.up(), Blocks.AIR.getDefaultState()); world.setBlockState(support, Blocks.AIR.getDefaultState()); });
+            p.teleport(world, support.getX() + 2.5, support.getY() + 1, support.getZ() + 0.5, Set.of(), 0, 0);
+            p.setVelocity(Vec3d.ZERO);
+            for (var item : items) {
+                p.setStackInHand(Hand.MAIN_HAND, new ItemStack(item, 2));
+                M5GameTestSupport.hud(connection);
+                placeOnTop(p, world, support);
+                var told = M5GameTestSupport.hud(connection);
+                witness.put("overworldPlaced " + item, world.getBlockState(support.up()).isOf(((net.minecraft.item.BlockItem) item).getBlock())
+                        && p.getMainHandStack().getCount() == (mode == GameMode.CREATIVE ? 2 : 1) && told.m9Overlays().isEmpty());
+                world.setBlockState(support.up(), Blocks.AIR.getDefaultState());
+            }
+            LOGGER.info("M9_PLACE_REFUSED mode={} witness={}", mode, witness);
+            hooks.release();
+            context.assertTrue(!witness.containsValue(false), "平行宇宙與走廊裡放不下（" + mode + "）：" + witness);
+            awaitConvergedThenComplete(context, 1, 20);
+        });
+    }
+
+    /** 在 {@code world} 的 {@code below} 頂面依序放三種方塊：都放不下（上面那格仍是空氣）、物品不消耗（仍是 2 個）、每次恰一則 {@code m9.place_refused}。 */
+    private static Map<String, Boolean> refusedPlacements(ConnectedGameTestPlayer connection, ServerWorld world, BlockPos below, List<Item> items, String where) {
+        var p = connection.player();
+        var result = new LinkedHashMap<String, Boolean>();
+        result.put(where + "TargetEmpty", world.getBlockState(below.up()).isAir() && !world.getBlockState(below).isAir());
+        for (var item : items) {
+            p.setStackInHand(Hand.MAIN_HAND, new ItemStack(item, 2));
+            M5GameTestSupport.hud(connection);
+            placeOnTop(p, world, below);
+            var told = M5GameTestSupport.hud(connection);
+            boolean refused = world.getBlockState(below.up()).isAir() && p.getMainHandStack().isOf(item) && p.getMainHandStack().getCount() == 2
+                    && told.m9Overlays().equals(List.of(PLACE_REFUSED));
+            if (!refused) LOGGER.info("M9_PLACE_NOT_REFUSED where={} item={} target={} hand={} told={}", where, item, world.getBlockState(below.up()), p.getMainHandStack(), told);
+            result.put(where + "Refused " + item, refused);
+        }
+        return result;
+    }
+
+    /** 強制載入走廊世界裡 {@code pos} 所在的 chunk（hooks 釋放時解除）。 */
+    private static void corridorChunk(ServerWorld corridor, BlockPos pos, M2CorridorGameTests.TestHooks hooks) {
+        var chunk = new ChunkPos(pos);
+        corridor.setChunkForced(chunk.x, chunk.z, true);
+        hooks.add(() -> corridor.setChunkForced(chunk.x, chunk.z, false));
+    }
+
+    /** test 經權威與索引在 U 寫一座 COMPLETE 投影（PENDING 確認並登記 → 寫方塊 → COMPLETE 確認並登記）；三步都成功時回 true。 */
+    private static boolean completeProjection(net.minecraft.server.MinecraftServer server, ServerWorld universe, ChamberFrame frame, UUID chamber, UniverseId id) {
+        var authorities = CollapseAuthorities.get(server);
+        var index = ProjectionProtectionIndex.get(server);
+        var pending = authorities.writeProjection(new ProjectionLedger.Entry(chamber, id, DimensionRole.OVERWORLD, frame.controllerPos(), frame.outwardFacing(),
+                ProjectionLedger.Entry.Status.PENDING));
+        index.confirmed(pending);
+        boolean written = ProjectionWriter.write(universe, frame, ProjectionWriter.Mode.FIRST_WRITE).status() == ProjectionWriter.Status.WRITTEN;
+        var complete = authorities.writeProjection(pending.entry().orElseThrow().withStatus(ProjectionLedger.Entry.Status.COMPLETE));
+        index.confirmed(complete);
+        return pending.status() == CollapseAuthorities.WriteResult.Status.WRITTEN && written && complete.status() == CollapseAuthorities.WriteResult.Status.WRITTEN;
+    }
+
+    /** 這位玩家改成生存模式、手上是 {@code tool}；先讀掉之前的封包。 */
+    private static void survival(ConnectedGameTestPlayer connection, Item tool) {
+        connection.player().changeGameMode(GameMode.SURVIVAL);
+        connection.player().setStackInHand(Hand.MAIN_HAND, new ItemStack(tool));
+        M5GameTestSupport.hud(connection);
+    }
+
+    /** 開始挖：原生 {@code START_DESTROY_BLOCK}。 */
+    private static void startMining(ServerPlayerEntity player, ServerWorld world, BlockPos pos) {
+        player.interactionManager.processBlockBreakingAction(pos, net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket.Action.START_DESTROY_BLOCK, Direction.NORTH,
+                world.getTopY(), 0);
+    }
+
+    /** 開始挖被拒：{@code AttackBlockCallback} 直接呼叫回 FAIL；原生開始挖恰一則 {@code told}、沒有創造模式拆除的字句。 */
+    private static boolean refusedStart(ConnectedGameTestPlayer miner, ServerWorld world, BlockPos pos, String told) {
+        var player = miner.player();
+        var result = net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT.invoker().interact(player, world, Hand.MAIN_HAND, pos, Direction.NORTH);
+        M5GameTestSupport.hud(miner);
+        startMining(player, world, pos);
+        var started = M5GameTestSupport.hud(miner);
+        boolean refused = result == net.minecraft.util.ActionResult.FAIL && started.m9Overlays().equals(List.of(told)) && !started.overlays().contains(DISMANTLE_REQUIRES_CREATIVE);
+        if (!refused) LOGGER.info("M9_START_NOT_REFUSED pos={} callback={} started={}", pos.toShortString(), result, started);
+        return refused;
+    }
+
+    /** 挖被拒：開始挖被拒（{@link #refusedStart}），挖完（BEFORE）也回 false；方塊仍是 {@code block}、沒有掉落、工具不扣耐久。 */
+    private static boolean refusedMining(ConnectedGameTestPlayer miner, ServerWorld world, BlockPos pos, Block block, String told) {
+        var player = miner.player();
+        int damage = player.getMainHandStack().getDamage();
+        boolean start = refusedStart(miner, world, pos, told);
+        boolean finish = !player.interactionManager.tryBreakBlock(pos);
+        M5GameTestSupport.hud(miner);
+        boolean kept = world.getBlockState(pos).isOf(block) && takeDrops(world, pos).isEmpty() && player.getMainHandStack().getDamage() == damage;
+        if (!(start && finish && kept)) LOGGER.info("M9_MINING_NOT_REFUSED pos={} start={} finish={} kept={} state={}", pos.toShortString(), start, finish, kept, world.getBlockState(pos));
+        return start && finish && kept;
+    }
+
+    /** 挖得動：開始挖沒有任何提示，挖完方塊移除，恰掉一個 {@code item}（沒有附加資料）。 */
+    private static boolean minedBack(ConnectedGameTestPlayer miner, ServerWorld world, BlockPos pos, Item item) {
+        var player = miner.player();
+        M5GameTestSupport.hud(miner);
+        startMining(player, world, pos);
+        var started = M5GameTestSupport.hud(miner);
+        boolean mined = player.interactionManager.tryBreakBlock(pos) && world.getBlockState(pos).isAir();
+        var drops = takeDrops(world, pos);
+        boolean ok = started.m9Overlays().isEmpty() && started.overlays().isEmpty() && mined
+                && drops.size() == 1 && drops.getFirst().isOf(item) && drops.getFirst().getCount() == 1 && drops.getFirst().getComponentChanges().isEmpty();
+        if (!ok) LOGGER.info("M9_NOT_MINED_BACK pos={} started={} mined={} drops={}", pos.toShortString(), started, mined, drops);
+        return ok;
+    }
+
+    /** 生存拆除：開始挖沒有提示；挖完 {@code tryBreakBlock} 回 false（BEFORE 拆除後取消原版移除）；控制器變成空氣、registry 沒有 {@code chamber}、恰掉一個控制器（沒有 block entity 資料）。 */
+    private static boolean dismantledSurvival(ConnectedGameTestPlayer miner, ServerWorld world, BlockPos pos, UUID chamber) {
+        var player = miner.player();
+        var registry = ChamberRegistryState.get(world.getServer()).registry();
+        M5GameTestSupport.hud(miner);
+        startMining(player, world, pos);
+        var started = M5GameTestSupport.hud(miner);
+        boolean cancelled = !player.interactionManager.tryBreakBlock(pos);
+        var drops = takeDrops(world, pos);
+        boolean ok = started.m9Overlays().isEmpty() && started.overlays().isEmpty() && cancelled && world.getBlockState(pos).isAir() && !registry.records().containsKey(chamber)
+                && drops.size() == 1 && drops.getFirst().isOf(dev.quantumchamber.registry.ModItems.CHAMBER_CONTROLLER) && drops.getFirst().getComponentChanges().isEmpty();
+        if (!ok) LOGGER.info("M9_NOT_DISMANTLED pos={} started={} cancelled={} state={} recorded={} drops={}", pos.toShortString(), started, cancelled, world.getBlockState(pos),
+                registry.records().containsKey(chamber), drops);
+        return ok;
+    }
+
+    /** {@code pos} 附近（1.5 格內）掉落物的物品（複本），讀完就移除。 */
+    private static List<ItemStack> takeDrops(ServerWorld world, BlockPos pos) {
+        var drops = new ArrayList<ItemStack>();
+        for (var entity : world.getEntitiesByClass(ItemEntity.class, new Box(pos).expand(1.5), any -> true)) {
+            drops.add(entity.getStack().copy());
+            entity.discard();
+        }
+        return drops;
+    }
 }

@@ -22,6 +22,9 @@ import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.piston.PistonBehavior;
 import net.minecraft.entity.EntityType;
+import net.minecraft.registry.Registries;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.RegistryKeys;
 import net.minecraft.sound.BlockSoundGroup;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.EmptyBlockView;
@@ -32,7 +35,8 @@ import org.junit.jupiter.api.function.Executable;
 /**
  * M9 T1（spec 6.1.2、V31 中不隨 T6 改變的部分）：三種方塊不再 {@code Settings.copy(Blocks.BEDROCK)}，改成明確的設定。爆炸抗性、活塞、
  * 生怪與聲音；不透光、實心、碰撞與地圖顏色等原本由 copy 帶來的行為照舊（M9 T1 Step 0 盤點 H-05）；{@code ModBlocks} 不引用 {@code ModItems}
- * （M6 canonicalizer JUnit 在 registry freeze 之前只初始化 {@code ModBlocks}）。硬度、工具與掉落在 T6 改（{@code #hardnessToolDrops}）。
+ * （M6 canonicalizer JUnit 在 registry freeze 之前只初始化 {@code ModBlocks}）。M9 T6：硬度 25、{@code requiresTool}、掉落表 key（{@link #hardnessToolDrops}；
+ * 承接 T1 規格席 S-M3、品質席 Q-M2）。
  */
 class M9BlockSettingsTest {
     private static final Pattern MOD_ITEMS = Pattern.compile("\\bModItems\\b");
@@ -57,6 +61,25 @@ class M9BlockSettingsTest {
                 checks.add(() -> assertEquals(PistonBehavior.BLOCK, state.getPistonBehavior(), state + " 活塞 BLOCK"));
                 checks.add(() -> assertFalse(state.allowsSpawning(EmptyBlockView.INSTANCE, BlockPos.ORIGIN, EntityType.ZOMBIE), state + " 不生成怪物"));
                 checks.add(() -> assertEquals(BlockSoundGroup.NETHERITE, state.getSoundGroup(), state + " 金屬類聲音"));
+            }
+        }
+        assertAll(checks);
+    }
+
+    /**
+     * V31（spec 6.1.2、[D-31]；M9 T6）：三種方塊的硬度 25（每個狀態）、{@code requiresTool}（每個狀態；配合 {@code mineable/pickaxe} 與 {@code needs_iron_tool}，鐵鎬以上才掉落）、
+     * 掉落表 key 是原版推導的 {@code quantumchamber:blocks/<id>}（不再是空掉落表）。
+     */
+    @Test
+    void hardnessToolDrops() {
+        List<Executable> checks = new ArrayList<>();
+        for (Block block : chamberBlocks()) {
+            var id = Registries.BLOCK.getId(block);
+            checks.add(() -> assertEquals(25.0F, block.getHardness(), block + " 硬度 25"));
+            checks.add(() -> assertEquals(RegistryKey.of(RegistryKeys.LOOT_TABLE, id.withPrefixedPath("blocks/")), block.getLootTableKey(), block + " 掉落表 key"));
+            for (BlockState state : block.getStateManager().getStates()) {
+                checks.add(() -> assertTrue(state.isToolRequired(), state + " requiresTool"));
+                checks.add(() -> assertEquals(25.0F, state.getHardness(EmptyBlockView.INSTANCE, BlockPos.ORIGIN), state + " 硬度 25"));
             }
         }
         assertAll(checks);

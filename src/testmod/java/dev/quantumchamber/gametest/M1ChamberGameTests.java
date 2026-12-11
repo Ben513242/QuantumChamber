@@ -2094,4 +2094,570 @@ public final class M1ChamberGameTests implements FabricGameTest {
             return true;
         }
     }
+
+    // ---------------------------------------------------------------- M9 T6：生存取得（spec 6.1.4、6.1.7、6.1.8 與 v1.3 勘誤 E-1；V27、V29、V30）
+    // fake 生存玩家用 ConnectedGameTestPlayer（讀得到 actionbar），手上是鐵鎬，站在門外（M5GameTestSupport.connectOutside）。開始挖用原生 START_DESTROY_BLOCK
+    // （Fabric 在 processBlockBreakingAction 的開頭觸發 AttackBlockCallback）；挖完直接呼叫 tryBreakBlock：原版 finishMining 在挖掘進度足夠時呼叫的就是它，Fabric 的
+    // PlayerBlockBreakEvents.BEFORE 注入在它的 onBreak 之前（javap、Fabric 原始碼）。M9 提示的 key 以字面值斷言（不讀 production 常數）。
+    // default run 不配置宇宙：「同艙另一端有旅程」、拆控制器之後投影 lamp＝5、A9（舊列永久封存解除之後）在 M5 run（plan [P-3]）。每案一個 batch（plan [P-2]）。
+
+    private static final String MINE_REFUSED = "message.quantumchamber.m9.mine_refused";
+    private static final String DISMANTLE_REQUIRES_CREATIVE = "message.quantumchamber.maintenance.dismantle_requires_creative";
+    private static final String DISMANTLED = "message.quantumchamber.maintenance.dismantled";
+
+    /**
+     * V27：未登記的艙（以合金蓋、沒有供電）的合金、艙門、控制器，生存玩家用鐵鎬挖：開始挖不被拒（沒有任何提示），挖完方塊移除、掉回自己各一個（沒有附加資料：控制器不帶
+     * block entity 資料）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_unregistered_blocks_drop", tickLimit = 100)
+    public void m9_unregistered_blocks_drop(TestContext context) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        context.waitAndRun(2, () -> {
+            try {
+                ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                context.assertTrue(ChamberGameTestBuilder.controller(context).chamberUuid() == null, "M9_T6_PRECONDITION：沒有供電、未登記");
+                var miner = miner(context, hooks, frame, Items.IRON_PICKAXE);
+                minedBack(context, miner, world, ChamberGeometry.localToWorld(frame, 0, 3, 0), dev.quantumchamber.registry.ModItems.ADAPTIVE_ALLOY, "未登記的外殼");
+                minedBack(context, miner, world, ChamberGeometry.localToWorld(frame, 3, 3, 0), dev.quantumchamber.registry.ModItems.QUANTUM_BULKHEAD, "未登記的艙門");
+                minedBack(context, miner, world, frame.controllerPos(), dev.quantumchamber.registry.ModItems.CHAMBER_CONTROLLER, "未登記的控制器");
+            } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+            hooks.release();
+            context.complete();
+        });
+    }
+
+    /**
+     * V27（[D-40]、[D-43]）：已登記的原艙，三種情況都「開始挖就被拒（server 的 AttackBlockCallback 回 FAIL、恰一則 {@code m9.mine_refused}、沒有創造模式拆除的字句）、
+     * 挖完也被 BEFORE 拒絕（再一則 {@code m9.mine_refused}）、方塊仍在、沒有掉落、鐵鎬不扣耐久」：
+     * <ol>
+     * <li>POWERED（外殼、控制器）；</li>
+     * <li>OFF 但這個 instance 還沒協調過（registry 記 OFF，像開服讀回；斷電不送鄰格更新，沒有協調；外殼）；</li>
+     * <li>OFF、已協調，但 Controller 此刻有紅石輸入（紅石塊不送鄰格更新，還沒協調；外殼、艙門）。</li>
+     * </ol>
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_powered_unreconciled_or_redstone_refused", tickLimit = 100)
+    public void m9_powered_unreconciled_or_redstone_refused(TestContext context) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        var pos = frame.controllerPos();
+        var power = context.getAbsolutePos(ChamberGameTestBuilder.CONTROLLER.up());
+        var shell = ChamberGeometry.localToWorld(frame, 0, 3, 0);
+        var door = ChamberGeometry.localToWorld(frame, 3, 3, 0);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        hooks.add(() -> context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR));
+        context.waitAndRun(2, () -> {
+            try {
+                var registry = ChamberRegistryState.get(world.getServer()).registry();
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+                var uuid = ChamberGameTestBuilder.controller(context).chamberUuid();
+                context.assertTrue(uuid != null && registry.records().get(uuid).powerState() == ChamberPowerState.POWERED, "M9_T6_PRECONDITION：供電登記、POWERED");
+                var miner = miner(context, hooks, frame, Items.IRON_PICKAXE);
+                // 1. POWERED。
+                refused(context, miner, world, shell, ModBlocks.ADAPTIVE_ALLOY, "POWERED 的外殼");
+                refused(context, miner, world, pos, ModBlocks.CHAMBER_CONTROLLER, "POWERED 的控制器");
+                // 2. OFF 但這個 instance 還沒協調過。
+                quietPower(world, power, false);
+                registry.setPowerState(uuid, ChamberPowerState.OFF);
+                context.assertTrue(!world.isReceivingRedstonePower(pos) && !ChamberProtectionService.get().mayMutate(world, shell),
+                        "M9_T6_PRECONDITION：registry 記 OFF、沒有紅石輸入，但還沒協調（受保護）");
+                refused(context, miner, world, shell, ModBlocks.ADAPTIVE_ALLOY, "OFF、還沒協調的外殼");
+                // 3. OFF、已協調、Controller 有紅石輸入。
+                ChamberControllerBlock.refreshState(world, pos);
+                context.assertTrue(registry.records().get(uuid).powerState() == ChamberPowerState.OFF && ChamberProtectionService.get().mayMutate(world, shell),
+                        "M9_T6_PRECONDITION：協調之後 OFF、保護解除");
+                quietPower(world, power, true);
+                context.assertTrue(world.isReceivingRedstonePower(pos) && ChamberProtectionService.get().mayMutate(world, shell),
+                        "M9_T6_PRECONDITION：Controller 有紅石輸入、下一次協調之前仍是已核對的 OFF");
+                refused(context, miner, world, shell, ModBlocks.ADAPTIVE_ALLOY, "OFF、已協調、有紅石輸入的外殼");
+                refused(context, miner, world, door, ModBlocks.QUANTUM_BULKHEAD, "OFF、已協調、有紅石輸入的艙門");
+            } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+            hooks.release();
+            context.complete();
+        });
+    }
+
+    /**
+     * V27（A0r，v1.1 規格席 S-I1）：已登記、斷電協調到 OFF、閒置的原艙。生存玩家挖燈條格（掉一般合金）與一格艙門（掉艙門），registry 紀錄保留、結構不完整。重新供電：燈號 0、
+     * 比較器 0，挖另一格外殼被拒（{@code m9.mine_refused}），把合金補回燈條格被保護擋下（方塊沒放上、物品不消耗）。斷電、協調到 OFF 之後補得上：放下的是一般合金
+     * （{@code strip=false}），艙門也補回（關門、{@code panel=0}），結構恢復完整；下一次協調外殼仍是合金、燈條恰兩格。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_idle_origin_shell_drops_then_a0r", tickLimit = 100)
+    public void m9_idle_origin_shell_drops_then_a0r(TestContext context) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        var pos = frame.controllerPos();
+        var strip = ChamberGeometry.localToWorld(frame, 2, 6, 0);
+        var door = ChamberGeometry.localToWorld(frame, 1, 1, 0);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        hooks.add(() -> context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR));
+        context.waitAndRun(2, () -> {
+            try {
+                var registry = ChamberRegistryState.get(world.getServer()).registry();
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+                var uuid = ChamberGameTestBuilder.controller(context).chamberUuid();
+                context.assertTrue(uuid != null && world.getBlockState(strip).equals(M5GameTestSupport.alloyTarget(2, 6, 0)), "M9_T6_PRECONDITION：供電登記、燈條格已轉好");
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR);
+                ChamberControllerBlock.refreshState(world, pos);
+                context.assertTrue(registry.records().get(uuid).powerState() == ChamberPowerState.OFF && ChamberProtectionService.get().mayMutate(world, strip),
+                        "M9_T6_PRECONDITION：斷電協調到 OFF、保護解除");
+                lampAndState(context, frame, 0, ChamberState.INVALID, 0, "OFF、閒置");
+                var miner = miner(context, hooks, frame, Items.IRON_PICKAXE);
+                var player = miner.player();
+                minedBack(context, miner, world, strip, dev.quantumchamber.registry.ModItems.ADAPTIVE_ALLOY, "燈條格（掉一般合金）");
+                minedBack(context, miner, world, door, dev.quantumchamber.registry.ModItems.QUANTUM_BULKHEAD, "艙門");
+                context.assertTrue(registry.records().containsKey(uuid), "M9_RECORD_REMOVED：挖外殼與艙門不是拆除，registry 紀錄保留");
+                context.assertTrue(!new ChamberDetector().validate(new WorldChamberBlockView(world), frame).valid(), "M9_T6_PRECONDITION：缺兩格，結構不完整");
+                // A0r：重新供電。
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+                lampAndState(context, frame, 0, ChamberState.INVALID, 0, "A0r（重新供電、結構不完整）");
+                refused(context, miner, world, ChamberGeometry.localToWorld(frame, 0, 3, 0), ModBlocks.ADAPTIVE_ALLOY, "A0r 挖另一格外殼");
+                player.setStackInHand(Hand.MAIN_HAND, new ItemStack(dev.quantumchamber.registry.ModItems.ADAPTIVE_ALLOY));
+                placeInto(player, world, frame, new BlockPos(1, 6, 0), new BlockPos(2, 6, 0));
+                context.assertTrue(world.getBlockState(strip).isAir() && player.getMainHandStack().isOf(dev.quantumchamber.registry.ModItems.ADAPTIVE_ALLOY)
+                        && player.getMainHandStack().getCount() == 1, "M9_A0R_REFILLED：重新供電時補回缺格被保護擋下、物品不消耗：" + world.getBlockState(strip) + " " + player.getMainHandStack());
+                // 斷電、協調到 OFF 之後補得上。
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR);
+                ChamberControllerBlock.refreshState(world, pos);
+                context.assertTrue(registry.records().get(uuid).powerState() == ChamberPowerState.OFF, "M9_T6_PRECONDITION：再斷電協調到 OFF");
+                placeInto(player, world, frame, new BlockPos(1, 6, 0), new BlockPos(2, 6, 0));
+                context.assertTrue(world.getBlockState(strip).equals(ModBlocks.ADAPTIVE_ALLOY.getDefaultState()) && player.getMainHandStack().isEmpty(),
+                        "M9_A0R_NOT_REFILLED：OFF 之後補得上，放下的是一般合金（strip=false）：" + world.getBlockState(strip) + " " + player.getMainHandStack());
+                player.setStackInHand(Hand.MAIN_HAND, new ItemStack(dev.quantumchamber.registry.ModItems.QUANTUM_BULKHEAD));
+                placeInto(player, world, frame, new BlockPos(0, 1, 0), new BlockPos(1, 1, 0));
+                context.assertTrue(world.getBlockState(door).equals(ModBlocks.QUANTUM_BULKHEAD.getDefaultState()) && player.getMainHandStack().isEmpty(),
+                        "M9_DOOR_NOT_REFILLED：艙門補回（預設狀態：關門、panel=0）：" + world.getBlockState(door));
+                context.assertTrue(new ChamberDetector().validate(new WorldChamberBlockView(world), frame).valid(), "M9_A0R_STILL_INVALID：補回之後結構完整");
+                ChamberControllerBlock.refreshState(world, pos);
+                assertShellConverted(context, world, frame, "補回之後的下一次協調");
+            } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+            hooks.release();
+            context.complete();
+        });
+    }
+
+    /**
+     * V27（spec 6.1.7 第 5 點）：已登記、OFF、已協調的原艙，生存玩家用鐵鎬挖控制器：開始挖不被拒；挖完由 BEFORE 經 {@code dismantleOrigin} 拆除（{@code tryBreakBlock} 回 false：
+     * 取消原版的第二次移除），控制器變成空氣、block entity 已移除、registry 紀錄移除，恰掉一個控制器（沒有 block entity 資料）。同位置重建（新身分）之後用石鎬拆：拆除成功、
+     * 不掉落（{@code needs_iron_tool}）。再重建一次，創造模式的拆除照舊（{@code maintenance.dismantled}）。「有電時不拆除」由保留的既有案
+     * {@link #native_attack_rejects_survival_projection_mismatch_and_distant_player} 守。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_survival_dismantle_controller", tickLimit = 200)
+    public void m9_survival_dismantle_controller(TestContext context) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        var pos = frame.controllerPos();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        hooks.add(() -> context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR));
+        var ids = new UUID[2];
+        context.waitAndRun(2, () -> {
+            ConnectedGameTestPlayer miner;
+            try {
+                ids[0] = poweredThenOff(context, frame, "第一座");
+                miner = miner(context, hooks, frame, Items.IRON_PICKAXE);
+                dismantled(context, miner, world, frame, ids[0], true, "鐵鎬");
+                world.setBlockState(pos, ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, frame.outwardFacing()));
+            } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+            context.waitAndRun(2, () -> {
+                try {
+                    ids[1] = poweredThenOff(context, frame, "重建（石鎬）");
+                    context.assertTrue(!ids[1].equals(ids[0]), "M9_T6_PRECONDITION：同位置重建是新身分");
+                    miner.player().setStackInHand(Hand.MAIN_HAND, new ItemStack(Items.STONE_PICKAXE));
+                    dismantled(context, miner, world, frame, ids[1], false, "石鎬");
+                    world.setBlockState(pos, ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, frame.outwardFacing()));
+                } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+                context.waitAndRun(2, () -> {
+                    try {
+                        var third = poweredThenOff(context, frame, "重建（創造模式）");
+                        var registry = ChamberRegistryState.get(world.getServer()).registry();
+                        var player = miner.player();
+                        player.changeGameMode(GameMode.CREATIVE);
+                        M5GameTestSupport.hud(miner);
+                        startMining(player, world, pos);
+                        var told = M5GameTestSupport.hud(miner);
+                        context.assertTrue(world.getBlockState(pos).isAir() && !registry.records().containsKey(third), "M9_CREATIVE_DISMANTLE：創造模式的拆除照舊");
+                        context.assertTrue(told.overlays().equals(List.of(DISMANTLED)) && told.m9Overlays().isEmpty(),
+                                "M9_CREATIVE_DISMANTLE_TEXT：創造模式拆除的字句照舊、沒有 M9 提示：" + told);
+                        takeDrops(world, pos);
+                    } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+                    hooks.release();
+                    context.complete();
+                });
+            });
+        });
+    }
+
+    /**
+     * V27（[D-43]、6.1.7 閘門 3）：已登記、OFF、已協調的原艙，開始挖一格外殼時條件成立（不被拒、沒有提示）；挖的期間在 Controller 上方接上紅石塊（不送鄰格更新：下一次協調之前
+     * 仍是已核對的 OFF，保護也解除），挖完被 BEFORE 拒絕：{@code tryBreakBlock} 回 false、恰一則 {@code m9.mine_refused}、方塊仍在、沒有掉落、不扣耐久。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_repower_during_mining_refused_by_before", tickLimit = 100)
+    public void m9_repower_during_mining_refused_by_before(TestContext context) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        var pos = frame.controllerPos();
+        var power = context.getAbsolutePos(ChamberGameTestBuilder.CONTROLLER.up());
+        var shell = ChamberGeometry.localToWorld(frame, 0, 3, 0);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        hooks.add(() -> context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR));
+        context.waitAndRun(2, () -> {
+            try {
+                poweredThenOff(context, frame, "原艙");
+                var miner = miner(context, hooks, frame, Items.IRON_PICKAXE);
+                var player = miner.player();
+                M5GameTestSupport.hud(miner);
+                startMining(player, world, shell);
+                var started = M5GameTestSupport.hud(miner);
+                context.assertTrue(started.m9Overlays().isEmpty() && started.overlays().isEmpty(), "M9_START_REFUSED：開始挖時條件成立、沒有提示：" + started);
+                quietPower(world, power, true);
+                context.assertTrue(world.isReceivingRedstonePower(pos) && ChamberProtectionService.get().mayMutate(world, shell),
+                        "M9_T6_PRECONDITION：挖的期間重新供電、還沒協調（保護仍解除）");
+                int damage = player.getMainHandStack().getDamage();
+                context.assertTrue(!finishMining(player, shell), "M9_BEFORE_MISSING：挖完被 BEFORE 拒絕");
+                var finished = M5GameTestSupport.hud(miner);
+                context.assertTrue(finished.m9Overlays().equals(List.of(MINE_REFUSED)), "M9_BEFORE_NO_MESSAGE：挖完被拒送 m9.mine_refused：" + finished);
+                context.assertTrue(world.getBlockState(shell).isOf(ModBlocks.ADAPTIVE_ALLOY) && takeDrops(world, shell).isEmpty(),
+                        "M9_BEFORE_DROPPED：方塊仍在、沒有掉落：" + world.getBlockState(shell));
+                context.assertEquals(player.getMainHandStack().getDamage(), damage, "M9_BEFORE_DAMAGED：不扣耐久");
+            } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+            hooks.release();
+            context.complete();
+        });
+    }
+
+    /**
+     * V29（spec 6.1.8；v1.3 勘誤 E-1 取代 V29 的凋零那一句）：
+     * <ol>
+     * <li>三種方塊在 {@code minecraft:wither_immune}、{@code minecraft:dragon_immune}、{@code minecraft:mineable/pickaxe}、{@code minecraft:needs_iron_tool} 中；</li>
+     * <li>凋零判斷可破壞方塊的方法（1.21 Yarn：{@code public static boolean WitherEntity.canDestroy(BlockState)}，以 {@code BlockTags.WITHER_IMMUNE} 判斷；T6 Step 0 javap）對三種方塊的
+     *     每個狀態回 false（對照：石頭 true、基岩 false）；</li>
+     * <li>爆炸抗性 3,600,000；</li>
+     * <li>在已登記、有電的原艙側牆外 2 格引爆 TNT：外殼、艙門、控制器（343 格）都不變，沒有這三種物品的掉落物；TNT 另一側的玻璃被炸掉（爆炸確實發生）。</li>
+     * </ol>
+     * 不斷言「直接呼叫 {@code World.breakBlock} 沒有掉落」（保護只攔 {@code setBlockState}，勘誤節改列已知限制）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_wither_and_tnt_cannot_duplicate", tickLimit = 100)
+    public void m9_wither_and_tnt_cannot_duplicate(TestContext context) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        hooks.add(() -> context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR));
+        context.waitAndRun(2, () -> {
+            net.minecraft.entity.TntEntity tnt;
+            List<net.minecraft.block.BlockState> before;
+            BlockPos glass;
+            try {
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+                context.assertTrue(ChamberGameTestBuilder.controller(context).chamberUuid() != null, "M9_T6_PRECONDITION：供電登記");
+                for (var block : List.of(ModBlocks.ADAPTIVE_ALLOY, ModBlocks.QUANTUM_BULKHEAD, ModBlocks.CHAMBER_CONTROLLER)) {
+                    var state = block.getDefaultState();
+                    for (var tag : List.of(net.minecraft.registry.tag.BlockTags.WITHER_IMMUNE, net.minecraft.registry.tag.BlockTags.DRAGON_IMMUNE,
+                            net.minecraft.registry.tag.BlockTags.PICKAXE_MINEABLE, net.minecraft.registry.tag.BlockTags.NEEDS_IRON_TOOL))
+                        context.assertTrue(state.isIn(tag), "M9_TAG_MISSING：" + block + " 在 " + tag.id());
+                    for (var each : block.getStateManager().getStates())
+                        context.assertTrue(!net.minecraft.entity.boss.WitherEntity.canDestroy(each), "M9_WITHER_CAN_DESTROY：" + each);
+                    context.assertEquals(block.getBlastResistance(), 3_600_000.0F, "M9_BLAST_RESISTANCE：" + block);
+                }
+                context.assertTrue(net.minecraft.entity.boss.WitherEntity.canDestroy(Blocks.STONE.getDefaultState())
+                        && !net.minecraft.entity.boss.WitherEntity.canDestroy(Blocks.BEDROCK.getDefaultState()), "M9_T6_PRECONDITION：凋零的判斷對照（石頭可、基岩不可）");
+                before = chamberCells(world, frame);
+                // 側牆（區域 x=0）外 2 格：離 Controller 上方的紅石塊夠遠，爆炸不會改到供電。
+                var wall = ChamberGeometry.localToWorld(frame, 0, 2, 3);
+                var inner = ChamberGeometry.localToWorld(frame, 1, 2, 3);
+                var outward = java.util.Objects.requireNonNull(Direction.fromVector(wall.getX() - inner.getX(), wall.getY() - inner.getY(), wall.getZ() - inner.getZ()), "不相鄰");
+                var at = wall.offset(outward, 2);
+                glass = at.offset(outward);
+                world.setBlockState(glass, Blocks.GLASS.getDefaultState());
+                tnt = new net.minecraft.entity.TntEntity(world, at.getX() + 0.5, at.getY(), at.getZ() + 0.5, null);
+                tnt.setFuse(1);
+                context.assertTrue(world.spawnEntity(tnt), "M9_T6_PRECONDITION：TNT 生成");
+            } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+            var spawned = tnt; var snapshot = before; var witness = glass;
+            M5GameTestSupport.whenTicks(context, Math.toIntExact(context.getTick()) + 1, 40, spawned::isRemoved, exploded -> {
+                try {
+                    context.assertTrue(world.getBlockState(witness).isAir(), "M9_TNT_DID_NOT_EXPLODE：TNT 另一側的玻璃應被炸掉：" + world.getBlockState(witness));
+                    var after = chamberCells(world, frame);
+                    context.assertTrue(snapshot.equals(after), "M9_TNT_CHANGED_CHAMBER：外殼、艙門、控制器都在、不變");
+                    var drops = world.getEntitiesByClass(net.minecraft.entity.ItemEntity.class, chamberBox(frame).expand(6), entity -> entity.getStack().isOf(dev.quantumchamber.registry.ModItems.ADAPTIVE_ALLOY)
+                            || entity.getStack().isOf(dev.quantumchamber.registry.ModItems.QUANTUM_BULKHEAD) || entity.getStack().isOf(dev.quantumchamber.registry.ModItems.CHAMBER_CONTROLLER));
+                    context.assertTrue(drops.isEmpty(), "M9_TNT_DROPPED：沒有這三種物品的掉落物：" + drops);
+                } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+                hooks.release();
+                context.complete();
+            }, () -> "M9_TNT_NOT_EXPLODED：TNT 沒有在 40 tick 內引爆", hooks);
+        });
+    }
+
+    /**
+     * V30（[Q25]、6.1.4）：伺服器的 recipe manager 有三個配方；3×3 格子照 6.1.4 的圖形放入材料時分別產出 8 個合金、5 個艙門、1 個控制器；九格中任一格空著時沒有任何配方成立。
+     * 圖形與材料以字面值寫在這裡（不讀 production 的資料檔）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_recipes_craft_spec_counts", tickLimit = 20)
+    public void m9_recipes_craft_spec_counts(TestContext context) {
+        var world = context.getWorld();
+        var manager = world.getServer().getRecipeManager();
+        var alloy = dev.quantumchamber.registry.ModItems.ADAPTIVE_ALLOY;
+        for (var id : List.of("adaptive_alloy", "quantum_bulkhead", "chamber_controller"))
+            context.assertTrue(manager.get(net.minecraft.util.Identifier.of("quantumchamber", id)).isPresent(), "M9_RECIPE_MISSING：quantumchamber:" + id);
+        crafted(context, world, List.of(Items.IRON_INGOT, Items.OBSIDIAN, Items.IRON_INGOT, Items.OBSIDIAN, Items.AMETHYST_SHARD, Items.OBSIDIAN,
+                Items.IRON_INGOT, Items.OBSIDIAN, Items.IRON_INGOT), "adaptive_alloy", alloy, 8);
+        crafted(context, world, List.of(alloy, Items.AMETHYST_SHARD, alloy, Items.AMETHYST_SHARD, Items.ENDER_PEARL, Items.AMETHYST_SHARD,
+                alloy, Items.AMETHYST_SHARD, alloy), "quantum_bulkhead", dev.quantumchamber.registry.ModItems.QUANTUM_BULKHEAD, 5);
+        crafted(context, world, List.of(alloy, Items.ENDER_EYE, alloy, Items.ECHO_SHARD, Items.COMPARATOR, Items.ECHO_SHARD,
+                alloy, Items.REDSTONE_BLOCK, alloy), "chamber_controller", dev.quantumchamber.registry.ModItems.CHAMBER_CONTROLLER, 1);
+        context.complete();
+    }
+
+    /**
+     * V30（[Q26]、[D-39]）：配方書。一位剛連線的生存玩家：三個配方都還沒解鎖；三個 recipe 進度存在、父進度是 {@code minecraft:recipes/root}、沒有 display（不出現在進度畫面）。
+     * 第一次拿到紫水晶碎片之後（下一次玩家 tick 觸發 {@code inventory_changed}）解鎖合金配方，艙門與控制器仍未解鎖；第一次拿到自適應合金之後解鎖艙門與控制器。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_recipe_book_unlocks_on_shard_and_alloy", tickLimit = 100)
+    public void m9_recipe_book_unlocks_on_shard_and_alloy(TestContext context) {
+        var world = context.getWorld();
+        var server = world.getServer();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var recipes = List.of("adaptive_alloy", "quantum_bulkhead", "chamber_controller").stream().map(id -> net.minecraft.util.Identifier.of("quantumchamber", id)).toList();
+        var advancements = List.of("recipes/building/adaptive_alloy", "recipes/redstone/quantum_bulkhead", "recipes/redstone/chamber_controller").stream()
+                .map(id -> net.minecraft.util.Identifier.of("quantumchamber", id)).toList();
+        ServerPlayerEntity player;
+        try {
+            var connection = new ConnectedGameTestPlayer(world);
+            hooks.add(connection::close);
+            player = connection.player();
+            player.changeGameMode(GameMode.SURVIVAL);
+            player.setNoGravity(true);
+            var at = context.getAbsolutePos(new BlockPos(7, 2, 7));
+            player.teleport(world, at.getX() + 0.5, at.getY(), at.getZ() + 0.5, java.util.Set.of(), 0, 0);
+            for (var id : advancements) {
+                var entry = server.getAdvancementLoader().get(id);
+                context.assertTrue(entry != null, "M9_ADVANCEMENT_MISSING：" + id);
+                context.assertTrue(entry.value().display().isEmpty(), "M9_ADVANCEMENT_VISIBLE：配方書進度不出現在進度畫面：" + id);
+                context.assertTrue(entry.value().parent().equals(java.util.Optional.of(net.minecraft.util.Identifier.ofVanilla("recipes/root"))), "M9_ADVANCEMENT_PARENT：" + id);
+            }
+            for (var id : recipes) context.assertTrue(!player.getRecipeBook().contains(id), "M9_T6_PRECONDITION：剛連線時沒有解鎖 " + id);
+            player.getInventory().insertStack(new ItemStack(Items.AMETHYST_SHARD));
+        } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+        var p = player;
+        M5GameTestSupport.whenTicks(context, 1, 40, () -> p.getRecipeBook().contains(recipes.get(0)), shard -> {
+            try {
+                context.assertTrue(!p.getRecipeBook().contains(recipes.get(1)) && !p.getRecipeBook().contains(recipes.get(2)),
+                        "M9_RECIPE_UNLOCKED_EARLY：只拿到紫水晶碎片時，艙門與控制器的配方還沒解鎖");
+                context.assertTrue(p.getAdvancementTracker().getProgress(server.getAdvancementLoader().get(advancements.get(0))).isDone(), "M9_ADVANCEMENT_NOT_DONE：合金的配方書進度完成");
+                p.getInventory().insertStack(new ItemStack(dev.quantumchamber.registry.ModItems.ADAPTIVE_ALLOY));
+            } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+            M5GameTestSupport.whenTicks(context, shard + 1, 40, () -> p.getRecipeBook().contains(recipes.get(1)) && p.getRecipeBook().contains(recipes.get(2)), alloy -> {
+                hooks.release();
+                context.complete();
+            }, () -> "M9_RECIPE_NOT_UNLOCKED：拿到合金之後艙門與控制器的配方沒有解鎖", hooks);
+        }, () -> "M9_RECIPE_NOT_UNLOCKED：拿到紫水晶碎片之後合金的配方沒有解鎖", hooks);
+    }
+
+    /**
+     * V30（「三種方塊用正確工具挖掉回自己」）：零散放的合金、艙門、控制器（不在任何艙裡、未登記），生存玩家用鐵鎬挖：開始挖不被拒、原版維度的挖掘速度不是 0、挖完掉回自己各一個；
+     * 用石鎬挖：方塊移除、不掉落（{@code requiresTool} 與 {@code needs_iron_tool}）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_blocks_mine_back_with_correct_tool", tickLimit = 60)
+    public void m9_blocks_mine_back_with_correct_tool(TestContext context) {
+        var world = context.getWorld();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var blocks = List.<Block>of(ModBlocks.ADAPTIVE_ALLOY, ModBlocks.QUANTUM_BULKHEAD, ModBlocks.CHAMBER_CONTROLLER);
+        var items = List.of(dev.quantumchamber.registry.ModItems.ADAPTIVE_ALLOY, dev.quantumchamber.registry.ModItems.QUANTUM_BULKHEAD,
+                dev.quantumchamber.registry.ModItems.CHAMBER_CONTROLLER);
+        var iron = new ArrayList<BlockPos>(); var stone = new ArrayList<BlockPos>();
+        for (int i = 0; i < 3; i++) {
+            iron.add(context.getAbsolutePos(new BlockPos(5 + 2 * i, 3, 9)));
+            stone.add(context.getAbsolutePos(new BlockPos(5 + 2 * i, 5, 9)));
+            world.setBlockState(iron.get(i), blocks.get(i).getDefaultState());
+            world.setBlockState(stone.get(i), blocks.get(i).getDefaultState());
+        }
+        context.waitAndRun(2, () -> {
+            try {
+                var connection = new ConnectedGameTestPlayer(world);
+                hooks.add(connection::close);
+                var player = connection.player();
+                player.changeGameMode(GameMode.SURVIVAL);
+                player.setNoGravity(true);
+                var at = context.getAbsolutePos(new BlockPos(7, 3, 7));
+                player.teleport(world, at.getX() + 0.5, at.getY(), at.getZ() + 0.5, java.util.Set.of(), 0, 0);
+                player.setStackInHand(Hand.MAIN_HAND, new ItemStack(Items.IRON_PICKAXE));
+                for (int i = 0; i < 3; i++) {
+                    var pos = iron.get(i);
+                    context.assertTrue(world.getBlockState(pos).calcBlockBreakingDelta(player, world, pos) > 0, "M9_UNMINABLE_IN_OVERWORLD：主世界裡鐵鎬的挖掘速度不是 0：" + blocks.get(i));
+                    minedBack(context, connection, world, pos, items.get(i), "零散的 " + blocks.get(i) + "（鐵鎬）");
+                }
+                player.setStackInHand(Hand.MAIN_HAND, new ItemStack(Items.STONE_PICKAXE));
+                for (int i = 0; i < 3; i++) {
+                    var pos = stone.get(i);
+                    M5GameTestSupport.hud(connection);
+                    startMining(player, world, pos);
+                    context.assertTrue(M5GameTestSupport.hud(connection).m9Overlays().isEmpty(), "M9_START_REFUSED：零散方塊開始挖不被拒（石鎬）");
+                    context.assertTrue(finishMining(player, pos) && world.getBlockState(pos).isAir(), "M9_NOT_MINED：石鎬照樣挖得掉：" + blocks.get(i));
+                    context.assertTrue(takeDrops(world, pos).isEmpty(), "M9_STONE_PICKAXE_DROPPED：石鎬不掉落：" + blocks.get(i));
+                }
+            } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+            hooks.release();
+            context.complete();
+        });
+    }
+
+    /** 生存玩家（ConnectedGameTestPlayer）：在 {@code hooks} 登記關閉、站在門外（{@link M5GameTestSupport#connectOutside}），生存模式，手上是 {@code tool}；先讀掉登入時的封包。 */
+    private static ConnectedGameTestPlayer miner(TestContext context, M2CorridorGameTests.TestHooks hooks, ChamberFrame frame, net.minecraft.item.Item tool) {
+        var connection = M5GameTestSupport.connectOutside(context, hooks, frame);
+        var player = connection.player();
+        player.changeGameMode(GameMode.SURVIVAL);
+        player.setStackInHand(Hand.MAIN_HAND, new ItemStack(tool));
+        M5GameTestSupport.hud(connection);
+        return connection;
+    }
+
+    /** 開始挖：原生 {@code START_DESTROY_BLOCK}（Fabric 在開頭觸發 {@code AttackBlockCallback}；之後才是原版的距離、高度與可修改檢查）。 */
+    private static void startMining(ServerPlayerEntity player, ServerWorld world, BlockPos pos) {
+        player.interactionManager.processBlockBreakingAction(pos, PlayerActionC2SPacket.Action.START_DESTROY_BLOCK, Direction.NORTH, world.getTopY(), 0);
+    }
+
+    /** 挖完：原版 {@code finishMining} 在挖掘進度足夠時呼叫的 {@code tryBreakBlock}（Fabric 的 BEFORE 在它的 {@code onBreak} 之前）。 */
+    private static boolean finishMining(ServerPlayerEntity player, BlockPos pos) {
+        return player.interactionManager.tryBreakBlock(pos);
+    }
+
+    /** 生存玩家挖 {@code pos}：開始挖沒有任何提示，挖完方塊移除，恰掉一個 {@code item}（沒有附加的 component：控制器即不帶 block entity 資料），也沒有被拒的提示。 */
+    private static void minedBack(TestContext context, ConnectedGameTestPlayer miner, ServerWorld world, BlockPos pos, net.minecraft.item.Item item, String step) {
+        var player = miner.player();
+        M5GameTestSupport.hud(miner);
+        startMining(player, world, pos);
+        var started = M5GameTestSupport.hud(miner);
+        context.assertTrue(started.m9Overlays().isEmpty() && started.overlays().isEmpty(), "M9_START_REFUSED（" + step + "）：開始挖不被拒、沒有提示：" + started);
+        context.assertTrue(finishMining(player, pos), "M9_NOT_MINED（" + step + "）：挖完移除");
+        context.assertTrue(world.getBlockState(pos).isAir(), "M9_NOT_REMOVED（" + step + "）：" + world.getBlockState(pos));
+        var drops = takeDrops(world, pos);
+        context.assertTrue(drops.size() == 1 && drops.getFirst().isOf(item) && drops.getFirst().getCount() == 1 && drops.getFirst().getComponentChanges().isEmpty(),
+                "M9_DROP（" + step + "）：恰掉一個 " + item + "、沒有附加資料：" + drops);
+        context.assertTrue(M5GameTestSupport.hud(miner).m9Overlays().isEmpty(), "M9_FINISH_REFUSED（" + step + "）：挖完沒有被拒的提示");
+    }
+
+    /**
+     * 生存玩家挖 {@code pos} 被拒：模組的 {@code AttackBlockCallback} 直接呼叫回 FAIL；原生開始挖恰一則 {@code m9.mine_refused}（沒有創造模式拆除的字句）；挖完（BEFORE）回 false、
+     * 再一則 {@code m9.mine_refused}；方塊仍是 {@code block}、沒有掉落、手上的工具不扣耐久。
+     */
+    private static void refused(TestContext context, ConnectedGameTestPlayer miner, ServerWorld world, BlockPos pos, Block block, String step) {
+        var player = miner.player();
+        int damage = player.getMainHandStack().getDamage();
+        context.assertEquals(maintenanceCallback().interact(player, world, Hand.MAIN_HAND, pos, Direction.NORTH), ActionResult.FAIL,
+                "M9_ATTACK_NOT_REFUSED（" + step + "）：開始挖的 callback 回 FAIL");
+        M5GameTestSupport.hud(miner);
+        startMining(player, world, pos);
+        var started = M5GameTestSupport.hud(miner);
+        context.assertTrue(started.m9Overlays().equals(List.of(MINE_REFUSED)) && !started.overlays().contains(DISMANTLE_REQUIRES_CREATIVE),
+                "M9_START_NOT_REFUSED（" + step + "）：開始挖恰一則 m9.mine_refused：" + started);
+        context.assertTrue(!finishMining(player, pos), "M9_BEFORE_NOT_REFUSED（" + step + "）：挖完被 BEFORE 拒絕");
+        var finished = M5GameTestSupport.hud(miner);
+        context.assertTrue(finished.m9Overlays().equals(List.of(MINE_REFUSED)), "M9_BEFORE_NO_MESSAGE（" + step + "）：挖完被拒也送 m9.mine_refused：" + finished);
+        context.assertTrue(world.getBlockState(pos).isOf(block), "M9_REFUSED_REMOVED（" + step + "）：方塊仍在：" + world.getBlockState(pos));
+        context.assertTrue(takeDrops(world, pos).isEmpty(), "M9_REFUSED_DROPPED（" + step + "）：沒有掉落");
+        context.assertEquals(player.getMainHandStack().getDamage(), damage, "M9_REFUSED_DAMAGED（" + step + "）：不扣耐久");
+    }
+
+    /**
+     * 生存拆除：開始挖不被拒、沒有提示；挖完 {@code tryBreakBlock} 回 false（BEFORE 經 {@code dismantleOrigin} 拆除後取消原版的第二次移除）；控制器變成空氣、原本的 block entity
+     * 已移除、registry 沒有 {@code chamber}；{@code drops} 時恰掉一個控制器（沒有 block entity 資料），否則不掉落。
+     */
+    private static void dismantled(TestContext context, ConnectedGameTestPlayer miner, ServerWorld world, ChamberFrame frame, UUID chamber, boolean drops, String step) {
+        var player = miner.player();
+        var pos = frame.controllerPos();
+        var entity = ChamberGameTestBuilder.controller(context);
+        var registry = ChamberRegistryState.get(world.getServer()).registry();
+        M5GameTestSupport.hud(miner);
+        startMining(player, world, pos);
+        var started = M5GameTestSupport.hud(miner);
+        context.assertTrue(started.m9Overlays().isEmpty() && started.overlays().isEmpty(), "M9_DISMANTLE_START_REFUSED（" + step + "）：開始挖不被拒：" + started);
+        context.assertTrue(!finishMining(player, pos), "M9_DISMANTLE_NOT_CANCELLED（" + step + "）：BEFORE 拆除之後取消原版的第二次移除");
+        context.assertTrue(world.getBlockState(pos).isAir() && entity.isRemoved() && !registry.records().containsKey(chamber),
+                "M9_NOT_DISMANTLED（" + step + "）：控制器移除、registry 紀錄移除：" + world.getBlockState(pos) + " removed=" + entity.isRemoved());
+        var dropped = takeDrops(world, pos);
+        if (drops) {
+            context.assertTrue(dropped.size() == 1 && dropped.getFirst().isOf(dev.quantumchamber.registry.ModItems.CHAMBER_CONTROLLER) && dropped.getFirst().getCount() == 1
+                    && dropped.getFirst().getComponentChanges().isEmpty(), "M9_DISMANTLE_DROP（" + step + "）：恰掉一個控制器、沒有 block entity 資料：" + dropped);
+        } else {
+            context.assertTrue(dropped.isEmpty(), "M9_DISMANTLE_DROPPED（" + step + "）：不掉落：" + dropped);
+        }
+        context.assertTrue(M5GameTestSupport.hud(miner).m9Overlays().isEmpty(), "M9_DISMANTLE_TOLD（" + step + "）：拆除成功沒有被拒的提示");
+    }
+
+    /**
+     * 供電（鄰格更新同步協調、登記；剛放下的 Controller 若還在等載入同步，鄰格更新會略過，所以另外直接刷新一次）再斷電、協調到 OFF：回傳 chamber UUID（斷言 OFF、保護解除）。
+     */
+    private static UUID poweredThenOff(TestContext context, ChamberFrame frame, String step) {
+        var world = context.getWorld();
+        var registry = ChamberRegistryState.get(world.getServer()).registry();
+        context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+        ChamberControllerBlock.refreshState(world, frame.controllerPos());
+        var uuid = ChamberGameTestBuilder.controller(context).chamberUuid();
+        context.assertTrue(uuid != null, "M9_T6_PRECONDITION（" + step + "）：供電登記");
+        context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR);
+        ChamberControllerBlock.refreshState(world, frame.controllerPos());
+        context.assertTrue(registry.records().get(uuid).powerState() == ChamberPowerState.OFF && ChamberProtectionService.get().mayMutate(world, frame.controllerPos()),
+                "M9_T6_PRECONDITION（" + step + "）：斷電協調到 OFF、保護解除");
+        return uuid;
+    }
+
+    /** 在 {@code power} 放上或拿掉紅石塊，不送鄰格更新（Controller 不協調）。 */
+    private static void quietPower(ServerWorld world, BlockPos power, boolean on) {
+        world.setBlockState(power, (on ? Blocks.REDSTONE_BLOCK : Blocks.AIR).getDefaultState(), Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
+    }
+
+    /** 以玩家放置手上的方塊：蹲下（不觸發被點方塊的使用），點區域座標 {@code neighbor} 那一格朝向 {@code hole} 的面（原版 {@code interactBlock}）。 */
+    private static ActionResult placeInto(ServerPlayerEntity player, ServerWorld world, ChamberFrame frame, BlockPos neighbor, BlockPos hole) {
+        var at = ChamberGeometry.localToWorld(frame, neighbor.getX(), neighbor.getY(), neighbor.getZ());
+        var into = ChamberGeometry.localToWorld(frame, hole.getX(), hole.getY(), hole.getZ());
+        var side = java.util.Objects.requireNonNull(Direction.fromVector(into.getX() - at.getX(), into.getY() - at.getY(), into.getZ() - at.getZ()), "不相鄰");
+        player.setSneaking(true);
+        try {
+            var hit = new BlockHitResult(Vec3d.ofCenter(at).add(Vec3d.of(side.getVector()).multiply(0.5)), side, at, false);
+            return player.interactionManager.interactBlock(player, world, player.getMainHandStack(), Hand.MAIN_HAND, hit);
+        } finally {
+            player.setSneaking(false);
+        }
+    }
+
+    /** {@code pos} 附近（1.5 格內）掉落物的物品（複本），讀完就移除，不留給之後的步驟。 */
+    private static List<ItemStack> takeDrops(ServerWorld world, BlockPos pos) {
+        var drops = new ArrayList<ItemStack>();
+        for (var entity : world.getEntitiesByClass(net.minecraft.entity.ItemEntity.class, new net.minecraft.util.math.Box(pos).expand(1.5), any -> true)) {
+            drops.add(entity.getStack().copy());
+            entity.discard();
+        }
+        return drops;
+    }
+
+    /** 這座艙 7×7×7 的 343 格（依區域座標順序）。 */
+    private static List<net.minecraft.block.BlockState> chamberCells(ServerWorld world, ChamberFrame frame) {
+        var cells = new ArrayList<net.minecraft.block.BlockState>();
+        for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) cells.add(world.getBlockState(ChamberGeometry.localToWorld(frame, x, y, z)));
+        return cells;
+    }
+
+    /** 這座艙 7×7×7 的外框（整格）。 */
+    private static net.minecraft.util.math.Box chamberBox(ChamberFrame frame) {
+        var bounds = ChamberGeometry.bounds(frame);
+        return new net.minecraft.util.math.Box(bounds.getMinX(), bounds.getMinY(), bounds.getMinZ(), bounds.getMaxX() + 1, bounds.getMaxY() + 1, bounds.getMaxZ() + 1);
+    }
+
+    /** 3×3 有序合成：{@code grid} 照列放入時是 {@code recipe} 這個配方、產出 {@code count} 個 {@code result}；九格中任一格空著時沒有任何配方成立。 */
+    private static void crafted(TestContext context, ServerWorld world, List<net.minecraft.item.Item> grid, String recipe, net.minecraft.item.Item result, int count) {
+        var manager = world.getServer().getRecipeManager();
+        var stacks = grid.stream().map(ItemStack::new).toList();
+        var input = net.minecraft.recipe.input.CraftingRecipeInput.create(3, 3, stacks);
+        var match = manager.getFirstMatch(net.minecraft.recipe.RecipeType.CRAFTING, input, world);
+        context.assertTrue(match.isPresent() && match.get().id().equals(net.minecraft.util.Identifier.of("quantumchamber", recipe)), "M9_RECIPE_NOT_MATCHED：" + recipe + " → " + match);
+        var crafted = match.get().value().craft(input, world.getRegistryManager());
+        context.assertTrue(crafted.isOf(result) && crafted.getCount() == count, "M9_RECIPE_COUNT：" + recipe + " 產出 " + count + " 個 " + result + "：" + crafted);
+        for (int missing = 0; missing < 9; missing++) {
+            var partial = new ArrayList<ItemStack>(stacks);
+            partial.set(missing, ItemStack.EMPTY);
+            var lacking = manager.getFirstMatch(net.minecraft.recipe.RecipeType.CRAFTING, net.minecraft.recipe.input.CraftingRecipeInput.create(3, 3, partial), world);
+            context.assertTrue(lacking.isEmpty(), "M9_RECIPE_MATCHED_WITH_A_GAP：" + recipe + " 第 " + missing + " 格空著時不成立：" + lacking);
+        }
+    }
 }
