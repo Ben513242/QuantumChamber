@@ -38,6 +38,7 @@
   "message.quantumchamber.m9.mine_refused": "This chamber is powered, in use, or still being checked. Cut the power and wait for any trip to finish before mining it.",
   "message.quantumchamber.m9.mine_refused_projection": "Projection chamber and corridor blocks cannot be mined.",
   "message.quantumchamber.m9.place_refused": "Quantum chamber blocks can only be placed in the Overworld, the Nether or the End.",
+  "message.quantumchamber.m9.prepare_timed_out": "Destination preparation timed out; this trip has been cancelled.",
   "message.quantumchamber.m9.prepare_wait.confirming": "Confirming travel data, please wait. Close the door to cancel this trip.",
   "message.quantumchamber.m9.prepare_wait.loading": "Loading the destination, please wait. Close the door to cancel this trip.",
   "message.quantumchamber.m9.prepare_wait.occupied": "Someone is in the way at the destination chamber; waiting for them to move. Close the door to cancel this trip.",

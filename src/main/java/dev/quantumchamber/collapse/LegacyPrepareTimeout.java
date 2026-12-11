@@ -1,12 +1,195 @@
 package dev.quantumchamber.collapse;
 
+import static dev.quantumchamber.collapse.CollapseService.LOG_MARKER;
+
+import dev.quantumchamber.chamber.ChamberFrame;
+import dev.quantumchamber.chamber.M9Feedback;
+import dev.quantumchamber.collapse.CollapseService.Prepare;
+import dev.quantumchamber.collapse.CollapseService.Track;
+import dev.quantumchamber.persistence.SessionRecoveryRecord;
+import dev.quantumchamber.persistence.SessionRecoveryState.TerminalOrigin;
 import dev.quantumchamber.persistence.SessionRecoveryState.TerminalResult;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.RegistryKeys;
+import net.minecraft.server.world.ServerWorld;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-/** T10 RED 骨架（GREEN 實作舊列的準備逾時）。 */
+/**
+ * M9 T10：舊列（{@code Destination=UNIVERSE}）的準備 5 分鐘逾時（spec 2.2～2.4、2.6、[D-1]～[D-3]、[D-29]）。每個 {@link CollapseService} 一份，只在 server thread、經它的 tick
+ * 呼叫，共用它每個 tick 取得的 context（journal、server tick）。
+ * <ul>
+ * <li><b>判斷時點</b>（{@link #advance}）：每個 PREPARE 的 tick，在 {@link CollapsePhase#derive} 以閘門確認仍在 PREPARE 之後、推進目的端之前（[D-2]）。所以同一個 tick 閘門失效時先退回
+ *     WAITING，不逾時（spec 2.6）。計時以這一段的 {@link Prepare#since}（server tick），只在記憶體；離開 PREPARE、進 SEALED、重啟都會重新起算（[D-1]）。</li>
+ * <li><b>取消</b>：逾時而且取消自己的 per-SID 退避（{@link CollapseBackoff}，200→12000；獨立於 {@code Track.backoff}，不影響 READY 提交的退避，也不讓參與者關門被擋）允許時，
+ *     checked 終局 {@code PREPARE_TIMED_OUT}。結果依 {@link #afterTerminate}：已終局 → 上鎖（M7 v1.6 A 上鎖事件 5）→ 釋放 → 一般開門 → 刷新 Controller → 對在線參與者提示；
+ *     寫出前被拒或寫出失敗而還原 → 記一次退避失敗、WARN（同 SID、同原因一則），這個 tick 照常推進；寫出結果不明 → 這個 tick 停止推進，交給既有的收斂。</li>
+ * <li><b>結果不明之後</b>（[D-29]）：同一個 server instance 記得這個 SID 的取消是逾時發起的。收斂成移除時視同取消已成立：補設原艙 latch（Controller 所在 chunk 沒載入時，在系統改門
+ *     （無主量子膜的正規化）之前補設），釋放 runtime 與票，刷新 Controller；不補送提示。收斂回 COLLAPSING 時，這一段 PREPARE 從 0 重新起算（spec 2.4、第 9 節）。</li>
+ * <li>每段一則逾時 WARN（「PREPARE 逾時：」，帶 session、chamber、目的地與最後一次等待的原因；spec 2.2）。600 ticks 的等待 WARN 照舊（{@code CollapseService.prepareWait}）。</li>
+ * </ul>
+ * HOME 列與一般門列不在這裡（一般門列的逾時經 T4 檔 {@code HomeClosure}，T11）。這裡的每一則 log 都帶 {@link CollapseService#LOG_MARKER}。
+ */
 final class LegacyPrepareTimeout {
-    enum Next { ENDED, ADVANCE, HALT }
+    private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
+    /** {@link CollapseService#warn} 的寫入種類：逾時的取消（checked 終局 {@code PREPARE_TIMED_OUT}）沒有完成。 */
+    static final String CANCEL = "準備逾時的取消";
 
-    static Next afterTerminate(TerminalResult.Status status) { throw new UnsupportedOperationException("T10 RED 骨架"); }
+    /** 取消（checked 終局）的結果之後，這個 tick 怎麼走（{@link #afterTerminate}）。 */
+    enum Next {
+        /** 已終局：照 spec 2.3 舊列第 3 點收尾，這個 tick 不再推進。 */
+        ENDED,
+        /** 寫出之前就被拒，或寫出失敗而 journal 還原成這個 tick 開頭讀到的列：記一次取消的退避失敗，這個 tick 照常推進。 */
+        ADVANCE,
+        /** 寫出結果不明（journal 已不是這個 tick 開頭讀到的列）：這個 tick 停止推進（不改門、不提交 READY），交給既有的收斂。 */
+        HALT
+    }
 
-    static boolean attemptCancel(long since, long now, long limit, CollapseBackoff cancel) { return false; }
+    /** spec 2.3：{@code terminate} 的每一種結果之後這個 tick 怎麼走（純函式，窮舉）。 */
+    static Next afterTerminate(TerminalResult.Status status) {
+        return switch (Objects.requireNonNull(status, "status")) {
+            case REMOVED -> Next.ENDED;
+            case REJECTED, RESTORED -> Next.ADVANCE;
+            case QUARANTINED, ROLL_FORWARD_PENDING -> Next.HALT;
+        };
+    }
+
+    /** 這個 tick 要不要嘗試取消（純函式）：這一段已逾時（上限 {@code limit}），而且在取消自己的退避期之外。 */
+    static boolean attemptCancel(long since, long now, long limit, CollapseBackoff cancel) {
+        return PrepareTimeout.expired(since, now, limit) && cancel.ready(now);
+    }
+
+    private final CollapseService service;
+    /** 每個 SID 取消的退避（獨立於 {@code Track.backoff}）；SID 終局或離開 journal 時移除。 */
+    private final Map<UUID, CollapseBackoff> cancelBackoff = new HashMap<>();
+    /** 取消的寫出結果不明、還沒收斂的 SID → 寫入前的 view（[D-29]：收斂成移除時上鎖與釋放用）。 */
+    private final Map<UUID, SessionRecoveryRecord> unresolved = new HashMap<>();
+    /** 要補設、但 Controller 所在 chunk 還沒載入的 latch：chamber → view。 */
+    private final Map<UUID, SessionRecoveryRecord> pendingLatch = new HashMap<>();
+
+    LegacyPrepareTimeout(CollapseService service) { this.service = Objects.requireNonNull(service, "service"); }
+
+    /**
+     * 一個 PREPARE 的 tick（UNIVERSE；呼叫端已確認 {@code derive} 仍在 PREPARE、current＝flushed＝{@code view}、journal 沒有未 checked 的 authority）。回傳這個 tick 要不要照常推進
+     * 目的端（{@code CollapseService.prepareUniverse}）。
+     */
+    boolean advance(SessionRecoveryRecord view, Track track) {
+        var progress = Objects.requireNonNull(track.prepare, "PREPARE 的簿記應已由 enterPrepare 建立");
+        var sid = view.sessionUuid();
+        int now = service.now;
+        int limit = PrepareTimeout.limitTicks();
+        if (!PrepareTimeout.expired(progress.since, now, limit)) return true;
+        if (!progress.timeoutWarned) {
+            progress.timeoutWarned = true;
+            LOGGER.warn(LOG_MARKER, "PREPARE 逾時：同一段 PREPARE 滿 {} ticks 仍未提交 PASSAGE_READY，取消這一趟（門恢復一般開門，要親手重新關門才再出發）：session={} chamber={} "
+                    + "目的地={} 最後一次等待的原因：{}，段開始 tick {}", limit, sid, view.chamberUuid(), CollapseService.describe(view.collapse().destination()),
+                    lastWait(track, progress, now), progress.since);
+        }
+        var backoff = cancelBackoff.computeIfAbsent(sid, ignored -> new CollapseBackoff());
+        if (!attemptCancel(progress.since, now, limit, backoff)) return true;
+        var result = service.journal.terminate(service.server, view, TerminalOrigin.PREPARE_TIMED_OUT);
+        return switch (afterTerminate(result.status())) {
+            case ENDED -> {
+                cancelled(view);
+                yield false;
+            }
+            case ADVANCE -> {
+                backoff.failed(now);
+                service.warn(sid, CANCEL, result.failure().orElseThrow(), result.status().name(), "依取消自己的退避（" + backoff.delayTicks() + " ticks 後，tick "
+                        + backoff.retryAtTick() + "）重試；這個 tick 照常準備（門、等待、提交 PASSAGE_READY 都照舊）");
+                yield true;
+            }
+            case HALT -> {
+                unresolved.put(sid, view);
+                service.warn(sid, CANCEL, result.failure().orElseThrow(), result.status().name(), "寫出結果不明，這個 tick 停止推進（不改門、不提交 PASSAGE_READY），交給既有的收斂；"
+                        + "收斂成移除時視同已取消並補設原艙 latch，收斂回 COLLAPSING 時 PREPARE 從 0 重新起算");
+                yield false;
+            }
+        };
+    }
+
+    /** 逾時 WARN 裡「最後一次等待的原因」。 */
+    private static String lastWait(Track track, Prepare progress, int now) {
+        if (track.readyPaused(now)) return "提交 PASSAGE_READY 失敗之後的退避";
+        if (progress.lastWait != null) return progress.lastWait;
+        return progress.ready ? "準備已完成，等待提交 PASSAGE_READY" : "（這一段沒有記到等待）";
+    }
+
+    /** spec 2.3 舊列第 3 點：終局確認之後依序上鎖 → 釋放 → 一般開門 → 刷新 Controller → 對在線參與者提示。 */
+    private void cancelled(SessionRecoveryRecord view) {
+        latchOrDefer(view);
+        service.terminated(view);
+        LOGGER.info(LOG_MARKER, "PREPARE 逾時，這一趟已取消（checked 終局 PREPARE_TIMED_OUT；不重抽，目的宇宙保留；原艙門改為一般開門，要親手重新關門才再出發）：session={} chamber={} "
+                + "目的地={}", view.sessionUuid(), view.chamberUuid(), CollapseService.describe(view.collapse().destination()));
+        service.originDoors.openDoor(view, 0);
+        service.refresh(view);
+        for (var person : view.participants()) {
+            var player = service.server.getPlayerManager().getPlayer(person.playerUuid());
+            if (player != null && !player.isRemoved()) M9Feedback.actionbar(player, M9Feedback.Message.PREPARE_TIMED_OUT);
+        }
+    }
+
+    /**
+     * 取消的寫出結果不明之後，這個 SID 回到正常推進（收斂回 COLLAPSING；{@code CollapseService.collapsing} 走過 roll-forward 與 CAS 的檢查時呼叫）：這一段 PREPARE 從 0 重新起算
+     * （spec 2.4「收斂回 COLLAPSING」、第 9 節）。不是這種 SID 時不做事。
+     */
+    void resumeAfterHalt(SessionRecoveryRecord view, Track track) {
+        if (unresolved.remove(view.sessionUuid()) == null) return;
+        if (track.prepare != null) track.prepare = new Prepare(service.now);
+        LOGGER.info(LOG_MARKER, "準備逾時的取消沒有成立，已收斂回 COLLAPSING：PREPARE 從 0 重新起算：session={} chamber={}", view.sessionUuid(), view.chamberUuid());
+    }
+
+    /**
+     * 每個 tick 推進完舊列與 HOME 列之後（{@code CollapseService.tick}）：取消的寫出結果不明、之後已收斂成移除（current 與 flushed 都沒有）的 SID，視同取消已成立（[D-29]）；
+     * 離開 journal 的 SID 丟掉取消的退避；補設等著 chunk 載入的 latch。
+     */
+    void afterTick() {
+        var journal = service.journal;
+        var removed = new ArrayList<SessionRecoveryRecord>();
+        for (var view : unresolved.values())
+            if (!journal.records().containsKey(view.sessionUuid()) && !journal.flushedRecords().containsKey(view.sessionUuid())) removed.add(view);
+        for (var view : removed) {
+            unresolved.remove(view.sessionUuid());
+            latchOrDefer(view);
+            service.terminated(view);
+            LOGGER.info(LOG_MARKER, "準備逾時的取消收斂成移除（寫出結果原本不明）：視同這一趟已取消，已補設原艙 latch（Controller 所在 chunk 還沒載入時在系統改門之前補設）；原艙門由無主量子膜的"
+                    + "正規化改為一般開門，不補送提示：session={} chamber={}", view.sessionUuid(), view.chamberUuid());
+            service.refresh(view);
+        }
+        cancelBackoff.keySet().removeIf(sid -> !journal.records().containsKey(sid) && !journal.flushedRecords().containsKey(sid));
+        pendingLatch.values().removeIf(this::latchIfLoaded);
+    }
+
+    /** 這個 SID 已終局（{@code CollapseService.terminated}）：丟掉它的退避與「結果不明」的記憶。 */
+    void forget(UUID sid) {
+        cancelBackoff.remove(sid);
+        unresolved.remove(sid);
+    }
+
+    /**
+     * 系統要替這座艙改門之前（無主量子膜的正規化，{@code OriginDoors.applyOwnerless}）：有等著 chunk 載入的 latch 就先補設（比照 M7 v1.6 A 事件 1、2「未載入時在系統套用改門之前補設」）。
+     */
+    void latchBeforeSystemDoor(ServerWorld world, ChamberFrame frame, UUID chamber) {
+        if (pendingLatch.remove(chamber) != null) OriginDoors.latchRearm(world, frame, chamber);
+    }
+
+    /** 設原艙 Controller 的 latch（M7 v1.6 A 上鎖事件 5）；Controller 所在 chunk 沒載入時記下，等載入或系統改門之前再補設。 */
+    private void latchOrDefer(SessionRecoveryRecord view) {
+        if (!latchIfLoaded(view)) pendingLatch.put(view.chamberUuid(), view);
+    }
+
+    /** Controller 所在 chunk 已載入時設 latch（{@link OriginDoors#latchRearm}，只查詢、不載入）並回 true；沒載入時回 false。 */
+    private boolean latchIfLoaded(SessionRecoveryRecord view) {
+        var origin = view.origin();
+        var world = service.server.getWorld(RegistryKey.of(RegistryKeys.WORLD, origin.worldKey()));
+        var pos = origin.controllerPos();
+        if (world == null || world.getChunkManager().getWorldChunk(pos.getX() >> 4, pos.getZ() >> 4) == null) return false;
+        OriginDoors.latchRearm(world, new ChamberFrame(pos, origin.facing()), view.chamberUuid());
+        return true;
+    }
 }

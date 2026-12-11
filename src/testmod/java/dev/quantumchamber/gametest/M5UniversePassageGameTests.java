@@ -1957,7 +1957,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                             && flushed.state() == SessionState.COLLAPSING);
                     witness.put("doorUnchangedThisTick", M5GameTestSupport.doorSealed(world, frame));
                     witness.put("noReadyThisTick", passageOpened(capture, sid) == 0
-                            && capture.marked(Level.WARN, CollapseService.LOG_MARKER.getName(), "提交 PASSAGE_READY", sid.toString()).isEmpty());
+                            && capture.marked(Level.WARN, CollapseService.LOG_MARKER.getName(), "塌縮流程的提交 PASSAGE_READY沒有完成", sid.toString()).isEmpty());
                     witness.put("noPrompt", M9PrepareTimeoutSupport.m9(origin.connection).isEmpty());
                     witness.put("oneCancelWarnNoTerminal", M9PrepareTimeoutSupport.warns(capture, sid, M9PrepareTimeoutSupport.CANCEL_WARN) == 1
                             && M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.CANCELLED_INFO) == 0);

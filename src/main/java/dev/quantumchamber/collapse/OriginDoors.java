@@ -815,6 +815,8 @@ final class OriginDoors {
                 LOGGER.debug(TICK_LOG_MARKER, "原艙門已沒有量子膜，不需要正規化（tick {}）：chamber={}", service.now, door.chamber);
             }
             case OPEN -> {
+                // M9 T10（[D-29]）：逾時取消收斂成移除、Controller 所在 chunk 當時沒載入而還沒補設的 latch，在這次系統改門之前補設（比照 M7 v1.6 A 事件 1、2）。
+                service.timeouts.latchBeforeSystemDoor(world, door.frame, door.chamber);
                 var result = new ChamberDoorService().applyTarget(world, door.frame, ChamberDoorService.DoorState.OPEN);
                 if (!applyOutcome(door, result.outcome(), service.now)) return;
                 doors.remove(door.chamber);

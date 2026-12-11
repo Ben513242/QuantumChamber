@@ -98,6 +98,8 @@ import org.slf4j.MarkerFactory;
  * <li>§11.3：來源 role 不是 OVERWORLD、選中 NEW／EXISTING 的 MEASURED 不提交，先以保留式 recovery 到 DORMANT，再 checked 終局取消（INFO）。</li>
  * <li>§12：開服時就是 PASSAGE_READY 的 record 直接 checked 終局（{@code PASSAGE_ENDED}），門在下一個 tick 改為一般開門。</li>
  * <li>M7 T6：HOME 列（{@link HomeSessionRecord}）不在上面的 legacy 迴圈，由 {@link HomePassage} 在 legacy 迴圈之後逐列推進（T6 設計稿第 2 節）。</li>
+ * <li>M9 T10：UNIVERSE 的 PREPARE 同一段滿 6000 ticks 仍未提交 PASSAGE_READY 時取消這一趟（checked 終局 {@code PREPARE_TIMED_OUT}、上鎖、一般開門、提示；spec 第 2 節），判斷與
+ *     取消的退避、寫出結果不明之後的收斂都在 {@link LegacyPrepareTimeout}，這裡只在推導確認仍在 PREPARE 之後、推進之前呼叫它。</li>
  * </ul>
  * 註冊順序見 {@link #initialize()}；每個 session 的處理都在 {@link #step} 裡個別隔離例外，例外不會從 {@code END_SERVER_TICK} 拋出。
  * 終局與提交失敗的 WARN 由這裡依 (session, 寫入種類, {@link FailureText#dedupeKey}) 去重，成功時清除；正常結束（SOURCE fast path、§11.3 的取消、
@@ -164,6 +166,8 @@ public final class CollapseService {
     final OriginDoors originDoors = new OriginDoors(this);
     /** 這個 server instance 的通道（PASSAGE_READY 的跨越、傳送與結束，F5-1）；與 {@link OriginDoors} 一樣經這裡共用每個 tick 的 context。 */
     final PassageService passages = new PassageService(this);
+    /** M9 T10：這個 server instance 的舊列準備逾時（spec 2.2～2.4、[D-29]）；與 {@link OriginDoors} 一樣經這裡共用每個 tick 的 context。package-private：{@link OriginDoors} 在系統改門之前補設 latch。 */
+    final LegacyPrepareTimeout timeouts = new LegacyPrepareTimeout(this);
     /**
      * M7 T6：這個 server instance 的回程塌縮流程（HOME 列，T6 設計稿 2.1）。每個 tick 在 legacy 迴圈之後推進每一筆 flushed HOME 列；開服時擷取當下的 HOME 列（2.5），
      * 停服時隨本 instance 移除。
@@ -284,6 +288,8 @@ public final class CollapseService {
                     }
                 }
                 homePassage.retainAll(homes);
+                // M9 T10（[D-29]）：取消的寫出結果不明、之後已收斂成移除的 SID 視同已取消（補設 latch、釋放）；離開 journal 的 SID 丟掉取消的退避。
+                timeouts.afterTick();
                 var known = journal.flushedRecords().keySet();
                 tracks.keySet().retainAll(known);
                 startupPassages.retainAll(known);
@@ -454,6 +460,8 @@ public final class CollapseService {
         var view = journal.collapseView(sid).orElse(record);
         if (!view.equals(journal.records().get(sid))) return;
         var track = track(sid);
+        // M9 T10：逾時的取消寫出結果不明之後收斂回 COLLAPSING 的 SID，這一段 PREPARE 從 0 重新起算（spec 2.4）。
+        timeouts.resumeAfterHalt(view, track);
         // 進入 SEALED 的寫入在前置檢查就被拒：只重試這一筆寫入，不重跑 RESOLVE（保留 RESOLVE 判定的原因，§8.4），而且依 per-session 退避，
         // 不是每個 tick 重試（F4a fix round 2，m-5(b)；§6 journal 寫入失敗時的 session 行為、§11.2）。
         if (track.pendingSeal != null) {
@@ -476,7 +484,8 @@ public final class CollapseService {
             case RESOLVE -> resolve(view, track);
             // WAITING：等 §7.1 的邊緣觸發（gate 在下一個 tick 再看）。
             case WAITING -> { }
-            case PREPARE -> { if (universe) prepareUniverse(view, track); else sourceFastPath(view, track); }
+            // M9 T10（[D-2]）：UNIVERSE 的 PREPARE 在推導確認仍在 PREPARE 之後、推進之前判斷逾時（LegacyPrepareTimeout#advance）。
+            case PREPARE -> { if (!universe) sourceFastPath(view, track); else if (timeouts.advance(view, track)) prepareUniverse(view, track); }
         }
     }
 
@@ -748,6 +757,7 @@ public final class CollapseService {
      * PREPARE 擁有原艙門（{@link #prepareOwnsDoor}）時，對艙內的原參與者送 {@code reason} 那一類的等待提示（{@link PrepareWaitNotices}）。
      */
     private void prepareWait(SessionRecoveryRecord view, Track track, Prepare progress, WaitReason reason, String what) {
+        progress.lastWait = what;
         PrepareWaitNotices.send(server, progress.since, now, prepareOwnsDoor(view.sessionUuid(), track), reason.category(), () -> inside(view));
         if (!waitWarning(progress.since, now, progress.waitWarned)) return;
         progress.waitWarned = true;
@@ -1021,6 +1031,7 @@ public final class CollapseService {
         var sid = record.sessionUuid();
         tracks.remove(sid);
         startupPassages.remove(sid);
+        timeouts.forget(sid);
         sessions.releaseAfterTerminal(server, sid);
         if (releaseDestination(sid)) LOGGER.info(LOG_MARKER, "session 已終局，釋放目的世界的 ticket：session={}", sid);
     }
@@ -1350,6 +1361,10 @@ public final class CollapseService {
         boolean sealedLogged, openLogged;
         /** 準備完成（預載與投影都已完成）；之後只等 PASSAGE_READY 的前置條件（{@link #ready}）。提交失敗之後的暫停在 {@link Track#readyRetryPending}（F5-2 Step 0，R-m1）。 */
         boolean ready;
+        /** M9 T10：這一段的逾時 WARN 已記過（每段一則，spec 2.2）。 */
+        boolean timeoutWarned;
+        /** M9 T10：這一段最後一次等待的原因（{@link #prepareWait} 的字句；逾時 WARN 帶它，spec 2.2）；還沒等過時為 null。 */
+        String lastWait;
 
         Prepare(int since) { this.since = since; }
     }

@@ -38,6 +38,7 @@
   "message.quantumchamber.m9.mine_refused": "這座艙還有電、正在使用中，或還在核對狀態；斷電並等旅程結束後才挖得動。",
   "message.quantumchamber.m9.mine_refused_projection": "投影艙與走廊的方塊挖不動。",
   "message.quantumchamber.m9.place_refused": "量子艙的方塊只能放在主世界、地獄或終界。",
+  "message.quantumchamber.m9.prepare_timed_out": "目的地準備逾時，這趟已取消",
   "message.quantumchamber.m9.prepare_wait.confirming": "正在確認旅行資料，請稍候；關門可以取消這趟。",
   "message.quantumchamber.m9.prepare_wait.loading": "正在載入目的地，請稍候；關門可以取消這趟。",
   "message.quantumchamber.m9.prepare_wait.occupied": "目的地的艙位有人，等他離開後繼續；關門可以取消這趟。",
