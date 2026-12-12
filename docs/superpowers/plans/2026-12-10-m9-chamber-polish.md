@@ -35,6 +35,11 @@
   - 處理兩席窄審的 Minor（F-M1～F-M7、F1-M1～F1-M6）；
   - 逐項處置見 SDD `plan/draft-report.md` 的「fix2（定稿）」節。
 - v1.4 修訂（2026-12-11）：使用者第 37～40 題（外殼裝飾、能量柱、走廊改合金）；新增 Task 6A（Tier 1），改 [P-1]、[P-4]、[P-5]、[P-6]、[P-8]、第 4 節、Task 7、Task 12、Task 14、Task 15、第 6、8、9 節；第 1 節開頭加 1.0「流程變更」（使用者 2026-12-11 輕量裁示）。
+- T15 結案時的調整（2026-12-12；不改玩法、不縮小驗收；沒有改 T4 檔）：
+  - 最終證據：Tier 3 跑在 `771b1db`（code `e3203c4`）；之後的最終 code pin `c7ec5b8` 只加人工 smoke 用的 testmod 開發開關（`src/main` 不變），依使用者 2026-12-12 18:4x「加開發用開關，Tier 3 沿用（建議）」不在最終 pin 重跑（所選選項說明已寫明代價「最終版本沒有自己的完整回歸」）；`c7ec5b8` 以一席審查、定向、同 SHA CI、手動重型 CI 與 main-only 採計。
+  - 人工 smoke 的 H01、H02、H07：第 8 節寫「開發 client 加 testmod」，testmod 的 environment 是 `server`，改成帶 testmod 的開發 dedicated server（`smokeServer`）加不帶 testmod 的開發 client（同一則裁示的「帶 testmod 的伺服器啟動設定」；開關審查 M-5 判定不算縮小驗收）。H08 的大量材料用 `/give`（同一時段第 3 題「關鍵步驟生存，大量材料用指令（建議）」）。
+  - 整分支審查的範圍是 `52ef854..4092727`（當時的候選 pin，code `e681064`），之後的 `e3203c4` 由勘誤字句一席、`c7ec5b8` 由開關一席各自審查，沒有再做一輪整分支審查。
+  - 依輕量裁示，note 結案節 10 行以內，只記最終證據；文件照 Task 15 一個起草加一席審查。
 - **狀態：已採用（2026-12-10）：兩席窄審清零，使用者第 30～36 題已裁示。** 可以開始 T1。v1.4 修訂於 2026-12-11 隨 spec v1.4 採用。
 
 ---
@@ -979,13 +984,13 @@ T1 的 Step 0 以 grep 重新盤點全部類別（含 spec 未列的），結果
 
 **修改**　根目錄 `README.md`、`docs/manual-acceptance/2026-12-10-m9-manual-smoke.md`（新）、M9 note、`AGENTS.md`、本計畫（都由 controller 寫）。README 要改（spec 第 12 節）：權限三點已知限制（[Q12]、[Q27]）；逾時、等待與被拒提示；原地重建（含「同一位置、同一朝向」）；外觀（取代 :184）；外殼合金；配方與配方書；生存挖掘與拆除（含「補洞要先斷電」、投影艙與走廊挖不動、平行宇宙與走廊不能放置而且創造模式也一樣）；7.5 的降版表（推論、未驗證的列照實寫）；:47 補接管；:91 改寫狀態數（bulkhead 520、Controller 24）並保留同版要求；M8 已知限制「出發被拒沒有提示」改為已處理；已知限制加「指令或其他 mod 直接破壞（`breakBlock`）受保護的艙格時可能掉落」，比照 `/setblock … destroy`（spec 文末勘誤節，使用者第 36 題）。v1.4 另加（spec 文末修訂 R-11）：外殼依位置的裝飾（只換朝艙內或朝外的一面、光條類發光、挖下來是一般合金）；能量柱（旅程中與通道開時、每 20 ticks、永久封存仍佔住的艙也會有）；走廊牆改成合金（入口艙帶裝飾；挖走廊牆會看到「投影艙與走廊的方塊挖不動。」）；已知限制：9×9×9 的外層玩家自己蓋、投影不帶外層、外層不受保護、正面要留門口與 Controller；光照外漏與外牆亮格；升級當下進行中的那一趟走廊仍是基岩。
 
-- [ ] 整分支審查：範圍 `52ef854..<候選 pin>`（M9 第一筆程式之前的 Step0 commit 起），規格、品質兩席並行一輪；C／I 回 owning task，production 修正重跑該片完整門檻；Minor 記入 M9 note 技術債表。
-- [ ] 人工 smoke（第 8 節）：開始前問使用者代操作；只用新建的專用測試世界，世界與證據放 repo 外。發現 production bug 時 controller 判定修正的 task，走 production 完整門檻（比照 M8 H05）。
-- [ ] 最終證據：最終 code pin 之後若只有文件，沿用該 pin 的完整回歸與同 SHA CI；否則以最終 pin 重跑。accept-check 正例（6.5 的最終值；`-CollapsePhases` 仍是 69，另看 SUMMARY 行的 `m9takeover=2`）與舊值負控（M8 的 `-M7Game` 字串）各一次，負控必須以具名項目失敗、exit 1。
-- [ ] 交付負控：新段各跑 `ci-rule-check.ps1` 的 M7 fixture 正例與 `-Mutation drop`，`Final` 正例與缺一段的負例（第 2 節）；「漏 H 列」以收尾人工核對。
-- [ ] 試玩版（spec 11.4）：最終 code pin 的 (b) 達成之後、合併 main 之前，以 release JAR 打包到 `C:\Users\Ben\Documents\QC-test-builds\<日期>-<短 SHA>\`（JAR、SHA-256、繁體中文玩法說明：固定版本、安裝、玩法要點、已知限制含權限三點與降版、「先備份世界再試」）；不 push、不建 release。H06 用這個 JAR；最終 pin 在 smoke 之後改變時重打、H06 重驗。
-- [ ] 文件：README、人工清單、note 結案節（只記最終證據、各片審查結論、額度與止損）、AGENTS、本計畫；一個起草加一席審查；正常 push；同 SHA CI 讀回後由下一筆文件勾選。
-- [ ] main ff-only、tag `m9`、worktree 退役：各自另問使用者。
+- [ ] 整分支審查：範圍 `52ef854..<候選 pin>`（M9 第一筆程式之前的 Step0 commit 起），規格、品質兩席並行一輪；C／I 回 owning task，production 修正重跑該片完整門檻；Minor 記入 M9 note 技術債表。（不勾：成果已完成，範圍與字面不同（比照 M8 從嚴）。兩席範圍 `52ef854..4092727`，規格 ✅、品質 Approved，各 C0／I0／M8；之後 `e3203c4` 由勘誤字句一席（C0／I0／M5）、`c7ec5b8` 由開關一席（C0／I0／M6）涵蓋；Minor 都記入 M9 note 技術債表。）
+- [ ] 人工 smoke（第 8 節）：開始前問使用者代操作；只用新建的專用測試世界，世界與證據放 repo 外。發現 production bug 時 controller 判定修正的 task，走 production 完整門檻（比照 M8 H05）。（H01～H08 PASS（2026-12-12～13；H05 的 Sodium／Iris 未驗），H09（選做）未做；結果與偏差在 `docs/manual-acceptance/2026-12-10-m9-manual-smoke.md`，證據在 repo 外 `C:\Users\Ben\Documents\QC-acceptance-evidence\2026-12-12-m9\`。H01、H02、H07 的世界在工作樹的 `run/smoke-server-t15-smoke-c-2193e633/`（gitignored），repo 外只有整份複本，與字面「世界放 repo 外」不同，比照 M8 從嚴不勾；H03～H06、H08 的世界在 repo 外的 release 伺服器。開始前已問：使用者第十六次第 3 題選「由 Claude 代操作（建議）」。H01、H02、H07 用帶 testmod 的 `smokeServer` 加不帶 testmod 的開發 client，見變更紀錄「T15 結案時的調整」。）
+- [ ] 最終證據：最終 code pin 之後若只有文件，沿用該 pin 的完整回歸與同 SHA CI；否則以最終 pin 重跑。accept-check 正例（6.5 的最終值；`-CollapsePhases` 仍是 69，另看 SUMMARY 行的 `m9takeover=2`）與舊值負控（M8 的 `-M7Game` 字串）各一次，負控必須以具名項目失敗、exit 1。（不勾（比照 M8 從嚴）：最終 pin `c7ec5b8` 改了 testmod 與 `build.gradle`，依使用者第十七次第 2 題（「加開發用開關，Tier 3 沿用（建議）」）以 `771b1db`（code `e3203c4`）的完整回歸代替，不在最終 pin 重跑，與字面「否則以最終 pin 重跑」不同。完整回歸 `run-all-cc07f0dee91944a091c0834667e3c198`（HEAD `771b1db`）自然 `END ALL exit=0`；`m8-accept-check.ps1` 正例（log 的預期值：rows 86、phases 172、negativeChecks 826、recovery 25、m5collapse 69、JUnit 1480、`m7game` 是 6.5 的 T13～T15 列、HEAD `771b1db`）`ACCEPT_FAILS=0`（M9 SDD `tier3/accept-positive.log`）；舊值負控（M8 的 `-M7Game`）`ACCEPT_FAILS=1 summary.m7game`、exit 1；SUMMARY `m9takeover=2`。同 SHA CI（`c7ec5b8`）：push 48989198865 attempt 1 的 Windows `windows-native` success；手動重型 48989203642 attempt 1 的 Windows 10 個 job 全 success；Ubuntu 不採計。）
+- [ ] 交付負控：新段各跑 `ci-rule-check.ps1` 的 M7 fixture 正例與 `-Mutation drop`，`Final` 正例與缺一段的負例（第 2 節）；「漏 H 列」以收尾人工核對。（不勾：段與 `Final` 沒有全跑。以既有 `ci-rule-check.ps1` 的 M7 fixture，用 `c7ec5b8` 的 PrepareWait、PrepareTimeout 兩段 root 各跑正例與 `-Mutation drop`：兩個正例 verdict=PASS（`M7_VERIFIED PASS`，HEAD `c7ec5b8`），兩個 drop verdict=FAIL、具名錯因 `M7_GAME_SET`。`ExploreEntry`、`SealRelease` 兩段與 `Final`（缺一段的負例）在 `c7ec5b8` 沒有同 HEAD 的 root（Tier 3 的 root 是 `771b1db`，會被 `M7_INPUT_IDENTITY` 擋），沒有跑。第一次執行漏傳 `-SourceRoot` 卡住約一小時（controller 操作錯誤，log 保留），重跑才得到上述結果。「漏 H 列」：controller 收尾時核人工清單每列都有結果（H01～H08 有結果，H09 未做）。）
+- [ ] 試玩版（spec 11.4）：最終 code pin 的 (b) 達成之後、合併 main 之前，以 release JAR 打包到 `C:\Users\Ben\Documents\QC-test-builds\<日期>-<短 SHA>\`（JAR、SHA-256、繁體中文玩法說明：固定版本、安裝、玩法要點、已知限制含權限三點與降版、「先備份世界再試」）；不 push、不建 release。H06 用這個 JAR；最終 pin 在 smoke 之後改變時重打、H06 重驗。（不勾（比照 M8 從嚴）：成果已完成，但打包在 `c7ec5b8` 的同 SHA CI 讀回之前，與字面「(b) 達成之後」的順序不同。資料夾 `C:\Users\Ben\Documents\QC-test-builds\2026-12-12-c7ec5b8\`：`quantumchamber-0.1.0-SNAPSHOT.jar`（SHA-256 `603C02CFDABABEC9CF2CA12AFBD7193C092F72AA511103500EE200D60D08D895`，就是 H06 用的 JAR）與中文說明 `README.txt`（固定版本、安裝、已知限制、先備份世界）；沒有 push、沒有建 release；最終 pin 在 smoke 之後沒有改變。）
+- [ ] 文件：README、人工清單、note 結案節（只記最終證據、各片審查結論、額度與止損）、AGENTS、本計畫；一個起草加一席審查；正常 push；同 SHA CI 讀回後由下一筆文件勾選。（本筆；同 SHA CI 在 commit 之後才有，比照 M7、M8 由下一筆文件處理。）
+- [ ] main ff-only、tag `m9`、worktree 退役：各自另問使用者。（T15 結案時還沒問；完成定義 (d)，是下一步。）
 
 ---
 

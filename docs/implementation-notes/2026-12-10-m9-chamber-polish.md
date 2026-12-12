@@ -46,7 +46,17 @@ controller 的讀法與過渡（不是使用者裁示）：
 - 重型 CI 只在 `main`、tag 與手動 dispatch 跑；controller 在 T10～T14 這類高風險片之後、以及 Tier 3 之前手動觸發。
 - 已起草並兩席清零的 spec v1.4 修訂（第 37～40 題）照寫入，那是範圍修訂、不是結案文件；寫入後不另派文件審查。plan 的 T6A 改寫成輕量格式。
 
-## 最新：T14 結案（2026-12-12，高風險，跨重啟）
+## 最新：T15 結案（2026-12-12～13，收尾）
+
+1. 改動：spec 文末勘誤 E-2～E-4（第十六次第 1 題，`771b1db`）；testmod 一行空白（`e3203c4`，run-all 認不出 `begin(context, "…")`）；人工 smoke 用的開發開關 `c7ec5b8`（`smokeServer` run、擋住準備／擋住原艙核對；只改 testmod、`build.gradle` 與驗證 README，`git diff e3203c4 c7ec5b8 -- src/main` 為空；第十七次第 2 題）；README 的 M9 玩家說明、降版表與權限三點。最終 code pin `c7ec5b8`（`src/main` 與 `e3203c4` 相同；smoke 中沒有 production 修正）。
+2. Tier 3（最終證據）：第五次 `run-all-cc07f0dee91944a091c0834667e3c198`（HEAD `771b1db`，code `e3203c4`；18:22～20:47）自然 `END ALL exit=0`（default 199、M5 104、M6 35、normal 13、JUnit 1480、m5collapse 69、m6native DIAGNOSTIC:2,FUNCTIONAL:25、m7native COMPLETE:86、m7game 合計 266、m9takeover=2、mainOnly PASS）；accept-check 正例 `ACCEPT_FAILS=0`、舊值負控（M8 的 `-M7Game`）`ACCEPT_FAILS=1 summary.m7game`。最終 code pin `c7ec5b8` 依第十七次第 2 題沿用這次 Tier 3，另有 Tier 1 JUnit 1480、default 199、M5 104、M7 PrepareWait 10／PrepareTimeout 8／Passage 24、main-only PASS、JAR 掃描 testmodHits=0／smokeHits=0（release 877 entries，SHA-256 `603C02CF…D895`）。
+3. 前四次 Tier 3（原判、root 保留）：第一次 `run-all-8be3cf69…`（`4092727`）執行期步驟全過、summary 認不出 begin 的空格（修在 `e3203c4`）；第二次 `run-all-8023c1a1…` 真實 AccessDenied（`e3203c4` 的額度用 1／2）；第三次 `run-all-931d7d1f…`、第四次 `run-all-8a7f8428…` 綁埠失敗 `No buffer space available`（遊戲程式還沒開始，開機 64 小時；第四次後依第十七次第 1 題由使用者重開機）。
+4. CI：`c7ec5b8` 的 push 48989198865 Windows `windows-native` success，手動重型 48989203642 的 Windows 10 個 job 全 success（都是 attempt 1）；T13、T14 的重型 48923656408、48928580711 與 push 48923656507、48928580709，以及 `771b1db` 的 push 48944379517，Windows 都 success；`4092727` 的 push 48930781127 Windows 失敗（M5 四案 400 tick 等待逾時，原判保留，列技術債表）；Ubuntu 照錄不採計。本筆結案文件待本 commit 的同 SHA CI。交付負控：只在 `c7ec5b8` 的 PrepareWait、PrepareTimeout 兩段跑了 M7 fixture 的正例與 drop，都如預期；`ExploreEntry`、`SealRelease` 兩段與 `Final`（缺一段的負例）在 `c7ec5b8` 沒有同 HEAD 的 root，沒有跑（細節見 plan Task 15 行末）。
+5. 審查：整分支規格席 ✅ C0／I0／M8、品質席 Approved C0／I0／M8（範圍 `52ef854..4092727`，M9 SDD `t15/review-branch-spec.md`、`review-branch-quality.md`）；勘誤字句一席 C0／I0／M5（同輪修，含 `e3203c4`）；開關 `c7ec5b8` 一席 Approved C0／I0／M6（M9 SDD `t15/review-smoke-switch.md`；M-1～M-3 補在驗證 README，M-4、M-6 列技術債表），定向證據見 `t15/smoke-switch.md`；本筆文件一席：初審 C0／I2／M11，修正後同席窄審 Approved C0／I0／M1（N-1 同輪修）。
+6. 人工 smoke（2026-12-12～13，Claude 代操作，第十六次第 3 題）：H01～H08 PASS（H05 的 Sodium／Iris 未驗：client 沒裝），H09（選做）未做；結果、偏差與三份證據索引見 `docs/manual-acceptance/2026-12-10-m9-manual-smoke.md`。偏離（開關審查 M-5）：H01、H02、H07 用帶 testmod 的開發 dedicated server 加不帶 testmod 的開發 client，不是 plan 第 8 節寫的「開發 client 加 testmod」（testmod 的 environment 是 `server`）；依據是第十七次第 2 題所選選項說明的「帶 testmod 的伺服器啟動設定」，不算縮小驗收，spec 本文不改。試玩版 `C:\Users\Ben\Documents\QC-test-builds\2026-12-12-c7ec5b8\`（JAR 與 H03～H06、H08 用的相同，SHA-256 `603C02CF…D895`）。
+7. 遺留：兩席 Minor、勘誤核對的觀察與 Tier 3／CI 的非程式失敗列技術債表；額度：`e3203c4` AccessDenied 1／2，熔岩、變慢逾時、CI 單一 job 重跑都沒用（`c7ec5b8` 的兩次 CI 都是 attempt 1）。
+
+## （歷史）T14 結案（2026-12-12，高風險，跨重啟）
 
 1. 改動：原生鏈「接管之後重啟」（spec V17）放進獨立的 phase 表（使用者第 34 題「另立清單，既有 69 項與 W10 都不動」）：testmod 入口 `M9TakeoverRecoveryProbe`、chain `M5CollapseTakeoverChain`、`M5CollapseRun.Configuration` 參數化成 `Identity`（`Identity.M5` 與原值逐字相同）、Gradle run `m9Takeover`、`m5-collapse-probe.ps1` 的 `$m9Chains`／`M9_AGGREGATE`／summary `m9Phases`、`run-all.ps1` 的 7c 核對與 SUMMARY `m9takeover=`。plan 列的四處（`M5CollapseRecoveryProbe.PHASES`、probe 的 `$chains`／`$tablePhases`／W10 函式、run-all 的 `$expectedCollapse` 與 7b、`Assert-W10FullEvidence`）逐字未變（`items=36 diff=0`）；plan 的退路沒用到。Step 0（T13 交下的六項）含少量 production log：`SiteOwnership` 的非預期例外記去重 WARN、活著的列被拒門權威改記去重 WARN。依輕量裁示不做 plan S3 的 AST 抽取與兩個負例、不跑 run-all（controller 的決定；7c 第一次實跑在 Tier 3）。commit：`dfc03d4`（Step 0）、`d6e2404`（本體）、`e681064`（修正輪 1：停服後再核 ERROR 與磁碟、修復路徑斷言、off-thread WARN、log 名稱、README、註解）。
 2. 驗證：Step 0 負控（活列改回 INFO）被 `M9SiteOwnershipTest#deniedLiveRowsWarnAndSealedRowsInfo` 殺、還原相同。W10 producer 身分 14／14、console 65001。`e681064`：`-Only w10,takeover` PASS（W10 兩 phase；takeover 兩 phase、53 個具名斷言，含 `noErrorThroughStop`、`takenOverOnDiskAfterStop`、`repairAtRestart`）、`-Only w6x` PASS；`d6e2404` 的 main-only PASS（release／sources JAR `testmodHits=0`）；`gradlew test` 1480 案（1478 通過、2 略過）；M7 SealRelease 13（`e681064`），Passage 24、HomeDoor 23、ExploreTrip 11（`d6e2404`）全 `M7_VERIFIED PASS`。Tier 3 第一次（`run-all-8be3cf69da52458684d42adc9ec305a5`，HEAD `4092727`，12:27～14:50）：所有執行期步驟 exit 0（含 m5-collapse 與新的 takeover 鏈、m6-native、m7-home-native、ci-rule），最後的 summary 以「per-test begin 呼叫 58 個，可解析的宣告 57 個」FAIL，原判保留：T13 Step 0 新增的 default 案 `m9_terminated_forgets_timeout_memory_only_after_release`（`15ee8fb`）把 `M4PerTestUniverseProbe.begin(context,"…")` 寫成逗號後有空格，run-all 的嚴格樣式（`run-all.ps1:392`）認不出。只改 testmod 那一行的空白之後換新 root 整份重跑。
@@ -56,7 +66,7 @@ controller 的讀法與過渡（不是使用者裁示）：
 ## （歷史）T13 結案（2026-12-12，高風險）
 
 1. 改動：接管之後的門權威、開服提醒與解除提示（spec 4.5、4.7、4.8、[D-12]、[D-13]）。擁有者核對在新小類別 `SiteOwnership`（經 `ProjectionProtectionIndex.uniqueSite`，只讀記憶體；讀不到時維持既有行為），開服提醒的分級在 `SealReminder`（registry 健康而原艙已拆除記 INFO，仍登記或讀不到照舊 ERROR；沿用 `TakeoverJudgment.root`）；`OriginDoors.homeSessionAt`、`HomePassage` 的門動作與 `remindAtStartup`、`CollapseService.remindAtStartup`、`SuperpositionSessionManager.exploreTrip` 只做接線。`PERMANENT_RELEASE_HINT` 與 4.7 的 INFO 與 spec 逐字相同。建 `SealRelease` 段（使用者第 32 題）：`M7SealReleaseGameTests` 由 Corridor 移出，兩個平台都跑。保護檔、存檔 schema 都沒動。commit：`15ee8fb`（Step 0：T12 交下的九項，含 V15 (2) 補修復格數＝26 與 checkpoint 恰一次）、`6e7918a`（RED）、`14e7ede`（GREEN）、`f2f6bd5`（測試：走訪順序也重抽 Y）、`24182e9`（CI）。
-2. 驗證（高風險）：4 個定向負控 NC1b～NC4（`homeSessionAt` 不依擁有者篩選、門權威整個關掉、已拆除艙仍記 ERROR、registry 讀不到也當已拆除）各被具名殺、還原相同；NC1 第一輪以 `ORDER_PRECONDITION` 失敗（測試的走訪順序前提，原判保留）→ `f2f6bd5`。Tier 1（`24182e9`）：`gradlew test` 1476 案（1474 通過、2 略過）；default 199／199、M5 104／104；M7 14 段全 `M7_VERIFIED PASS`（SealRelease 13 案、本機 50 秒）。另跑 `m5-collapse-probe.ps1 -Only trr,sealclose,sealmembrane` 一次：6 phase PASS。CI 待讀回。
+2. 驗證（高風險）：4 個定向負控 NC1b～NC4（`homeSessionAt` 不依擁有者篩選、門權威整個關掉、已拆除艙仍記 ERROR、registry 讀不到也當已拆除）各被具名殺、還原相同；NC1 第一輪以 `ORDER_PRECONDITION` 失敗（測試的走訪順序前提，原判保留）→ `f2f6bd5`。Tier 1（`24182e9`）：`gradlew test` 1476 案（1474 通過、2 略過）；default 199／199、M5 104／104；M7 14 段全 `M7_VERIFIED PASS`（SealRelease 13 案、本機 50 秒）。另跑 `m5-collapse-probe.ps1 -Only trr,sealclose,sealmembrane` 一次：6 phase PASS。CI 待讀回（之後讀回：見「最新：T15 結案」第 4 點）。
 3. 審查：規格席 ✅ C0／I0／M4、品質席 Approved C0／I0／M6，建段 CI commit 一席 Approved C0／I0／M0（M9 SDD `t13/review-spec.md`、`review-quality.md`）。偏離（兩席判可接受或合理讀法，不必問使用者）：V16 門權威一案沒走真的接管旅程（X 是從未登記的 UUID，記憶體 ledger 加正式 `writeTakeover`），而且 X 沒進索引，看不到「接管 → 索引對齊」的轉換（由 T12 的 V13／V15 與 T14 的 V17 守）；V16 寫 HOME 列，fixture 用一般門列（`exploreTrip` 只看一般門列）；「未核實」讀成 `uniqueSite` 為空；讀不到的原因只出現在 600 tick 的等待 WARN 與逾時 WARN。
 4. 遺留：規格 M-3（選做）、M-4 與品質 M-1、M-2、M-4、M-5 併入 T14 Step 0（M9 SDD `t14/step0-from-t13.md`）；plan 6.5 的 `-M7Game` 依實測更新（`PrepareTimeout:8`，合計 266）。
 
@@ -721,14 +731,14 @@ controller 的決定（不是使用者裁示；全文照錄在 spec v1.4 文末�
 - C-1～C-17（15:1x，都採起草者建議的選項）：合金以 `deco`＋`facing` 取代 `strip`（`deco=1` 是 Controller 燈條，T5 的 GameTest 案名不改）；正面照圖面（直燈條 x=0／6 的 y=2～4、燈點 y=1 與 5、四角素面，T7 截圖時再確認）；艙內位置表照修訂節 R-3，G01 可在同類同面內移動或增減格位（增減種類、改面仍先問）；通風口在內壁最下排、光柱正下方；光條類光照 7、通風口與格柵 0（T7 可調）；能量柱原艙與投影艙都有，沿用 Controller 每 20 ticks 的排程刻，紫色 `DUST`、count=0、新類別、不改 `ChamberGlowEmitter`；舊走廊頁與入口艙不轉（T6A 核所有釋放路徑）；一片 T6A，T6 照草稿結案、T6A 換掉 `strip`；入口艙的門維持單格面板；spec 以文末新節為主、加必要的逐句修改；光照外漏寫進已知限制；走廊牆照 T6 的閘門送挖不動的提示；永久封存仍佔住的艙也有能量柱（「含封存」）；M7 layout 測試的 digest 把合金寫成基岩字串、材質另由逐格測試驗。
 - N-1～N-5（16:0x，spec 修訂草稿修正輪 1 帶出）：H09（外包紅石夾層與裝甲實際蓋一次）是選做、不擋完成定義 (c)；G01 改格位時 T7 實作者改程式與測試端的表，controller 在 T7 結案文件同步 spec 的表；能量柱「每次至多 12 個」是 spec 固定上限；`facing` 不另設守門（輕量裁示之後只靠行為測試）；貼文的「平常 IDLE 只亮微光」「天花板凹槽」讀成不在第 38、39 題範圍，這次不做。
 
-已告知使用者（在對話中；使用者都還沒有回應）：能量柱每 20 ticks、沿用既有輝光節奏（C-7）；走廊牆改合金後挖牆會看到「投影艙與走廊的方塊挖不動。」（C-15）；永久封存仍佔住的艙會一直有能量柱（C-16）（以上三點在 15:1x）；發光的裝飾格朝外那一面也亮，夜裡從外牆看得到一排排亮格、懸空艙底下看得到十字（技術席 T-M3）；貼文的 IDLE 微光與天花板凹槽不做（N-5）。
+已告知使用者（在對話中；使用者都還沒有回應）：能量柱每 20 ticks、沿用既有輝光節奏（C-7）；走廊牆改合金後挖牆會看到「投影艙與走廊的方塊挖不動。」（C-15）；永久封存仍佔住的艙會一直有能量柱（C-16）（以上三點在 15:1x）；發光的裝飾格朝外那一面也亮，夜裡從外牆看得到一排排亮格、懸空艙底下看得到十字（技術席 T-M3）；貼文的 IDLE 微光與天花板凹槽不做（N-5）。另外，spec v1.4 修訂寫入之後，「寫入 spec 之後告知」的 13 項（R-16）已在 2026-12-11 16:5x 告知使用者（M9 SDD `progress.md`；整分支規格席 M-2 指出本節原本沒有記）。
 
 ### 第十四次（能量柱確認、T7 材質、V06 同刻；2026-12-11 晚）
 
 原文照錄在 M9 SDD `user-m9-column-confirm-20261211.md`、`user-m9-t7-texture-ruling-20261211.md`、`user-m9-v06-t7-ruling-20261211.md`；題目與選項由 controller 撰寫。
 - 18:2x，能量柱：使用者擔心「中間不要出現能量柱」（紀錄裡沒有更早的出處；最接近的是 14:4x 貼文「移除中央能量柱」，同段後文改用「無碰撞的垂直紫光粒子柱」）。AskUserQuestion 選「維持現狀（建議）」：艙心的紫色粒子柱照 T6A 做（不佔格、燈號 3／4 才出現）。同一則訊息同意「今晚 22:00 後可以截圖」。
 - 22:4x，T7 第一輪截圖（12 張代表圖）：使用者回「1A 2B 3B 4A」——控制器燈號條加粗、燈號 3 改用和紫色分得開的顏色（controller 選琥珀）；艙內亮度維持；Controller 朝艙內那一面維持素面；門框燈點位置不變。
-- 23:4x，AskUserQuestion 三題（controller 的題目有「一趟」誤打成「一趣」、「逾時」誤打成「逐時」兩個錯字，意思不變）：
+- 23:3x，AskUserQuestion 三題（原記與裁示檔寫 23:4x；落實 V06 (2) 的 `1b20214` 在 23:34:28 提交，所以三題在那之前，合金名稱那一則在 23:40 push 之後才是 23:4x；整分支規格席 M-7 指出，依 commit 時間推得，裁示內容不受影響。controller 的題目有「一趟」誤打成「一趣」、「逾時」誤打成「逐時」兩個錯字，意思不變）：
   - V06 (2) 同一 tick 到期與參與者關門、逾時先：選「照現行程式，改驗收字句（建議）」——只有逾時一個終局；那一刻門是一般開門；玩家那一下是一般的關門，門關上、條件成立就重新出發。spec V06 (2) 已改（v1.4 勘誤）。
   - T11 的同類情況：選「照上一題一起處理（建議）」——T11 Step 0 讀碼確認是同一種結構就照辦，結構不同時再問。
   - T7 燈號 v2（燈條 3px、燈號 3 琥珀）的 6 張補拍：選「可以定稿（建議）」。
@@ -748,9 +758,22 @@ controller 的決定（不是使用者裁示；全文照錄在 spec v1.4 文末�
 - 第 3 題（T15 人工 smoke H01～H08，H09 選做）：使用者選「由 Claude 代操作（建議）」——「完整回歸通過、試玩版 JAR 打包之後，由 Claude 以鍵鼠自動輸入＋截圖＋唯讀指令代操作，照 M7、M8 的做法；需要下載 Fabric 官方 server launcher 架 release 伺服器時再另外問你。」controller 的讀法：只限 M9 T15 這一輪（含 smoke 中修正 production bug 之後的重驗），比照 M7、M8 不列常駐規則。
 - 同時告知（不需裁示）：T11 第十五次題目把「當站（出發的投影艙 B）」寫成「目的地的投影艙」（見上一節）。
 
+### 第十七次（Tier 3 綁埠失敗、人工 smoke 的環境；2026-12-12）
+
+原文照錄在 M9 SDD `user-m9-tier3-reboot-ruling-20261212.md`、`user-m9-t15-smoke-env-ruling-20261212.md`；題目與選項由 controller 撰寫。本節依時間編號，第 2～4 題在後一份原文檔裡是第 1～3 題。
+- 第 1 題（17:3x，Tier 3 第三、四次都在某一步的伺服器啟動時綁不到網路埠（`No buffer space available`，遊戲程式還沒開始））：使用者選「我重開機後再跑（建議）」——「你自己把電腦重新開機（清掉系統資源狀態），回來跟我說「繼續」；我再做前置檢查、換新 root 整份重跑一次（約 2.5 小時）。我不會替你重開機。」18:2x 使用者「已經重啟。繼續」，第五次通過（見「最新：T15 結案」）。
+- 18:4x，人工 smoke 的環境三題：
+  - 第 2 題（H01、H02、H07 要「開發 client 加 testmod 擋住準備」，照字面做不到）：選「加開發用開關，Tier 3 沿用（建議）」——「加一個只在開發環境用、帶 testmod 的伺服器啟動設定＋可以用啟動參數打開的「擋住準備／擋住原艙核對」開關（只改 testmod 與開發啟動設定，release JAR 不受影響，以 main-only 核對）。一席審查＋定向測試＋重型 CI；完整回歸沿用現在這一版（771b1db）的結果，不再重跑 2.5 小時。代價：最終版本沒有自己的完整回歸（plan 原本寫要在最終版本重跑）。」落實是 `c7ec5b8`。
+  - 第 3 題（H06 要 release JAR，H03、H04 要兩個玩家）：選「同意下載並架設（建議）」——「從 Fabric 官網下載 server launcher，在 repo 外（QC-acceptance-evidence 下的 M9 資料夾）架 release 伺服器、放試玩版 JAR；H06 開 M8 存檔的複本。驗收完保留到你說可以刪。」
+  - 第 4 題（H08 純生存的材料量）：選「關鍵步驟生存，大量材料用指令（建議）」——「在生存模式親手取得每種材料至少一份，驗證配方書解鎖與三種方塊的合成；蓋艙要的大量材料用 /give；蓋艙、接紅石、喝藥、出發、挖與補外殼、拆控制器都在生存模式做。」
+- controller 的讀法與落實（不是使用者裁示）：
+  - 第 2 題：開關只在 testmod 與開發 run，release／sources JAR 不含（main-only 與 JAR 掃描核對），H07 也用開關；`c7ec5b8` 的證據是一席審查、定向、同 SHA CI、手動重型 CI 與 main-only。testmod 的 environment 是 `server`，所以「開發 client 加 testmod」改成帶 testmod 的開發 dedicated server（`smokeServer`）加不帶 testmod 的開發 client；「擋住準備」用新的 testmod mixin（GameTest 的 READY_HOLD 不送等待提示），controller 接受。
+  - 第 3 題：launcher 實際沿用 12-04 下載的官方檔（雜湊同 M8，沒有重新下載；M9 SDD `progress.md` 23:0x）；伺服器與證據在 `C:\Users\Ben\Documents\QC-acceptance-evidence\2026-12-12-m9\`，保留到使用者說可以刪。
+  - 第 4 題：「每種材料至少一份」指配方用到的每一種原料；回響碎片找不到古城時改用 /give 並記下。
+
 ## 範圍摘要（controller 的整理，以上方原文為準）
 
-M9 做下面幾件事，收尾時出試玩版（第 3 題）；第 6 點是第 21 題追加的。權限不做（第 8、12 題），現況與做法留在本檔「權限：現況與做法」節；離線參與者另開 milestone（第 2 題）。
+M9 做下面幾件事，收尾時出試玩版（第 3 題）；第 6 點是第 21 題追加的。權限不做（第 8、12 題），現況與做法留在本檔「權限：現況與做法」節；離線參與者另開 milestone（第 2 題）。本摘要寫於 spec 起草時，沒有逐條收第 30～40 題與第十四～十七次；外殼裝飾、能量柱與走廊合金以第 37～40 題與 spec 文末修訂節（R-1 起）為準（整分支規格席 M-1）。
 
 1. 目的地準備（PREPARE）的等待上限（第 9 題）：
    - 範圍：從原艙出發的旅程（M5 的列），以及從投影艙出發的一般門旅程（M8 的列）。
@@ -772,7 +795,7 @@ M9 做下面幾件事，收尾時出試玩版（第 3 題）；第 6 點是第 2
    - 投影紀錄檔升版，存檔不能再用 M8 版開。選項說明寫「不碰保護檔」，這是研究稿的推論，spec 與 plan 要核實。
 4. 外觀第一版（第 4～7、13、14 題）：
    - 範圍：門板、控制器與狀態燈，加上外殼（第 22、23 題）。艙的 7×7×7 大小、形狀、門板與 Controller 的位置不變，舊艙自動換新外觀。
-   - 外殼（第 22、23 題，取代第 5 題「基岩外殼不變」的外殼材質部分）：原艙外殼改成新的原創方塊「主動適應的合金」；舊的基岩外殼原艙要轉換成合金，外觀照概念圖改；投影艙外殼也改成合金，造型可以更科幻。依第 28 題，只有 Controller 左右兩格合金畫紫色燈條（伺服器寫進方塊，比照門板拼圖）；依第 29 題，投影艙和原艙用同一種合金，合金本身畫得科幻。轉換的時機與做法由 spec 定。
+   - 外殼（第 22、23 題，取代第 5 題「基岩外殼不變」的外殼材質部分）：原艙外殼改成新的原創方塊「主動適應的合金」；舊的基岩外殼原艙要轉換成合金，外觀照概念圖改；投影艙外殼也改成合金，造型可以更科幻。依第 28 題，只有 Controller 左右兩格合金畫紫色燈條（伺服器寫進方塊，比照門板拼圖）；依第 29 題，投影艙和原艙用同一種合金，合金本身畫得科幻。轉換的時機與做法由 spec 定。（第 38 題「全做」之後，「只有 Controller 左右兩格畫燈條」已被取代：外殼依位置帶裝飾，58 格、46 格發光，見 spec 文末修訂 R-3。）
    - 門板：25 格拼成一整面紫色十字大圖，回家門仍要看得出不同。每格的位置由伺服器寫進方塊狀態，時機是開關門、接上電與投影修復；還沒拼好的門顯示通用面板。
    - 走廊門：側門與回家門都維持單格面板，不發光。
    - 控制器：改成發光的青色。
@@ -876,7 +899,7 @@ controller 的決定（不是使用者裁示）：
   - 裝飾方塊、照概念圖改結構（第 5 題未選）；
   - 真正的自發光（第 7 題未選）；
   - 「永久封存」獨立燈號（第 14 題未選）；
-  - 概念圖上門框旁的燈條與角落燈點（第 28 題未選）。Controller 左右兩格的紫色燈條依第 28 題要做（原本因外殼維持基岩而不做，第 22、23 題之後外殼改成合金）。
+  - （已取代）概念圖上門框旁的燈條與角落燈點（第 28 題未選）：第 38 題選「全做（建議）」，門框直燈條與燈點都已在 T6A 做進 M9（spec 文末修訂 R-3），這一點不再是範圍外。
   - 投影艙另一種樣子（第 29 題未選）。
 - 重建的艙繼承舊身分，或新艙不抽舊艙去過的宇宙（第 11 題未選）。
 - M8 note「不在 M8 範圍」節與「M8 已知限制與技術債」表的其他項目。M9 的審查判為 Critical／Important 時才處理。
@@ -918,8 +941,8 @@ controller 的決定（不是使用者裁示）：
 | `ChamberPowerCoordinator` 的 4 個 INVALID 分支改走 `settle`，只有身分不符那一處有殺手（m13）；另外三處（role 為空或不是 ORIGIN；未登記而且沒電、未載入或結構無效；登記結果不是 CREATED）改回 `changeState` 推論不會被測試抓到（讀碼，沒有跑 mutation）。行號在 `a3ae53b` 是 :104、:115、:122、:127，`6c60434` 之後是 :106、:117、:124、:129 | 測試 | T4 品質席 Q-M2、窄審觀察 1 |
 | 原艙與投影「bounds 未載入不轉、不載入 chunk」沒有自動測試 | 測試 | T5 品質席 Q-M1(b) |
 | 外觀維護寫入（拼板、燈號、外殼轉換）丟出例外時「只記 WARN、不擋協調」沒有例外注入測試；寫到一半丟出時已寫的格數不進 INFO | 測試 | T5 品質席 Q-M2 |
-| 原艙分支每次刷新驗兩次結構（拼板與外殼轉換各呼叫一次 `ChamberDetector.validate`） | 程式 | T5 品質席 Q-M5（T6 Step 0 沒做：合成一次會把它搬出 `appearance` 的例外保護） |
-| `M9AppearanceWriteGuardTest` 漏全限定名寫法（`…AdaptiveAlloyBlock.STRIP`、`LAMP` 同理），`getDefaultState()` 配別的旗標也抓不到；collapse package 不在掃描範圍 | 測試 | T5 品質席 Q-M6 |
+| 原艙與投影兩個分支每次刷新都驗兩次結構：原艙是拼板與外殼轉換各呼叫一次 `ChamberDetector.validate`；投影是 `entry.verifiedOrDead()`（經 `HomeEndpointAuthority.inspectEntry`，VALID 已含 `validate`）之後 `appearance` 又呼叫一次（`ChamberPowerCoordinator.java:104-107`，已核實與 Dead 的投影每 20 ticks 多讀 218 格） | 程式 | T5 品質席 Q-M5（T6 Step 0 沒做：合成一次會把它搬出 `appearance` 的例外保護）；投影分支是 T15 整分支品質席 M-2 |
+| `M9AppearanceWriteGuardTest#appearanceWritesUseChamberFlags` 的 `LAMP` 與 `DECO` 樣式漏全限定名寫法（`dev.quantumchamber.chamber.ChamberControllerBlock.LAMP`、`…AdaptiveAlloyBlock.DECO`；另兩個方法的 `PANEL`、`LAMP` 樣式已收全限定名），`getDefaultState()` 配別的旗標也抓不到；collapse package 不在掃描範圍；合金的 `facing` 沒有原始碼守門（依輕量裁示不再新增） | 測試 | T5 品質席 Q-M6；T6A 以 `deco`＋`facing` 取代 `strip`（樣式變數名仍是 `stripWrite`），原字句的 `STRIP` 依 T15 整分支品質席 M-8 與讀碼更正 |
 | 測試 gateway（`LampGateway`、既有 `RecordingGateway`）對其他艙沒有一律轉交，仍有依執行順序互相干擾的殘留風險 | 測試 | T5 品質席 Q-M7 |
 | 投影剛寫出、協調器第一次刷新之前 Controller 仍是 ORIGIN，gateway 判成未核實 | 程式（既有行為） | T5 實作者與品質席的觀察 |
 | 投影外殼轉換的 INFO 沒有艙體 UUID（要另查一次才拿得到） | 程式 | T5 品質席 Q-M3（T6 Step 0 只補斷言） |
@@ -940,18 +963,36 @@ controller 的決定（不是使用者裁示）：
 | T9 測試的 `damageEachTick` 兩份重複、反射路徑重複、多處完整類名沒用 import | 測試 | T9 一席 M-6 |
 | M5 LOADING、OCCUPIED 兩案在 `[since+403, ready)`、`[first+203, ready)` 不再檢查提示形狀（時點錯位的提示會漏網；時點規則另有 JUnit 與其他窗口守著） | 測試 | T9 修正輪 1 窄審 F1-M2 |
 | 舊列準備逾時的取消退避跨 PREPARE 段落累積、不重設；前幾段若已把延遲推到 12000，後一段可能拖到約 6000＋12000 ticks 才取消（spec 只寫 per-SID 退避，不違反；要收緊先問使用者） | 玩法（已知行為） | T10 品質席 M-4 |
-| `LegacyPrepareTimeout.afterTick` 每一筆都重新複製 journal 的兩份 map（正常情況兩者為空） | 程式 | T10 品質席 M-5 |
+| `LegacyPrepareTimeout.afterTick` 每個 tick 都複製兩份 legacy map（`journal.records()`、`flushedRecords()`，`SessionRecoveryState.java:331-337`），即使沒有待處理的 SID；修法是開頭三個集合都空時直接 return（T11 Step 0 已改成每個 tick 只取一次，原字句「每一筆都重新複製」是 T10 時的情形） | 程式 | T10 品質席 M-5；字句依 T15 整分支品質席 M-3 更正 |
 | 等 chunk 載入才補設的 latch（[D-29]）若期間正常停服會遺失，也可能補到同艙新開的 session 上（都只會更嚴，實際走不到） | 程式（防禦性分支） | T10 品質席 M-6 |
 | `LegacyPrepareTimeout` 兩處 log 字句和實際行為不完全相符（沒換新時也寫「從 0 起算」；收斂成移除的 INFO 寫「由正規化改為一般開門」） | 程式 | T10 品質席 M-8 |
 | V04「只斷電再供電不出發」本身沒有鑑別力（那時門開著、P 也沒有量子狀態效果；latch 與比較器另有直接斷言） | 測試 | T10 規格席 M-5 |
 | 一般門列的取消退避（`HomePassage.Row.cancelBackoff`）同樣跨 PREPARE 段落累積、不重設（同 T10 品質席 M-4；要收緊先問使用者） | 玩法（已知行為） | T11 品質席 M-4 |
-| 接管寫入排在 §9.2 相交檢查之前（spec 4.3 的順序）：舊艙 X 只有 PENDING、又與另一座已拆艙 Z 的 COMPLETE 相交時，Y 會先接管成 COMPLETE 再被永久封存，留下一筆沒寫過方塊卻受保護的 COMPLETE（極少見；不壞檔、不致死） | 程式（已知限制） | T12 品質席 M-1 |
-| `CollapseAuthorities.takeoverUncheckpointed`、`TakeoverJudgment.Root`／`Verdict` 為了 testmod 設成 public | 程式 | T12 品質席 M-6 |
-| spec [D-9] 理由欄「已拆除艙的一般門旅程會照常走完」與第 14 節「接管要等」字句不準：依現行拆除規則（拆除要 OFF，有非永久列時到不了 OFF；有一般門列時拆除被拒），TAKEOVER 等待在遊戲內推論不可達，保留為防禦；改 spec 字句要先問使用者，T15 一起問 | spec 字句 | T12 品質席 M-8（I-1 前提再核） |
+| 接管寫入排在 §9.2 相交檢查之前（spec 4.3 的順序）：舊艙 X 只有 PENDING、又與另一座已拆艙 Z 的 COMPLETE 相交時，Y 會先接管成 COMPLETE 再被永久封存，留下一筆沒寫過方塊卻受保護的 COMPLETE（極少見；不壞檔、不致死）。不會波及活著的艙：活著的原艙不能相交，所以相交的另一座艙 Z 必定已拆除 | 程式（已知限制） | T12 品質席 M-1；理由依 T15 整分支品質席補 |
+| `CollapseAuthorities.takeoverUncheckpointed`、`TakeoverJudgment.Root`／`Verdict` 為了 testmod 設成 public；另有 `CollapseAuthorities.writeTakeover`（會改 ledger 的 checked 寫入入口，production 唯一的呼叫端在同一個 package）與 `ProjectionProtectionIndex.currentSnapshot()`（只給 JUnit 觀察快照）也只為測試開放 | 程式 | T12 品質席 M-6；後兩項是 T15 整分支品質席 M-6 |
+| （已處理）spec [D-9] 理由欄「已拆除艙的一般門旅程會照常走完」與第 14 節「接管要等」字句不準：TAKEOVER 等待在遊戲內推論不可達，保留為防禦。使用者第十六次第 1 題選「三處都照實更正（建議）」，寫成 spec 文末勘誤 E-2（同一題另處理 [D-29] 的 E-3、一般門列不會回 RESTORED 的 E-4） | spec 字句 | T12 品質席 M-8（I-1 前提再核）；T15 整分支規格席 Q-1～Q-3 |
 | spec 2.3 把一般門列的「寫出結果不明」寫成 ROLL_FORWARD_PENDING 與 QUARANTINED，但 `latchHomeClose` 只回 COMMITTED 或 ROLL_FORWARD_PENDING，一般門列不會出現 QUARANTINED（處置相同、沒有實害；不在使用者 T15 第 1 題的三處內，要改 spec 字句再問） | spec 字句 | T15 勘誤核對的觀察 |
 | `SiteOwnership.owner` 每次呼叫都先加鎖取去重 set（只有例外路徑用得到）；去重鍵不含位置，WARN 沒寫「之後不再記」 | 程式 | T14 品質席 M-2 |
 | `M6UniverseRecoveryProbe`、`M7HomeClosurePhases`（T4 檔）的屬性隔離斷言沒加 `m9takeover` 前綴（實務上不會混） | 測試 | T14 品質席 M-6 |
 | takeover 鏈的 `shellProtectedAtStart` 是抽樣核對；`ended()` 比 M5 的 `expectEnd` 少 `activeWorldKeyIsTheDestination`、`oneUniverseWorld`（V17 不要求） | 測試 | T14 規格席 M-4、M-5 |
+| `ProjectionTakeover` 的 site 對齊每個 PREPARE tick 都掃整份已確認 ledger 兩遍（`atSite` 對 `confirmedProjections()` 逐筆比對、每筆建一個 `Site`；`reconcileSite` 另建兩個 map），沒有接管的一般修復也會走到；只是 CPU 與配置成本，隨 ledger 筆數成長，不影響正確性 | 程式（效能） | T15 整分支品質席 M-1 |
+| `LegacyPrepareTimeout` 與 `GeneralPrepareTimeout` 重複：`attemptCancel` 逐字相同、`Next` 的三個值與語意相同、`lastWait` 的三段邏輯相同；之後改其中一份（例如收緊取消退避跨段累積）時容易只改一邊。可移到 `PrepareTimeout` 共用 | 程式 | T15 整分支品質席 M-4 |
+| `GeneralPrepareTimeout.unchanged` 是 T4 檔 `HomeClosure.settled` 的逐字複本（保護檔不能放寬可見性，只能複製）；兩份條件分歧時，一般門列逾時的 ADVANCE／HALT 分類會錯。之後若要改 `HomeClosure`（先問使用者），順便把 `settled` 改成 package-private 共用 | 程式 | T11 品質席 M-6（T12 Step 0 以註解處理）；T15 整分支品質席 M-5 |
+| `ChamberPowerCoordinator` 在 M9 由 467 行增到 648 行：外觀維護（拼板、燈號、外殼轉換、失敗去重）和供電協調混在同一個類別。之後可抽成 `ChamberAppearance`（保留 `maintainProjectionAppearance` 的簽章，testmod mixin 以它為目標） | 程式（健康） | T15 整分支品質席 M-7 |
+| spec 字句與已核准的做法不同步（都不涉玩法、不是縮小驗收）：V01 的常數名 `PREPARE_TIMEOUT_TICKS`（程式是 `PrepareTimeout.LIMIT_TICKS`，值都是 6000）；V08「逐點」與 V32「另以原始碼守門」（依輕量裁示改成對照表 JUnit 加行為案）；第 12 節 `ChamberProtectionService.java`「不改」（T6 加了 package-private 的 `attachedRegistry`，已接受的偏離）；第 15 節的 `strip=true`（已被 R-14 取代）；2.5 的 HOME 表（見下一列）；plan 第 9 節 V17 列的「AST 抽出的新核對段」（T14 依輕量裁示沒做）。改 spec 字句要先問使用者 | spec 字句 | T15 整分支規格席 M-3 |
+| `HomeWait` 把 `RootStatus.LOW` 也歸成 ROOT（`HomeWait.java:23`），spec 2.5 的 HOME 表只寫 UNKNOWN；PREPARE 以 `requirePower=false` 核對，推論不會回 LOW，無實害 | spec 字句 | T15 整分支規格席 M-6 |
+| `WorldChamberBlockView.java:22` 的 Javadoc 仍寫「合金不論 `strip`」（行為正確） | 程式（註解） | T15 整分支規格席 M-4 |
+| 被拒原因 DATA_UNAVAILABLE 的字句說「暫時」，但候選資料檔遺失或損壞（重啟也不會恢復）時也是這一句（`SuperpositionSessionManager.java:666-680` 把候選 context 凍結失敗一律記成 DATA_UNAVAILABLE）；字句不改，README 的已知限制寫明 | 玩法（已知限制） | T15 整分支規格席 Q-4、M-5；使用者第十六次第 2 題 |
+| `4092727`（T14 結案文件，程式同 `e681064`）的 push CI 48930781127 `windows-native` 失敗：M5 104 案中 4 案「有界等待逾時（至 tick 407）：沒有提交 PASSAGE_READY」（`passage_transfer_recovery_required_seals_and_keeps_the_crossed_receipt`、`passage_closed_by_the_one_who_stayed_skips_the_one_who_crossed`、`passage_recovery_seal_write_failure_closes_the_passage_until_another_flush`，以及 M9 新案 `m9_origin_lamp_passage`），M6 步驟以 `M6_SCOPE_MISMATCH（m5）` 連帶失敗。同程式的 push CI 48930576103 `windows-native` success（Ubuntu 不採計）、本機 Tier 3 M5 104／104，判為 CI 機器慢造成的 400 tick 等待逾時（不是熔岩簽章），原判保留、不重跑。`m9_origin_lamp_passage` 沿用同一個 400 tick 等待，CI 慢時會偶發（同上方「M5 GameTest 等 PASSAGE_READY 多用 400 tick」那一列） | 測試（CI 偶發） | M9 SDD `progress.md`（12-12 23:0x） |
+| Tier 3 前四次的失敗（原判、root 保留；都不是 M9 production 的問題）：`run-all-8be3cf69…`（`4092727`）summary 認不出 per-test begin 呼叫逗號後的空格（testmod 寫法，修在 `e3203c4`）；`run-all-8023c1a1…`（`771b1db`）M2 既有案在真實 Windows AccessDenied 之後斷言失敗（`e3203c4` 的額度用 1／2）；`run-all-931d7d1f…`、`run-all-8a7f8428…` 伺服器啟動時綁不到埠（`SocketException: No buffer space available`，遊戲程式還沒開始；開機 64 小時，推論是長時間開機後的系統資源狀態，未證實；使用者重開機後第五次通過） | 環境／測試 | M9 SDD `progress.md`（Tier 3 節）；第十七次 |
+| 人工 smoke 開發開關（`c7ec5b8`）的四種防呆（`M9_SMOKE_SWITCH_OUTSIDE_SMOKE_RUN`、`M9_SMOKE_SWITCH_VALUE`、`M9_SMOKE_RUN_FLAGS_MIXED`、`M9_SMOKE_SWITCH_UNKNOWN`）與 Gradle 的兩個檢查（`-P` 值、`-PsmokeNonce` 必填）沒有實跑負控，只有讀碼（開關審查 1-5 讀碼判定正確，依輕量裁示不補）；啟動與連線用的 harness 腳本只在 M9 SDD（gitignored） | 測試（開發工具） | T15 開關實作者回報（M9 SDD `t15/smoke-switch.md`） |
+| `build.gradle` 的 run `smokeServer` 沒有設 `ideConfigGenerated false`：Loom 會為它產生 IDE 執行設定，從 IDE 直接啟動時不經 `doFirst`，略過 nonce 檢查、落在共用的 `run/smoke-server-disabled`，而且帶著 `smoke.run=true`（同檔 `clientProbe`／`serverProbe` 有設，m3～m9 各 probe 沒設）；驗證 README 寫明只用 `gradlew.bat runSmokeServer` 啟動 | 開發工具 | T15 開關一席 M-4 |
+| `M9SmokeSwitches.blockNewHomeRows` 以完整類名寫 `java.util.Map`、`JournalSession`，與同檔的 import 風格不一致（不影響行為） | 測試（開發工具） | T15 開關一席 M-6 |
+| `M9SmokeSwitches` 的 `journalWarned` 設定後不重設：journal 恢復之後再讀不到，不會再記 WARN | 測試（開發工具） | T15 開關一席 M-6 |
+| `M9SmokeSwitches` 的 `SERVER_STOPPING` 只清 `prepareHeld`，沒清 `ROOT_BLOCKED` 與 `blockRootFull` 的登記（一個 JVM 只跑一次 dedicated server，沒有實際影響） | 測試（開發工具） | T15 開關一席 M-6 |
+| `M9SmokePrepareHoldMixin` 登記在 testmod 共用的 mixin 設定，所有帶 testmod 的 JVM 都套用（沒開關時是 no-op）；要讓 GameTest 的 bytecode 完全不變，可改成只在 smoke run 啟用的獨立 mixin 設定 | 測試（開發工具） | T15 開關一席 1-7 |
+| 走廊裡有參與者斷線時，整組返還照規則進行（玩家行為正確），但伺服器記一則附整段 stack trace 的 WARN：`IllegalStateException: 活動中的來源身分或完整cohort效果失效`（`SuperpositionSessionManager.java:1568`）。2026-09-29 `541295a` 把藥效到期或被解除的情況改成不帶 stack 的 INFO，其他原因（例如斷線）照舊記帶 stack 的 WARN；M9 之前就有，不是 M9 引入。正常遊玩的情況被記成像故障，與 M7 技術債表「走廊死亡的 WARN 帶 stack trace」同類 | 程式（log） | T15 人工 smoke H03（2026-12-12 23:35:00，`logs\server-r3-QC-M9-MP.log`） |
+| 平行宇宙裡生存挖投影艙、放開左鍵的那一刻，伺服器記一則原版 WARN「Mismatch in destroy block pos: class_2338{x=0, y=0, z=0} class_2338{…}」。推論：開始挖時已被拒（spec 6.1.7 開始挖的閘門），伺服器沒有記下挖掘位置，原版處理中止時留下這則；玩家看到的行為正確（沒有裂痕、看到「投影艙與走廊的方塊挖不動。」） | 程式（log） | T15 人工 smoke H08（2026-12-13 01:34:01，`logs\server-b1-QC-M9-SURV.log`） |
 
 ## 下一步
 
@@ -965,6 +1006,8 @@ controller 的決定（不是使用者裁示）：
    - 變弱的 5 處（盤點的 B1～B5；Ubuntu 的 B6 只列不計）：B1 隨 `m7-ci-gametest.ps1` 的修改消失，B2 由 `gates.ps1` 那一行消除；剩下 fixture 與 workflow 的 B3、B4、B5，共 3 處，列進本檔的技術債表。Step0b 結案時要核實 B1、B2 確實消失。第 16 題選項說明寫「剩下 4 處」，是 controller 撰題時算錯：5 處只扣了 B1，漏扣 `gates.ps1` 那一行消掉的 B2。以盤點的編號為準，剩 3 處。
    - 舊 root 的重放（controller 的決定，不是使用者裁示）：修改之前留下的 M7 root 沒有新的 log manifest。不為了重放舊 root 而加「沒有 manifest 就退回只讀 `latest.log`」的退路，因為那會放寬檢查。定向驗證改為：用修改後的腳本跑一段新的 M7 GameTest，產生新 root，再用 `-VerifyOnly` 重放。
 3. （已完成）binding spec 起草 → 獨立審查清零：v1.3 於 2026-12-10 採用。plan → 獨立審查清零 → 問使用者（第 30～36 題，含 T4 檔 `HomeClosure` 的改法）→ 2026-12-10 採用。見「（歷史）接手核實、Step0b 收尾、第 22～36 題、spec 與 plan 採用」節。
-4. Subagent-Driven Development 實作 T1～T15（進行中：T1～T14（含 T6A）已結案，見本檔最上方的「最新：T14 結案」節與其後的歷史節；接著以 `e681064` 跑 Tier 3（run-all＋accept-check），再做 T15；2026-12-11 起依「使用者裁示：輕量驗證與開發節奏」節；逐片進度看 M9 SDD `progress.md`）；外觀材質截圖交使用者確認（T7，由 Claude 代操作，第 35 題）。
-5. 收尾：人工 smoke、試玩版（第 3 題）、整分支審查、結案文件。main、tag `m9`、工作樹退役各自另問。
-6. M9 之後：使用者 2026-12-11 15:5x 原話「M9 收尾後排一個測試分層整理任務，才可以加快開發速度」（起因是問「目前CI都是端到端測試嗎，有做測試分層嗎」）。controller 的讀法：M9 合併之後、下一個功能 milestone 之前排一個獨立任務，目標是縮短 CI 與本機完整回歸、讓 production 改動的回饋更快；M9 收尾問下一個 milestone 的範圍時列在最前面一起確認。M9 期間不做。
+4. （已完成）Subagent-Driven Development 實作 T1～T15（含 T6A）：見本檔最上方的「最新：T15 結案」節與其後的歷史節；2026-12-11 起依「使用者裁示：輕量驗證與開發節奏」節；逐片進度看 M9 SDD `progress.md`。外觀材質截圖已由使用者確認（T7，第十四次）。
+5. 收尾：Tier 3（第五次通過）、整分支審查（兩席 C0／I0）、spec 勘誤 E-2～E-4、人工 smoke（H01～H08 PASS，H09 選做未做）、試玩版（`QC-test-builds\2026-12-12-c7ec5b8\`）都已完成；結案文件（本筆）待審查與同 SHA CI，讀回之後由下一筆文件記錄。
+6. 下一步，各自另問使用者：main 以 `--ff-only` 前進到 M9 的最終文件 commit 並 push（合併前先把主 checkout `docs/` 裡未追蹤的 `MC量子盒子構造9×9×9 雙層裝甲＋紅石夾層.jpeg` 移開，內容和分支上的同名檔相同）；建立 tag `m9`；工作樹 `.worktrees/m9-chamber-polish` 退役（`run/` 有 M9 期間的測試世界，含 smoke 開關的 `run/smoke-server-*`；`.superpowers/` 有 M9 SDD 與驗證 root；M8 時使用者選「文字紀錄取代備份後刪除」，每次仍各自問）；repo 外 `QC-acceptance-evidence\2026-12-12-m9\` 的 release 伺服器保留到使用者說可以刪（第十七次第 3 題）。
+7. M9 之後：先做「測試分層整理」（下一點），再評估 9×9×9 正式結構排在哪個 milestone（使用者第 37 題選「維持 7×7×7，外層玩家自己蓋」，14:5x 原話「9*9*9擬評估甚麼時候蓋，目前先完成到一個段落」）。問下一個 milestone 的範圍時，兩件一起列出，測試分層整理排最前面。
+8. 測試分層整理：使用者 2026-12-11 15:5x 原話「M9 收尾後排一個測試分層整理任務，才可以加快開發速度」（起因是問「目前CI都是端到端測試嗎，有做測試分層嗎」）。controller 的讀法：M9 合併之後、下一個功能 milestone 之前排一個獨立任務，目標是縮短 CI 與本機完整回歸、讓 production 改動的回饋更快；M9 收尾問下一個 milestone 的範圍時列在最前面一起確認。M9 期間不做。

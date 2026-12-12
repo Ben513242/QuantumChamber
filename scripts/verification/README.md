@@ -1591,11 +1591,15 @@ M9 plan Task 14（spec V17、第 9 節「接管寫入已確認，修復與 check
     - 防呆（開服之前就丟出）：smoke run 之外打開開關（`M9_SMOKE_SWITCH_OUTSIDE_SMOKE_RUN`）、值不是 `true`／`false`（`M9_SMOKE_SWITCH_VALUE`）、smoke run 混入 GameTest 或原生 probe 的屬性（`fabric-api.gametest*`，或 `quantumchamber.` 開頭而不是 `quantumchamber.smoke.` 的，`M9_SMOKE_RUN_FLAGS_MIXED`）、`quantumchamber.smoke.` 底下有不認得的屬性（`M9_SMOKE_SWITCH_UNKNOWN`）。
 - **啟動**（PowerShell，在工作樹根目錄；先 `$env:GRADLE_OPTS='-Dorg.gradle.vfs.watch=false'`）：
   1. 選一個新的 nonce，建立 `run/smoke-server-<nonce>/`，放 `eula.txt`（`eula=true`；EULA 由使用者在 M0 同意，只寫在隔離的 run 目錄，同 `probe-common.ps1`）與 `server.properties`（至少 `online-mode=false`、`server-ip=127.0.0.1`、固定的 `server-port`，例如 25591）。不得用 `run/client-base` 或其他既有目錄。
-  2. H01、H02：`.\gradlew.bat runSmokeServer -PsmokeNonce=<nonce> -PsmokeHoldPrepare=true`；H07：`.\gradlew.bat runSmokeServer -PsmokeNonce=<nonce> -PsmokeHoldHomeRoot=true`（兩個也可以同時開）。伺服器無頭，指令從同一個終端的標準輸入下（例如 `op <名字>`、`stop`）。開關只在啟動時讀；要換開關，`stop` 之後以同一個 nonce、不同的 `-P` 再啟動（同一個世界）。
+  2. 擋住準備：`.\gradlew.bat runSmokeServer -PsmokeNonce=<nonce> -PsmokeHoldPrepare=true`；擋住原艙核對：`.\gradlew.bat runSmokeServer -PsmokeNonce=<nonce> -PsmokeHoldHomeRoot=true`；兩個都不給就是不開開關。伺服器無頭，指令從同一個終端的標準輸入下（例如 `op <名字>`、`stop`）。`op <名字>` 要等玩家上線之後再下：offline 模式的 UUID 依名稱大小寫而不同，玩家還沒上線就下，伺服器會以小寫名稱建出另一個 op（T15 smoke 的實際情形）。開關只在啟動時讀；要換開關，`stop` 之後以同一個 nonce、不同的 `-P` 再啟動（同一個世界）。
+     - 使用順序：`holdPrepare` 會擋住所有舊列與一般門列的準備，包括從原艙 A 到投影艙 B 的那一趟；H02（從 B 經一般門出發）與 H07（從 B 選回家門）都要人先在 B。建議照這個順序：① 開 `holdPrepare=true`，在 A 做 H01；② 重啟、不開開關，走一趟 A→B；③ 以 `holdPrepare=true` 重啟，在 B 做 H02；④ 只開 `holdHomeRoot=true` 重啟，在 B 做 H07。兩個開關不要同時開（同時開就到不了 B）；其他 H 列不要開開關。直接以 `holdPrepare=true` 從全新世界做 H02，A→B 那一趟會在 5 分鐘後逾時（也就是 H01），多耗一次 5 分鐘（T15 開關審查 M-1）。
   3. 開發 client：`.\gradlew.bat runClient --args='--quickPlayMultiplayer 127.0.0.1:<port> --username <名字>'`（不帶 testmod；runDir 是 `run/client-base`，不開其中的世界）。要完全不碰既有目錄時，可改用 `.\gradlew.bat runClientProbe -Pm5ProbeNonce=<新 nonce> --args='…'`（runDir `run/client-probe-<nonce>`；它多載 `quantumchamber-clientprobe`、classpath 有 testmod 的 class 但 testmod 不以 mod 載入，兩者都沒有註冊 registry 項目）。
+     - 用 `runClientProbe` 開全新的 client 目錄時，啟動之前先在 `run/client-probe-<nonce>/options.txt` 寫入 `onboardAccessibility:false` 與 `skipMultiplayerWarning:true` 兩行。沒寫的話，全新目錄第一次啟動會先停在無障礙引導畫面，`--quickPlayMultiplayer` 要等它關掉才執行，看起來像沒有連線（T15 開關實跑的第 2 次就是這樣；M5 F1b 記錄過同一現象）。`runClient`（`run/client-base`）不是全新目錄，推論不會遇到，沒有實跑。
 - **限制**：
-  - H01、H02 要選平行宇宙的門（NEW 或 EXISTING）。回到來源世界的門（SOURCE）不經 UNIVERSE 的 PREPARE，不會被擋，依 spec 也沒有逾時。
+  - H01、H02 要選前往平行宇宙的一般門（NEW 或 EXISTING）。不準備目的地的門不會被擋，依 spec 也沒有逾時：H01 從原艙出發時是回到來源世界的門（SOURCE，不經 UNIVERSE 的 PREPARE）；H02 從投影艙出發時是「留在這裡」的門（`HomePassage.stays`）。
   - 開關不縮短上限，H01、H02 要真的等滿 5 分鐘；等待中 `CollapseService`／`HomePassage` 照常記 600 ticks 的「持續等待」WARN 與逾時的 WARN（production 的既有 log，不是錯誤）。
   - smoke run 的伺服器對整個 JVM 開放了 M7 opt-in 閘門；這只在 smoke run 發生，不影響 GameTest 與原生鏈（它們沒有 `quantumchamber.smoke.run`）。
+  - 只用 `.\gradlew.bat runSmokeServer` 啟動。`smokeServer` 沒有設 `ideConfigGenerated false`，從 IDE 產生的執行設定直接啟動時不經 Gradle 的 `doFirst`，會略過 nonce 檢查、落在共用的 `run/smoke-server-disabled`（T15 開關審查 M-4，列在 M9 note 技術債表）。
+  - Gradle 主控台（`runSmokeServer` 的標準輸出）裡的中文是亂碼：遊戲 JVM 經 Gradle 轉出的主控台用系統編碼，不是 UTF-8。看開關的 INFO 與其他 log 原文，讀 `run/smoke-server-<nonce>/logs/latest.log`（UTF-8）；不要以主控台的字判斷開關有沒有生效。
   - 開服時 log 另有兩種 WARN，都不是 QuantumChamber 的錯誤：offline 模式的 WARN 4 則（`online-mode=false`），以及 Fabric 的 dev warning `Untranslated Item Tags` 1 則（來源是 testmod 的 item tag `quantumchamber:seal_marker` 沒有翻譯，以 `-Dfabric-tag-conventions-v2.missingTagTranslationWarning=VERBOSE` 核對過）。
 

@@ -48,7 +48,8 @@
 - Tier 3：`pwsh -NoProfile -File scripts/verification/run-all.ps1`（約 2.5 小時；以 `END ALL exit=0 HEAD=<sha>` 判定），之後跑 `scripts/verification/m8-accept-check.ps1`。W10 producer 的身分核對與重建見 `scripts/verification/README.md`。
 
 ## 目前接手入口
-- **M9**（等待與提示、原地重建、外觀、合金外殼與生存取得）：T1～T6、T6A（使用者第 37～40 題：外殼裝飾、能量柱、走廊合金，spec v1.4）、T7（材質已由使用者確認）、T8、T9、T10、T11、T12、T13、T14 已結案；接著以 `e681064` 跑 Tier 3，再做 T15。9×9×9 正式結構不放 M9，M9 之後另評；M9 收尾後排一個「測試分層整理」任務（使用者 2026-12-11）。
+- **M9**（等待與提示、原地重建、外觀、合金外殼與生存取得）：T1～T14（含 T6A）已結案，T15 已結案（結案文件待本 commit 的同 SHA CI）。最終證據：Tier 3 `run-all-cc07f0de…`（HEAD `771b1db`，code `e3203c4`）自然 `END ALL exit=0`，accept-check 正例 `ACCEPT_FAILS=0`、舊值負控 `ACCEPT_FAILS=1`；最終 code pin `c7ec5b8`（只加人工 smoke 用的 testmod 開發開關，`src/main` 與 `e3203c4` 相同；使用者同意沿用 `771b1db` 的 Tier 3；開關一席 C0／I0／M6），同 SHA CI（push 48989198865、手動重型 48989203642）Windows 各 job 全 success；人工 smoke（2026-12-12～13，Claude 代操作）H01～H08 PASS（H05 的 Sodium／Iris 未驗）、H09（選做）未做；整分支兩席 C0／I0；試玩版 `C:\Users\Ben\Documents\QC-test-builds\2026-12-12-c7ec5b8\`。人工 smoke 開關的用法與順序見 `scripts/verification/README.md`「M9 T15」節。
+- 下一步（各自另問使用者）：main `--ff-only`、tag `m9`、工作樹退役；之後先做「測試分層整理」（使用者 2026-12-11），再評估 9×9×9 正式結構排在哪個 milestone（不放 M9）。
 - 先讀：
   - M9 note `docs/implementation-notes/2026-12-10-m9-chamber-polish.md` 最上方的「最新」節與「範圍裁示」節；
   - spec `docs/superpowers/specs/2026-12-10-m9-chamber-polish-design.md`；
