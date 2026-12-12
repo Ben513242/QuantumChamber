@@ -42,6 +42,7 @@ import net.minecraft.test.GameTest;
 import net.minecraft.test.GameTestException;
 import net.minecraft.test.TestContext;
 import net.minecraft.util.WorldSavePath;
+import org.apache.logging.log4j.Level;
 
 /**
  * M7 T4A（spec v1.6 D、V15）：永久封存的最小解除路徑。艙的每一列都是已 checked 的永久原因 SEALED 時，原艙停用而且實際斷電，供電協調把 power state 設為 OFF
@@ -616,6 +617,275 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
             M7HomeClosureGameTests.until(c, label + "/discarded", 20, () -> e.homeRow() == null && !gate().globalChamberBusy(e.server, e.chamber), e.step(e::finish),
                     e.timeout(label + "/discarded"));
         }));
+    }
+
+    // ---------------------------------------------------------------- M9 T13：接管之後的門權威、開服提醒與解除提示（spec 4.5、4.7、4.8、[D-12]、[D-13]；V16）
+    // 只在 Windows（plan [P-2]）。
+
+    /** 塌縮流程 log 的 marker 名稱。 */
+    private static final String MARKER = dev.quantumchamber.collapse.CollapseService.LOG_MARKER.getName();
+    /** 開服時的提醒的開頭（production 的字句，寫成字面；ERROR 與 M9 T13 的 INFO 共用）。 */
+    private static final String STARTUP_REMINDER = M5GameTestSupport.STARTUP_SEALED_REMINDER;
+    /** 原艙已拆除時開服提醒（INFO）的關鍵字句（spec 4.7，寫成字面）。 */
+    private static final String DESTROYED_REMINDER = "原艙已拆除";
+    /** 解除提示（spec 4.8）裡 V16 要求的四段字句（寫成字面）。 */
+    private static final List<String> RELEASE_HINT = List.of("解除佔地：", "封存紀錄保留在 journal", "同一位置、同一朝向", "接管");
+
+    /**
+     * M9 T13 V16（spec 4.5、[D-12]）：被接管的舊艙的列對那座外殼沒有門權威。fixture（{@code M7HomePassageSupport.Dormant}）：這座艙 Y 的投影艙 B（＝U）與 Y 的 DORMANT HOME 列。
+     * <ol>
+     * <li>Y 接管 U：同一位置有已拆除（從未登記）的舊艙 X 的 COMPLETE（既有不唯一，注入已確認的 ledger），以正式的接管寫入（{@code writeTakeover}）→ (X,U) SUPERSEDED（SupersededBy＝Y）、
+     *     (Y,U) COMPLETE；保護索引的擁有者是 Y。</li>
+     * <li>X 留下一筆以 U 外殼為 Entry 的永久封存一般門列（EXISTING_INELIGIBLE；正式 journal 入口；參與者是不在線的隨機玩家），在 journal 的走訪順序排在 Y 的列之前（重抽 SID 直到成立）。</li>
+     * <li>{@code exploreTrip} 只看 Y 的列（X 的一般門列不算）；U 的 presence 以 Y 的列判斷（ACTIVE，不是 X 的永久封存列的 COLLAPSE）。</li>
+     * <li>Y 從 U 出發的 HOME 旅程在 PREPARE（A 準備票擋住，一直 PREPARE；U 門是 Y 的 sealed 量子膜）。以開服集合 fixture 模擬重啟（X 的列在新 instance）：之後 5 個 tick U 門一直是 Y 的膜，
+     *     X 的列沒有任何門的動作（沒有「開服之後第一次觀察到 B 載入」與「進入 SEALED 的目標」的 INFO），X 的開服提醒是 INFO 一則（原艙已拆除），沒有 ERROR。</li>
+     * <li>參與者關 U 門 → Y 的 PARTICIPANT_CLOSED（不是一般開關）。</li>
+     * </ol>
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_taken_over_door_authority_windows", tickLimit = 1500)
+    public void m7_home_m9_taken_over_door_authority_windows(TestContext c) {
+        var label = "m7_home_m9_taken_over_door_authority_windows";
+        var d = new M7HomePassageSupport.Dormant(c, 240);
+        d.guard(() -> {
+            var capture = new LogCapture("quantumchamber");
+            d.hooks.add(capture::close);
+            var server = d.server; var journal = d.journal; var b = d.p.b; var frame = d.p.frame; var pos = frame.controllerPos();
+            var y = d.p.chamber; var id = d.p.entry.universeId();
+            var witness = new LinkedHashMap<String, Boolean>();
+            // 1. Y 接管 U。
+            var x = UUID.randomUUID();
+            var authorities = dev.quantumchamber.collapse.CollapseAuthorities.get(server);
+            M9TakeoverFixture.injectConfirmed(server, new dev.quantumchamber.collapse.ProjectionLedger.Entry(x, id, dev.quantumchamber.universe.DimensionRole.OVERWORLD, pos,
+                    frame.outwardFacing(), dev.quantumchamber.collapse.ProjectionLedger.Entry.Status.COMPLETE));
+            var taken = authorities.writeTakeover(new dev.quantumchamber.collapse.ProjectionLedger.Entry(y, id, dev.quantumchamber.universe.DimensionRole.OVERWORLD, pos,
+                    frame.outwardFacing(), dev.quantumchamber.collapse.ProjectionLedger.Entry.Status.PENDING));
+            d.hooks.add(() -> M9TakeoverFixture.clearTakeoverMark(server, y, id));
+            var xEntry = authorities.projection(x, id).value().orElse(null);
+            var owner = M9TakeoverFixture.uniqueSite(server, b, pos).map(dev.quantumchamber.collapse.ProjectionLedger.Entry::chamberUuid).orElse(null);
+            c.assertTrue(taken.status() == dev.quantumchamber.collapse.CollapseAuthorities.WriteResult.Status.WRITTEN && xEntry != null
+                    && xEntry.status() == dev.quantumchamber.collapse.ProjectionLedger.Entry.Status.SUPERSEDED && xEntry.supersededBy().equals(Optional.of(y))
+                    && y.equals(owner) && !ChamberRegistryState.get(server).registry().records().containsKey(x),
+                    "M9_T13_PRECONDITION（" + label + "）：Y 接管 U（(X,U) SUPERSEDED、擁有者是 Y、X 不在 registry）：taken=" + taken + " X=" + xEntry + " owner=" + owner);
+            // 2. X 的永久封存一般門列，走訪順序排在 Y 的列之前。
+            HomeSessionRecord xRow = null;
+            int attempts = 0;
+            while (attempts++ < 16) {
+                var candidate = M9TakeoverFixture.sealedGeneralRow(c, server, x, d.p.entry, UUID.randomUUID(), 241, server.getOverworld().getTime(),
+                        HomeSessionRecord.ExploreSeal.EXISTING_INELIGIBLE, d.hooks);
+                if (visitedFirst(journal.allFlushedSessions(), candidate.sessionUuid(), d.sid)) { xRow = candidate; break; }
+                M4CandidateTestAccess.removeMeasuredForTeardown(server, candidate.sessionUuid());
+            }
+            c.assertTrue(xRow != null, "ORDER_PRECONDITION（" + label + "）：16 次內沒有抽到走訪順序排在 Y 的列之前的 X 的列");
+            var oldRow = xRow;
+            var xSid = oldRow.sessionUuid();
+            int tries = attempts;
+            // 3. exploreTrip 與 presence。
+            witness.put("exploreTripOnlyOwner", !gate().exploreTrip(b, pos));
+            witness.put("presenceFromOwner", gate().localPresence(b, pos) == dev.quantumchamber.chamber.ChamberSessionGateway.Presence.ACTIVE);
+            // 4. Y 的 HOME 旅程留在 PREPARE；X 的列交給 HomePassage 推進（模擬重啟之前它沒有任何動作）。
+            M7HomePassageSupport.enableHomePassage(xSid, d.hooks);
+            M7HomePassageSupport.blockRootFull(d.sid, 100, d.hooks);
+            var membrane = dev.quantumchamber.chamber.ChamberDoorService.DoorState.sealed(frame.outwardFacing());
+            d.enterFromOutside(() -> M7HomeClosureGameTests.until(c, label + "/prepare", 200,
+                    () -> M9PrepareWaitSupport.homeSince(server, d.sid) >= 0 && M7HomePassageSupport.doorIs(b, frame, membrane), d.step(() -> {
+                M7HomePassageSupport.restartAsNewInstance(server, xSid);
+                var held = d.counts();
+                var doorAlways = new boolean[] {true};
+                d.hold(5, () -> doorAlways[0] &= M7HomePassageSupport.doorIs(b, frame, membrane), () -> {
+                    d.requireAdvanced(held, "模擬重啟之後");
+                    witness.put("restartLeftOwnersMembrane", doorAlways[0] && M7HomePassageSupport.doorIs(b, frame, membrane));
+                    witness.put("noDoorActionFromTheOldRow", capture.marked(Level.INFO, MARKER, "開服之後第一次觀察到 B 載入", xSid.toString()).isEmpty()
+                            && capture.marked(Level.INFO, MARKER, "B 門已套用進入 SEALED 的目標", xSid.toString()).isEmpty());
+                    witness.put("oldRowReminderIsInfo", capture.marked(Level.INFO, MARKER, STARTUP_REMINDER, DESTROYED_REMINDER, xSid.toString()).size() == 1
+                            && capture.matching(Level.ERROR, xSid.toString()).isEmpty());
+                    witness.put("exploreTripStillOnlyOwner", !gate().exploreTrip(b, pos));
+                    // 5. 參與者關 U 門。
+                    c.assertTrue(visitedFirst(journal.allFlushedSessions(), xSid, d.sid), "ORDER_PRECONDITION（" + label + "）：關門之前 X 的列仍排在 Y 的列之前");
+                    boolean accepted = M7HomePassageSupport.useDoor(b, frame, d.player());
+                    var current = journal.allSessions().get(d.sid);
+                    HomeSessionRecord closed = current instanceof HomeSessionRecord h ? h : null;
+                    if (current == null) {
+                        try { closed = d.p.receipts().lookup(d.sid).orElse(null); }
+                        catch (java.io.IOException failure) { throw new GameTestException("M9_T13_FIXTURE（" + label + "）：收據讀取失敗：" + failure); }
+                    }
+                    witness.put("participantCloseIsOwners", accepted && closed != null && closed.home().closeIntent() instanceof HomeSessionRecord.Close k
+                            && k.reason() == HomeSessionRecord.CloseReason.PARTICIPANT_CLOSED);
+                    witness.put("oldRowUnchanged", oldRow.equals(journal.allFlushedSessions().get(xSid)));
+                    var closedRow = closed;
+                    d.closeOut(label, () -> {
+                        var failure = witness.containsValue(false) ? new GameTestException("TAKEN_OVER_DOOR_AUTHORITY（" + label + "）：被接管的舊艙的列對那座外殼沒有門權威："
+                                + witness + " 重抽=" + tries + " 收尾列=" + closedRow + " door=" + M7HomePassageSupport.door(b, frame)) : null;
+                        if (failure != null) throw failure;
+                        d.finish();
+                    });
+                });
+            }), d.step(() -> { throw new GameTestException("PREPARE_NOT_REACHED（" + label + "）：Y 的 HOME 列沒有進到 PREPARE 或 U 門不是膜：row=" + d.row()
+                    + " door=" + M7HomePassageSupport.door(b, frame)); })));
+        });
+    }
+
+    /**
+     * M9 T13 V16（spec 4.7、[D-13]）：已拆除的艙的永久封存列，模擬重啟之後的開服提醒是 INFO 一則（含「原艙已拆除」），沒有 ERROR。
+     * <ol>
+     * <li>HOME 列（{@code M7HomeClosureGameTests.Projection}）：原艙 A 的 HOME 列 checked 進入永久封存（ENTRY_AUTHORITY_INVALID），停用、斷電協調為 OFF，以原生 setter 拆除 A。先在 chamber
+     *     registry 讀不到（testmod 接點，與接管判定共用 {@code TakeoverJudgment.root} 的那一次讀取）時模擬重啟 → 照舊 ERROR 一則（讀不到不說成已拆除）；再以健康的 registry 模擬一次重啟
+     *     → INFO 一則、ERROR 仍只有那一則。</li>
+     * <li>舊列：journal 一座艙只能有一列，所以另一座從未登記的艙（registry 健康而沒有它的紀錄，也就是已拆除）的永久封存舊列（EXISTING_INELIGIBLE），模擬重啟之後的第一次觀察 → INFO 一則，
+     *     沒有 ERROR。</li>
+     * </ol>
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_destroyed_seal_reminder_is_info_windows", tickLimit = 600)
+    public void m7_home_m9_destroyed_seal_reminder_is_info_windows(TestContext c) {
+        var label = "m7_home_m9_destroyed_seal_reminder_is_info_windows";
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var r = Reminder.open(c, hooks);
+        try {
+            var world = c.getWorld(); var pos = r.p().frame.controllerPos(); var registry = ChamberRegistryState.get(r.server()).registry();
+            sealHome(c, r.p(), r.home(), 242);
+            c.assertTrue(new ChamberLifecycleService(registry).setEnabled(r.p().chamber, false), "管理員停用 A");
+            ChamberControllerBlock.refreshState(world, pos);
+            c.assertTrue(gate().permanentlySealedOnly(r.server(), r.p().chamber) && power(registry, r.p().chamber) == ChamberPowerState.OFF,
+                    "M9_T13_PRECONDITION：A 只剩永久封存、停用而且 OFF：power=" + power(registry, r.p().chamber));
+            c.assertTrue(world.setBlockState(pos, Blocks.AIR.getDefaultState()) && !registry.records().containsKey(r.p().chamber),
+                    "M9_T13_PRECONDITION：以原生 setter 拆除 A（registry 不再有 A）");
+            var far = c.getAbsolutePos(net.minecraft.util.math.BlockPos.ORIGIN).add(6000, 70, 6000);
+            var legacy = M5GameTestSupport.sealedFixture(r.server(), M4CandidateTestAccess.origin(UUID.randomUUID(), far), Map.of(UUID.randomUUID(), true),
+                    SealedReason.EXISTING_INELIGIBLE, r.owned()).sessionUuid();
+            var witness = new LinkedHashMap<String, Boolean>();
+            M7HomePassageSupport.enableHomePassage(r.home(), hooks);
+            var unreadable = M9TestHooks.unhealthyTakeoverRegistry(c, hooks);
+            M7HomePassageSupport.restartAsNewInstance(r.server(), r.home());
+            at(c, c.getTick() + 3, hooks, () -> {
+                unreadable.run();
+                witness.put("unreadableRegistryStillError", r.reminders(Level.ERROR, r.home()) == 1 && r.reminders(Level.INFO, r.home()) == 0);
+                M7HomePassageSupport.restartAsNewInstance(r.server(), r.home());
+                M5GameTestSupport.simulateDoorStartup(r.server(), legacy);
+                at(c, c.getTick() + 3, hooks, () -> {
+                    witness.put("homeReminderInfo", r.reminders(Level.INFO, r.home()) == 1 && r.destroyedInfo(r.home()) == 1
+                            && r.capture().matching(Level.ERROR, r.home().toString()).size() == 1);
+                    witness.put("legacyReminderInfo", r.reminders(Level.INFO, legacy) == 1 && r.destroyedInfo(legacy) == 1
+                            && r.capture().matching(Level.ERROR, legacy.toString()).isEmpty());
+                    var failure = witness.containsValue(false) ? new GameTestException("DESTROYED_SEAL_REMINDER（" + label + "）：已拆除的艙的永久封存列，開服提醒是 INFO、含「原艙已拆除」，"
+                            + "registry 讀不到時照舊 ERROR：" + witness + " " + r.texts(r.home(), legacy)) : null;
+                    hooks.release();
+                    if (failure != null) throw failure;
+                    c.complete();
+                });
+            });
+        } catch (RuntimeException | Error failure) {
+            hooks.releaseAfter(failure);
+            throw failure;
+        }
+    }
+
+    /**
+     * M9 T13 V16（spec 4.7、4.8、[D-13]、規格席 M-15）：原艙仍登記（停用、未拆）時，永久封存列模擬重啟之後的開服提醒照舊是 ERROR 一則，字句含「解除佔地：」「封存紀錄保留在 journal」
+     * 「同一位置、同一朝向」與「接管」；沒有「原艙已拆除」的 INFO。fixture（{@code M7HomeClosureGameTests.Projection}，A 停用、斷電協調為 OFF）：journal 一座艙只能有一列，所以先後兩段：
+     * A 的永久封存舊列（EXISTING_INELIGIBLE）模擬重啟之後的第一次觀察；以終局 API 移除它之後，A 的 HOME 列 checked 進入永久封存（ENTRY_AUTHORITY_INVALID）再模擬重啟。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_registered_seal_reminder_error_with_hint_windows", tickLimit = 600)
+    public void m7_home_m9_registered_seal_reminder_error_with_hint_windows(TestContext c) {
+        var label = "m7_home_m9_registered_seal_reminder_error_with_hint_windows";
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var r = Reminder.open(c, hooks);
+        try {
+            var world = c.getWorld(); var pos = r.p().frame.controllerPos(); var registry = ChamberRegistryState.get(r.server()).registry();
+            c.assertTrue(new ChamberLifecycleService(registry).setEnabled(r.p().chamber, false), "管理員停用 A");
+            ChamberControllerBlock.refreshState(world, pos);
+            var legacy = M5GameTestSupport.sealedFixture(r.server(), M4CandidateTestAccess.origin(r.p().chamber, pos), Map.of(UUID.randomUUID(), true),
+                    SealedReason.EXISTING_INELIGIBLE, r.owned()).sessionUuid();
+            M5GameTestSupport.simulateDoorStartup(r.server(), legacy);
+            at(c, c.getTick() + 3, hooks, () -> {
+                M5GameTestSupport.cleanupFixtures(r.server(), r.owned());
+                c.assertTrue(registry.records().containsKey(r.p().chamber) && !registry.records().get(r.p().chamber).enabled(), "M9_T13_PRECONDITION：A 仍登記、停用");
+                sealHome(c, r.p(), r.home(), 243);
+                M7HomePassageSupport.enableHomePassage(r.home(), hooks);
+                M7HomePassageSupport.restartAsNewInstance(r.server(), r.home());
+                at(c, c.getTick() + 3, hooks, () -> {
+                    var witness = new LinkedHashMap<String, Boolean>();
+                    for (var entry : Map.of("home", r.home(), "legacy", legacy).entrySet()) {
+                        var errors = r.capture().matching(Level.ERROR, STARTUP_REMINDER, entry.getValue().toString());
+                        witness.put(entry.getKey() + "ReminderErrorOnce", errors.size() == 1 && r.capture().matching(Level.ERROR, entry.getValue().toString()).size() == 1);
+                        witness.put(entry.getKey() + "ReminderHasTheHint", errors.size() == 1 && RELEASE_HINT.stream().allMatch(errors.getFirst().message()::contains));
+                        witness.put(entry.getKey() + "NoDestroyedInfo", r.destroyedInfo(entry.getValue()) == 0);
+                    }
+                    var failure = witness.containsValue(false) ? new GameTestException("REGISTERED_SEAL_REMINDER（" + label + "）：原艙仍登記時開服提醒照舊 ERROR 一則，帶解除提示的四段字句："
+                            + witness + " " + r.texts(r.home(), legacy)) : null;
+                    hooks.release();
+                    if (failure != null) throw failure;
+                    c.complete();
+                });
+            });
+        } catch (RuntimeException | Error failure) {
+            hooks.releaseAfter(failure);
+            throw failure;
+        }
+    }
+
+    /**
+     * 開服提醒兩案的 fixture：{@code M7HomeClosureGameTests.Projection}（A 沒有供電，斷電核對為 OFF）、這一案 HOME 列的 SID、舊列 fixture 的擁有清單與 log 擷取。hooks 收尾時移除仍在
+     * journal 的舊列與 HOME 列，再釋放 Projection。
+     */
+    record Reminder(MinecraftServer server, M7HomeClosureGameTests.Projection p, UUID home, List<UUID> owned, LogCapture capture) {
+        static Reminder open(TestContext c, M2CorridorGameTests.TestHooks hooks) {
+            var p = new M7HomeClosureGameTests.Projection(c, hooks);
+            var server = p.f.server;
+            var home = UUID.randomUUID();
+            var owned = new java.util.ArrayList<UUID>();
+            hooks.add(() -> {
+                try {
+                    M5GameTestSupport.cleanupFixtures(server, owned);
+                    var journal = SessionRecoveryState.get(server);
+                    if (journal.allSessions().containsKey(home) || journal.allFlushedSessions().containsKey(home)) M4CandidateTestAccess.removeMeasuredForTeardown(server, home);
+                } finally { p.close(); }
+            });
+            var capture = new LogCapture("quantumchamber");
+            hooks.add(capture::close);
+            new ChamberPowerCoordinator().refresh(c.getWorld(), p.frame.controllerPos());
+            c.assertTrue(power(ChamberRegistryState.get(server).registry(), p.chamber) == ChamberPowerState.OFF, "M9_T13_PRECONDITION：A 已斷電協調為 OFF");
+            return new Reminder(server, p, home, owned, capture);
+        }
+
+        /** 這個 SID 的開服提醒（含「開服時的提醒」與 sid）在 {@code level} 的則數。 */
+        int reminders(Level level, UUID sid) { return capture.matching(level, STARTUP_REMINDER, sid.toString()).size(); }
+
+        /** 這個 SID 的「原艙已拆除」開服提醒（INFO）的則數。 */
+        int destroyedInfo(UUID sid) { return capture.matching(Level.INFO, STARTUP_REMINDER, DESTROYED_REMINDER, sid.toString()).size(); }
+
+        /** 診斷：各 SID 的開服提醒（INFO）與 ERROR 全文。 */
+        String texts(UUID... sids) {
+            var out = new StringBuilder();
+            for (var sid : sids) out.append(sid).append("=").append(capture.matching(Level.INFO, STARTUP_REMINDER, sid.toString()).stream().map(LogCapture.Entry::message).toList())
+                    .append(capture.matching(Level.ERROR, sid.toString()).stream().map(LogCapture.Entry::message).toList()).append(' ');
+            return out.toString();
+        }
+    }
+
+    /** A 的 HOME 列：經正式 journal 入口到 DORMANT，再 checked MEASURED→COLLAPSING（restore）→SEALED(ENTRY_AUTHORITY_INVALID)（roll-forward）。 */
+    private static HomeSessionRecord sealHome(TestContext c, M7HomeClosureGameTests.Projection p, UUID sid, int slot) {
+        var server = p.f.server; var journal = SessionRecoveryState.get(server);
+        var dormant = p.dormant(sid, slot);
+        var h = dormant.home();
+        long now = server.getOverworld().getTime();
+        var collapsing = new HomeSessionRecord(sid, dormant.chamberUuid(), dormant.rootAnchor(), dormant.entryEndpoint(), dormant.participants(), List.of(),
+                dev.quantumchamber.superposition.SessionState.COLLAPSING, new HomeSessionRecord.Home(h.selection(), now, -1, -1, List.of(), List.of(), Optional.empty(), -1,
+                new HomeSessionRecord.None(), Optional.empty()));
+        c.assertTrue(journal.commitHomeRestore(server, dormant, collapsing).committed(), "checked HOME COLLAPSING");
+        var sealed = new HomeSessionRecord(sid, dormant.chamberUuid(), dormant.rootAnchor(), dormant.entryEndpoint(), dormant.participants(), List.of(),
+                dev.quantumchamber.superposition.SessionState.SEALED, new HomeSessionRecord.Home(h.selection(), now, -1, -1, List.of(), List.of(), Optional.empty(), -1,
+                new HomeSessionRecord.None(), Optional.of(HomeSessionRecord.Seal.ENTRY_AUTHORITY_INVALID)));
+        c.assertTrue(journal.commitHomeRollForward(server, collapsing, sealed).committed(), "checked HOME SEALED(ENTRY_AUTHORITY_INVALID)");
+        return sealed;
+    }
+
+    /** {@code first} 在 {@code sessions}（journal 的 {@code allFlushedSessions()}，HOME 門的攔截與回程塌縮流程走訪的就是這份 map）的走訪順序排在 {@code second} 之前。 */
+    private static boolean visitedFirst(Map<UUID, ?> sessions, UUID first, UUID second) {
+        for (var sid : sessions.keySet()) {
+            if (sid.equals(first)) return true;
+            if (sid.equals(second)) return false;
+        }
+        return false;
     }
 
     /** {@code first} 在 {@code journal.flushedRecords()} 的走訪順序排在 {@code second} 之前（{@code OriginDoors.sessionAt} 走訪的就是這份 map）。 */

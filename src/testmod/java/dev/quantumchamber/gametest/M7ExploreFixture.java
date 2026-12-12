@@ -332,19 +332,22 @@ final class M7ExploreFixture {
     /** 門外兩格：不在門口，也不在艙內。 */
     static Vec3d front(HomeEntry e) { return Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(e.frame, 3, 1, 0).offset(e.frame.outwardFacing(), 2)); }
 
-    private record Offers(CandidatePolicySnapshot context, List<CandidateLedgerEntry> doors) {}
+    record Offers(CandidatePolicySnapshot context, List<CandidateLedgerEntry> doors) {}
 
     /** 以當站為來源凍結的 context，以及推導出的前兩扇候選是 {@code kind} 的門（選定時 ledger 才真的會縮小）。 */
-    private static Offers offers(HomeEntry e, UUID sid, Class<? extends QuantumCandidate> kind) {
+    private static Offers offers(HomeEntry e, UUID sid, Class<? extends QuantumCandidate> kind) { return offers(e.server, e.entry.universeId(), sid, kind); }
+
+    /** 同上，當站是宇宙 {@code station}（M9 T13：不經 {@link HomeEntry} 造列的 fixture 也用）。 */
+    static Offers offers(MinecraftServer server, UniverseId stationId, UUID sid, Class<? extends QuantumCandidate> kind) {
         try {
-            var root = e.server.getSavePath(WorldSavePath.ROOT);
+            var root = server.getSavePath(WorldSavePath.ROOT);
             var entropy = CandidateEntropyState.loadOrCreate(root, true);
             var discovery = UniverseDiscoveryState.load(root);
-            var source = new SourceFamilyRef.Catalog(e.entry.universeId(), DimensionRole.OVERWORLD);
-            var context = M6CandidatePolicySelector.forProjectionDeparture(e.server).freeze(discovery.watermark(), entropy.entropyFingerprint(), source);
-            var station = UniverseRegistryState.get(e.server).flushedRecords().get(e.entry.universeId()).generation();
+            var source = new SourceFamilyRef.Catalog(stationId, DimensionRole.OVERWORLD);
+            var context = M6CandidatePolicySelector.forProjectionDeparture(server).freeze(discovery.watermark(), entropy.entropyFingerprint(), source);
+            var station = UniverseRegistryState.get(server).flushedRecords().get(stationId).generation();
             var settings = new SourceGenerationSnapshot(station.rootWorldSeed(), GenerationSettingsSnapshot.fromNbt(station.targetSettingsSnapshot()));
-            var resolver = new CandidateResolver(entropy, Minecraft121SettingsLifecycle.registry(), () -> Minecraft121SettingsLifecycle.acquire(e.server));
+            var resolver = new CandidateResolver(entropy, Minecraft121SettingsLifecycle.registry(), () -> Minecraft121SettingsLifecycle.acquire(server));
             var pool = discovery.eligibleSnapshot(context.discoveryWatermark(), source);
             var doors = new ArrayList<CandidateLedgerEntry>();
             for (int index = 2; doors.size() < 2; index++) {

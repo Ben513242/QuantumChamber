@@ -1416,6 +1416,9 @@ public final class M5CollapseGameTests implements FabricGameTest {
      * 移除的永久原因各一份（{@code TRANSFER_RECOVERY_REQUIRED} 無法移除，留給 M5 collapse probe 的 {@code trr-restart}）。對照組：四種可重試的原因（含只在重啟之後重試的兩種）
      * 同樣標成開服時就在，以及一份沒有標成開服時就在的永久原因，都沒有這則 ERROR。原艙都在遠處（來源艙沒有載入）、參與者都是離線的隨機玩家：提醒不看這些（可重試的原因因此也不會
      * 重試）。之後 100 個 tick 仍各恰好一則、沒有其他 ERROR 或 WARN；record 都沒有被改寫。catalog 不變（per-test baseline）。不需要原生 checkpoint，各平台都執行。
+     * <p>M9 T13 Step 0（plan Task 13 的 Step 0、M9 spec 4.7、[D-13]）：這裡的原艙都是從未登記的隨機 UUID，chamber registry 健康而沒有它們的紀錄，也就是「原艙已拆除」，所以開服時的提醒
+     * 改成 INFO 一則、含「原艙已拆除」，沒有 ERROR（其他斷言照舊）。原艙仍登記時照舊 ERROR 並帶解除提示，由 {@code M7SealReleaseGameTests} 的 V16 兩案與 M5 collapse probe 的
+     * {@code trr-restart} 守。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_collapse_sealed_startup_reminder", tickLimit = 400)
     public void permanently_sealed_sessions_at_startup_remind_the_admin_once(TestContext context) {
@@ -1443,22 +1446,24 @@ public final class M5CollapseGameTests implements FabricGameTest {
             for (var record : List.copyOf(retryable.values())) M5GameTestSupport.simulateDoorStartup(server, record.sessionUuid());
             notAtStartup[0] = sealedAt.apply(SealedReason.PROJECTION_CONFLICT);
         });
-        whenTicks(context, 2, 20, () -> permanent.values().stream().allMatch(record -> !reminders(capture, record).isEmpty()), first -> {
+        whenTicks(context, 2, 20, () -> permanent.values().stream().allMatch(record -> anyReminder(capture, record)), first -> {
             at(context, first + 100, hooks, () -> {
                 var witness = new LinkedHashMap<String, Boolean>();
                 permanent.forEach((reason, record) -> {
                     var sid = record.sessionUuid();
                     var reminded = reminders(capture, record);
                     var universe = ((CollapseDestination.Universe) record.collapse().destination()).id().value();
+                    // M9 T13 Step 0（M9 spec 4.7）：原艙已拆除（從未登記）→ INFO 一則、含「原艙已拆除」，沒有 ERROR。
                     witness.put(reason + ".remindedOnce", reminded.size() == 1
-                            && capture.matching(org.apache.logging.log4j.Level.ERROR, sid.toString()).size() == 1);
+                            && capture.matching(org.apache.logging.log4j.Level.ERROR, sid.toString()).isEmpty());
                     witness.put(reason + ".namesTheSessionChamberAndDestination", reminded.size() == 1 && reminded.getFirst().contains("SEALED(" + reason + ")")
-                            && reminded.getFirst().contains("需要管理員處理") && reminded.getFirst().contains("chamber=" + record.chamberUuid())
+                            && reminded.getFirst().contains("原艙已拆除") && reminded.getFirst().contains("chamber=" + record.chamberUuid())
                             && reminded.getFirst().contains("目的地=UNIVERSE " + universe));
                 });
                 retryable.forEach((reason, record) -> witness.put(reason + ".notReminded",
-                        capture.matching(org.apache.logging.log4j.Level.ERROR, record.sessionUuid().toString()).isEmpty()));
-                witness.put("notAtStartupNotReminded", capture.matching(org.apache.logging.log4j.Level.ERROR, notAtStartup[0].sessionUuid().toString()).isEmpty());
+                        capture.matching(org.apache.logging.log4j.Level.ERROR, record.sessionUuid().toString()).isEmpty() && !anyReminder(capture, record)));
+                witness.put("notAtStartupNotReminded", capture.matching(org.apache.logging.log4j.Level.ERROR, notAtStartup[0].sessionUuid().toString()).isEmpty()
+                        && !anyReminder(capture, notAtStartup[0]));
                 var all = new ArrayList<SessionRecoveryRecord>(permanent.values()); all.addAll(retryable.values()); all.add(notAtStartup[0]);
                 witness.put("notTheEntryError", capture.matching(org.apache.logging.log4j.Level.ERROR, "塌縮進入 SEALED").stream()
                         .noneMatch(entry -> all.stream().anyMatch(record -> entry.message().contains(record.sessionUuid().toString()))));
@@ -1473,10 +1478,19 @@ public final class M5CollapseGameTests implements FabricGameTest {
         }, () -> "有上限的 tick 內沒有每一份永久原因 SEALED 都提醒：" + permanent.values().stream().map(record -> reminders(capture, record).size()).toList(), hooks);
     }
 
-    /** 這份 record 的開服時的提醒（ERROR，含 {@link M5GameTestSupport#STARTUP_SEALED_REMINDER} 與 sid）的訊息。 */
+    /**
+     * 這份 record 的開服時的提醒（含 {@link M5GameTestSupport#STARTUP_SEALED_REMINDER} 與 sid）的訊息。M9 T13 Step 0：原艙已拆除時是 INFO（M9 spec 4.7），所以讀 INFO；
+     * ERROR 另以 sid 斷言沒有。
+     */
     private static List<String> reminders(LogCapture capture, SessionRecoveryRecord record) {
-        return capture.matching(org.apache.logging.log4j.Level.ERROR, M5GameTestSupport.STARTUP_SEALED_REMINDER, record.sessionUuid().toString()).stream()
+        return capture.matching(org.apache.logging.log4j.Level.INFO, M5GameTestSupport.STARTUP_SEALED_REMINDER, record.sessionUuid().toString()).stream()
                 .map(LogCapture.Entry::message).toList();
+    }
+
+    /** 這份 record 有開服時的提醒（INFO 或 ERROR 都算；等待提醒出現用，等級另外斷言）。 */
+    private static boolean anyReminder(LogCapture capture, SessionRecoveryRecord record) {
+        return !reminders(capture, record).isEmpty()
+                || !capture.matching(org.apache.logging.log4j.Level.ERROR, M5GameTestSupport.STARTUP_SEALED_REMINDER, record.sessionUuid().toString()).isEmpty();
     }
 
     /**

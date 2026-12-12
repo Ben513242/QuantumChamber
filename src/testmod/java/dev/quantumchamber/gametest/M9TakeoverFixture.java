@@ -205,16 +205,95 @@ final class M9TakeoverFixture {
     }
 
     /** 保護索引在這座艙的 Controller 位置唯一的紀錄（{@code ProjectionProtectionIndex.uniqueSite}，package-private，以反射讀；不唯一或沒有時為空）。 */
+    static Optional<ProjectionLedger.Entry> uniqueSite(Stage stage) { return uniqueSite(stage.server(), stage.universe, stage.frame().controllerPos()); }
+
+    /** 同上，世界與 Controller 位置由呼叫端給（M9 T13）。 */
     @SuppressWarnings("unchecked")
-    static Optional<ProjectionLedger.Entry> uniqueSite(Stage stage) {
+    static Optional<ProjectionLedger.Entry> uniqueSite(MinecraftServer server, ServerWorld world, BlockPos controller) {
         try {
             var method = ProjectionProtectionIndex.class.getDeclaredMethod("uniqueSite", RegistryKey.class, BlockPos.class);
             method.setAccessible(true);
-            return (Optional<ProjectionLedger.Entry>) method.invoke(ProjectionProtectionIndex.get(stage.server()), stage.universe.getRegistryKey(),
-                    stage.frame().controllerPos());
+            return (Optional<ProjectionLedger.Entry>) method.invoke(ProjectionProtectionIndex.get(server), world.getRegistryKey(), controller);
         } catch (ReflectiveOperationException failure) {
             throw new GameTestException("M9_T12_FIXTURE：讀不到 uniqueSite：" + failure);
         }
+    }
+
+    /**
+     * M9 T13：清除（{@code chamber}, {@code universe}）的「接管後還沒 checkpoint」記號（{@code CollapseAuthorities.clearTakeoverUncheckpointed}，package-private，以反射呼叫）。
+     * 只給沒有走 {@code project} 的接管 fixture 收尾用（它的接管寫入會設記號，之後不會有那一趟的 checkpoint 清掉它）。
+     */
+    static void clearTakeoverMark(MinecraftServer server, UUID chamber, UniverseId universe) {
+        try {
+            var method = CollapseAuthorities.class.getDeclaredMethod("clearTakeoverUncheckpointed", UUID.class, UniverseId.class);
+            method.setAccessible(true);
+            method.invoke(CollapseAuthorities.get(server), chamber, universe);
+        } catch (ReflectiveOperationException failure) {
+            throw new GameTestException("M9_T13_FIXTURE：清不掉接管記號：" + failure);
+        }
+    }
+
+    /**
+     * M9 T13（V16）：舊艙 {@code chamber}（已拆除或從未登記；同一位置、同一朝向）以投影艙 {@code station} 為 Entry 的一般門列，經正式的 journal 入口一步一步走到永久封存
+     * {@code reason}（比照 {@code M7ExploreFixture.collapsing}：入場 → SUPERPOSITION → 追加候選 → 選一般門（NEW）→ 返還 → 清租約 → COLLAPSING → SEALED）。參與者只有不在線的
+     * {@code person}；{@code slot} 在同一個案內不重複。hooks 收尾時若列還在就以終局 API 移除。回傳封存列。
+     */
+    static dev.quantumchamber.persistence.HomeSessionRecord sealedGeneralRow(TestContext c, MinecraftServer server, UUID chamber, EntryEndpoint station, UUID person, int slot,
+            long at, dev.quantumchamber.persistence.HomeSessionRecord.ExploreSeal reason, M2CorridorGameTests.TestHooks hooks) {
+        var journal = SessionRecoveryState.get(server);
+        var gate = (dev.quantumchamber.superposition.SuperpositionSessionManager) dev.quantumchamber.chamber.ChamberSessions.gateway();
+        var sid = UUID.randomUUID();
+        hooks.add(() -> {
+            gate.cancelProvisional(server, chamber, sid);
+            if (journal.allSessions().containsKey(sid) || journal.allFlushedSessions().containsKey(sid)) M4CandidateTestAccess.removeMeasuredForTeardown(server, sid);
+        });
+        var root = new dev.quantumchamber.chamber.ChamberOriginAuthority(chamber, World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, station.controllerPos(), station.facing(),
+                ChamberInstanceKind.ORIGIN);
+        var entry = new EntryEndpoint(chamber, station.universeId(), station.worldKey(), DimensionRole.OVERWORLD, station.controllerPos(), station.facing(),
+                ChamberInstanceKind.PROJECTION);
+        var people = List.of(new dev.quantumchamber.persistence.SessionRecoveryRecord.Participant(person, Vec3d.ZERO, Vec3d.ZERO, 0, 0, new NbtCompound(), false));
+        int x = 680000 + slot * 1000;
+        var lease = new dev.quantumchamber.persistence.SessionRecoveryRecord.SpaceLease(slot, new net.minecraft.util.math.BlockBox(x, 64, 680000, x + 6, 70, 680006));
+        var home = M7ExploreFixture.home(-1, -1, List.of());
+        var offers = M7ExploreFixture.offers(server, station.universeId(), sid, dev.quantumchamber.candidate.QuantumCandidate.New.class);
+        var empty = new dev.quantumchamber.persistence.HomeSessionRecord.Explore(offers.context(), List.of(), new dev.quantumchamber.candidate.CandidateSelection.Selectable(),
+                new dev.quantumchamber.persistence.HomeSessionRecord.Destination.None(), Optional.empty());
+        var arming = new dev.quantumchamber.persistence.HomeSessionRecord(sid, chamber, root, entry, people, List.of(lease), dev.quantumchamber.superposition.SessionState.ARMING,
+                home, Optional.of(empty));
+        c.assertTrue(gate.claimProvisional(server, chamber, sid), "M9_T13_FIXTURE：舊艙的一般門列先占後寫");
+        committed(c, journal.admitHome(server, arming), "舊艙的一般門列入場");
+        c.assertTrue(gate.finishProvisional(server, chamber, sid), "M9_T13_FIXTURE：入場之後釋放暫占");
+        var row = restore(c, server, arming, arming.withState(dev.quantumchamber.superposition.SessionState.SUPERPOSITION), "SUPERPOSITION");
+        row = restore(c, server, row, row.withExplore(dev.quantumchamber.superposition.SessionState.SUPERPOSITION, home, empty.withLedger(offers.doors())), "追加候選");
+        var chosen = offers.doors().getFirst();
+        var selected = empty.withLedger(List.of(chosen))
+                .withSelection(new dev.quantumchamber.candidate.CandidateSelection.Selected(chosen.doorKey(), chosen.candidate().candidateId(), person, at, 1));
+        row = restore(c, server, row, row.withExplore(dev.quantumchamber.superposition.SessionState.MEASURED, home, selected), "選一般門");
+        var returned = List.of(new dev.quantumchamber.persistence.SessionRecoveryRecord.Participant(person, Vec3d.ZERO, Vec3d.ZERO, 0, 0, new NbtCompound(), true));
+        row = forward(c, server, row, row.withProgress(returned), "返還");
+        row = forward(c, server, row, row.withLeases(List.of()), "清租約");
+        row = restore(c, server, row, row.withExplore(dev.quantumchamber.superposition.SessionState.COLLAPSING, M7ExploreFixture.home(at, -1, List.of()),
+                selected.withDestination(dev.quantumchamber.persistence.HomeSessionRecord.Destination.of(chosen.candidate()))), "COLLAPSING");
+        return forward(c, server, row, row.withExplore(dev.quantumchamber.superposition.SessionState.SEALED, row.home(),
+                row.explore().orElseThrow().withSealedReason(Optional.of(reason))), "封存 " + reason);
+    }
+
+    private static dev.quantumchamber.persistence.HomeSessionRecord restore(TestContext c, MinecraftServer server, dev.quantumchamber.persistence.HomeSessionRecord from,
+            dev.quantumchamber.persistence.HomeSessionRecord to, String step) {
+        committed(c, SessionRecoveryState.get(server).commitHomeRestore(server, from, to), step);
+        return to;
+    }
+
+    private static dev.quantumchamber.persistence.HomeSessionRecord forward(TestContext c, MinecraftServer server, dev.quantumchamber.persistence.HomeSessionRecord from,
+            dev.quantumchamber.persistence.HomeSessionRecord to, String step) {
+        committed(c, SessionRecoveryState.get(server).commitHomeRollForward(server, from, to), step);
+        return to;
+    }
+
+    /** 寫入沒有成立時先記帶 cause 的 ERROR（分得出 AccessDenied），再失敗。 */
+    private static void committed(TestContext c, SessionRecoveryState.CommitResult result, String step) {
+        if (!result.committed()) M5GameTestSupport.logFixtureCommitFailure("M9 T13 舊艙的一般門列 " + step, result);
+        c.assertTrue(result.committed(), "M9_T13_FIXTURE：舊艙的一般門列 checked " + step + "：" + result);
     }
 
     /** {@link #uniqueSite} 是 (Y,U) 的 COMPLETE。 */
@@ -270,21 +349,30 @@ final class M9TakeoverFixture {
      * spec 4.1 最後一點的既有不唯一（M9 T12 之前的 build 可能留下）：把 (Y,U) 的 PENDING 直接加進已確認的 projection ledger（記憶體中的 current 與 confirmed，檔案不動；比照
      * {@code M7ExploreFixture.mismatchStation}）。T12 起一般寫入的新 key 不能落在占用的位置（plan [P-7]），所以只能這樣造。回傳加入之後的已確認內容。
      */
-    @SuppressWarnings("unchecked")
     static List<ProjectionLedger.Entry> legacySharedSite(Stage stage) {
-        var authorities = CollapseAuthorities.get(stage.server());
+        return injectConfirmed(stage.server(), new ProjectionLedger.Entry(stage.rebuilt, stage.id, DimensionRole.OVERWORLD, stage.frame().controllerPos(),
+                stage.frame().outwardFacing(), ProjectionLedger.Entry.Status.PENDING));
+    }
+
+    /**
+     * 把 {@code entry} 直接加進記憶體裡已確認的 projection ledger（current 與 confirmed，檔案不動；{@link #legacySharedSite} 與 M9 T13 的「既有不唯一」共用）。保護索引不動。
+     * 回傳加入之後的已確認內容。
+     */
+    @SuppressWarnings("unchecked")
+    static List<ProjectionLedger.Entry> injectConfirmed(MinecraftServer server, ProjectionLedger.Entry entry) {
+        var authorities = CollapseAuthorities.get(server);
         if (authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER)) throw new GameTestException("M9_T12_FIXTURE：投影 ledger 未確認");
         var slot = M4CandidateTestAccess.get(authorities, "projection");
         var original = M4CandidateTestAccess.get(slot, "current");
         var nbt = ((Function<Object, NbtCompound>) M4CandidateTestAccess.get(slot, "encode")).apply(original);
         var row = new NbtCompound();
-        row.putUuid("ChamberUuid", stage.rebuilt);
-        row.putUuid("UniverseId", stage.id.value());
-        row.putString("Role", DimensionRole.OVERWORLD.name());
-        var pos = stage.frame().controllerPos();
+        row.putUuid("ChamberUuid", entry.chamberUuid());
+        row.putUuid("UniverseId", entry.universeId().value());
+        row.putString("Role", entry.role().name());
+        var pos = entry.controllerPos();
         row.putIntArray("ControllerPos", new int[] {pos.getX(), pos.getY(), pos.getZ()});
-        row.putString("OutwardFacing", stage.frame().outwardFacing().name());
-        row.putString("Status", ProjectionLedger.Entry.Status.PENDING.name());
+        row.putString("OutwardFacing", entry.outwardFacing().name());
+        row.putString("Status", entry.status().name());
         nbt.getList("Entries", NbtElement.COMPOUND_TYPE).add(row);
         var changed = ((Function<NbtCompound, Object>) M4CandidateTestAccess.get(slot, "decode")).apply(nbt);
         for (var field : List.of("current", "confirmed")) M4CandidateTestAccess.set(slot, field, changed);
