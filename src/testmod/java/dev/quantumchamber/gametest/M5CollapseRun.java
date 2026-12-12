@@ -202,7 +202,9 @@ final class M5CollapseRun {
 
     /**
      * probe 的設定（system property {@code quantumchamber.m5collapse.*}，由 build.gradle 的 m5Collapse run 從 {@code -Pm5Collapse*} 轉入；F6-2c Step 0 由
-     * {@code M5CollapseRecoveryProbe} 移到這裡，runner 不再依賴 entrypoint）。
+     * {@code M5CollapseRecoveryProbe} 移到這裡，runner 不再依賴 entrypoint）。M9 T14 起屬性前綴、root 目錄名、evidence 位置與 producer 由 {@link Identity} 決定：M5 是
+     * {@link Identity#M5}（上面的值），M9 的 takeover 鏈是 {@code M9TakeoverRecoveryProbe.IDENTITY}（{@code quantumchamber.m9takeover.*}，build.gradle 的 m9Takeover run 從
+     * {@code -Pm9Takeover*} 轉入）。
      */
     record Configuration(String phase, String nonce, String startupNonce, Path root, Path evidence, Identity identity) {
         /** 沒有 phase 屬性時回 null（probe 關閉）；有但不合法（含不在 {@code phases} 裡的 phase）時丟出。M5 的 probe（{@link Identity#M5}）。 */
@@ -327,7 +329,7 @@ final class M5CollapseRun {
     void context(Context fixture) {
         Objects.requireNonNull(fixture, "fixture");
         if (context != null) {
-            throw new IllegalStateException("M5 collapse probe 的 runner 已有 Context（" + context.getClass().getSimpleName() + "），不覆蓋："
+            throw new IllegalStateException(config.identity().label() + " 的 runner 已有 Context（" + context.getClass().getSimpleName() + "），不覆蓋："
                     + fixture.getClass().getSimpleName());
         }
         context = fixture;
@@ -375,7 +377,7 @@ final class M5CollapseRun {
         if (key == null || !RESERVED_PROOF_KEYS.contains(key)) return;
         String failure = "reservedProofKey：chain 不得寫入 runner 的保留鍵：" + key;
         failures.add(failure);
-        LOGGER.error("M5 collapse probe 取證被拒絕：phase={} {}", config.phase(), failure);
+        LOGGER.error(config.identity().label() + " 取證被拒絕：phase={} {}", config.phase(), failure);
         event(failure);
         throw new IllegalArgumentException(failure);
     }
@@ -419,7 +421,7 @@ final class M5CollapseRun {
         } catch (Exception | Error failure) {
             // 開服前的準備失敗：不丟出（JVM 照常開服），SERVER_STARTED 的檢查因 failures 不是空的而 FAIL、正常停止。
             failures.add(failure.toString());
-            LOGGER.error("M5 collapse probe 開服前的準備失敗：phase={}", config.phase(), failure);
+            LOGGER.error(config.identity().label() + " 開服前的準備失敗：phase={}", config.phase(), failure);
         }
         event("initialized");
         ServerLifecycleEvents.SERVER_STARTED.addPhaseOrdering(Event.DEFAULT_PHASE, AFTER);
@@ -505,7 +507,7 @@ final class M5CollapseRun {
             phase.afterStop.run();
         } catch (Exception | Error failure) {
             failures.add(failure.toString());
-            LOGGER.error("M5 collapse probe 停服之後的檢查失敗：phase={}", config.phase(), failure);
+            LOGGER.error(config.identity().label() + " 停服之後的檢查失敗：phase={}", config.phase(), failure);
         }
         proof.put("witness", witness);
         proof.put("observed", observed);
@@ -514,7 +516,7 @@ final class M5CollapseRun {
         try {
             writeDurably(config.evidence().resolve("final.json"), JSON.toJson(proof));
         } catch (IOException failure) {
-            LOGGER.error("M5 collapse probe：final receipt 寫不出來", failure);
+            LOGGER.error(config.identity().label() + "：final receipt 寫不出來", failure);
         }
         event("stopped");
         if (capture != null) capture.close();
@@ -522,7 +524,7 @@ final class M5CollapseRun {
             try {
                 closeable.close();
             } catch (Exception failure) {
-                LOGGER.error("M5 collapse probe：關閉失敗", failure);
+                LOGGER.error(config.identity().label() + "：關閉失敗", failure);
             }
         }
     }
@@ -541,7 +543,7 @@ final class M5CollapseRun {
             action.run();
         } catch (Exception | Error failure) {
             failures.add(failure.toString());
-            LOGGER.error("M5 collapse probe 失敗：phase={}", config.phase(), failure);
+            LOGGER.error(config.identity().label() + " 失敗：phase={}", config.phase(), failure);
             event("failure");
             if (server != null) stop();
         }
@@ -586,11 +588,12 @@ final class M5CollapseRun {
 
     /**
      * 裝上 crash 點：{@code window} 的 detail 符合 {@code condition} 的第一次，先 {@code evidence}，再寫 halt receipt（detail 的文字描述由 {@code describe} 提供，
-     * 呼叫端是窗口表）、halt。{@code at} 是 halt 的時點（{@link HaltAt}）：{@code WINDOW} 在 hook 裡就做；{@code TICK_END} 只記下第一次成立的 detail，取證與 halt 在
+     * 呼叫端是窗口表，M9 T14 起另有 {@code M5CollapseTakeoverChain}）、halt。{@code at} 是 halt 的時點（{@link HaltAt}）：{@code WINDOW} 在 hook 裡就做；{@code TICK_END} 只記下第一次成立的 detail，取證與 halt 在
      * 那個 tick 的 runner tick 一開始（{@link #haltAtTheTickEnd}；之後再成立的 hit 讓乾淨的守門以 {@code hit} 拒絕）。
      * <p>{@code windowEvidence}（F6-2d Step 0）：第一次成立的那一刻在 hook 裡的取證，寫進 halt receipt 的 {@code atWindow}（{@link #atWindow()}）。{@code TICK_END} 用它記下 production
      * 在那一刻之後的程式執行之前的事實（例如 W7 的 playerdata 存檔之前）；{@code WINDOW} 時與 {@code evidence} 是同一刻。丟出時由 crash 點記下失敗、不 halt（同
-     * {@link HaltEvidence}）。呼叫端只有窗口表（{@code M5CollapseWindows.arm}），兩個取證都由那一列的具名欄位交來。F6-2d-1：兩個取證是不同的型別（{@link WindowEvidence}、
+     * {@link HaltEvidence}）。呼叫端是窗口表（{@code M5CollapseWindows.arm}，兩個取證都由那一列的具名欄位交來），以及 M9 T14 的 {@code M5CollapseTakeoverChain}（另立的 phase 表，
+     * 不經窗口表：條件與取證由 chain 自己給，窗口沿用 {@link CrashWindow#DESTINATION_CHECKPOINT}）。F6-2d-1：兩個取證是不同的型別（{@link WindowEvidence}、
      * {@link HaltEvidence}），互換位置不能編譯；取證失敗的訊息寫明是哪一段（{@link #collect}）。
      */
     void armCrash(CrashWindow window, HaltAt at, Predicate<Object> condition, Function<Object, String> describe, WindowEvidence windowEvidence, HaltEvidence evidence) {
@@ -708,10 +711,10 @@ final class M5CollapseRun {
             writeDurably(config.evidence().resolve("halt.json"), JSON.toJson(halt));
             event("halt " + window.name());
         } catch (Exception | Error failure) {
-            LOGGER.error("M5 collapse probe：halt receipt 寫不出來", failure);
+            LOGGER.error(config.identity().label() + "：halt receipt 寫不出來", failure);
             exit = HALT_FAILED_EXIT;
         }
-        if (exit != HALT_EXIT) LOGGER.error("M5 collapse probe：不是乾淨的 halt（{}），以 {} 結束", refused, exit);
+        if (exit != HALT_EXIT) LOGGER.error(config.identity().label() + "：不是乾淨的 halt（{}），以 {} 結束", refused, exit);
         Runtime.getRuntime().halt(exit);
     }
 
@@ -799,7 +802,7 @@ final class M5CollapseRun {
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException | RuntimeException failure) {
             failures.add("event：" + name + " 寫不出來：" + failure);
-            LOGGER.error("M5 collapse probe：event {} 寫不出來", name, failure);
+            LOGGER.error(config.identity().label() + "：event {} 寫不出來", name, failure);
         }
     }
 

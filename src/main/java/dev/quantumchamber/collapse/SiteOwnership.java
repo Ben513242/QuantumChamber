@@ -30,8 +30,8 @@ import org.slf4j.LoggerFactory;
  * <li><b>擁有者</b>＝保護索引在這個 Controller 位置唯一的紀錄（{@link ProjectionProtectionIndex#uniqueSite}）的 chamber。被接管的紀錄是 SUPERSEDED，不入索引，所以接管寫入確認、
  *     site 對齊之後擁有者就是新艙。</li>
  * <li><b>擁有者讀不到時維持既有行為</b>（spec 4.5「索引退化、未核實」）：沒有這個 server 的索引、索引已退化、這個位置沒有紀錄或不只一筆（{@code uniqueSite} 為空；例如接管之前的既有
- *     不唯一），或查詢丟出時，每一列都照舊有門權威。M9 T14 Step 0（T13 品質 M-2）：查詢丟出時只有預期的 {@link IllegalStateException}（還沒有或已釋放這個 server 的索引、不在
- *     server thread）不記 log；其他例外照樣回空，另記一則去重的 WARN（{@link #owner(Supplier, RegistryKey, BlockPos, Set)}）。</li>
+ *     不唯一），或查詢丟出時，每一列都照舊有門權威。M9 T14 Step 0（T13 品質 M-2）：查詢丟出時只有預期的「還沒有或已釋放這個 server 的索引」不記 log；其他例外（T14 修正輪 1 起
+ *     含不在 server thread）照樣回空，另記一則去重的 WARN（{@link #owner(Supplier, RegistryKey, BlockPos, Set)}）。</li>
  * <li><b>被拒門權威的 log</b>（{@link #logDenied}；M9 T14 Step 0，T13 品質 M-5）：SEALED 的列（被接管的舊艙只剩永久封存，預期的情況）記 INFO；不是 SEALED 的列被拒是不變量被違反，記 WARN。</li>
  * </ul>
  * 只讀記憶體（索引的快照），不讀 ledger 或 registry、不載入世界。只在 server thread 呼叫（{@code uniqueSite} 的要求）。
@@ -67,27 +67,38 @@ public final class SiteOwnership {
     /**
      * 同上，索引由 {@code index} 取得（JUnit 也從這裡進）。取得索引或查詢丟出時一律回空（呼叫端維持既有行為，回傳值與 M9 T13 相同）：
      * <ul>
-     * <li>{@link IllegalStateException} 是預期的（{@link ProjectionProtectionIndex#get} 在 SERVER_STARTED 之前、SERVER_STOPPED 之後沒有索引；{@code uniqueSite} 不在 server thread），
-     *     不記 log；</li>
-     * <li>其他例外是非預期的：依 {@link FailureText#dedupeKey} 去重（{@code warned} 是已記過的鍵；同一種原因只記一次），記一則 WARN。</li>
+     * <li>取得索引時的 {@link IllegalStateException} 是預期的（{@link ProjectionProtectionIndex#get} 在 SERVER_STARTED 之前、SERVER_STOPPED 之後沒有這個 server 的索引），不記 log；</li>
+     * <li>其他例外是非預期的，包括查詢時的 {@link IllegalStateException}（{@code uniqueSite} 不在 server thread，是呼叫端的程式錯誤；T14 修正輪 1，T14 品質 M-1）：依
+     *     {@link FailureText#dedupeKey} 去重（{@code warned} 是已記過的鍵；同一種原因只記一次），記一則 WARN。</li>
      * </ul>
      */
     static Optional<UUID> owner(Supplier<ProjectionProtectionIndex> index, RegistryKey<World> world, BlockPos controllerPos, Set<String> warned) {
+        ProjectionProtectionIndex found;
         try {
-            return owner(index.get(), world, controllerPos);
-        } catch (IllegalStateException expected) {
+            found = index.get();
+        } catch (IllegalStateException absent) {
             return Optional.empty();
         } catch (RuntimeException unexpected) {
-            boolean first;
-            synchronized (warned) {
-                first = warned.add(FailureText.dedupeKey(unexpected));
-            }
-            if (first) {
-                LOGGER.warn(LOG_MARKER, "投影外殼擁有者的查詢丟出非預期的例外，這次當成讀不到（每一列照舊有門權威）：世界={} 位置={}：{}", world.getValue(),
-                        controllerPos.toShortString(), FailureText.describe(unexpected), unexpected);
-            }
-            return Optional.empty();
+            return unreadable(unexpected, world, controllerPos, warned);
         }
+        try {
+            return owner(found, world, controllerPos);
+        } catch (RuntimeException unexpected) {
+            return unreadable(unexpected, world, controllerPos, warned);
+        }
+    }
+
+    /** 非預期的例外：依原因去重記一則 WARN，回空（讀不到）。 */
+    private static Optional<UUID> unreadable(RuntimeException unexpected, RegistryKey<World> world, BlockPos controllerPos, Set<String> warned) {
+        boolean first;
+        synchronized (warned) {
+            first = warned.add(FailureText.dedupeKey(unexpected));
+        }
+        if (first) {
+            LOGGER.warn(LOG_MARKER, "投影外殼擁有者的查詢丟出非預期的例外，這次當成讀不到（每一列照舊有門權威）：世界={} 位置={}：{}", world.getValue(),
+                    controllerPos.toShortString(), FailureText.describe(unexpected), unexpected);
+        }
+        return Optional.empty();
     }
 
     /** Entry 是一座投影外殼的列（HOME 或一般門列）對那座外殼有沒有門權威（{@link #admits(Optional, UUID)}）。 */

@@ -45,8 +45,9 @@ import org.apache.logging.log4j.Level;
  *     已是接管後的內容，所以 X 那一趟的 checkpoint 不會誤觸）halt，不存檔。不新增 crash 窗口、不改 {@code M5CollapseWindows} 的表。</li>
  * <li>{@link #restart}（{@code takeover-restart}，stop）：開服時 projection ledger 是 schema 2、(X,U) SUPERSEDED（SupersededBy＝Y）、(Y,U) COMPLETE；保護索引建立時 SUPERSEDED 不入索引
  *     （這個位置唯一的紀錄是 Y，U 的外殼格受保護）；Y 的列仍是 COLLAPSING → 參與者 JOIN 在艙外 → RESOLVE → 進入艙內 → PREPARE 到 PASSAGE_READY：U 的外殼逐格等於 spec 文末修訂 R-3 的表、
- *     門格 {@code panel} 等於公式、Controller 在 → 跨越 → (b) 終局。整個 phase 沒有 SEALED、沒有 ERROR。不斷言修復寫入的格數與 checkpoint 次數（spec V17：開服之後協調器的投影分支
- *     可能先補好外殼，修復寫 0 格、不 checkpoint，兩者都合規；修復格數記在 proof）。</li>
+ *     門格 {@code panel} 等於公式、Controller 在 → 跨越 → (b) 終局。Y 的列從來不是 SEALED；{@code quantumchamber} logger 由 {@code onInitialize} 起到停服存檔之後都沒有 ERROR
+ *     （不含以 class 命名的其他 logger）；停服存檔之後磁碟上的 ledger 仍是接管後的兩筆。重啟之後的準備走修復（「準備完成」記的是 REPAIR）、沒有再接管；不斷言修復寫入的格數與 checkpoint
+ *     次數（spec V17：開服之後協調器的投影分支可能先補好外殼，修復寫 0 格、不 checkpoint，兩者都合規；修復格數記在 proof）。</li>
  * </ul>
  */
 final class M5CollapseTakeoverChain extends M5CollapseRestartChains {
@@ -199,7 +200,10 @@ final class M5CollapseTakeoverChain extends M5CollapseRestartChains {
 
     // ---- restart ----
 
-    /** {@code takeover-restart}（見類別說明）。每個 tick：{@code passage.invariants}，以及 Y 的列從來不是 SEALED。 */
+    /**
+     * {@code takeover-restart}（見類別說明）。每個 tick：{@code passage.invariants}，以及 Y 的列從來不是 SEALED。停服之後（{@link #afterTheStop}；T14 修正輪 1，規格 M-3＝品質 M-3）
+     * 再核一次 ERROR 與磁碟上的 ledger。
+     */
     Phase restart() {
         var steps = new ArrayList<Step>();
         steps.add(joinOutside());
@@ -211,7 +215,18 @@ final class M5CollapseTakeoverChain extends M5CollapseRestartChains {
             passage.invariants(null);
             var record = run.journal().flushedRecords().get(fixture.sid());
             run.expect("neverSealed", record == null || record.state() != SessionState.SEALED, () -> "Y 的列進入 SEALED：" + record.collapse().sealedReason());
-        });
+        }).afterStop(this::afterTheStop);
+    }
+
+    /**
+     * 停服之後（{@code SERVER_STOPPED}，runner 寫 {@code final.json} 之前；{@code startupLog} 在這之後才關）：{@code quantumchamber} logger 由 {@code onInitialize} 起、含停服與最後一次存檔，
+     * 都沒有 ERROR（{@code noErrorThroughStop}）；停服存檔之後磁碟上的 projection ledger 仍是接管後的兩筆（{@code takenOverOnDiskAfterStop}；以 root 推得的 {@code world/data} 讀，不經
+     * 已停止的 server）。
+     */
+    private void afterTheStop() throws Exception {
+        var errors = run.startupLog().matching(Level.ERROR).stream().map(LogCapture.Entry::message).toList();
+        run.expect("noErrorThroughStop", errors.isEmpty(), () -> "停服前後的 ERROR：" + errors);
+        expectTakenOverOnDisk("takenOverOnDiskAfterStop", run.worldData());
     }
 
     /**
@@ -247,7 +262,8 @@ final class M5CollapseTakeoverChain extends M5CollapseRestartChains {
 
     /**
      * PASSAGE_READY 之後最多再等 5 個 tick（門與 Controller 的刷新落地），斷言：還沒有人跨過、門 passable、比較器 15；projection ledger 仍是接管後的內容；U 的外殼逐格等於 R-3 的表
-     * （{@code shellMismatches} 為空、裝飾格恰為那 58 格）、門格 {@code panel} 等於公式、Controller 在。修復寫入的格數只記在 proof（{@code repairWrittenAtRestart}）。之後全員站到中線內側。
+     * （{@code shellMismatches} 為空、裝飾格恰為那 58 格）、門格 {@code panel} 等於公式、Controller 在。T14 修正輪 1（規格 M-2）：重啟之後的準備走修復（{@code repairAtRestart}：「準備完成」
+     * 記的是 REPAIR，格數不拘）、沒有再接管（{@code noTakeoverAtRestart}：接管的 INFO 0 則）；只看路徑。修復寫入的格數只記在 proof（{@code repairWrittenAtRestart}）。之後全員站到中線內側。
      */
     private boolean readyWithTheTakenOverShell() throws Exception {
         var record = run.journal().flushedRecords().get(fixture.sid());
@@ -266,14 +282,20 @@ final class M5CollapseTakeoverChain extends M5CollapseRestartChains {
         var panels = M5GameTestSupport.panelMismatches(world, FRAME);
         run.expect("panelsFollowTheFormula", panels.isEmpty(), () -> "U 的門板：" + panels);
         run.expect("controllerPresent", M9TakeoverFixture.controllerPresent(world, FRAME), () -> "U 的 Controller 位置是 " + world.getBlockState(FRAME.controllerPos()));
-        run.recordProof("repairWrittenAtRestart", M9TakeoverFixture.repairWritten(run.capture(), fixture.sid()));
+        int repaired = M9TakeoverFixture.repairWritten(run.capture(), fixture.sid()), takeovers = M9TakeoverFixture.takeoverInfos(run.capture(), fixture.sid());
+        run.expect("repairAtRestart", M9TakeoverFixture.wentRepair(run.capture(), fixture.sid()), () -> "重啟之後的準備不是修復：「準備完成」="
+                + M5UniverseSupport.prepared(run.capture(), fixture.sid()).stream().map(LogCapture.Entry::message).toList());
+        run.expect("noTakeoverAtRestart", takeovers == 0, () -> "重啟之後又接管了 " + takeovers + " 次");
+        run.recordProof("repairWrittenAtRestart", repaired);
+        run.recordProof("takeoverInfosAtRestart", takeovers);
         for (var id : fixture.participants()) passage.standInDoorway(id, 0.7);
         return true;
     }
 
     /**
      * (b) 全員都已跨過的終局（record 已不在、「(b) 全員都已跨過」的 INFO 一則、原艙門一般開門），之後 spec §12 的終局（catalog 不變、allocation 恰一筆、discovery 恰一筆 U、ACTIVE world、
-     * 參與者在 U），但 projection ledger 是接管後的兩筆（不是 {@code M5CollapsePassage.End} 預期的一筆，所以這裡另寫）；整個 phase（由 {@code onInitialize} 起）沒有任何 ERROR。
+     * 參與者在 U），但 projection ledger 是接管後的兩筆（不是 {@code M5CollapsePassage.End} 預期的一筆，所以這裡另寫）；{@code noError}：{@code quantumchamber} logger 由
+     * {@code onInitialize} 起到這個 step 為止沒有任何 ERROR（不含以 class 命名的其他 logger）。停服與最後一次存檔的 ERROR 由 {@link #afterTheStop} 另核。
      */
     private boolean ended() throws Exception {
         var sid = fixture.sid();
@@ -305,10 +327,15 @@ final class M5CollapseTakeoverChain extends M5CollapseRestartChains {
 
     /**
      * 斷言 {@code name}：磁碟上的 projection ledger（嚴格 decode）是 schema 2，恰為 (X,U) SUPERSEDED（SupersededBy＝Y）與 (Y,U) COMPLETE 兩筆，同一位置（這座艙的 Controller 位置與朝向）。
-     * 兩筆記在 proof 的 {@code <name>Entries}。
+     * 兩筆記在 proof 的 {@code <name>Entries}。讀這個 server 的 {@code world/data}（{@link M5CollapseRun#data}）。
      */
     private void expectTakenOverOnDisk(String name) throws Exception {
-        var file = run.data().resolve(ProjectionLedger.FILE_NAME);
+        expectTakenOverOnDisk(name, run.data());
+    }
+
+    /** 同上，{@code world/data} 由呼叫端給（停服之後以 {@link M5CollapseRun#worldData} 讀，不經已停止的 server）。 */
+    private void expectTakenOverOnDisk(String name, java.nio.file.Path data) throws Exception {
+        var file = data.resolve(ProjectionLedger.FILE_NAME);
         var root = Files.exists(file) ? NbtIo.readCompressed(file, NbtSizeTracker.ofUnlimitedBytes()) : null;
         int schema = root == null ? -1 : root.getInt("SchemaVersion");
         var entries = root == null ? List.<ProjectionLedger.Entry>of() : CollapseLedgerTestAccess.projections(root);

@@ -76,15 +76,17 @@ class M9SiteOwnershipTest {
     }
 
     /**
-     * M9 T14 Step 0（T13 品質 M-2）：取得索引或查詢丟出時回傳值不變（一律讀不到，呼叫端維持既有行為）。預期的 {@link IllegalStateException}（沒有這個 server 的索引、不在 server thread）
-     * 不記 log；其他例外記一則 WARN，同一種原因只記一次（去重），不同原因各一則。
+     * M9 T14 Step 0（T13 品質 M-2）：取得索引或查詢丟出時回傳值不變（一律讀不到，呼叫端維持既有行為）。只有預期的「沒有這個 server 的索引」（取得索引時的
+     * {@link IllegalStateException}）不記 log；其他例外記一則 WARN，同一種原因只記一次（去重），不同原因各一則。T14 修正輪 1（T14 品質 M-1）：查詢時不在 server thread 的
+     * {@link IllegalStateException} 是呼叫端的程式錯誤，也記 WARN（原本與「沒有索引」一起靜默）。
      */
     @Test void unexpectedFailuresWarnOnceAndStillReadAsUnknown() {
         try (var logs = new CollapseLogCapture()) {
             var warned = new java.util.HashSet<String>();
             var expected = SiteOwnership.owner(() -> { throw new IllegalStateException("注入：沒有這個 server 的索引"); }, W1, SITE.controllerPos(), warned);
-            var expectedOffThread = SiteOwnership.owner(() -> offThread(), W1, SITE.controllerPos(), warned);
             int warnsAfterExpected = logs.count(org.apache.logging.log4j.Level.WARN);
+            var offThread = SiteOwnership.owner(() -> offThread(), W1, SITE.controllerPos(), warned);
+            var offThreadAgain = SiteOwnership.owner(() -> offThread(), W1, SITE.controllerPos(), warned);
             var first = SiteOwnership.owner(() -> { throw new IllegalArgumentException("注入：非預期"); }, W1, SITE.controllerPos(), warned);
             var again = SiteOwnership.owner(() -> { throw new IllegalArgumentException("注入：非預期"); }, W1, SITE.controllerPos(), warned);
             var other = SiteOwnership.owner(() -> { throw new UnsupportedOperationException("注入：另一種非預期"); }, W1, SITE.controllerPos(), warned);
@@ -92,11 +94,12 @@ class M9SiteOwnershipTest {
             var readable = healthy();
             readable.load(() -> List.of(entry(NEW, Status.COMPLETE)));
             assertAll(
-                    () -> assertEquals(List.of(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()),
-                            List.of(expected, expectedOffThread, first, again, other), "丟出時一律讀不到（回傳值不變）"),
-                    () -> assertEquals(0, warnsAfterExpected, "預期的 IllegalStateException 不記 WARN"),
-                    () -> assertEquals(2, warns.size(), () -> "非預期的例外依原因去重，各一則 WARN：" + warns),
-                    () -> assertTrue(warns.getFirst().contains("注入：非預期") && warns.getLast().contains("注入：另一種非預期"), () -> "WARN 帶原因：" + warns),
+                    () -> assertEquals(List.of(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()),
+                            List.of(expected, offThread, offThreadAgain, first, again, other), "丟出時一律讀不到（回傳值不變）"),
+                    () -> assertEquals(0, warnsAfterExpected, "沒有這個 server 的索引（預期的 IllegalStateException）不記 WARN"),
+                    () -> assertEquals(3, warns.size(), () -> "不在 server thread 與兩種非預期的例外依原因去重，各一則 WARN：" + warns),
+                    () -> assertTrue(warns.get(0).contains("只能在 server thread 呼叫") && warns.get(1).contains("注入：非預期") && warns.get(2).contains("注入：另一種非預期"),
+                            () -> "WARN 帶原因：" + warns),
                     () -> assertTrue(logs.entries().stream().filter(entry -> entry.level() == org.apache.logging.log4j.Level.WARN).allMatch(CollapseLogCapture.Entry::marked),
                             "WARN 帶 LOG_MARKER"),
                     () -> assertEquals(Optional.of(NEW), SiteOwnership.owner(() -> readable, W1, SITE.controllerPos(), warned), "讀得到時照常回擁有者"));
