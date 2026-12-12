@@ -193,6 +193,24 @@ class M9TakeoverJudgmentTest {
         assertAll(cases);
     }
 
+    /**
+     * M9 T14 Step 0（T13 規格 M-3，選做）：TAKEOVER／CONFIRMING 等待的字句（{@code Step.Waiting} 的 {@code what}，600 ticks 的等待 WARN 印在「正在等：」之後）在讀不到 registry 或
+     * journal 時帶著原因；讀得到時不帶。
+     */
+    @Test
+    void waitingTextCarriesTheUnreadableReason() {
+        var old = List.of(new ProjectionLedger.Entry(OLD, UNIVERSE, DimensionRole.OVERWORLD, POS, Direction.NORTH, ProjectionLedger.Entry.Status.COMPLETE));
+        var reason = "舊艙 " + OLD + " 的 chamber registry：java.lang.IllegalStateException: 注入：讀不到 registry";
+        var takeover = ProjectionTakeover.waiting(TakeoverJudgment.Verdict.WAIT_TAKEOVER, old, List.of(reason));
+        var confirming = ProjectionTakeover.waiting(TakeoverJudgment.Verdict.WAIT_CONFIRMING, old, List.of(reason));
+        var readable = ProjectionTakeover.waiting(TakeoverJudgment.Verdict.WAIT_CONFIRMING, old, List.of());
+        var described = "[" + OLD + "=COMPLETE]";
+        assertAll(
+                () -> assertEquals(ProjectionTakeover.WAIT_OLD_TRIP + "：" + described + "；讀不到的原因：" + reason, takeover, "TAKEOVER 等待帶原因"),
+                () -> assertEquals(ProjectionTakeover.WAIT_UNCONFIRMED + "：" + described + "；讀不到的原因：" + reason, confirming, "CONFIRMING 等待帶原因"),
+                () -> assertEquals(ProjectionTakeover.WAIT_UNCONFIRMED + "：" + described, readable, "讀得到時不帶原因"));
+    }
+
     // ---- fixtures（比照 superposition.M7SealReleasePredicateTest） ----
 
     /** 判定的輸入，預設 current＝flushed。 */

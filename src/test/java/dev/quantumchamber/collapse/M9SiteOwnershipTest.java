@@ -75,6 +75,88 @@ class M9SiteOwnershipTest {
                 () -> assertTrue(taken.uniqueSite(W1, SITE.controllerPos()).isPresent(), "前提：退化之後快照仍在（所以要另看退化）"));
     }
 
+    /**
+     * M9 T14 Step 0（T13 品質 M-2）：取得索引或查詢丟出時回傳值不變（一律讀不到，呼叫端維持既有行為）。預期的 {@link IllegalStateException}（沒有這個 server 的索引、不在 server thread）
+     * 不記 log；其他例外記一則 WARN，同一種原因只記一次（去重），不同原因各一則。
+     */
+    @Test void unexpectedFailuresWarnOnceAndStillReadAsUnknown() {
+        try (var logs = new CollapseLogCapture()) {
+            var warned = new java.util.HashSet<String>();
+            var expected = SiteOwnership.owner(() -> { throw new IllegalStateException("注入：沒有這個 server 的索引"); }, W1, SITE.controllerPos(), warned);
+            var expectedOffThread = SiteOwnership.owner(() -> offThread(), W1, SITE.controllerPos(), warned);
+            int warnsAfterExpected = logs.count(org.apache.logging.log4j.Level.WARN);
+            var first = SiteOwnership.owner(() -> { throw new IllegalArgumentException("注入：非預期"); }, W1, SITE.controllerPos(), warned);
+            var again = SiteOwnership.owner(() -> { throw new IllegalArgumentException("注入：非預期"); }, W1, SITE.controllerPos(), warned);
+            var other = SiteOwnership.owner(() -> { throw new UnsupportedOperationException("注入：另一種非預期"); }, W1, SITE.controllerPos(), warned);
+            var warns = logs.messages(org.apache.logging.log4j.Level.WARN);
+            var readable = healthy();
+            readable.load(() -> List.of(entry(NEW, Status.COMPLETE)));
+            assertAll(
+                    () -> assertEquals(List.of(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()),
+                            List.of(expected, expectedOffThread, first, again, other), "丟出時一律讀不到（回傳值不變）"),
+                    () -> assertEquals(0, warnsAfterExpected, "預期的 IllegalStateException 不記 WARN"),
+                    () -> assertEquals(2, warns.size(), () -> "非預期的例外依原因去重，各一則 WARN：" + warns),
+                    () -> assertTrue(warns.getFirst().contains("注入：非預期") && warns.getLast().contains("注入：另一種非預期"), () -> "WARN 帶原因：" + warns),
+                    () -> assertTrue(logs.entries().stream().filter(entry -> entry.level() == org.apache.logging.log4j.Level.WARN).allMatch(CollapseLogCapture.Entry::marked),
+                            "WARN 帶 LOG_MARKER"),
+                    () -> assertEquals(Optional.of(NEW), SiteOwnership.owner(() -> readable, W1, SITE.controllerPos(), warned), "讀得到時照常回擁有者"));
+        }
+    }
+
+    /**
+     * M9 T14 Step 0（T13 品質 M-5）：被拒門權威的 log。SEALED 的列（被接管的舊艙只剩永久封存）記 INFO，字句同 M9 T13；不是 SEALED 的列被拒是不變量被違反，記 WARN（不說成已接管）。
+     * 每一列每種只記一則（去重）。
+     */
+    @Test void deniedLiveRowsWarnAndSealedRowsInfo() {
+        try (var logs = new CollapseLogCapture()) {
+            var sealedLogged = java.util.EnumSet.noneOf(SiteOwnership.Denial.class);
+            var liveLogged = java.util.EnumSet.noneOf(SiteOwnership.Denial.class);
+            var sealed = row(dev.quantumchamber.superposition.SessionState.SEALED);
+            var live = row(dev.quantumchamber.superposition.SessionState.COLLAPSING);
+            SiteOwnership.logDenied(sealed, "一般門旅程", sealedLogged);
+            SiteOwnership.logDenied(sealed, "一般門旅程", sealedLogged);
+            SiteOwnership.logDenied(live, "回程", liveLogged);
+            SiteOwnership.logDenied(live, "回程", liveLogged);
+            var infos = logs.messages(org.apache.logging.log4j.Level.INFO);
+            var warns = logs.messages(org.apache.logging.log4j.Level.WARN);
+            assertAll(
+                    () -> assertEquals(List.of("一般門旅程的 Entry 外殼目前屬於另一座艙（原地重建的新艙已接管舊外殼）：這一列對那座外殼沒有門權威，不改門：session=" + sealed.sessionUuid()
+                            + " chamber=" + OLD), infos, "SEALED 的列：INFO 恰一則（字句同 M9 T13）"),
+                    () -> assertEquals(1, warns.size(), () -> "不是 SEALED 的列：WARN 恰一則：" + warns),
+                    () -> assertTrue(warns.getFirst().startsWith("回程的 Entry 外殼目前屬於另一座艙，但這一列不是 SEALED（COLLAPSING）：不變量被違反")
+                            && warns.getFirst().contains("session=" + live.sessionUuid()) && !warns.getFirst().contains("已接管舊外殼"), () -> "WARN 的字句：" + warns),
+                    () -> assertTrue(logs.entries().stream().allMatch(CollapseLogCapture.Entry::marked), "都帶 LOG_MARKER"),
+                    () -> assertEquals(java.util.EnumSet.of(SiteOwnership.Denial.SEALED_ROW), sealedLogged, "SEALED 的列記下 SEALED_ROW"),
+                    () -> assertEquals(java.util.EnumSet.of(SiteOwnership.Denial.LIVE_ROW), liveLogged, "不是 SEALED 的列記下 LIVE_ROW"));
+        }
+    }
+
+    /** {@code uniqueSite} 不在 server thread 時丟出的 {@link IllegalStateException}（索引的 onServerThread 為否）。 */
+    private static ProjectionProtectionIndex offThread() {
+        var index = new ProjectionProtectionIndex(Optional::empty, CATALOG, new ChamberRegistry(), () -> false);
+        index.load(() -> List.of(entry(NEW, Status.COMPLETE)));
+        return index;
+    }
+
+    /** 以 {@link #SITE} 為 Entry 的舊艙 {@link #OLD} 的 HOME 列（{@code state}；SEALED 時帶永久封存）。 */
+    private static dev.quantumchamber.persistence.HomeSessionRecord row(dev.quantumchamber.superposition.SessionState state) {
+        var sid = UUID.randomUUID();
+        var player = UUID.fromString("00000000-0000-4000-8000-0000000013e1");
+        var selected = new dev.quantumchamber.persistence.HomeSessionRecord.Selected(new dev.quantumchamber.corridor.DoorKey(sid, 1,
+                dev.quantumchamber.corridor.DoorKey.DoorWallSide.POSITIVE_LATERAL), player, 10);
+        var seal = state == dev.quantumchamber.superposition.SessionState.SEALED
+                ? Optional.of(dev.quantumchamber.persistence.HomeSessionRecord.Seal.ENTRY_AUTHORITY_INVALID) : Optional.<dev.quantumchamber.persistence.HomeSessionRecord.Seal>empty();
+        var home = new dev.quantumchamber.persistence.HomeSessionRecord.Home(selected, 20, -1, -1, List.of(), List.of(), Optional.empty(), -1,
+                new dev.quantumchamber.persistence.HomeSessionRecord.None(), seal);
+        var entry = new dev.quantumchamber.persistence.HomeSessionRecord.EntryEndpoint(OLD, U1, W1.getValue(), DimensionRole.OVERWORLD, SITE.controllerPos(),
+                SITE.outwardFacing(), dev.quantumchamber.chamber.ChamberInstanceKind.PROJECTION);
+        var origin = new dev.quantumchamber.chamber.ChamberOriginAuthority(OLD, World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, new BlockPos(7, 70, 9),
+                net.minecraft.util.math.Direction.NORTH, dev.quantumchamber.chamber.ChamberInstanceKind.ORIGIN);
+        var people = List.of(new dev.quantumchamber.persistence.SessionRecoveryRecord.Participant(player, net.minecraft.util.math.Vec3d.ZERO, net.minecraft.util.math.Vec3d.ZERO,
+                0, 0, new net.minecraft.nbt.NbtCompound(), true));
+        return new dev.quantumchamber.persistence.HomeSessionRecord(sid, OLD, origin, entry, people, List.of(), state, home, Optional.empty());
+    }
+
     private static ProjectionProtectionIndex healthy() {
         return new ProjectionProtectionIndex(Optional::empty, CATALOG, new ChamberRegistry(), () -> true);
     }

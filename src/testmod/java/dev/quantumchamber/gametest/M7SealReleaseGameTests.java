@@ -466,7 +466,7 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
     }
 
     // ---------------------------------------------------------------- M9 T5：永久封存解除之後的外殼轉換（spec 6.1.5 的 (4b)；V25）
-    // default run 不配置宇宙，HOME 列與一般門列的封存放在這裡（Corridor 段；plan [P-3]）。外殼的格與目標由 test 自己推得（M5GameTestSupport.legacyShell、shellMismatches）。
+    // default run 不配置宇宙，HOME 列與一般門列的封存放在這裡（SealRelease 段，M9 T13 起；plan [P-3]）。外殼的格與目標由 test 自己推得（M5GameTestSupport.legacyShell、shellMismatches）。
     // 只在 Windows（plan [P-2]）。
 
     /**
@@ -628,6 +628,8 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
     private static final String STARTUP_REMINDER = M5GameTestSupport.STARTUP_SEALED_REMINDER;
     /** 原艙已拆除時開服提醒（INFO）的關鍵字句（spec 4.7，寫成字面）。 */
     private static final String DESTROYED_REMINDER = "原艙已拆除";
+    /** 被接管的舊艙的列沒有門權威時的 log 片段（production 的字句，寫成字面；SEALED 的列是 INFO，M9 T14 Step 0）。 */
+    private static final String OLD_ROW_DENIED = "這一列對那座外殼沒有門權威";
     /** 解除提示（spec 4.8）裡 V16 要求的四段字句（寫成字面）。 */
     private static final List<String> RELEASE_HINT = List.of("解除佔地：", "封存紀錄保留在 journal", "同一位置、同一朝向", "接管");
 
@@ -637,10 +639,11 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
      * <li>Y 接管 U：同一位置有已拆除（從未登記）的舊艙 X 的 COMPLETE（既有不唯一，注入已確認的 ledger），以正式的接管寫入（{@code writeTakeover}）→ (X,U) SUPERSEDED（SupersededBy＝Y）、
      *     (Y,U) COMPLETE；保護索引的擁有者是 Y。</li>
      * <li>X 留下一筆以 U 外殼為 Entry 的永久封存一般門列（EXISTING_INELIGIBLE；正式 journal 入口；參與者是不在線的隨機玩家），在 journal 的走訪順序排在 Y 的列之前（重抽 X 的 SID 直到成立；
-     *     走訪順序由 SID 的雜湊決定，Y 的 SID 若落在走訪的最前面，換 X 永遠排不到前面，所以每 3 次也一併重抽 Y 的 DORMANT 列）。</li>
+     *     走訪順序由 SID 的雜湊、每個 JVM 的 SALT 與 map 的大小決定，Y 的 SID 若落在走訪的最前面，換 X 永遠排不到前面，所以每 3 次也一併重抽 Y 的 DORMANT 列）。</li>
      * <li>{@code exploreTrip} 只看 Y 的列（X 的一般門列不算）；U 的 presence 以 Y 的列判斷（ACTIVE，不是 X 的永久封存列的 COLLAPSE）。</li>
      * <li>Y 從 U 出發的 HOME 旅程在 PREPARE（A 準備票擋住，一直 PREPARE；U 門是 Y 的 sealed 量子膜）。以開服集合 fixture 模擬重啟（X 的列在新 instance）：之後 5 個 tick U 門一直是 Y 的膜，
-     *     X 的列沒有任何門的動作（沒有「開服之後第一次觀察到 B 載入」與「進入 SEALED 的目標」的 INFO），X 的開服提醒是 INFO 一則（原艙已拆除），沒有 ERROR。</li>
+     *     X 的列沒有任何門的動作（沒有「開服之後第一次觀察到 B 載入」與「進入 SEALED 的目標」的 INFO），X 的開服提醒是 INFO 一則（原艙已拆除），沒有 ERROR；X 的列確實走到門權威的
+     *     判斷（「沒有門權威」的 INFO 恰一則，M9 T14 Step 0）。</li>
      * <li>參與者關 U 門 → Y 的 PARTICIPANT_CLOSED（不是一般開關）。</li>
      * </ol>
      */
@@ -707,6 +710,9 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
                             && capture.marked(Level.INFO, MARKER, "B 門已套用進入 SEALED 的目標", xSid.toString()).isEmpty());
                     witness.put("oldRowReminderIsInfo", capture.marked(Level.INFO, MARKER, STARTUP_REMINDER, DESTROYED_REMINDER, xSid.toString()).size() == 1
                             && capture.matching(Level.ERROR, xSid.toString()).isEmpty());
+                    // M9 T14 Step 0（T13 品質 M-4）：X 的列確實走到了門權威的判斷（開服的封存關門先核擁有者），「沒有門權威」的 INFO 恰一則；X 的列是 SEALED，不是 WARN。
+                    witness.put("oldRowDeniedOnce", capture.marked(Level.INFO, MARKER, OLD_ROW_DENIED, xSid.toString()).size() == 1
+                            && capture.matching(Level.WARN, OLD_ROW_DENIED, xSid.toString()).isEmpty());
                     witness.put("exploreTripStillOnlyOwner", !gate().exploreTrip(b, pos));
                     // 5. 參與者關 U 門。
                     c.assertTrue(visitedFirst(journal.allFlushedSessions(), xSid, d.sid), "ORDER_PRECONDITION（" + label + "）：關門之前 X 的列仍排在 Y 的列之前");

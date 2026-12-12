@@ -93,8 +93,11 @@ final class ProjectionTakeover {
         return authorities.confirmedProjections().stream().filter(entry -> entry.site().equals(site)).toList();
     }
 
-    /** 要等時的字句（{@link #WAIT_OLD_TRIP} 或 {@link #WAIT_UNCONFIRMED}，加上同一位置的舊紀錄；讀 registry 或 journal 失敗時再加上原因）。 */
-    private static String waiting(TakeoverJudgment.Verdict verdict, List<ProjectionLedger.Entry> others, List<String> unreadable) {
+    /**
+     * 要等時的字句（{@link #WAIT_OLD_TRIP} 或 {@link #WAIT_UNCONFIRMED}，加上同一位置的舊紀錄；讀 registry 或 journal 失敗時再加上原因）。這就是 {@code Step.Waiting} 的
+     * {@code what}，呼叫端 600 ticks 的等待 WARN 與逾時 WARN 的「正在等／最後一次等待的原因」都印它。M9 T14 Step 0（T13 規格 M-3）由 private 改為 package-private，JUnit 直接驗字句。
+     */
+    static String waiting(TakeoverJudgment.Verdict verdict, List<ProjectionLedger.Entry> others, List<String> unreadable) {
         var text = (verdict == TakeoverJudgment.Verdict.WAIT_TAKEOVER ? WAIT_OLD_TRIP : WAIT_UNCONFIRMED) + "：" + describe(others);
         return unreadable.isEmpty() ? text : text + "；讀不到的原因：" + String.join("；", unreadable);
     }

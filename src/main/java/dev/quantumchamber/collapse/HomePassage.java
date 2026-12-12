@@ -93,7 +93,8 @@ import org.slf4j.LoggerFactory;
  * <li>封存（T6-6；設計稿 7.1–7.3、2.3 SEALED 列、2.5）：PREPARE 或 PASSAGE 時，B 的物理訊號 OK、未確認的寫入已收斂，而 B 權威是 ENTRY_AUTHORITY_INVALID／AUTHORITY_CORRUPT（永久）
  *     或其他來源的 AUTHORITY_UNREADABLE（只在重啟之後重試）時，在 guard 內 roll-forward 進 SEALED，同一步釋放 A 準備票、B 門改為關門；永久原因記一則帶解除路徑的管理員 ERROR，
  *     之後不重試、不結案。寫入被拒時暫停、依退避只重試這筆。AUTHORITY_UNREADABLE 每 instance 只重試一次（沒開過通道的回到 COLLAPSING），開過通道的不重開
- *     （交 HomeClosure 的 RESTART_CLOSED）；開服集合內的永久封存每 instance 一則提醒 ERROR。live runtime 與 B 來源票由 SSM 在列進入 SEALED 之後釋放（2.6）。</li>
+ *     （交 HomeClosure 的 RESTART_CLOSED）；開服集合內的永久封存每 instance 一則提醒（ERROR；M9 T13 起，這一列的艙已拆除時改記 INFO，{@link SealReminder}）。live runtime 與
+ *     B 來源票由 SSM 在列進入 SEALED 之後釋放（2.6）。</li>
  * <li>M8 T10（M8 spec 5.1、5.3、5.4；前往另一個宇宙的一般門列）：每列開頭的檢查、MEASURED 的分流與提交、當站（上面的 B）的閘門、門與膜、READY 與 Crossed 的寫入、跨越的判定都與 HOME 列
  *     共用；只有目的端不同（{@link #generalCollapsing}）：提交時同一筆寫入 Destination，之後由 {@link DestinationResolver}、{@link DestinationPreparer}、{@link UniverseCrossing}
  *     （與 M5 共用，D-4）解析、準備、傳送。一般門列不讀、不寫、不借原艙 A 的任何東西。</li>
@@ -1664,7 +1665,7 @@ public final class HomePassage {
 
     /**
      * 開服之後第一次觀察到 B 載入（第 3 節）：開服集合內、已清理而本 SID 不擁有（WAITING）的 COLLAPSING，B 門帶著量子膜時交還一般開門（一次）。SEALED 的關門見
-     * {@link #startupSealedDoor}（T6-6）。
+     * {@link #startupSealedDoor}（T6-6）。M9 T13（spec 4.5、[D-12]）：改門之前先核門權威（{@link #doorAuthority}：這一列的艙要是 Entry 那座外殼目前的擁有者）；沒有門權威時不改門。
      */
     private void startupDoor(HomeSessionRecord row, Row state) {
         if (state.startupDoorChecked || !startupHome.contains(row.sessionUuid())) return;
@@ -1681,15 +1682,12 @@ public final class HomePassage {
 
     /**
      * M9 T13（spec 4.5、[D-12]）：這一列對 Entry 那座外殼有沒有門權威（{@link SiteOwnership}：只有那個位置目前的擁有者的列有；擁有者讀不到時照舊有）。原地重建的新艙接管舊外殼之後，
-     * 被接管的舊艙的列（只剩永久封存）對那座外殼不做任何門的動作：開服的門正規化與封存關門、進入 SEALED 的關門，以及 PREPARE／PASSAGE 的門（{@link #applyDoor}）。每個 SID 只記一則 INFO。
+     * 被接管的舊艙的列（只剩永久封存）對那座外殼不做任何門的動作：開服的門正規化與封存關門、進入 SEALED 的關門，以及 PREPARE／PASSAGE 的門（{@link #applyDoor}）。
+     * M9 T14 Step 0（T13 品質 M-5）：log 交給 {@link SiteOwnership#logDenied}：SEALED 的列每個 SID 一則 INFO（同 M9 T13）；不是 SEALED 的列被拒是不變量被違反，每個 SID 一則 WARN。
      */
     private boolean doorAuthority(HomeSessionRecord row, Row state) {
         if (SiteOwnership.admits(server, row)) return true;
-        if (!state.notOwnerLogged) {
-            state.notOwnerLogged = true;
-            LOGGER.info(LOG_MARKER, "{}的 Entry 外殼目前屬於另一座艙（原地重建的新艙已接管舊外殼）：這一列對那座外殼沒有門權威，不改門：session={} chamber={}", trip(state),
-                    row.sessionUuid(), row.chamberUuid());
-        }
+        SiteOwnership.logDenied(row, trip(state), state.notOwnerLogged);
         return false;
     }
 
@@ -1781,7 +1779,8 @@ public final class HomePassage {
      * <ul>
      * <li>上一次推進時本 SID 在 PREPARE 或 PASSAGE，或是一般門列在 WAITING（{@link #sealedDoor}；HomePassage 自己封存時由 {@link #sealCommitted} 在寫入的同一步呼叫，fixture 等其他來源的
      *     SEALED 在下一次推進）：進入 SEALED，釋放 A 準備票或目的世界的票，B 門改為關門（門口有 entity 時一般開門，{@code OriginDoors.sealedDoor}），套上之前每 tick 重試；玩家照一般方式用門就取消（{@link #cancelSealedClose}）。</li>
-     * <li>開服當下就在 journal、永久原因、本 instance 沒有自己封存過：每 instance 一則開服時的提醒 ERROR（帶解除路徑，2.5；比照 M5 {@code remindAtStartup}）。</li>
+     * <li>開服當下就在 journal、永久原因、本 instance 沒有自己封存過：每 instance 一則開服時的提醒（ERROR，帶解除路徑，2.5；比照 M5 {@code remindAtStartup}。M9 T13 起，這一列的艙
+     *     已拆除時改記 INFO，{@link #remindAtStartup}）。</li>
      * <li>開服之後第一次觀察到 B 載入（第 3 節）：B 門帶著量子膜時改套進入 SEALED 的關門（一次）。</li>
      * <li>不是永久原因的依類別重試（{@link #retrySealed}；「留在這裡」的列是 {@link #retrySource}）：HOME 列只有 AUTHORITY_UNREADABLE，每 instance 一次。永久原因不重試、不結案（spec §9.2 :263、:269）。</li>
      * </ul>
@@ -1810,7 +1809,10 @@ public final class HomePassage {
                 + "；每個 server instance 提醒一次）：session={} chamber={}", trip(state), reason, row.sessionUuid(), row.chamberUuid());
     }
 
-    /** 開服之後第一次觀察到 B 載入（第 3 節）：開服集合內的 SEALED，B 門帶著量子膜時改套進入 SEALED 的關門（{@link Row#sealing}；只做一次）。 */
+    /**
+     * 開服之後第一次觀察到 B 載入（第 3 節）：開服集合內的 SEALED，B 門帶著量子膜時改套進入 SEALED 的關門（{@link Row#sealing}；只做一次）。M9 T13（spec 4.5、[D-12]）：先核門權威
+     * （{@link #doorAuthority}）；被接管的舊艙的列沒有門權威，不改門。
+     */
     private void startupSealedDoor(HomeSessionRecord row, Row state) {
         if (state.startupDoorChecked || !startupHome.contains(row.sessionUuid())) return;
         var world = HomeClosure.exactEntry(server, row.entryEndpoint());
@@ -2237,8 +2239,11 @@ public final class HomePassage {
         boolean passable;
         /** 開服之後第一次觀察到 B 載入時的門正規化已做過（第 3 節）。 */
         boolean startupDoorChecked;
-        /** M9 T13：「這一列對 Entry 外殼沒有門權威」的 INFO 已記過（{@link HomePassage#doorAuthority}）。 */
-        boolean notOwnerLogged;
+        /**
+         * M9 T13：「這一列對 Entry 外殼沒有門權威」的 log 已記過的種類（{@link HomePassage#doorAuthority}；M9 T14 Step 0 起 SEALED 的 INFO 與不是 SEALED 的 WARN 分開去重，
+         * {@link SiteOwnership#logDenied}）。
+         */
+        final java.util.EnumSet<SiteOwnership.Denial> notOwnerLogged = java.util.EnumSet.noneOf(SiteOwnership.Denial.class);
         /** 這一段 PREPARE 的 B 門 INFO（sealed／一般開門）、原艙失效通知的 INFO 各只記一次。 */
         boolean sealedLogged, openLogged, rootEventLogged;
         /** 長時間技術等待的 WARN（2.4 R2-M7）。 */
