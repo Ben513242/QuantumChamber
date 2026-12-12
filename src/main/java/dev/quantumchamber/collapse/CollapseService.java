@@ -902,20 +902,29 @@ public final class CollapseService {
      * 每個 server instance 記一次 ERROR「需要管理員處理」，字句與進入時的不同。crash 在 SEALED 的寫入確認與 {@link #sealedLog} 之間時，兩個 JVM 都沒有進入時的 ERROR，開服之後的
      * SEALED 也不再記，所以在這裡補記。本 instance 自己封存的（{@link #sealCommitted}，進入時已依原因記 log）不提醒，與提醒過的一起以 {@link Track#sealedReported} 去重；可重試的原因
      * （含只在重啟之後重試的）不提醒。只記 log：不寫入、不做 IO，不看來源艙是否載入或玩家是否在線。roll-forward 尚未確認時（{@link #sealed} 在呼叫之前就 return）不記。
+     * M9 T13（spec 4.7、[D-13]）：原艙已拆除（chamber registry 健康而沒有它的紀錄或紀錄是 destroyed，{@link SealReminder}）時改記一則 INFO，說明這筆封存紀錄只是保留的紀錄；
+     * 原艙仍登記或 registry 讀不到時照舊 ERROR。
      */
     private void remindAtStartup(SessionRecoveryRecord view, Track track, SealedReason reason) {
         var sid = view.sessionUuid();
         if (reason.retryable() || track.sealedReported || !startupSessions.contains(sid)) return;
         track.sealedReported = true;
+        if (SealReminder.destroyed(server, view.chamberUuid())) {
+            LOGGER.info(LOG_MARKER, SealReminder.destroyedMessage("session ") + "：session={} chamber={} 目的地={}", reason, sid, view.chamberUuid(),
+                    describe(view.collapse().destination()));
+            return;
+        }
         LOGGER.error(LOG_MARKER, "開服時的提醒：session 仍是 SEALED({})，永久原因，需要管理員處理（不自動重試；原艙維持封鎖，任何玩家都可以照一般方式開門；" + PERMANENT_RELEASE_HINT
                 + "；每個 server instance 提醒一次）：session={} chamber={} 目的地={}", reason, sid, view.chamberUuid(), describe(view.collapse().destination()));
     }
 
     /**
      * M7 spec v1.6 D：永久原因 SEALED 的 ERROR（進入時與開服時的提醒）附上的最小解除路徑。只解除原艙的佔地與保護，session 仍無出口、封存紀錄原樣保留。
+     * M9 T13（spec 4.8、[Ctl-2]、[D-13]、[Q17]）：字句改成接管之後成立的版本——生存模式的拆法、原地重建要同一位置與同一朝向、新艙之後會接管舊外殼；保留「解除佔地：」與
+     * 「封存紀錄保留在 journal」兩段（既有測試以它們判斷）。
      */
-    static final String PERMANENT_RELEASE_HINT = "解除佔地：管理員停用原艙並斷電，原艙不再受保護之後可以照既有方式拆除 Controller，也可以在原地重建（新艙取得新的身分）；"
-            + "封存紀錄保留在 journal，不歸檔、不刪除";
+    static final String PERMANENT_RELEASE_HINT = "解除佔地：管理員停用原艙並斷電，原艙不再受保護之後可以拆除 Controller（生存模式用鐵鎬以上的鎬子挖，或創造模式攻擊）；"
+            + "也可以在原地重建，請用同一位置、同一朝向，新艙取得新的身分，之後到舊艙去過的宇宙時會接管那裡的舊外殼；封存紀錄保留在 journal，不歸檔、不刪除";
 
     /** checked SEALED→COLLAPSING（restore 類，§6），再取得來源 ticket；之後依推導階段重跑 RESOLVE（未確認的權威由 resolver 先收斂）。 */
     private void retrySealed(SessionRecoveryRecord view, Track track, SealedReason reason) {

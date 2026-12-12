@@ -495,8 +495,11 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
     @Override public boolean exploreTrip(ServerWorld world,net.minecraft.util.math.BlockPos pos) {
         if(world.getServer()!=server || !world.getServer().isOnThread()) return false;
         try {
+            // M9 T13（spec 4.5、[D-12]）：只看這個位置目前擁有者的列（原地重建的新艙接管舊外殼之後，被接管的舊艙的列不算）；擁有者讀不到時照舊看全部。
+            var owner=dev.quantumchamber.collapse.SiteOwnership.owner(server,world.getRegistryKey(),pos);
             return journal.allFlushedSessions().values().stream().anyMatch(row->row instanceof HomeSessionRecord h && h.selected() && !h.homeSelected()
-                    && h.entryEndpoint().worldKey().equals(world.getRegistryKey().getValue()) && h.entryEndpoint().controllerPos().equals(pos));
+                    && h.entryEndpoint().worldKey().equals(world.getRegistryKey().getValue()) && h.entryEndpoint().controllerPos().equals(pos)
+                    && dev.quantumchamber.collapse.SiteOwnership.admits(owner,h.chamberUuid()));
         } catch(RuntimeException unreadable) { return false; }
     }
     /** 互動仍綁定入場時的runtime與來源Controller；重啟return-only record沒有選擇權。 */

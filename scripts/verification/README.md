@@ -1541,3 +1541,17 @@ M9 plan Task 12（spec 4.2～4.4、7.1、第 9 節的接管各列；V07 的 TAKE
   - V23 (3)：M9 T12 起一般寫入的新 key 不能落在占用的位置，「Y 已有 PENDING、X 有 COMPLETE」的既有不唯一以 `M9TakeoverFixture.legacySharedSite` 直接放進記憶體中已確認的 ledger（比照 `M7ExploreFixture.mismatchStation`）。
   - M7 的 PrepareWait、ExploreTrip 兩案的 X 是不在 chamber registry 的 UUID（等同已拆除；ledger 與方塊以正式的寫入順序留下）；EntryTrip 一案真的拆除 X、原地重建 Y（NativeEntry 的拉桿掛在 Controller 上，拆除時掉落，重建之後掛回再扳）。
 
+## M9 T13：接管之後的門權威、開服提醒與解除提示（預期數字與測試接點）
+
+M9 plan Task 13（spec 4.5、4.7、4.8、[D-12]、[D-13]；V16）。投影外殼的擁有者＝保護索引在那個 Controller 位置唯一的紀錄的 chamber（`SiteOwnership`；索引退化、這個位置沒有或不只一筆紀錄時讀不到，維持既有行為）。只有擁有者的列對那座外殼有門權威：B 門的攔截（`OriginDoors.homeSessionAt`）、`HomePassage` 的門動作（`startupDoor`、`startupSealedDoor`、`sealedDoor`，以及經 `applyDoor` 的 PREPARE／PASSAGE 門）、`SuperpositionSessionManager.exploreTrip`；`localPresence` 本來就以 `entryChamber` 篩選，不改。開服時的提醒（舊列 `CollapseService.remindAtStartup`、HOME 與一般門列 `HomePassage.remindAtStartup`）在原艙已拆除（registry 健康而 DEAD，`SealReminder`，與接管判定共用 `TakeoverJudgment.root`）時改記 INFO「開服時的提醒：…仍是 SEALED(<原因>)；原艙已拆除，這筆永久封存紀錄只是保留的紀錄…」；仍登記或 registry 讀不到照舊 ERROR，帶新的 `CollapseService.PERMANENT_RELEASE_HINT`（spec 4.8：生存模式的拆法、「請用同一位置、同一朝向」「接管」，保留「解除佔地：」與「封存紀錄保留在 journal」）。log：列對外殼沒有門權威時每個 SID 一則 INFO「…的 Entry 外殼目前屬於另一座艙（原地重建的新艙已接管舊外殼）…不改門」。
+
+- 預期數字（T13 之後；以實測為準）：
+  - JUnit：新類別 `M9SiteOwnershipTest`（2）、`M9SealReminderTest`（2）；Step 0 在既有案內加子案（`M9TakeoverJudgmentTest`、`M9ProjectionLedgerSchemaTest`，案數不變）。合計 1472 → 1476。
+  - default GameTest：198 → 199（Step 0 的 `m9_terminated_forgets_timeout_memory_only_after_release`）；開服提醒既有案 `permanently_sealed_sessions_at_startup_remind_the_admin_once` 改斷言 INFO（原艙是從未登記的 UUID，等同已拆除）。
+  - M5 GameTest：104 不變（Step 0 只改既有兩案的斷言）。
+  - M7：`M7SealReleaseGameTests` 加 3 案（`m7_home_m9_taken_over_door_authority_windows`、`m7_home_m9_destroyed_seal_reminder_is_info_windows`、`m7_home_m9_registered_seal_reminder_error_with_hint_windows`）；`windows.gametest` 210 → 213，`portable.gametest` 53 不變。段的分配見「M9 GameTest 段 SealRelease」。
+- 測試接點（只在 testmod）：
+  - V16 門權威一案：Y＝`M7HomePassageSupport.Dormant` 的艙、U＝它的投影艙。X 是從未登記的 UUID：同一位置的 X 的 COMPLETE 以 `M9TakeoverFixture.injectConfirmed` 放進記憶體中已確認的 ledger（既有不唯一），再以正式的 `CollapseAuthorities.writeTakeover` 接管（收尾以 `clearTakeoverMark` 清掉沒走 `project` 的接管記號）；X 的永久封存一般門列（Entry＝U）以 `M9TakeoverFixture.sealedGeneralRow` 經正式 journal 入口造（journal 一座艙只能有一列，參與者是不在線的隨機 UUID），重抽 SID 直到它在 `allFlushedSessions()` 的走訪順序排在 Y 的列之前。Y 的 HOME 旅程以 `blockRootFull` 留在 PREPARE；「模擬重啟」是 `restartAsNewInstance`（X 的列另以 `enableHomePassage` 交給 HomePassage）。同一個 tick 裡 X 若關了門、Y 的 PREPARE 門會在同一個 tick 套回膜，所以門的動作以 log（「開服之後第一次觀察到 B 載入」「B 門已套用進入 SEALED 的目標」）判斷，不只看門。
+  - V16 開服提醒兩案：`M7HomeClosureGameTests.Projection`（只讀使用）。journal 一座艙只能有一列：已拆除案的舊列用另一座從未登記的 UUID，仍登記案先做 A 的舊列、以終局 API 移除之後再做 A 的 HOME 列。registry 讀不到的邊界沿用 T12 的 `M9TestHooks.unhealthyTakeoverRegistry`（`TakeoverRegistryFaultMixin` 換的是 `TakeoverJudgment.root` 的 registry，開服提醒也經它判斷）。
+  - Step 0：`m9_terminated_forgets_timeout_memory_only_after_release` 以反射呼叫 production 的 `CollapseService.terminated`；列還在 journal 時釋放照 production 的前置丟出，所以例外從 `terminated` 本身來。`M9PrepareWaitSupport.legacyLastWait` 以反射讀 `CollapseService.Track.prepare.lastWait`（只讀）。
+

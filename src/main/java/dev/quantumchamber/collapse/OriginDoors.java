@@ -515,14 +515,17 @@ final class OriginDoors {
     /**
      * 以這扇門為 exact Entry 的 HOME 列（flushed）：Entry 的 world key、Controller 位置與朝向都相符，而且 {@code world} 就是該 universe 目前的 active world
      * （{@link HomeClosure#exactEntry}）。沒有時為 null。
+     * <p>M9 T13（spec 4.5、[D-12]）：只回「chamber 等於這個位置目前擁有者」的列（{@link SiteOwnership}）：原地重建的新艙接管舊外殼之後，被接管的舊艙的列（只剩永久封存）對這扇門視為無主，
+     * 不攔截開關門。擁有者讀不到（索引退化、這個位置沒有或不只一筆紀錄）時維持既有行為（回第一筆相符的列）。
      */
     private HomeSessionRecord homeSessionAt(ServerWorld world, ChamberFrame frame) {
         var key = world.getRegistryKey().getValue();
+        var owner = SiteOwnership.owner(service.server, world.getRegistryKey(), frame.controllerPos());
         for (var row : service.journal.allFlushedSessions().values()) {
             if (!(row instanceof HomeSessionRecord home)) continue;
             var entry = home.entryEndpoint();
             if (entry.worldKey().equals(key) && entry.controllerPos().equals(frame.controllerPos()) && entry.facing() == frame.outwardFacing()
-                    && HomeClosure.exactEntry(service.server, entry) == world) return home;
+                    && HomeClosure.exactEntry(service.server, entry) == world && SiteOwnership.admits(owner, home.chamberUuid())) return home;
         }
         return null;
     }

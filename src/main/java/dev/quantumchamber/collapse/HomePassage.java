@@ -1672,10 +1672,25 @@ public final class HomePassage {
         var frame = frame(row);
         if (world == null || !CollapseService.neighborhoodLoaded(world, frame)) return;
         state.startupDoorChecked = true;
+        if (!doorAuthority(row, state)) return;
         if (!ChamberPowerCoordinator.doorHasMembrane(world, frame)) return;
         state.releasing = true;
         LOGGER.info(LOG_MARKER, "開服之後第一次觀察到 B 載入：{}還沒進 PREPARE，B 門的量子膜改為一般開門：session={} chamber={}", trip(state), row.sessionUuid(),
                 row.chamberUuid());
+    }
+
+    /**
+     * M9 T13（spec 4.5、[D-12]）：這一列對 Entry 那座外殼有沒有門權威（{@link SiteOwnership}：只有那個位置目前的擁有者的列有；擁有者讀不到時照舊有）。原地重建的新艙接管舊外殼之後，
+     * 被接管的舊艙的列（只剩永久封存）對那座外殼不做任何門的動作：開服的門正規化與封存關門、進入 SEALED 的關門，以及 PREPARE／PASSAGE 的門（{@link #applyDoor}）。每個 SID 只記一則 INFO。
+     */
+    private boolean doorAuthority(HomeSessionRecord row, Row state) {
+        if (SiteOwnership.admits(server, row)) return true;
+        if (!state.notOwnerLogged) {
+            state.notOwnerLogged = true;
+            LOGGER.info(LOG_MARKER, "{}的 Entry 外殼目前屬於另一座艙（原地重建的新艙已接管舊外殼）：這一列對那座外殼沒有門權威，不改門：session={} chamber={}", trip(state),
+                    row.sessionUuid(), row.chamberUuid());
+        }
+        return false;
     }
 
     /**
@@ -1685,6 +1700,7 @@ public final class HomePassage {
      */
     private ChamberDoorService.ApplyResult.Outcome applyDoor(HomeSessionRecord row, Row state, ServerWorld world, ChamberFrame frame, ChamberDoorService.DoorState target,
             OriginDoors.DoorGoal goal, int now) {
+        if (!doorAuthority(row, state)) return null;
         if (state.door == null || state.door.goal != goal)
             state.door = OriginDoors.PendingDoor.entry(row.chamberUuid(), row.sessionUuid(), world.getRegistryKey(), frame, now, goal);
         var door = state.door;
@@ -1779,10 +1795,17 @@ public final class HomePassage {
         if (stays(row)) retrySource(row, state, reason, now); else retrySealed(row, state, reason, now);
     }
 
-    /** 開服時的提醒（2.5；比照 M5 {@code remindAtStartup}）：開服集合內的永久原因 SEALED、本 instance 沒有記過進入時的 ERROR 或提醒時，記一則 ERROR（字句與進入時的不同）。 */
+    /**
+     * 開服時的提醒（2.5；比照 M5 {@code remindAtStartup}）：開服集合內的永久原因 SEALED、本 instance 沒有記過進入時的 ERROR 或提醒時，記一則 ERROR（字句與進入時的不同）。
+     * M9 T13（spec 4.7、[D-13]）：這一列的艙已拆除（{@link SealReminder}）時改記一則 INFO，說明只是保留的紀錄。
+     */
     private void remindAtStartup(HomeSessionRecord row, Row state, SealCause reason) {
         if (state.sealedReported || !startupHome.contains(row.sessionUuid())) return;
         state.sealedReported = true;
+        if (SealReminder.destroyed(server, row.chamberUuid())) {
+            LOGGER.info(LOG_MARKER, SealReminder.destroyedMessage(trip(state)) + "：session={} chamber={}", reason, row.sessionUuid(), row.chamberUuid());
+            return;
+        }
         LOGGER.error(LOG_MARKER, "開服時的提醒：{}仍是 SEALED({})，永久原因，需要管理員處理（不自動重試、不結案；B 門關上，任何玩家都可以照一般方式開門；" + CollapseService.PERMANENT_RELEASE_HINT
                 + "；每個 server instance 提醒一次）：session={} chamber={}", trip(state), reason, row.sessionUuid(), row.chamberUuid());
     }
@@ -1794,6 +1817,7 @@ public final class HomePassage {
         var frame = frame(row);
         if (world == null || !CollapseService.neighborhoodLoaded(world, frame)) return;
         state.startupDoorChecked = true;
+        if (!doorAuthority(row, state)) return;
         if (!ChamberPowerCoordinator.doorHasMembrane(world, frame)) return;
         state.sealing = true;
         state.door = null;
@@ -1818,6 +1842,12 @@ public final class HomePassage {
                     row.sealCause().map(SealCause::name).orElse("?"), ticket(state), row.sessionUuid(), row.chamberUuid());
         }
         if (!state.sealing) return;
+        if (!doorAuthority(row, state)) {
+            // M9 T13（spec 4.5）：外殼已由原地重建的新艙接管，這一列不再關那扇門；放棄待套用的關門（不每 tick 重試）。
+            state.sealing = false;
+            state.door = null;
+            return;
+        }
         var world = HomeClosure.exactEntry(server, row.entryEndpoint());
         if (world == null) return;
         var frame = frame(row);
@@ -2207,6 +2237,8 @@ public final class HomePassage {
         boolean passable;
         /** 開服之後第一次觀察到 B 載入時的門正規化已做過（第 3 節）。 */
         boolean startupDoorChecked;
+        /** M9 T13：「這一列對 Entry 外殼沒有門權威」的 INFO 已記過（{@link HomePassage#doorAuthority}）。 */
+        boolean notOwnerLogged;
         /** 這一段 PREPARE 的 B 門 INFO（sealed／一般開門）、原艙失效通知的 INFO 各只記一次。 */
         boolean sealedLogged, openLogged, rootEventLogged;
         /** 長時間技術等待的 WARN（2.4 R2-M7）。 */

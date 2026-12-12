@@ -113,6 +113,7 @@ public final class TakeoverJudgment {
 
     /**
      * 同上；讀不到（不健康或讀取丟出）時把原因交給 {@code unreadable}，回傳值不變（M9 T13 Step 0，T12 品質 M-3：原本吞掉例外，CONFIRMING 等滿 5 分鐘也看不出原因）。
+     * M9 T13 的開服提醒（{@link SealReminder}）也經這裡判斷原艙是否已拆除。
      */
     static Root root(Supplier<ChamberRegistryState> registry, UUID chamber, Consumer<RuntimeException> unreadable) {
         try {

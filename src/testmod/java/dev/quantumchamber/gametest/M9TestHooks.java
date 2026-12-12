@@ -85,6 +85,8 @@ public final class M9TestHooks {
      * T12（spec V14 (4)「registry 不健康（注入 loadError）→ 等待、不封存」）：開著期間，接管判定（{@code TakeoverJudgment.root}）讀到的 chamber registry 換成一份 {@code loadError} 已設的
      * {@code ChamberRegistryState}（{@code fromNbt} 讀不到 SchemaVersion 時的那一種），{@code requireHealthy} 照 production 丟出。只換接管判定的這一次讀取：出發閘門（{@code sourceSignal}）
      * 讀到的 registry 照常，所以這一趟留在 PREPARE。恢復規則比照 T8 的開關（{@link #hold}）。回傳提早關掉的動作。
+     * <p>M9 T13：永久封存列的開服提醒（{@code SealReminder}）判斷原艙是否已拆除也經 {@code TakeoverJudgment.root}，所以開著期間它也讀到不健康的 registry（V16「registry 讀不到時照舊
+     * ERROR」的邊界案用到）。
      */
     static Runnable unhealthyTakeoverRegistry(TestContext context, M2CorridorGameTests.TestHooks hooks) {
         TAKEOVER_REGISTRY_READS.set(0);
