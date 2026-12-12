@@ -636,7 +636,8 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
      * <ol>
      * <li>Y 接管 U：同一位置有已拆除（從未登記）的舊艙 X 的 COMPLETE（既有不唯一，注入已確認的 ledger），以正式的接管寫入（{@code writeTakeover}）→ (X,U) SUPERSEDED（SupersededBy＝Y）、
      *     (Y,U) COMPLETE；保護索引的擁有者是 Y。</li>
-     * <li>X 留下一筆以 U 外殼為 Entry 的永久封存一般門列（EXISTING_INELIGIBLE；正式 journal 入口；參與者是不在線的隨機玩家），在 journal 的走訪順序排在 Y 的列之前（重抽 SID 直到成立）。</li>
+     * <li>X 留下一筆以 U 外殼為 Entry 的永久封存一般門列（EXISTING_INELIGIBLE；正式 journal 入口；參與者是不在線的隨機玩家），在 journal 的走訪順序排在 Y 的列之前（重抽 X 的 SID 直到成立；
+     *     走訪順序由 SID 的雜湊決定，Y 的 SID 若落在走訪的最前面，換 X 永遠排不到前面，所以每 3 次也一併重抽 Y 的 DORMANT 列）。</li>
      * <li>{@code exploreTrip} 只看 Y 的列（X 的一般門列不算）；U 的 presence 以 Y 的列判斷（ACTIVE，不是 X 的永久封存列的 COLLAPSE）。</li>
      * <li>Y 從 U 出發的 HOME 旅程在 PREPARE（A 準備票擋住，一直 PREPARE；U 門是 Y 的 sealed 量子膜）。以開服集合 fixture 模擬重啟（X 的列在新 instance）：之後 5 個 tick U 門一直是 Y 的膜，
      *     X 的列沒有任何門的動作（沒有「開服之後第一次觀察到 B 載入」與「進入 SEALED 的目標」的 INFO），X 的開服提醒是 INFO 一則（原艙已拆除），沒有 ERROR。</li>
@@ -646,12 +647,12 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_taken_over_door_authority_windows", tickLimit = 1500)
     public void m7_home_m9_taken_over_door_authority_windows(TestContext c) {
         var label = "m7_home_m9_taken_over_door_authority_windows";
-        var d = new M7HomePassageSupport.Dormant(c, 240);
-        d.guard(() -> {
+        var first = new M7HomePassageSupport.Dormant(c, 240);
+        first.guard(() -> {
             var capture = new LogCapture("quantumchamber");
-            d.hooks.add(capture::close);
-            var server = d.server; var journal = d.journal; var b = d.p.b; var frame = d.p.frame; var pos = frame.controllerPos();
-            var y = d.p.chamber; var id = d.p.entry.universeId();
+            first.hooks.add(capture::close);
+            var server = first.server; var journal = first.journal; var b = first.p.b; var frame = first.p.frame; var pos = frame.controllerPos();
+            var y = first.p.chamber; var id = first.p.entry.universeId();
             var witness = new LinkedHashMap<String, Boolean>();
             // 1. Y 接管 U。
             var x = UUID.randomUUID();
@@ -660,7 +661,7 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
                     frame.outwardFacing(), dev.quantumchamber.collapse.ProjectionLedger.Entry.Status.COMPLETE));
             var taken = authorities.writeTakeover(new dev.quantumchamber.collapse.ProjectionLedger.Entry(y, id, dev.quantumchamber.universe.DimensionRole.OVERWORLD, pos,
                     frame.outwardFacing(), dev.quantumchamber.collapse.ProjectionLedger.Entry.Status.PENDING));
-            d.hooks.add(() -> M9TakeoverFixture.clearTakeoverMark(server, y, id));
+            first.hooks.add(() -> M9TakeoverFixture.clearTakeoverMark(server, y, id));
             var xEntry = authorities.projection(x, id).value().orElse(null);
             var owner = M9TakeoverFixture.uniqueSite(server, b, pos).map(dev.quantumchamber.collapse.ProjectionLedger.Entry::chamberUuid).orElse(null);
             c.assertTrue(taken.status() == dev.quantumchamber.collapse.CollapseAuthorities.WriteResult.Status.WRITTEN && xEntry != null
@@ -669,14 +670,21 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
                     "M9_T13_PRECONDITION（" + label + "）：Y 接管 U（(X,U) SUPERSEDED、擁有者是 Y、X 不在 registry）：taken=" + taken + " X=" + xEntry + " owner=" + owner);
             // 2. X 的永久封存一般門列，走訪順序排在 Y 的列之前。
             HomeSessionRecord xRow = null;
+            var dy = first;
             int attempts = 0;
-            while (attempts++ < 16) {
-                var candidate = M9TakeoverFixture.sealedGeneralRow(c, server, x, d.p.entry, UUID.randomUUID(), 241, server.getOverworld().getTime(),
-                        HomeSessionRecord.ExploreSeal.EXISTING_INELIGIBLE, d.hooks);
-                if (visitedFirst(journal.allFlushedSessions(), candidate.sessionUuid(), d.sid)) { xRow = candidate; break; }
+            while (attempts++ < 24) {
+                var candidate = M9TakeoverFixture.sealedGeneralRow(c, server, x, first.p.entry, UUID.randomUUID(), 241, server.getOverworld().getTime(),
+                        HomeSessionRecord.ExploreSeal.EXISTING_INELIGIBLE, first.hooks);
+                if (visitedFirst(journal.allFlushedSessions(), candidate.sessionUuid(), dy.sid)) { xRow = candidate; break; }
                 M4CandidateTestAccess.removeMeasuredForTeardown(server, candidate.sessionUuid());
+                if (attempts % 3 == 0) {
+                    // Y 的 SID 可能落在走訪的最前面（換 X 永遠排不到前面）：移除 Y 的 DORMANT 列，同一個 Projection 換新的 SID 再造一次。
+                    M4CandidateTestAccess.removeMeasuredForTeardown(server, dy.sid);
+                    dy = new M7HomePassageSupport.Dormant(dy, 240);
+                }
             }
-            c.assertTrue(xRow != null, "ORDER_PRECONDITION（" + label + "）：16 次內沒有抽到走訪順序排在 Y 的列之前的 X 的列");
+            c.assertTrue(xRow != null, "ORDER_PRECONDITION（" + label + "）：24 次內沒有抽到走訪順序排在 Y 的列之前的 X 的列");
+            var d = dy;
             var oldRow = xRow;
             var xSid = oldRow.sessionUuid();
             int tries = attempts;
