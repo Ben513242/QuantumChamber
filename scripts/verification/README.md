@@ -1360,6 +1360,16 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 - 450 秒回報線（plan 6.2 估 `PrepareTimeout` 約 210 秒；多出的第七案約 22 秒）。
 - M9 T12 Step 0（T11 規格 M-2）：加 `m7_home_m9_general_timeout_backoff_participant_close_cancels_windows`（V06 (1)「參與者關門仍會取消」的直接斷言），`PrepareTimeout` 7 → 8，`windows.gametest` 206 → 207。
 
+### M9 GameTest 段 SealRelease（M9 T13，使用者第 32 題選項 1）
+
+永久封存的解除、原地重建，以及接管之後的門權威與開服提醒（`M7SealReleaseGameTests`；M7 v1.6 D、M9 T5 的 V25、M9 T13 的 V16）由 `Corridor` 整個類別移出，自成一段；其他規則照上六節。
+
+- 分配：T13 的 test commit 把 V16 的 3 案加在 `M7SealReleaseGameTests`（`Corridor` 38 → 41），CI commit 才建段並移出：`Corridor` 28（Windows；Ubuntu 6）、`SealRelease` 13（Windows；Ubuntu 7），十四段合計 Windows 266、Ubuntu 54（`windows.gametest` 210 → 213，`portable.gametest` 53 不變）。
+- batch：既有的 7 案 portable（`m7_home_seal_release_*`），M9 的 6 案是 `_windows`（T5 的 `m7_home_m9_home_seal_release_converts_busy_windows`、`m7_home_m9_stale_off_sealed_not_converted_windows`、既有 `m7_home_seal_release_rebuilt_prepare_windows` 與 T13 的 3 案）。這一段兩個平台都有案例，Ubuntu 照跑（不經 `M7_SEGMENT_PLATFORM_SKIP`）。
+- CI（`m7-validation`）：在 PrepareTimeout 段的兩個 step 之後加「執行 M7 SealRelease 段 GameTest」（`.superpowers/m7-sealrelease`，20 分）與「確認 M7 SealRelease 段精確集合與隔離」（10 分），兩者都只有 `!cancelled()`、不限 Windows；artifact 是 `m7-sealrelease-<平台>`，`always()`、兩個平台都上傳；兩處段名守門都加上 `SealRelease`。job 上限（150 分）與每個 step 的上限不變。
+- `ci-rule-check.ps1` 的 `-M7Segment` 多 `SealRelease`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：SealRelease root 缺席` 拒絕。
+- 450 秒回報線（plan 6.2 估 `SealRelease` 約 210 秒）；本機秒數見 M9 SDD `t13/verify.md`。
+
 ### M7 idle 卡住時的執行緒快照（使用者 2026-11-25「讓 CI 卡住時自動留快照（建議）」）
 
 CI 45569149943（`238ade6`）的 Windows 走廊段卡住超過 90 秒、被 idle 守門結束時沒有執行緒快照，查不到根因。現在 `gates.ps1 -Mode M7Runtime` 的 `Invoke-Gradle` 在 idle 判定成立、送 `stop` 之前，先呼叫 `Save-M7IdleThreadDumps`。總時限 600 秒、idle 90 秒與判定成立後的 60 秒 grace 都沒有改。快照之後、寫 `stop` 之前再判一次 Gradle 是否已退出（T5-5 Step 0，快照審查 M-1）：快照期間已自行退出就不寫 `stop`，`execution.json` 的 `stdinStop` 照實記 `false`，判定仍是 FAIL、reason 不變。

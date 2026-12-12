@@ -11,8 +11,7 @@
     "Corridor": {
       "classes": [
         "M7HomeCorridorGameTests",
-        "M7RearmGameTests",
-        "M7SealReleaseGameTests"
+        "M7RearmGameTests"
       ]
     },
     "Select": {
@@ -71,6 +70,11 @@
     "PrepareTimeout": {
       "classes": [
         "M7PrepareTimeoutGameTests"
+      ]
+    },
+    "SealRelease": {
+      "classes": [
+        "M7SealReleaseGameTests"
       ]
     }
   },
