@@ -2973,7 +2973,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                 witness.put("chestKept", kept.equals(M9TakeoverFixture.contents(u, chest)));
                 witness.put("bystanderAliveInPlace", q.isAlive() && q.getServerWorld() == u && q.getPos().equals(qAt));
                 witness.put("noArrival", M9TakeoverFixture.noArrival(capture, sid));
-                witness.put("repaired", M9TakeoverFixture.repairWritten(capture, sid) >= 0);
+                witness.put("repaired", M9TakeoverFixture.wentRepair(capture, sid));
                 witness.put("checkpointBeforeReady", stage.since(stage.checkpointBase()).stream().anyMatch(call -> !call.failed() && call.observed().equals("COLLAPSING")));
                 LOGGER.info("M9_TAKEOVER_PENDING_PRESENT repair={} checkpoints={} witness={}", M9TakeoverFixture.repairWritten(capture, sid),
                         stage.since(stage.checkpointBase()), witness);
@@ -2984,7 +2984,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
 
     /**
      * M9 T12 V23 (2)（[Ctl-fix1-2]、規格席 I-3、spec 4.4 第四列）：X 只有 PENDING、U 的 Controller 不在（X 寫 PENDING 之後、第一次寫入之前就結束）。U 的 interior 先放一格石頭與一個裝了物品的
-     * 箱子，一位非旁觀玩家 Q 站在 interior、一位 R 站在一格外殼目標格（地板）上。接管寫入之後 ledger 同 (1)；修復先 OCCUPIED 等待（R 擋住），R 離開之後寫外殼、Controller 與門；interior 的
+     * 箱子，一位非旁觀玩家 Q 站在 interior、一位 R 站在一格外殼目標格（地板）上。接管寫入之後 ledger 同 (1)；修復先 OCCUPIED 等待（R 擋住；M9 T13 Step 0 起直接斷言這一段最後一次等待是
+     * 「玩家擋住」、擋住的是 R），R 離開之後寫外殼、Controller 與門；interior 的
      * 石頭與箱子內容不變；兩位玩家都活著；沒有「投影艙第一次出現」，沒有人因投影死亡。READY 之前 U 至少一次 checkpoint。catalog 增量 1。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_takeover_pending_controller_absent", tickLimit = 2400)
@@ -3010,6 +3011,11 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                 at(context, takenOver + 20, hooks, () -> {
                     witness.put("occupiedWhileRStands", M5GameTestSupport.state(journal, sid).equals("COLLAPSING") && !M9TakeoverFixture.controllerPresent(u, frame)
                             && r.isAlive() && q.isAlive());
+                    // M9 T13 Step 0（T12 規格席 M-2）：直接斷言等待原因是 OCCUPIED：修復被玩家擋住（WRITER_BLOCKED_BY_PLAYER，類別 OCCUPIED）的字句，擋住的是 R。
+                    var lastWait = M9PrepareWaitSupport.legacyLastWait(stage.server(), sid);
+                    witness.put("waitingIsOccupiedByR", dev.quantumchamber.collapse.WaitReason.WRITER_BLOCKED_BY_PLAYER.category() == dev.quantumchamber.collapse.WaitReason.Category.OCCUPIED
+                            && lastWait != null && lastWait.startsWith(OCCUPIED_WAIT) && lastWait.contains(r.getUuid().toString()));
+                    LOGGER.info("M9_TAKEOVER_PENDING_ABSENT_WAIT lastWait={}", lastWait);
                     M9TakeoverFixture.standAt(r, u, frame, 3.5, 1, -4.5);
                 });
                 takeoverSettled(stage, sid, 600, takenOver + 21, ready -> {
@@ -3050,7 +3056,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                 witness.put("readyNotSealed", M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY") && capture.matching(Level.ERROR, sid.toString()).isEmpty());
                 witness.put("selfAdvancedInTheTakeover", M9TakeoverFixture.takenOver(stage) && M9TakeoverFixture.uniqueSiteIsRebuilt(stage)
                         && M9TakeoverFixture.takeoverInfos(capture, sid) == 1);
-                witness.put("repaired", M9TakeoverFixture.repairWritten(capture, sid) >= 0);
+                witness.put("repaired", M9TakeoverFixture.wentRepair(capture, sid));
                 witness.put("checkpointBeforeReady", stage.since(stage.checkpointBase()).stream().anyMatch(call -> !call.failed() && call.observed().equals("COLLAPSING")));
                 LOGGER.info("M9_TAKEOVER_SELF_PENDING witness={}", witness);
                 releaseThenComplete(context, hooks, witness, "V23 (3) Y 已有 PENDING：" + witness + " ledger=" + ledger(stage), 20, () -> true);
@@ -3147,6 +3153,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
 
     /** 接管等待時 600 ticks WARN 與逾時 WARN 裡「正在等／最後一次等待的原因」的字句（production 的 {@code Step.Waiting.what}，寫成字面）。 */
     private static final String TAKEOVER_WAIT = "接管要等舊艙的旅程結束";
+    /** 修復被玩家擋住（{@code WaitReason.WRITER_BLOCKED_BY_PLAYER}，類別 OCCUPIED）時 {@code Step.Waiting.what} 的開頭（production 的字句，寫成字面；M9 T13 Step 0）。 */
+    private static final String OCCUPIED_WAIT = "玩家的 bbox 與要寫入的投影 cell 相交";
 
     /** 參與者依順序（第一位是選門者），都已返還。 */
     private static Map<UUID, Boolean> orderedPeople(UUID... people) {

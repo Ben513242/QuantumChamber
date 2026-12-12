@@ -3,6 +3,7 @@ package dev.quantumchamber.collapse;
 import static dev.quantumchamber.collapse.CollapseService.LOG_MARKER;
 
 import dev.quantumchamber.universe.DimensionRole;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import net.minecraft.server.MinecraftServer;
@@ -50,16 +51,16 @@ final class ProjectionTakeover {
         var others = atSite(authorities, site).stream()
                 .filter(entry -> !entry.chamberUuid().equals(self.chamberUuid()) && entry.status() != ProjectionLedger.Entry.Status.SUPERSEDED).toList();
         if (others.isEmpty()) return Result.PROCEED;
-        switch (TakeoverJudgment.judge(server, others)) {
+        var unreadable = new ArrayList<String>();
+        var verdict = TakeoverJudgment.judge(server, others, unreadable::add);
+        switch (verdict) {
             case CONFLICT -> {
                 return Result.stop(new DestinationPreparer.Step.Sealed(SealedReason.PROJECTION_CONFLICT, new IllegalStateException(
                         "同一位置的舊外殼屬於仍在 chamber registry 登記的艙，不接管（spec 4.2 的衝突）：" + describe(others))));
             }
-            case WAIT_TAKEOVER -> {
-                return Result.stop(new DestinationPreparer.Step.Waiting(WaitReason.TAKEOVER_OLD_TRIP, WAIT_OLD_TRIP + "：" + describe(others)));
-            }
-            case WAIT_CONFIRMING -> {
-                return Result.stop(new DestinationPreparer.Step.Waiting(WaitReason.TAKEOVER_UNCONFIRMED, WAIT_UNCONFIRMED + "：" + describe(others)));
+            case WAIT_TAKEOVER, WAIT_CONFIRMING -> {
+                // M9 T13 Step 0（T12 品質 M-2）：等待原因只由 Verdict 決定（一份對照）；讀不到的原因（T12 品質 M-3）併進字句，每段的等待 WARN 與逾時 WARN 都看得到。
+                return Result.stop(new DestinationPreparer.Step.Waiting(verdict.waitReason().orElseThrow(), waiting(verdict, others, unreadable)));
             }
             case TAKE -> { }
         }
@@ -90,6 +91,12 @@ final class ProjectionTakeover {
     /** 已確認的 ledger 中與 {@code site} 同一位置的全部紀錄（含 SUPERSEDED），依寫入順序。 */
     private static List<ProjectionLedger.Entry> atSite(CollapseAuthorities authorities, ProjectionLedger.Site site) {
         return authorities.confirmedProjections().stream().filter(entry -> entry.site().equals(site)).toList();
+    }
+
+    /** 要等時的字句（{@link #WAIT_OLD_TRIP} 或 {@link #WAIT_UNCONFIRMED}，加上同一位置的舊紀錄；讀 registry 或 journal 失敗時再加上原因）。 */
+    private static String waiting(TakeoverJudgment.Verdict verdict, List<ProjectionLedger.Entry> others, List<String> unreadable) {
+        var text = (verdict == TakeoverJudgment.Verdict.WAIT_TAKEOVER ? WAIT_OLD_TRIP : WAIT_UNCONFIRMED) + "：" + describe(others);
+        return unreadable.isEmpty() ? text : text + "；讀不到的原因：" + String.join("；", unreadable);
     }
 
     /** log 用：艙=狀態。 */

@@ -168,7 +168,8 @@ final class DestinationPreparer {
      *     未就緒時下一個 tick 再試，併入 §9.1 的 600 ticks WARN），這時 {@link ProjectionWriter} 不檢查玩家。寫入之前不在、寫入之後在，就在判斷寫入結果之前交給
      *     {@link ProjectionArrival#arrive}：範圍內的玩家死亡、非玩家實體移除、粒子。Controller 已在（重做）與修復都不等、不經這裡，照舊等人、不致死。</li>
      * <li>寫方塊（{@link ProjectionWriter}）：第一次寫入（PENDING）或修復（COMPLETE）。玩家擋住、volume 的 chunk 不是都 FULL：下一個 tick 再試；
-     *     驗證或寫入失敗：{@code PROJECTION_FAILED}，以結果帶的 failure 當 root cause。修復一格都沒有寫，而且這個 session 之前寫過的方塊都已有 checkpoint，就是準備完成
+     *     驗證或寫入失敗：{@code PROJECTION_FAILED}，以結果帶的 failure 當 root cause。修復一格都沒有寫，而且這個 session 之前寫過的方塊都已有 checkpoint，而且（本艙, 宇宙）
+     *     沒有「接管後還沒 checkpoint」的記號（{@link CollapseAuthorities#takeoverUncheckpointed}，M9 T12 [D-42]；有記號時照樣走下面的 checkpoint），就是準備完成
      *     （方塊沒有改變，不寫 ledger、不做 checkpoint）；修復寫了任何一格時，與第一次寫入一樣要先做下面的 checkpoint 才算準備完成（F5-1，F4b-2 spec S-M2），只是不寫 COMPLETE
      *     （ledger 已是 COMPLETE）。「之前寫過的方塊還沒有 checkpoint」跨 PREPARE 的段落記在 {@link SessionProgress#uncheckpointed}（F5-1 fix round 1，quality Q-m1：上一段修復了
      *     方塊、checkpoint 之前閘門失效時，下一段的修復寫 0 格也要先做 checkpoint）。</li>

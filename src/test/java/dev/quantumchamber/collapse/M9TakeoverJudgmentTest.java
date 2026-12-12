@@ -107,12 +107,24 @@ class M9TakeoverJudgmentTest {
         var registered = healthy.registry().registerOrigin(World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, new ChamberFrame(POS, Direction.NORTH));
         var live = registered.chamberUuid();
         var broken = ChamberRegistryState.fromNbt(new NbtCompound());
+        // M9 T13 Step 0（T12 品質 M-3）：讀不到時回傳值不變，原因交給呼叫端；讀得到時不交任何原因。
+        var reasons = new ArrayList<RuntimeException>();
+        var deadRead = TakeoverJudgment.root(() -> healthy, OLD, reasons::add);
+        var liveRead = TakeoverJudgment.root(() -> healthy, live, reasons::add);
+        var readableReasons = List.copyOf(reasons);
+        var brokenRead = TakeoverJudgment.root(() -> broken, OLD, reasons::add);
+        var thrownRead = TakeoverJudgment.root(() -> { throw new IllegalStateException("注入：讀不到 registry"); }, OLD, reasons::add);
         assertAll(
                 () -> assertEquals(TakeoverJudgment.Root.DEAD, TakeoverJudgment.root(() -> healthy, OLD), "沒有那個 UUID 的紀錄（已拆除）"),
                 () -> assertEquals(TakeoverJudgment.Root.REGISTERED, TakeoverJudgment.root(() -> healthy, live), "仍登記"),
                 () -> assertEquals(TakeoverJudgment.Root.UNREADABLE, TakeoverJudgment.root(() -> broken, OLD), "registry 不健康（loadError）"),
                 () -> assertEquals(TakeoverJudgment.Root.UNREADABLE, TakeoverJudgment.root(() -> { throw new IllegalStateException("注入：讀不到 registry"); }, OLD),
-                        "讀取丟出"));
+                        "讀取丟出"),
+                () -> assertEquals(List.of(TakeoverJudgment.Root.DEAD, TakeoverJudgment.Root.REGISTERED, TakeoverJudgment.Root.UNREADABLE, TakeoverJudgment.Root.UNREADABLE),
+                        List.of(deadRead, liveRead, brokenRead, thrownRead), "收原因的版本回傳值相同"),
+                () -> assertEquals(List.of(), readableReasons, "讀得到時不交原因"),
+                () -> assertEquals(2, reasons.size(), () -> "兩次讀不到各交一個原因：" + reasons),
+                () -> assertEquals("注入：讀不到 registry", reasons.getLast().getMessage(), "讀取丟出的例外原樣交出"));
     }
 
     /**

@@ -348,16 +348,24 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
     }
     /**
      * M9 T12（spec 4.2、[D-9]）：接管判定要的這座（已拆除的）舊艙在 journal 的旅程（{@code TakeoverJudgment.trips}）。輸入比照 {@link #permanentlySealedOnly(MinecraftServer, UUID)}：journal 的
-     * current、flushed、送出中的 attempt、隔離、roll-forward，這座艙的 runtime 或暫占，各列的走廊 reservation 或進行中的操作。journal 或走廊讀不到時是 UNREADABLE。只讀。
+     * current、flushed、送出中的 attempt、隔離、roll-forward，這座艙的 runtime 或暫占，各列的走廊 reservation 或進行中的操作。journal 或走廊讀不到時是 UNREADABLE，原因交給
+     * {@code unreadable}（M9 T13 Step 0，T12 品質 M-3）。只讀。
      */
-    public dev.quantumchamber.collapse.TakeoverJudgment.Trips takeoverTrips(MinecraftServer owner,UUID chamber) {
-        if(owner==null || owner!=server || !owner.isOnThread() || chamber==null) return dev.quantumchamber.collapse.TakeoverJudgment.Trips.UNREADABLE;
+    public dev.quantumchamber.collapse.TakeoverJudgment.Trips takeoverTrips(MinecraftServer owner,UUID chamber,java.util.function.Consumer<RuntimeException> unreadable) {
+        if(owner==null || owner!=server || !owner.isOnThread() || chamber==null) {
+            unreadable.accept(new IllegalStateException("不在這個 session manager 的 server thread，或沒有 chamber"));
+            return dev.quantumchamber.collapse.TakeoverJudgment.Trips.UNREADABLE;
+        }
         try {
             journal.requireHealthy();
             var pages=CorridorPageManager.forServer(owner);
             return dev.quantumchamber.collapse.TakeoverJudgment.trips(chamber,journal.allSessions(),journal.allFlushedSessions(),journal.pendingSessions(),journal.quarantinedSessions(),
                     journal::rollForwardPending,sessions.containsKey(chamber),sid -> pages.hasReservation(sid) || pages.operationInProgress(sid));
-        } catch(RuntimeException unreadable) { return dev.quantumchamber.collapse.TakeoverJudgment.Trips.UNREADABLE; }
+        } catch(RuntimeException failure) {
+            // M9 T13 Step 0（T12 品質 M-3）：回傳值不變，原因交給呼叫端放進等待的字句。
+            unreadable.accept(failure);
+            return dev.quantumchamber.collapse.TakeoverJudgment.Trips.UNREADABLE;
+        }
     }
     /**
      * M7 spec v1.6 D 的「只剩永久封存」判定（純函式）。只有下列全部成立時為真：

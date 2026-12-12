@@ -1480,6 +1480,60 @@ public final class M5CollapseGameTests implements FabricGameTest {
     }
 
     /**
+     * M9 T13 Step 0（T12 品質 M-5 (a)；M9 T12 Step 0 的 T11 品質 M-1）：{@code CollapseService.terminated} 的接線順序——逾時的記憶（{@code LegacyPrepareTimeout.forget}）排在釋放成功之後。
+     * 例外從 production 的 {@code terminated} 本身來：列還在 journal 時呼叫它，釋放 runtime 與來源 ticket（{@code SuperpositionSessionManager.releaseAfterTerminal}）照 production 的前置
+     * 丟出 {@code IllegalStateException}；這時這個 SID 的取消退避（逾時的記憶）必須留著。以終局 API 移除列之後再呼叫一次：釋放成功，記憶才清掉。把 {@code terminated} 改回「先 forget
+     * 再釋放」時，第一次呼叫就清掉記憶（{@code keptWhileReleaseThrows} 為假）。不配置宇宙，各平台都執行。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_terminated_forgets_after_release", tickLimit = 200)
+    public void m9_terminated_forgets_timeout_memory_only_after_release(TestContext context) {
+        M4PerTestUniverseProbe.begin(context, "m9_terminated_forgets_timeout_memory_only_after_release");
+        var server = context.getWorld().getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var owned = new ArrayList<UUID>();
+        hooks.add(() -> cleanupFixtures(server, owned));
+        at(context, 1, hooks, () -> {
+            var witness = new LinkedHashMap<String, Boolean>();
+            var far = context.getAbsolutePos(BlockPos.ORIGIN).add(6000, 70, 6000);
+            var sealed = M5GameTestSupport.sealedFixture(server, M4CandidateTestAccess.origin(UUID.randomUUID(), far), Map.of(UUID.randomUUID(), true),
+                    SealedReason.PROJECTION_FAILED, owned);
+            var sid = sealed.sessionUuid();
+            var service = ((Map<?, ?>) M4CandidateTestAccess.get(dev.quantumchamber.collapse.CollapseService.class, "INSTANCES")).get(server);
+            @SuppressWarnings("unchecked")
+            var cancel = (Map<UUID, CollapseBackoff>) M4CandidateTestAccess.get(M4CandidateTestAccess.get(service, "timeouts"), "cancelBackoff");
+            var memory = new CollapseBackoff();
+            memory.failed(server.getTicks());
+            cancel.put(sid, memory);
+            hooks.add(() -> cancel.remove(sid, memory));
+            java.lang.reflect.Method terminated;
+            try {
+                terminated = dev.quantumchamber.collapse.CollapseService.class.getDeclaredMethod("terminated", SessionRecoveryRecord.class);
+                terminated.setAccessible(true);
+            } catch (NoSuchMethodException missing) { throw new net.minecraft.test.GameTestException("M9_T13_FIXTURE：找不到 CollapseService.terminated：" + missing); }
+            Throwable first = null;
+            try { terminated.invoke(service, sealed); }
+            catch (java.lang.reflect.InvocationTargetException thrown) { first = thrown.getCause(); }
+            catch (IllegalAccessException denied) { throw new net.minecraft.test.GameTestException("M9_T13_FIXTURE：呼叫不到 CollapseService.terminated：" + denied); }
+            var firstFailure = first;
+            witness.put("releaseThrewWhileTheRowIsInTheJournal", firstFailure instanceof IllegalStateException && journal.flushedRecords().containsKey(sid));
+            witness.put("keptWhileReleaseThrows", cancel.get(sid) == memory);
+            // 以終局 API 移除列，再呼叫一次：釋放成功，記憶才清掉。
+            cleanupFixtures(server, owned);
+            Throwable second = null;
+            try { terminated.invoke(service, sealed); }
+            catch (java.lang.reflect.InvocationTargetException thrown) { second = thrown.getCause(); }
+            catch (IllegalAccessException denied) { throw new net.minecraft.test.GameTestException("M9_T13_FIXTURE：呼叫不到 CollapseService.terminated：" + denied); }
+            var secondFailure = second;
+            witness.put("rowRemoved", !journal.flushedRecords().containsKey(sid) && !journal.records().containsKey(sid));
+            witness.put("releasedThenForgot", secondFailure == null && !cancel.containsKey(sid));
+            hooks.release();
+            context.assertTrue(!witness.containsValue(false), "TERMINATED_FORGOT_BEFORE_RELEASE：逾時的記憶要排在釋放成功之後清：" + witness + " first=" + firstFailure
+                    + " second=" + secondFailure);
+            M4PerTestUniverseProbe.complete(context);
+        });
+    }
+
+    /**
      * F4a-0 fix round 1（quality Q1）：mixin 讀取的兩個靜態 hook 位置（journal flush 探針、journal 寫出稽核）的安裝規則。(a) hooks 已釋放時安裝在
      * 登記移除時就丟出，位置不殘留；(b) 位置被占用時，第二次安裝立即丟 IllegalStateException、不覆蓋，訊息指出 hook、持有者與這次安裝的 test，
      * 安裝失敗的那組 hooks 釋放時也不動持有者的值；(c) 持有者的 hooks 釋放之後位置清空，可以再裝。「test 結束時（含 tickLimit 逾時）由

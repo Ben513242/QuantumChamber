@@ -2,6 +2,7 @@ package dev.quantumchamber.collapse;
 
 import dev.quantumchamber.chamber.ChamberRegistryState;
 import dev.quantumchamber.chamber.ChamberSessions;
+import dev.quantumchamber.persistence.FailureText;
 import dev.quantumchamber.persistence.JournalSession;
 import dev.quantumchamber.superposition.SuperpositionSessionManager;
 import java.util.ArrayList;
@@ -13,6 +14,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.minecraft.server.MinecraftServer;
@@ -104,29 +106,46 @@ public final class TakeoverJudgment {
         return unconfirmed ? Trips.UNCONFIRMED : Trips.IDLE;
     }
 
-    /** 舊艙在 chamber registry 的紀錄（見類別說明）。不載入任何世界。 */
+    /** 舊艙在 chamber registry 的紀錄（見類別說明）。不載入任何世界。讀不到的原因不留（見三個參數的版本）。 */
     static Root root(Supplier<ChamberRegistryState> registry, UUID chamber) {
+        return root(registry, chamber, unreadable -> { });
+    }
+
+    /**
+     * 同上；讀不到（不健康或讀取丟出）時把原因交給 {@code unreadable}，回傳值不變（M9 T13 Step 0，T12 品質 M-3：原本吞掉例外，CONFIRMING 等滿 5 分鐘也看不出原因）。
+     */
+    static Root root(Supplier<ChamberRegistryState> registry, UUID chamber, Consumer<RuntimeException> unreadable) {
         try {
             var state = registry.get();
             state.requireHealthy();
             var record = state.registry().records().get(chamber);
             return record == null || record.destroyed() ? Root.DEAD : Root.REGISTERED;
-        } catch (RuntimeException unreadable) {
+        } catch (RuntimeException failure) {
+            unreadable.accept(failure);
             return Root.UNREADABLE;
         }
     }
 
-    /** 同一位置上 {@code others}（其他艙的非 SUPERSEDED 紀錄）的判定：每座舊艙查一次 registry，已拆除時再查一次 journal。 */
-    static Verdict judge(MinecraftServer server, List<ProjectionLedger.Entry> others) {
+    /**
+     * 同一位置上 {@code others}（其他艙的非 SUPERSEDED 紀錄）的判定：每座舊艙查一次 registry，已拆除時再查一次 journal。讀 registry 或 journal 失敗時（判成 CONFIRMING），
+     * 把哪一座艙、讀哪一份、原因交給 {@code unreadable}（M9 T13 Step 0，T12 品質 M-3）；呼叫端把它放進等待的字句，所以每段的 600 ticks 等待 WARN 與逾時 WARN 會帶著原因。
+     */
+    static Verdict judge(MinecraftServer server, List<ProjectionLedger.Entry> others, Consumer<String> unreadable) {
         var verdicts = new ArrayList<Verdict>();
         for (var chamber : others.stream().map(ProjectionLedger.Entry::chamberUuid).distinct().toList()) {
-            verdicts.add(judge(root(() -> ChamberRegistryState.get(server), chamber), () -> journal(server, chamber)));
+            var root = root(() -> ChamberRegistryState.get(server), chamber,
+                    failure -> unreadable.accept("舊艙 " + chamber + " 的 chamber registry：" + FailureText.describe(failure)));
+            verdicts.add(judge(root, () -> journal(server, chamber, unreadable)));
         }
         return combine(verdicts);
     }
 
-    /** {@link #trips} 的輸入由 session gateway 取得；gateway 不是 {@code SuperpositionSessionManager} 時是 UNREADABLE。 */
-    private static Trips journal(MinecraftServer server, UUID chamber) {
-        return ChamberSessions.gateway() instanceof SuperpositionSessionManager manager ? manager.takeoverTrips(server, chamber) : Trips.UNREADABLE;
+    /** {@link #trips} 的輸入由 session gateway 取得；gateway 不是 {@code SuperpositionSessionManager} 或讀取失敗時是 UNREADABLE，原因交給 {@code unreadable}。 */
+    private static Trips journal(MinecraftServer server, UUID chamber, Consumer<String> unreadable) {
+        if (!(ChamberSessions.gateway() instanceof SuperpositionSessionManager manager)) {
+            unreadable.accept("舊艙 " + chamber + " 的 journal：session gateway 不是 SuperpositionSessionManager");
+            return Trips.UNREADABLE;
+        }
+        return manager.takeoverTrips(server, chamber, failure -> unreadable.accept("舊艙 " + chamber + " 的 journal：" + FailureText.describe(failure)));
     }
 }

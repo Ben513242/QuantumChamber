@@ -349,7 +349,8 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
      * M9 T12 V15 (2)（spec 4.2～4.4、[D-8]；同 V13 的接管斷言）：這座艙（Y）從投影艙 B 經一般門抽到 U（EXISTING）。U 在這座艙的位置留有另一座已拆除的艙 X 的 COMPLETE 投影（X 不在
      * chamber registry；ledger 與方塊以正式的寫入順序留下）；U 的艙內有裝了物品的箱子與一位非旁觀的外人 Q，側牆缺一格、門關著。READY 時：ledger 的 (X,U) 是 SUPERSEDED（SupersededBy＝Y）、
      * (Y,U) 是 COMPLETE、位置相同；保護索引的 uniqueSite 回 (Y,U)；箱子內容相同、Q 活著而且位置不變、沒有「投影艙第一次出現」；外殼已修復、門開著；接管的 INFO 恰一則。跨越之後看到進入
-     * 另一個宇宙，這一趟以 ALL_CROSSED 收尾。
+     * 另一個宇宙，這一趟以 ALL_CROSSED 收尾。M9 T13 Step 0（T12 規格席 M-1，「同 V13 的接管斷言」）：比照 V13 暫停協調器對 U 的外觀維護，修復寫入的格數等於與目標不同的不變量 cell 數
+     * （26），READY 之前 U 的原生存檔 checkpoint 恰一次。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_general_door_takeover_windows", tickLimit = 2600)
     public void m7_home_m9_general_door_takeover_windows(TestContext c) {
@@ -374,9 +375,15 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
             c.assertTrue(new ChamberDoorService().applyTarget(world, e.frame, DoorState.CLOSED).succeeded(), "M9_T12_PRECONDITION：U 的門關著");
             ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(wall, Blocks.AIR.getDefaultState(), 3));
             var authorities = CollapseAuthorities.get(e.server);
-            c.assertTrue(M5GameTestSupport.projectionMismatches(world, e.frame, true).contains(wall) && kept != null
+            // M9 T13 Step 0（T12 規格席 M-1）：比照 V13，暫停協調器對 U 的外觀維護（修復的格數才確定），並以 checkpoint 探針記下 U 之後的每一次原生存檔 checkpoint。
+            M9TestHooks.pauseProjectionAppearance(c, world, e.frame.controllerPos(), e.hooks);
+            int differing = M5GameTestSupport.projectionMismatches(world, e.frame, true).size();
+            var checkpoints = M5GameTestSupport.installChunkCheckpointProbe(c, world.getRegistryKey(), 0,
+                    call -> e.homeRow() == null ? "ABSENT" : e.homeRow().state().name(), e.hooks);
+            c.assertTrue(M5GameTestSupport.projectionMismatches(world, e.frame, true).contains(wall) && differing == 26 && kept != null
                     && authorities.projection(old, id).value().filter(entry -> entry.status() == ProjectionLedger.Entry.Status.COMPLETE).isPresent()
-                    && M7ExploreFixture.projection(e, id).equals("ABSENT"), "M9_T12_PRECONDITION：U 有 X 的 COMPLETE、側牆缺一格、箱子在、Y 在 U 沒有紀錄");
+                    && M7ExploreFixture.projection(e, id).equals("ABSENT"), "M9_T12_PRECONDITION：U 有 X 的 COMPLETE、側牆缺一格與門關著（與目標不同的不變量 cell＝26）、箱子在、"
+                    + "Y 在 U 沒有紀錄：differing=" + differing);
             // 當站不在候選池，所以 EXISTING 的門一定是 U。
             M7ExploreCorridorGameTests.discovery(e, List.of(e.entry.universeId(), id));
             departTo(e, 0, QuantumCandidate.Existing.class, label, (sid, door) -> {
@@ -400,6 +407,13 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
                                 "TAKEOVER_ARRIVAL（" + label + "）：接管走修復、不經第一次出現，接管的 INFO 恰一則");
                         var mismatches = M5GameTestSupport.projectionMismatches(world, e.frame, true);
                         c.assertTrue(mismatches.isEmpty() && M7HomePassageSupport.plainDoor(world, e.frame, true), "TAKEOVER_NOT_REPAIRED（" + label + "）：外殼已修復、門開著：" + mismatches);
+                        // M9 T13 Step 0（T12 規格席 M-1）：同 V13 的接管斷言——修復寫入的格數等於與目標不同的不變量 cell 數，READY 之前 U 的 checkpoint 恰一次（在 PREPARE 中）。
+                        int repaired = M9TakeoverFixture.repairWritten(capture, sid);
+                        var calls = checkpoints.calls();
+                        c.assertTrue(repaired == differing, "TAKEOVER_REPAIR_COUNT（" + label + "）：修復寫入的格數＝與目標不同的不變量 cell 數：repaired=" + repaired
+                                + " differing=" + differing);
+                        c.assertTrue(calls.size() == 1 && !calls.getFirst().failed() && calls.getFirst().observed().equals("COLLAPSING"),
+                                "TAKEOVER_CHECKPOINT_NOT_ONCE（" + label + "）：READY 之前 U 的原生存檔 checkpoint 恰一次（PREPARE 中）：" + calls);
                         hud(e, 0, label + "（跨越之前）");
                         crossAlone(e, ready, world, ARRIVED_EXISTING, label, e::finish);
                     });

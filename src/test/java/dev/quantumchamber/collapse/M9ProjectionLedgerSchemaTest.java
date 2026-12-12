@@ -553,6 +553,19 @@ class M9ProjectionLedgerSchemaTest {
         var target = ProjectionLedgerTest.entry(7, Direction.SOUTH, Status.COMPLETE);
         var self = new Entry(NEW, target.universeId(), DimensionRole.OVERWORLD, target.controllerPos(), Direction.SOUTH, Status.PENDING);
         var rejected = capped.writeTakeover(self);
+
+        // M9 T13 Step 0（T12 品質 M-5 (b)）：檔案在寫入前已消失（checkedWrite 的 markLost）→ CORRUPT，寫入之前被拒，不設記號；之後同一個權威照舊是 CORRUPT。
+        var lostSave = save("mark-lost");
+        var lost = initialized(lostSave);
+        assertEquals(WriteResult.Status.WRITTEN, lost.writeProjection(old(Status.PENDING)).status(), "fixture");
+        Files.delete(projectionFile(lostSave));
+        var vanished = lost.writeTakeover(fresh(Status.PENDING));
+        boolean markedAfterLost = lost.takeoverUncheckpointed(NEW, U);
+        boolean fileStillAbsent = !Files.exists(projectionFile(lostSave));
+        assertAll(
+            () -> assertCorrupt(vanished, "檔案在寫入前已消失（markLost）：CORRUPT"),
+            () -> assertFalse(markedAfterLost, "markLost（寫入之前被拒，current 沒有接管內容）：不設記號"),
+            () -> assertTrue(fileStillAbsent, "遺失之後不重建"));
         assertAll(
             () -> assertTrue(markedAfterWritten, "WRITTEN：設記號"),
             () -> assertTrue(otherUniverseUnmarked, "只有（本艙, 這個宇宙）"),

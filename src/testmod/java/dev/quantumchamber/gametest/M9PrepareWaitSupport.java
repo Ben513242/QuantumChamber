@@ -45,6 +45,20 @@ final class M9PrepareWaitSupport {
         return prepare == null ? -1 : (int) M4CandidateTestAccess.get(prepare, "since");
     }
 
+    /**
+     * M9 T13 Step 0（T12 規格席 M-2）：舊列這一段 PREPARE 最後一次等待的字句（{@code CollapseService.Track.prepare.lastWait}，反射、只讀；它是 {@code DestinationPreparer.Step.Waiting}
+     * 帶的字句，等待產生點與它的類別一一對應）；沒有簿記、不在 PREPARE 或還沒等過時為 null。
+     */
+    @SuppressWarnings("unchecked")
+    static String legacyLastWait(MinecraftServer server, UUID sid) {
+        var service = ((Map<MinecraftServer, ?>) M4CandidateTestAccess.get(CollapseService.class, "INSTANCES")).get(server);
+        if (service == null) return null;
+        var track = ((Map<UUID, ?>) M4CandidateTestAccess.get(service, "tracks")).get(sid);
+        if (track == null) return null;
+        var prepare = M4CandidateTestAccess.get(track, "prepare");
+        return prepare == null ? null : (String) M4CandidateTestAccess.get(prepare, "lastWait");
+    }
+
     /** 舊列這一段 PREPARE 的目的世界預載完成的 server tick（{@code CollapseService.Track.prepare.preloadedAt}，反射、只讀）；還沒完成或不在 PREPARE 時 -1。 */
     @SuppressWarnings("unchecked")
     static int legacyPreloadedAt(MinecraftServer server, UUID sid) {

@@ -236,7 +236,10 @@ final class M9TakeoverFixture {
         return capture.marked(Level.INFO, CollapseService.LOG_MARKER.getName(), TAKEOVER_INFO, sid.toString()).size();
     }
 
-    /** 這個 session 沒有呼叫 {@code ProjectionArrival}（沒有「投影艙第一次出現」的 INFO）。 */
+    /**
+     * 這個 session 沒有呼叫 {@code ProjectionArrival}（沒有「投影艙第一次出現」的 INFO）。前提（M9 T13 Step 0，T12 規格席 M-3）：那則 INFO 只在第一次出現真的處置了什麼（有人死亡或移除了實體）
+     * 時才記，所以只有在投影範圍內有玩家或實體時，「沒有這則 INFO」才證明沒有走第一次出現；目前的用法都有玩家站在 interior。
+     */
     static boolean noArrival(LogCapture capture, UUID sid) {
         return capture.marked(Level.INFO, CollapseService.LOG_MARKER.getName(), ARRIVAL_INFO, sid.toString()).isEmpty();
     }
@@ -248,6 +251,9 @@ final class M9TakeoverFixture {
         var matcher = java.util.regex.Pattern.compile("投影=REPAIR（寫入 (\\d+) 格）").matcher(ready.getFirst().message());
         return matcher.find() ? Integer.parseInt(matcher.group(1)) : -1;
     }
+
+    /** 這個 session 的準備是修復（「準備完成」INFO 記的是「投影=REPAIR」，格數不拘；M9 T13 Step 0，T12 規格席 M-6：取代 {@code repairWritten(...) >= 0}）。 */
+    static boolean wentRepair(LogCapture capture, UUID sid) { return repairWritten(capture, sid) >= 0; }
 
     static boolean controllerPresent(ServerWorld world, ChamberFrame frame) {
         return world.getBlockState(frame.controllerPos()).isOf(dev.quantumchamber.registry.ModBlocks.CHAMBER_CONTROLLER);
