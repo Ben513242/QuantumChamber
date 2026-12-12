@@ -1112,7 +1112,7 @@ T1 的 Step 0 以 grep 重新盤點全部類別（含 spec 未列的），結果
 | T9、T10 | 同上，加 `,PrepareWait:9` |
 | T11 | 同上，加 `,PrepareTimeout:6` |
 | T12 | `Main:36,Corridor:38,Select:28,Passage:24,HomeDoor:23,Entry:15,EntryTrip:15,ExploreSelect:22,ExploreDoor:15,ExploreTrip:11,ExploreEntry:18,PrepareWait:10,PrepareTimeout:6` |
-| T13、T14、T15 | `Main:36,Corridor:28,Select:28,Passage:24,HomeDoor:23,Entry:15,EntryTrip:15,ExploreSelect:22,ExploreDoor:15,ExploreTrip:11,ExploreEntry:18,PrepareWait:10,PrepareTimeout:6,SealRelease:13` |
+| T13、T14、T15 | `Main:36,Corridor:28,Select:28,Passage:24,HomeDoor:23,Entry:15,EntryTrip:15,ExploreSelect:22,ExploreDoor:15,ExploreTrip:11,ExploreEntry:18,PrepareWait:10,PrepareTimeout:8,SealRelease:13`（T13 結案時依實測更新：`PrepareTimeout` 由估計的 6 改為 8——T11 實測 7、T12 Step 0 加 1；合計 266） |
 
 案數是逐項列案的估計，以各 task 的實測為準（實測與上表不同時，結案報告寫明差異與理由）；段序照使用者第 32 題的分配。
 
