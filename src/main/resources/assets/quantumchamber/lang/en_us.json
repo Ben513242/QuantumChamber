@@ -43,6 +43,7 @@
   "message.quantumchamber.m9.prepare_wait.loading": "Loading the destination, please wait. Close the door to cancel this trip.",
   "message.quantumchamber.m9.prepare_wait.occupied": "Someone is in the way at the destination chamber; waiting for them to move. Close the door to cancel this trip.",
   "message.quantumchamber.m9.prepare_wait.unstable": "The destination chamber keeps being changed; waiting for it to settle. Close the door to cancel this trip.",
+  "message.quantumchamber.m9.prepare_wait.takeover": "The old chamber at the destination still has a trip in progress; waiting for it to finish. Close the door to cancel this trip.",
   "message.quantumchamber.m9.start_rejected.corridor_full": "The corridor is full. Try again later.",
   "message.quantumchamber.m9.start_rejected.data_unavailable": "Travel data is temporarily unavailable (for example, settings are reloading). Try again later.",
   "message.quantumchamber.m9.start_rejected.journal_unavailable": "The trip record cannot be written right now. Try again later.",

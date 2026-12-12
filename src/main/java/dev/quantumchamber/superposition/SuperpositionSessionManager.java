@@ -347,6 +347,19 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         } catch(RuntimeException unreadable) { return false; }
     }
     /**
+     * M9 T12（spec 4.2、[D-9]）：接管判定要的這座（已拆除的）舊艙在 journal 的旅程（{@code TakeoverJudgment.trips}）。輸入比照 {@link #permanentlySealedOnly(MinecraftServer, UUID)}：journal 的
+     * current、flushed、送出中的 attempt、隔離、roll-forward，這座艙的 runtime 或暫占，各列的走廊 reservation 或進行中的操作。journal 或走廊讀不到時是 UNREADABLE。只讀。
+     */
+    public dev.quantumchamber.collapse.TakeoverJudgment.Trips takeoverTrips(MinecraftServer owner,UUID chamber) {
+        if(owner==null || owner!=server || !owner.isOnThread() || chamber==null) return dev.quantumchamber.collapse.TakeoverJudgment.Trips.UNREADABLE;
+        try {
+            journal.requireHealthy();
+            var pages=CorridorPageManager.forServer(owner);
+            return dev.quantumchamber.collapse.TakeoverJudgment.trips(chamber,journal.allSessions(),journal.allFlushedSessions(),journal.pendingSessions(),journal.quarantinedSessions(),
+                    journal::rollForwardPending,sessions.containsKey(chamber),sid -> pages.hasReservation(sid) || pages.operationInProgress(sid));
+        } catch(RuntimeException unreadable) { return dev.quantumchamber.collapse.TakeoverJudgment.Trips.UNREADABLE; }
+    }
+    /**
      * M7 spec v1.6 D 的「只剩永久封存」判定（純函式）。只有下列全部成立時為真：
      * <ul>
      * <li>沒有 runtime 或暫占（{@code runtimeOrProvisional} 為假），也沒有送出中尚未確認的寫入（{@code pending} 為空）；</li>
@@ -370,7 +383,11 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         }
         return true;
     }
-    private static boolean permanentSeal(JournalSession row) {
+    /**
+     * 這一列是已 checked 的永久原因 SEALED（{@link #permanentlySealedOnly(UUID, Map, Map, Map, Set, java.util.function.Predicate, boolean, java.util.function.Predicate)} 的逐列條件）。
+     * M9 T12 的接管判定（{@code TakeoverJudgment.trips}）共用同一個條件，所以 public。
+     */
+    public static boolean permanentSeal(JournalSession row) {
         if(row.state()!=SessionState.SEALED) return false;
         if(row instanceof SessionRecoveryRecord old) return old.collapse().sealedReason().filter(reason -> !reason.retryable()).isPresent();
         return row instanceof HomeSessionRecord home && home.sealIsPermanent();

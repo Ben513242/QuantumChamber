@@ -317,6 +317,8 @@ public final class CollapseAuthorities {
     private String catalogWarned;
     private boolean catalogWriteFailed;
     private InitResult init;
+    /** M9 T12 [D-42]：「（本艙, 宇宙）接管後還沒 checkpoint」的記號（{@link #takeoverUncheckpointed}）。只在 server thread 讀寫。 */
+    private final java.util.Set<List<Object>> takeoverUncheckpointed = new java.util.HashSet<>();
 
     /** package-private：pure JVM 測試以自己的 port 與時鐘建立（沒有 server，不檢查執行緒）。 */
     CollapseAuthorities(Path saveRoot, LedgerIo io, CatalogPort catalog, IntSupplier ticks) { this(null, saveRoot, io, catalog, ticks); }
@@ -577,7 +579,9 @@ public final class CollapseAuthorities {
      * <li>新 key 只能寫 PENDING；已達上限為 {@code CORRUPT}。</li>
      * <li>M9 T3（M9 spec 7.1、[D-30]）：要寫的 key 已是 SUPERSEDED，或傳入的 entry 本身是 SUPERSEDED，為 {@code CORRUPT}（{@code AUTHORITY_CORRUPT}），
      *     不改寫、不丟例外。這個判斷排在 site 驗證與 UNCHANGED／ALREADY_COMPLETE 之前：讀回的 SUPERSEDED 原樣再寫也是 {@code CORRUPT}，不會回 UNCHANGED
-     *     讓呼叫端把 SUPERSEDED 交給保護索引。「新 key 落在其他艙占用的位置」的前置判斷在 M9 T12（plan [P-7]）。</li>
+     *     讓呼叫端把 SUPERSEDED 交給保護索引。</li>
+     * <li>M9 T12（plan [P-7]、M9 spec 7.1、[D-30]）：要追加的新 key 落在其他艙的非 SUPERSEDED 紀錄的同一位置時為 {@code CORRUPT}（{@code AUTHORITY_CORRUPT}），不改寫、不丟例外
+     *     （接管先做，推論不可達；防禦）。排在「新 key 只能 PENDING」的呼叫端錯誤之後、上限之前。</li>
      * </ul>
      * 呼叫前提（違反時丟 {@link IllegalArgumentException}，不是結果狀態）：
      * <ul>
@@ -609,6 +613,10 @@ public final class CollapseAuthorities {
             if (previous.status() == ProjectionLedger.Entry.Status.COMPLETE) return WriteResult.of(WriteResult.Status.ALREADY_COMPLETE, previous);
         } else {
             if (entry.status() != ProjectionLedger.Entry.Status.PENDING) throw new IllegalArgumentException("沒有已確認的 PENDING entry，不能直接寫 COMPLETE");
+            if (!ledger.othersAtSite(entry).isEmpty()) {
+                return WriteResult.failed(corrupt(new IllegalStateException("新的 projection entry 落在其他艙占用的位置（同一位置已有其他艙的非 SUPERSEDED 紀錄；M9 spec 7.1、[D-30]）："
+                        + ledger.othersAtSite(entry))));
+            }
             if (ledger.entries().size() >= ProjectionLedger.MAX_ENTRIES) {
                 return WriteResult.failed(corrupt(new IllegalStateException("projection ledger 已達 " + ProjectionLedger.MAX_ENTRIES + " 筆上限")));
             }
@@ -630,7 +638,9 @@ public final class CollapseAuthorities {
      *     本艙沒有紀錄而 ledger 已達 {@link ProjectionLedger#MAX_ENTRIES}（不呼叫會丟例外的 ledger 建構子，M9 spec 7.1 的上限）。</li>
      * </ul>
      * 呼叫前提（違反時丟 {@link IllegalArgumentException}，不是結果狀態）：role 只有 OVERWORLD；同一位置至少一筆其他艙的非 SUPERSEDED 紀錄（呼叫端在判定可接管之後
-     * 才呼叫）。M9 T3 沒有呼叫者（T12 接上）；成功的結果只帶本艙的 COMPLETE，不帶被接管的列，呼叫端照舊只把成功的結果交給保護索引。
+     * 才呼叫）。呼叫者是 M9 T12 的 {@code ProjectionTakeover}；成功的結果只帶本艙的 COMPLETE，不帶被接管的列，呼叫端照舊只把成功的結果交給保護索引。
+     * <p>M9 T12（spec 4.3 第 4 步、[D-42]、v1.2 技術席 T2-I1）：接管的內容進了 {@code current}（WRITTEN；WRITE_FAILED 的 roll-forward）時，設「（本艙, 宇宙）接管後還沒 checkpoint」的記號
+     * （{@link #takeoverUncheckpointed}）；寫入之前就被拒（閘門、前置判斷、檔案在寫入前已消失）時不設。
      */
     public WriteResult writeTakeover(ProjectionLedger.Entry self) {
         requireThread();
@@ -658,14 +668,25 @@ public final class CollapseAuthorities {
         var next = ledger.takeover(self);
         var complete = next.find(self.chamberUuid(), self.universeId()).orElseThrow();
         Lookup<ProjectionLedger.Entry> written = checkedWrite(projection, next);
+        if (written == null || written.status() == Lookup.Status.WRITE_FAILED) takeoverUncheckpointed.add(List.of(self.chamberUuid(), self.universeId()));
         return written == null ? WriteResult.of(WriteResult.Status.WRITTEN, complete) : WriteResult.failed(written);
     }
 
-    /** M9 T12 RED 骨架：「（本艙, 宇宙）接管後還沒 checkpoint」的記號（[D-42]）。GREEN 之前恆為假。 */
-    public boolean takeoverUncheckpointed(UUID chamber, UniverseId universe) { return false; }
+    /**
+     * M9 T12（spec 4.3 第 4、5 步、[D-42]，plan [P-6]）：（本艙, 宇宙）有「接管後還沒 checkpoint」的記號。{@link #writeTakeover} 在 WRITTEN 或 WRITE_FAILED 時設；
+     * {@code DestinationPreparer.project} 在修復寫 0 格時看它（有記號時照樣 checkpoint），在 checkpoint 之後的驗證寫 0 格時清除。記號跟著（本艙, 宇宙），不跟著 session：同一個 server
+     * instance 裡本艙的下一趟（新 SID，不論哪一個呼叫端）也看得到。只在記憶體，不持久化（重啟之後的理由見 [D-42]）。
+     */
+    public boolean takeoverUncheckpointed(UUID chamber, UniverseId universe) {
+        requireThread();
+        return takeoverUncheckpointed.contains(List.of(Objects.requireNonNull(chamber, "chamber"), Objects.requireNonNull(universe, "universe")));
+    }
 
-    /** M9 T12 RED 骨架：清除記號。 */
-    void clearTakeoverUncheckpointed(UUID chamber, UniverseId universe) { }
+    /** 清除（本艙, 宇宙）的「接管後還沒 checkpoint」記號（{@link #takeoverUncheckpointed}）；沒有時不做任何事。 */
+    void clearTakeoverUncheckpointed(UUID chamber, UniverseId universe) {
+        requireThread();
+        takeoverUncheckpointed.remove(List.of(Objects.requireNonNull(chamber, "chamber"), Objects.requireNonNull(universe, "universe")));
+    }
 
     /**
      * NEW 的 discovery 追加（spec §6.4、§8.2 第 4 步；RESOLVE 物化成功之後呼叫）。欄位與 idempotency 依

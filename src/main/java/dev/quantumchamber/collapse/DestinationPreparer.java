@@ -156,7 +156,8 @@ final class DestinationPreparer {
      * 預載完成之後的投影（spec §6.5、§9.2；F4b-1 交下的呼叫順序），每個 tick 從權威重新推導：
      * <ol>
      * <li>projection ledger：未確認的寫入先收斂（以權威為單位退避）；仍未確認時等下一個 tick（可能是別的 session 的寫入：只重試收斂、不做新決策，也不進
-     *     SEALED；F4b-2 fix round 1，quality Q-M1），損壞或讀不到時以結果帶的原因進 SEALED。沒有這個 (chamber, UniverseId) 的 entry 時做 §6.5 的實體交叉檢查：
+     *     SEALED；F4b-2 fix round 1，quality Q-M1），損壞或讀不到時以結果帶的原因進 SEALED。M9 T12：之後先做 site 對齊與接管舊外殼（{@link ProjectionTakeover}，
+     *     spec 4.3 第 0～4 步）：要等時等待、衝突或接管寫入失敗時進 SEALED；接管成立時重讀這座艙的 entry（此時是 COMPLETE）。沒有這個 (chamber, UniverseId) 的 entry 時做 §6.5 的實體交叉檢查：
      *     目的地的投影 Controller 位置已有 Controller 就是
      *     {@code PROJECTION_CONFLICT}，不寫 PENDING、不清 interior。已有 entry（PENDING 或 COMPLETE）時不做這個檢查。</li>
      * <li>§9.2 的衝突：目的 volume 與另一座艙的 COMPLETE 投影相交 → {@code PROJECTION_CONFLICT}，不覆寫。</li>
@@ -199,6 +200,13 @@ final class DestinationPreparer {
         }
         if (!known.succeeded()) {
             return new Step.Sealed(known.sealedReason().orElseThrow(), known.failure().orElseThrow());
+        }
+        // M9 T12（spec 4.3 第 0～4 步）：site 對齊與接管舊外殼（ProjectionTakeover）。接管成立時重讀 known（[D-26]）：此時是本艙的 COMPLETE，不走下面 ABSENT 的實體交叉檢查。
+        var takeover = ProjectionTakeover.prepare(server, authorities, index, world, target);
+        if (takeover.stop() != null) return takeover.stop();
+        if (takeover.tookOver()) {
+            known = authorities.projection(target.chamberUuid(), id);
+            if (!known.succeeded()) return new Step.Sealed(known.sealedReason().orElseThrow(), known.failure().orElseThrow());
         }
         if (known.status() == CollapseAuthorities.Lookup.Status.ABSENT) {
             switch (ProjectionWriter.controllerPresence(world, frame)) {
@@ -244,14 +252,21 @@ final class DestinationPreparer {
             var firstStop = stopped(first);
             if (firstStop != null) return firstStop;
             if (mode == ProjectionWriter.Mode.REPAIR && first.written() == 0) {
-                if (!session.uncheckpointed) {
+                // M9 T12（spec 4.3 第 5 步、[D-42]）：（本艙, 宇宙）接管之後還沒 checkpoint 時，修復寫 0 格也走下面的 checkpoint（被接管者只有 PENDING 時，它寫的方塊可能還沒存下）。
+                boolean takenOver = authorities.takeoverUncheckpointed(target.chamberUuid(), id);
+                if (!session.uncheckpointed && !takenOver) {
                     // 修復一格都沒有寫，而且這個 session 寫過的方塊都已有 checkpoint：方塊與已完成的投影相同，不需要 checkpoint（F4b-2「偏離」第 2 條）。
                     return new Step.Prepared(mode, 0);
                 }
-                // F5-1 fix round 1（quality Q-m1）：上一段 PREPARE 寫過的方塊（例如修復之後、checkpoint 之前閘門失效）還沒有 checkpoint 涵蓋：這次修復一格都沒有寫，READY
-                // 之前仍走下面同一條 checkpoint 的流程（每段 PREPARE 只會到這裡一次）。
-                LOGGER.info(LOG_MARKER, "這次修復一格都沒有寫，但這個 session 之前寫過的投影方塊還沒有原生存檔 checkpoint（例如上一段 PREPARE 在 checkpoint 之前中斷）："
-                        + "READY 之前仍先做 checkpoint：session={} chamber={}", target.sessionUuid(), target.chamberUuid());
+                if (takenOver) {
+                    LOGGER.info(LOG_MARKER, "這次修復一格都沒有寫，但這座艙接管這個宇宙的舊外殼之後還沒有原生存檔 checkpoint（[D-42]）：READY 之前仍先做 checkpoint：session={} chamber={}",
+                            target.sessionUuid(), target.chamberUuid());
+                } else {
+                    // F5-1 fix round 1（quality Q-m1）：上一段 PREPARE 寫過的方塊（例如修復之後、checkpoint 之前閘門失效）還沒有 checkpoint 涵蓋：這次修復一格都沒有寫，READY
+                    // 之前仍走下面同一條 checkpoint 的流程（每段 PREPARE 只會到這裡一次）。
+                    LOGGER.info(LOG_MARKER, "這次修復一格都沒有寫，但這個 session 之前寫過的投影方塊還沒有原生存檔 checkpoint（例如上一段 PREPARE 在 checkpoint 之前中斷）："
+                            + "READY 之前仍先做 checkpoint：session={} chamber={}", target.sessionUuid(), target.chamberUuid());
+                }
             }
             // 寫了方塊（第一次寫入，或修復寫了任何一格），或之前寫過的方塊還沒有 checkpoint：READY 之前要有原生存檔 checkpoint（F5-1，F4b-2 spec S-M2：修復之後、存檔之前
             // crash 時，修復會遺失而 READY 已提交）。checkpoint 之前與之後的再驗、只在再驗乾淨時存檔，都與第一次寫入相同（不會每個 tick 存檔，F4b-2 Q-I1）。
@@ -285,8 +300,9 @@ final class DestinationPreparer {
         if (verify.written() > 0) {
             return repairedBeforeComplete(target, segment, verify.written());
         }
-        // checkpoint 存下的就是目前的方塊（之後的再驗沒有改動）：這個 session 寫過的方塊都已有 checkpoint（F5-1 fix round 1，Q-m1）。
+        // checkpoint 存下的就是目前的方塊（之後的再驗沒有改動）：這個 session 寫過的方塊都已有 checkpoint（F5-1 fix round 1，Q-m1）；接管之後的方塊也已存下（M9 T12 [D-42]，清除記號）。
         session.uncheckpointed = false;
+        authorities.clearTakeoverUncheckpointed(target.chamberUuid(), id);
         if (mode == ProjectionWriter.Mode.FIRST_WRITE) {
             var complete = authorities.writeProjection(entry.withStatus(ProjectionLedger.Entry.Status.COMPLETE));
             if (!complete.succeeded()) {

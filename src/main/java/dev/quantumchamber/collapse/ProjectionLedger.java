@@ -24,7 +24,7 @@ import net.minecraft.util.math.Direction;
  * SchemaVersion 不存欄位、由內容推得（{@link #schemaVersion()}）：沒有 SUPERSEDED 時寫 1，寫出的程式路徑與 M8 相同（6 個鍵的 put 順序不變），所以位元組也相同；
  * 至少一筆 SUPERSEDED 時寫 2，SUPERSEDED 不會消失，寫成 2 之後一直是 2。decode 時宣告的版本必須等於內容推得的版本。
  * 「同一位置」（{@link Site}）是宇宙、Role、ControllerPos、OutwardFacing，不含艙。同一位置的非 SUPERSEDED 紀錄可能不只一筆（M9 spec 4.1 的既有不唯一），
- * 建構子與 decode 都不拒絕；「新 key 落在其他艙占用的位置」的寫入規則在 M9 T12（plan [P-7]），不在本類別的建構子或 decode。
+ * 建構子與 decode 都不拒絕；「新 key 不得落在其他艙占用的位置」（M9 T12，plan [P-7]）是寫入規則，在 {@link #with}，不在建構子或 decode。
  * <p>本類別是不可變的內容（strict codec 與狀態轉換）；檔案的 checked 寫入、讀回、初始化與收斂由 {@link CollapseAuthorities} 負責，
  * 它也負責把不合法的寫入對應成結果狀態。不是 PersistentState（spec §6 收斂共通第 1 點）。實體交叉檢查（§6.5）屬於 F4b。
  */
@@ -148,6 +148,8 @@ public final class ProjectionLedger {
      * 其他情況（含同狀態重寫、已達上限）丟 {@link IllegalArgumentException}，本 ledger 不變。
      * <p>M9 T3：SUPERSEDED 是終態，由同一個轉換條件擋住——既有 SUPERSEDED 不是 PENDING，所以不能改成任何狀態，也不能原樣再寫；新 key 寫 SUPERSEDED 不是 PENDING。
      * SUPERSEDED 只由 {@link #takeover} 產生。
+     * <p>M9 T12（plan [P-7]、M9 spec 7.1）：新 key 落在其他艙的非 SUPERSEDED 紀錄的同一位置時丟 {@link IllegalArgumentException}（ledger 的不變量；接管先做，所以正常流程不會走到）。
+     * 既有 key 的 PENDING→COMPLETE 不受影響（既有的不唯一位置照舊前進）。
      */
     ProjectionLedger with(Entry entry) {
         Objects.requireNonNull(entry, "entry");
@@ -155,6 +157,7 @@ public final class ProjectionLedger {
         var next = new ArrayList<>(entries);
         if (existing.isEmpty()) {
             if (entry.status() != Entry.Status.PENDING) throw new IllegalArgumentException("新的投影只能先寫 PENDING");
+            if (!othersAtSite(entry).isEmpty()) throw new IllegalArgumentException("同一位置已有其他艙的非 SUPERSEDED 紀錄，新的投影不能寫在那裡（M9 spec 7.1）");
             if (entries.size() >= MAX_ENTRIES) throw new IllegalArgumentException("projection ledger 已達 " + MAX_ENTRIES + " 筆上限");
             next.add(entry);
         } else {

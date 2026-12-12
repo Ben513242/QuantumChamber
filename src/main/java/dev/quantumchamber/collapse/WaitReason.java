@@ -6,7 +6,7 @@ import java.util.Objects;
 /**
  * M9 T9（spec 2.5、[D-6]、V08）：準備時每個等待產生點一個常數，附它的等待類別（純對照表）。產生點把它帶在 {@code DestinationPreparer.Step.Waiting}／
  * {@code Readiness.Waiting} 上（舊的字串照舊給 600 ticks 的 WARN），呼叫端的預載分支與一般門列的當站權威技術等待由呼叫端直接給。類別決定等待提示的 key
- * （{@link Category#message}）；HOME 列的兩類由 {@link HomeWait#classify} 決定，不經這裡的產生點。接管（TAKEOVER）在 T12 加。
+ * （{@link Category#message}）；HOME 列的兩類由 {@link HomeWait#classify} 決定，不經這裡的產生點。接管的兩個產生點（TAKEOVER、CONFIRMING）由 T12 加（{@code ProjectionTakeover}）。
  */
 public enum WaitReason {
     /** {@code DestinationPreparer.project}：projection ledger 有尚未確認的寫入。 */
@@ -34,7 +34,11 @@ public enum WaitReason {
     /** 呼叫端（{@code CollapseService.prepareUniverse}、{@code HomePassage.destination}）的預載分支：預載還沒全部 FULL。 */
     PRELOAD_NOT_FULL(Category.LOADING),
     /** 一般門列的當站權威技術等待（{@code HomePassage.prepareStep} 的 WAIT）。 */
-    STATION_AUTHORITY(Category.CONFIRMING);
+    STATION_AUTHORITY(Category.CONFIRMING),
+    /** M9 T12 {@code project} 的接管判定（{@code ProjectionTakeover}）：舊艙已拆除，但還有永久封存以外的列、runtime、暫占或走廊 reservation（spec 4.2「要等（TAKEOVER）」）。 */
+    TAKEOVER_OLD_TRIP(Category.TAKEOVER),
+    /** M9 T12 接管判定：chamber registry 或 journal 讀不到，或舊艙有未確認的寫入（spec 4.2「要等（CONFIRMING）」）。 */
+    TAKEOVER_UNCONFIRMED(Category.CONFIRMING);
 
     private final Category category;
 
@@ -49,6 +53,8 @@ public enum WaitReason {
         OCCUPIED(M9Feedback.Message.PREPARE_WAIT_OCCUPIED),
         CONFIRMING(M9Feedback.Message.PREPARE_WAIT_CONFIRMING),
         UNSTABLE(M9Feedback.Message.PREPARE_WAIT_UNSTABLE),
+        /** M9 T12：接管要等舊艙的旅程結束（舊列與一般門列）。 */
+        TAKEOVER(M9Feedback.Message.PREPARE_WAIT_TAKEOVER),
         ROOT(M9Feedback.Message.HOME_WAIT_ROOT);
 
         private final M9Feedback.Message message;

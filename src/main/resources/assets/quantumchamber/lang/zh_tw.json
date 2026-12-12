@@ -43,6 +43,7 @@
   "message.quantumchamber.m9.prepare_wait.loading": "正在載入目的地，請稍候；關門可以取消這趟。",
   "message.quantumchamber.m9.prepare_wait.occupied": "目的地的艙位有人，等他離開後繼續；關門可以取消這趟。",
   "message.quantumchamber.m9.prepare_wait.unstable": "目的地的艙體一直被改動，等它穩定後繼續；關門可以取消這趟。",
+  "message.quantumchamber.m9.prepare_wait.takeover": "目的地的舊艙體還有旅程在進行，等它結束後繼續；關門可以取消這趟。",
   "message.quantumchamber.m9.start_rejected.corridor_full": "走廊容量已滿，稍後再試",
   "message.quantumchamber.m9.start_rejected.data_unavailable": "旅行資料暫時無法讀取（例如正在重新載入設定），請稍後再試。",
   "message.quantumchamber.m9.start_rejected.journal_unavailable": "旅程紀錄暫時寫不進去，請稍後再試。",
