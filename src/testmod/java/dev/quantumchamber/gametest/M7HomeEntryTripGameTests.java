@@ -26,6 +26,7 @@ import dev.quantumchamber.chamber.ChamberProtectionService;
 import dev.quantumchamber.chamber.ChamberRegistryState;
 import dev.quantumchamber.chamber.ChamberSessionGateway;
 import dev.quantumchamber.chamber.ChamberSessions;
+import dev.quantumchamber.chamber.ChamberSpaceCoordinates;
 import dev.quantumchamber.chamber.M7HomeFeedback;
 import dev.quantumchamber.collapse.UniverseAllocationLedger;
 import dev.quantumchamber.persistence.ChunkSaveCheckpoint;
@@ -260,6 +261,146 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                         e.step(() -> { throw new GameTestException("ENTRY_COMPARATOR：SUPERPOSITION 時 B 11、A 11：B=" + comparator(e.b, e.frame) + " A=" + comparator(e.a, e.frame)); }));
             });
         }
+    }
+
+    /**
+     * M9 T12 V15 (1)（spec 4.4「困在舊外殼裡的人」、[Q19]「接管之後就能用這座投影艙回到新原艙」）：原艙 X（正式 {@code attemptArm} 登記）在宇宙 U 有 COMPLETE 投影（以正式的寫入順序留下），
+     * 甲（有藥效）站在 U 的投影艙內。拆除 X（斷電、創造模式拆除的正式入口 {@code dismantleOrigin}），原地重建 Y（放 Controller、供電、協調器登記成新的 UUID）；這時 U 的投影是 Dead
+     * Chamber。Y 以 DORMANT 收據選 EXISTING U 出發（原生入場的 operator 是參與者，由艙外進入）：接管 U 的舊外殼（ledger 接管），走修復到 PASSAGE_READY，operator 越過 A 門板中線到 U，
+     * Y 這一趟以全員跨過收尾；甲全程在 U 的艙內、活著。之後甲在 U 親手開關門出發 → 走廊只有一扇 HOME 門 → 點 HOME → 回 U → READY → 越過 U 的門板中線 → 到 Y 的原艙 A 同 XYZ、
+     * 收到 {@code home_arrived}；HOME 列以 ALL_CROSSED 收尾。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_trapped_player_returns_home_after_takeover_windows", tickLimit = 4000)
+    public void m7_home_m9_trapped_player_returns_home_after_takeover_windows(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var f = new M2CorridorGameTests.NativeEntry(c, 1, Direction.NORTH, true, BlockPos.ORIGIN);
+        var front = new Front(c, hooks, f);
+        front.guard(() -> {
+            var label = "m7_home_m9_trapped_player_returns_home_after_takeover_windows";
+            var a = c.getWorld();
+            var server = f.server;
+            var journal = SessionRecoveryState.get(server);
+            var trapped = f.players.getFirst().player();
+            var operator = f.operator.player();
+            M7HomeClosureGameTests.requireCandidateStores(server);
+            c.assertTrue(new ChamberActivationService().attemptArm(a, f.controller()).accepted() && f.controller().chamberUuid() != null, "正式 X 登記");
+            var frame = new ChamberFrame(f.controller().getPos(), f.controller().getCachedState().get(ChamberControllerBlock.FACING));
+            var pos = frame.controllerPos();
+            var x = f.controller().chamberUuid();
+            // U 與 X 在 U 的 COMPLETE 投影（以正式的寫入順序；與 HomeEntry 造當站的步驟相同）。
+            var id = UniverseId.of(UUID.randomUUID());
+            var u = M6ProfileProbePhases.fixtureSource(server, id, "normal");
+            hooks.add(M7HomeClosureGameTests.holdChunks(u, frame));
+            var authorities = dev.quantumchamber.collapse.CollapseAuthorities.get(server);
+            var index = dev.quantumchamber.collapse.ProjectionProtectionIndex.get(server);
+            var pending = authorities.writeProjection(new dev.quantumchamber.collapse.ProjectionLedger.Entry(x, id, DimensionRole.OVERWORLD, pos, frame.outwardFacing(),
+                    dev.quantumchamber.collapse.ProjectionLedger.Entry.Status.PENDING));
+            index.confirmed(pending);
+            c.assertTrue(dev.quantumchamber.collapse.ProjectionWriter.write(u, frame, dev.quantumchamber.collapse.ProjectionWriter.Mode.FIRST_WRITE).status()
+                    == dev.quantumchamber.collapse.ProjectionWriter.Status.WRITTEN, "X 在 U 的投影寫入");
+            var complete = authorities.writeProjection(pending.entry().orElseThrow().withStatus(dev.quantumchamber.collapse.ProjectionLedger.Entry.Status.COMPLETE));
+            index.confirmed(complete);
+            c.assertTrue(complete.status() == dev.quantumchamber.collapse.CollapseAuthorities.WriteResult.Status.WRITTEN, "X 在 U 的投影是 COMPLETE");
+            M7ExploreCorridorGameTests.discovery(server, hooks, List.of(id));
+            // 甲（有藥效）走進 U 的投影艙；之後 X 斷電、以創造模式拆除的正式入口拆除。
+            var spot = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(frame, 1, 1, 3));
+            c.assertTrue(trapped.teleport(u, spot.x, spot.y, spot.z, java.util.Set.of(), 0, 0) && trapped.getServerWorld() == u, "甲站在 U 的投影艙內");
+            trapped.setVelocity(Vec3d.ZERO);
+            ChamberControllerBlock.refreshState(a, pos);
+            var registry = ChamberRegistryState.get(server).registry();
+            c.assertTrue(registry.records().get(x) != null && registry.records().get(x).powerState() == ChamberPowerState.OFF, "X 沒有供電，協調到 OFF");
+            c.assertTrue(new ChamberLifecycleService(registry).dismantleOrigin(M4CandidateTestAccess.origin(x, pos),
+                    () -> ChamberProtectionService.get().authorizedMutation(a, pos, () -> a.removeBlock(pos, false))) && !registry.records().containsKey(x), "拆除 X");
+            ChamberControllerBlock.refreshState(u, pos);
+            var uController = M5GameTestSupport.controller(u, frame);
+            c.assertTrue(uController != null && ChamberSessions.gateway().entryStatus(u, uController) == ChamberSessionGateway.EntryVerdict.DEAD, "拆除 X 之後 U 的投影是 Dead Chamber");
+            // 原地重建 Y：放 Controller、扳拉桿供電、協調器登記成新的 UUID（艙內沒有人，不會出發）。拉桿掛在 Controller 上，拆除 X 時失去支撐掉落，重建之後照 NativeEntry 的
+            // 建構子重新掛回（關著）再扳；掉落的拉桿物品清掉。
+            c.assertTrue(a.setBlockState(pos, ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, frame.outwardFacing())), "原地放 Controller");
+            c.setBlockState(f.lever, Blocks.LEVER.getDefaultState().with(net.minecraft.block.LeverBlock.FACE, net.minecraft.block.enums.BlockFace.WALL)
+                    .with(net.minecraft.block.LeverBlock.FACING, frame.outwardFacing()));
+            for (var drop : a.getEntitiesByClass(net.minecraft.entity.ItemEntity.class, new net.minecraft.util.math.Box(c.getAbsolutePos(f.lever)).expand(3),
+                    item -> item.getStack().isOf(net.minecraft.item.Items.LEVER))) drop.discard();
+            f.power();
+            new dev.quantumchamber.chamber.ChamberPowerCoordinator().refresh(a, pos);
+            var y = f.controller().chamberUuid();
+            c.assertTrue(y != null && !y.equals(x) && registry.records().containsKey(y) && a.isReceivingRedstonePower(pos), "原地重建成新的艙 Y：" + y);
+            // Y 選 EXISTING U：operator 是參與者，由艙外進入。
+            var receipt = M5GameTestSupport.existingReceipt(server, M4CandidateTestAccess.origin(y, pos), java.util.Map.of(operator.getUuid(), true), id);
+            hooks.add(() -> M5GameTestSupport.cleanupFixtures(server, List.of(receipt.sessionUuid())));
+            journal.put(receipt);
+            M5GameTestSupport.fixtureFlush(journal, server, label + " Y 的 EXISTING 收據");
+            var ySid = receipt.sessionUuid();
+            M5GameTestSupport.moveOutside(operator, frame);
+            c.waitAndRun(1, front.step(() -> {
+                M5GameTestSupport.moveInside(operator, frame);
+                M7HomeClosureGameTests.until(c, label + "/y_ready", NEW_UNIVERSE_READY_TICKS, () -> {
+                    var record = journal.flushedRecords().get(ySid);
+                    return record != null && (record.state() == SessionState.PASSAGE_READY || record.state() == SessionState.SEALED);
+                }, front.step(() -> {
+                    var record = journal.flushedRecords().get(ySid);
+                    var takenX = authorities.projection(x, id).value().orElse(null);
+                    var takenY = authorities.projection(y, id).value().orElse(null);
+                    c.assertTrue(record.state() == SessionState.PASSAGE_READY && M5GameTestSupport.doorPassable(a, frame), "TAKEOVER_TRIP_NOT_READY：Y 這一趟接管之後開通道：" + record.state());
+                    c.assertTrue(takenX != null && takenX.status() == dev.quantumchamber.collapse.ProjectionLedger.Entry.Status.SUPERSEDED
+                            && takenX.supersededBy().equals(java.util.Optional.of(y)) && takenY != null
+                            && takenY.status() == dev.quantumchamber.collapse.ProjectionLedger.Entry.Status.COMPLETE, "TAKEOVER_LEDGER：(X,U) SUPERSEDED（SupersededBy＝Y）、(Y,U) COMPLETE："
+                            + takenX + " " + takenY);
+                    c.assertTrue(trapped.isAlive() && trapped.getServerWorld() == u, "TRAPPED_PLAYER：甲在接管期間活著、仍在 U");
+                    M5GameTestSupport.standInDoorway(operator, frame, M7HomePassageSupport.column(0), 1, M7HomePassageSupport.INSIDE_MIDLINE, 0, 0, Vec3d.ZERO);
+                    c.waitAndRun(1, front.step(() -> {
+                        M5GameTestSupport.standInDoorway(operator, frame, M7HomePassageSupport.column(0), 1, M7HomePassageSupport.OUTSIDE_MIDLINE, 0, 0, Vec3d.ZERO);
+                        M7HomeClosureGameTests.until(c, label + "/y_crossed", 40, () -> operator.getServerWorld() == u && !journal.flushedRecords().containsKey(ySid)
+                                && !journal.records().containsKey(ySid), front.step(() -> {
+                            // operator 回到 A 的世界（艙外），A 門由他親手開關一次：清除 Y 這一趟收尾時的 A latch、A 門關著（homeTrip 的前提；A 艙內沒有人，不會出發）。
+                            var home = dev.quantumchamber.corridor.CorridorGeometry.position(frame, 3.5, 6, -1.5); // NativeEntry 的 operator 原本的位置（艙外、門上方）
+                            c.assertTrue(operator.teleport(a, home.x, home.y, home.z, java.util.Set.of(), 0, 0), "operator 回到 A 的世界");
+                            operator.setVelocity(Vec3d.ZERO);
+                            if (!plainDoor(a, frame, true)) c.assertTrue(useDoor(a, frame, operator) && plainDoor(a, frame, true), "A_RESET：operator 親手開 A 門");
+                            c.assertTrue(useDoor(a, frame, operator) && plainDoor(a, frame, false) && !f.controller().rearmRequiresPlayerClose()
+                                    && M7RearmGameTests.sessionsOf(server, y).isEmpty(), "A_RESET：operator 親手關 A 門、清除 latch、不出發");
+                            var e = new M7HomeCorridorGameTests.HomeEntry(c, hooks, f, id, u, front.deregister);
+                            e.guard(() -> trappedGoesHome(c, e, hooks, label, y));
+                        }), front.timeout(label + "/y_crossed"));
+                    }));
+                }), front.timeout(label + "/y_ready"));
+            }));
+        });
+    }
+
+    /** V15 (1) 的後半：甲在 U（Y 接管之後的投影艙）親手開關門出發，點唯一的 HOME 門，回 U、READY，越過中線回到 Y 的原艙 A。 */
+    private static void trappedGoesHome(TestContext c, M7HomeCorridorGameTests.HomeEntry e, M2CorridorGameTests.TestHooks hooks, String label, UUID y) {
+        var player = e.player(0);
+        var connection = e.f.players.getFirst();
+        c.assertTrue(e.chamber.equals(y) && e.entry.chamberUuid().equals(y), "B 是 Y 的投影艙（接管之後）：" + e.entry);
+        var releaseBTicking = holdBTicking(e.b, e.frame, e.hooks);
+        M7HomeClosureGameTests.until(c, label + "/b_ticking", 200, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
+            c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "甲親手開 U 的門");
+            M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
+            c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "甲親手關 U 的門");
+            var sid = e.requireArming("TRAPPED_NOT_DEPARTED（接管之後甲在 U 親手關門；evaluations=" + entryEvaluations(e.b, e.frame) + "）").sessionUuid();
+            e.awaitSuperposition(label, row -> {
+                releaseBTicking.run();
+                c.assertTrue(row.sessionUuid().equals(sid) && row.chamberUuid().equals(y) && row.entryEndpoint().equals(e.entry) && row.rootAnchor().equals(e.root),
+                        "SID／Entry／Root：甲出發的 HOME 列屬於 Y、Entry 是 U、Root 是 Y 的原艙：" + row);
+                selectAndReturn(c, e, sid, 0, label, () -> awaitReady(c, e, sid, label, () -> {
+                    M7HomeEntryGameTests.hud(c, connection, "READY（跨越之前）");
+                    stepAcross(e, 0, () -> {
+                        c.assertTrue(M7HomePassageSupport.arrivedAt(e.server, player, e.frame, M7HomePassageSupport.column(0), 1, M7HomePassageSupport.OUTSIDE_MIDLINE),
+                                "ARRIVAL_POSE：越過中線之後在 Y 的原艙 A 同 XYZ：" + player.getServerWorld().getRegistryKey().getValue() + " " + player.getPos());
+                        var arrived = M7HomeEntryGameTests.hud(c, connection, "到達");
+                        c.assertTrue(arrived.titles().equals(List.of("fade 10/70/20", "title " + HOME_ARRIVED)), "ARRIVAL_TITLE_MISSING：到達 A 的人收到 home_arrived：" + arrived);
+                        releasedAt(c, e, sid, e.b, label + "/arrived", () -> {
+                            var closed = receipt(e.server, sid);
+                            c.assertTrue(closed != null && closed.home().closeIntent() instanceof HomeSessionRecord.Close close
+                                    && close.reason() == HomeSessionRecord.CloseReason.ALL_CROSSED && closed.home().crossed().equals(List.of(player.getUuid())),
+                                    "ALL_CROSSED_RECEIPT：HOME 列以 ALL_CROSSED 收尾：" + brief(closed));
+                            e.finish();
+                        });
+                    });
+                }));
+            });
+        }), e.step(() -> { throw new GameTestException("ENV_B_NOT_TICKING：U 的 Controller chunk 200 tick 內沒有開始 block ticking"); }));
     }
 
     /**

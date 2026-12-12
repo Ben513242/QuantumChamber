@@ -108,6 +108,53 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
     }
 
     /**
+     * M9 T12（spec 2.5 的 TAKEOVER、4.2「要等（TAKEOVER）」、V07；plan 3.1 第 4 點、規格席 P-I1）：這座艙（Y）從投影艙 B 經一般門抽到 U（EXISTING）。U 在這座艙的位置留有另一座已拆除的艙 X 的
+     * COMPLETE 投影（X 不在 registry；ledger 與方塊以正式的寫入順序留下），另以 fixture 留一筆 X 的非永久列（DORMANT 收據）。進 PREPARE 之後乙走到 B 艙外：甲在段開始後第 200、400 tick
+     * 各恰收到一則 {@code prepare_wait.takeover}，乙沒有；不封存（列仍 COLLAPSING）、不寫 ledger（X 仍 COMPLETE、Y 在 U 沒有紀錄）。移除那筆列之後接管照常（ledger 接管、開通道），
+     * 之後甲經終局 owner 結束這一趟。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_general_wait_takeover_windows", tickLimit = 3000)
+    public void m7_home_m9_general_wait_takeover_windows(TestContext c) {
+        var label = "m7_home_m9_general_wait_takeover_windows";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> {
+            var id = dev.quantumchamber.universe.UniverseId.of(UUID.randomUUID());
+            var world = M6ProfileProbePhases.fixtureSource(e.server, id, "normal");
+            e.hooks.add(M7HomeClosureGameTests.holdChunks(world, e.frame));
+            var old = UUID.randomUUID();
+            oldProjection(e, world, id, old, label);
+            M7ExploreCorridorGameTests.discovery(e, List.of(e.entry.universeId(), id));
+            var oldRow = M4CandidateTestAccess.measuredReceipt(e.server, M4CandidateTestAccess.origin(old, e.frame.controllerPos()), java.util.Map.of(UUID.randomUUID(), true),
+                    List.of(), true);
+            e.journal.put(oldRow);
+            M5GameTestSupport.fixtureFlush(e.journal, e.server, label + " X 的非永久列");
+            e.beforeClose(() -> { if (e.journal.allFlushedSessions().containsKey(oldRow.sessionUuid())) M4CandidateTestAccess.removeMeasuredForTeardown(e.server, oldRow.sessionUuid()); });
+            M7ExploreDoorGameTests.whenReady(e, label, 0, () -> {
+                var row = M7ExploreFixture.collapsing(e, 204, e.server.getOverworld().getTime(), dev.quantumchamber.candidate.QuantumCandidate.Existing.class);
+                var sid = row.sessionUuid();
+                c.assertTrue(M7ExploreFixture.destination(row).equals(id), "M9_T12_PRECONDITION（" + label + "）：目的地是 U：" + M7ExploreFixture.destination(row));
+                M7HomePassageSupport.enableHomePassage(sid, e.hooks);
+                general(e, sid, label, (since, log) -> M9PrepareWaitSupport.pollUntil(c, e::nextTick, log, since + 402, () -> {
+                    M9PrepareWaitSupport.requireSlots(log, List.of(e.f.players.get(0)), List.of(e.f.players.get(1)), since, since, M9PrepareWaitSupport.TAKEOVER, 2, since + 403,
+                            label);
+                    var authorities = CollapseAuthorities.get(e.server);
+                    c.assertTrue(e.homeRow() != null && e.homeRow().state() == SessionState.COLLAPSING && status(authorities, old, id).equals("COMPLETE")
+                            && status(authorities, e.chamber, id).equals("ABSENT"), "M9_TAKEOVER_WAIT_WROTE（" + label + "）：等待接管時不封存、不寫 ledger：row=" + e.homeRow()
+                            + " X=" + status(authorities, old, id) + " Y=" + status(authorities, e.chamber, id));
+                    M4CandidateTestAccess.removeMeasuredForTeardown(e.server, oldRow.sessionUuid());
+                    M7ExploreFixture.awaitReady(e, sid, label, () -> { }, ready -> {
+                        var x = authorities.projection(old, id).value().orElse(null);
+                        c.assertTrue(x != null && x.status() == ProjectionLedger.Entry.Status.SUPERSEDED && x.supersededBy().equals(java.util.Optional.of(e.chamber))
+                                && status(authorities, e.chamber, id).equals("COMPLETE"), "M9_TAKEOVER_NOT_AFTER_REMOVAL（" + label + "）：移除舊列之後接管照常：X=" + x
+                                + " Y=" + status(authorities, e.chamber, id));
+                        M7ExploreFixture.finishTrip(e, 0, world, label, e::finish);
+                    });
+                }));
+            });
+        });
+    }
+
+    /**
      * 一般門列 UNSTABLE：同 OCCUPIED 先造重做的現場（沒有 Q），目的宇宙預載範圍的 entity storage 由保留擋住 checkpoint；看到重做已寫入（Controller 的 block entity 換掉）之後放開保留，
      * 每個 tick 以授權寫入把一格不變量 cell 改成 AIR（checkpoint 之前的再驗每次都要修復）。開始改動當下或之後的連續兩個時點，甲各恰收到一則 {@code prepare_wait.unstable}
      * （之前的時點只能是載入）；乙沒有。之後甲親手關門取消。
@@ -368,6 +415,28 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
                     && now.state() == SessionState.PASSAGE_READY && before.state() == SessionState.COLLAPSING && ++attempts[0] == 1)
                 throw new IllegalStateException("M9 T9 GameTest 受控：一般門列提交 PASSAGE_READY 的 journal 寫出失敗");
         }, e.hooks);
+    }
+
+    /**
+     * M9 T12：另一座已拆除的艙 {@code old} 在 {@code world} 的這座艙位置留下的 COMPLETE 投影，以正式的寫入順序（PENDING 確認並登記 → 寫方塊 → COMPLETE 確認並登記；與 {@link HomeEntry} 造當站的
+     * 步驟相同）。{@code old} 不在 chamber registry（等同已拆除）。
+     */
+    private static void oldProjection(HomeEntry e, net.minecraft.server.world.ServerWorld world, dev.quantumchamber.universe.UniverseId id, UUID old, String label) {
+        var authorities = CollapseAuthorities.get(e.server);
+        var index = dev.quantumchamber.collapse.ProjectionProtectionIndex.get(e.server);
+        var pending = authorities.writeProjection(new ProjectionLedger.Entry(old, id, DimensionRole.OVERWORLD, e.frame.controllerPos(), e.frame.outwardFacing(),
+                ProjectionLedger.Entry.Status.PENDING));
+        index.confirmed(pending);
+        e.c.assertTrue(dev.quantumchamber.collapse.ProjectionWriter.write(world, e.frame, dev.quantumchamber.collapse.ProjectionWriter.Mode.FIRST_WRITE).status()
+                == dev.quantumchamber.collapse.ProjectionWriter.Status.WRITTEN, "M9_T12_FIXTURE（" + label + "）：X 在 U 的投影寫入");
+        var complete = authorities.writeProjection(pending.entry().orElseThrow().withStatus(ProjectionLedger.Entry.Status.COMPLETE));
+        index.confirmed(complete);
+        e.c.assertTrue(complete.status() == CollapseAuthorities.WriteResult.Status.WRITTEN, "M9_T12_FIXTURE（" + label + "）：X 在 U 的投影是 COMPLETE：" + complete.status());
+    }
+
+    /** 這座艙在 {@code id} 的投影紀錄狀態；沒有時是 {@code ABSENT}。 */
+    private static String status(CollapseAuthorities authorities, UUID chamber, dev.quantumchamber.universe.UniverseId id) {
+        return authorities.projection(chamber, id).value().map(entry -> entry.status().name()).orElse("ABSENT");
     }
 
     @FunctionalInterface private interface Waiting { void accept(int since, M9PrepareWaitSupport.Log log); }

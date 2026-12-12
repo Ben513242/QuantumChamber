@@ -76,7 +76,7 @@ class M9LangTest {
         assertAll(checks);
     }
 
-    /** M9 T9（spec 第 10 節、2.5）：準備的等待提示五則（TAKEOVER 在 T12），兩份 locale 都有，zh_tw 與 en_us 逐字等於 spec。 */
+    /** M9 T9（spec 第 10 節、2.5）：準備的等待提示六則（TAKEOVER 由 T12 加），兩份 locale 都有，zh_tw 與 en_us 逐字等於 spec。 */
     @Test
     void prepareWaitMessagesInBothLocales() throws IOException {
         JsonObject zh = lang("zh_tw");
@@ -90,6 +90,8 @@ class M9LangTest {
                         "Confirming travel data, please wait. Close the door to cancel this trip."),
                 java.util.List.of("message.quantumchamber.m9.prepare_wait.unstable", "目的地的艙體一直被改動，等它穩定後繼續；關門可以取消這趟。",
                         "The destination chamber keeps being changed; waiting for it to settle. Close the door to cancel this trip."),
+                java.util.List.of("message.quantumchamber.m9.prepare_wait.takeover", "目的地的舊艙體還有旅程在進行，等它結束後繼續；關門可以取消這趟。",
+                        "The old chamber at the destination still has a trip in progress; waiting for it to finish. Close the door to cancel this trip."),
                 java.util.List.of("message.quantumchamber.m9.home_wait.root", "正在確認原艙能不能回，請稍候；關門可以取消這趟。",
                         "Checking whether the home chamber can be reached, please wait. Close the door to cancel this trip."));
         var checks = new java.util.ArrayList<org.junit.jupiter.api.function.Executable>();

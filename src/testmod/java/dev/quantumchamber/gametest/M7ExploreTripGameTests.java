@@ -333,13 +333,79 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
     }
 
     /** 這座艙先前去過 C：以正式的寫入順序留下 COMPLETE 的投影（與 {@link HomeEntry} 造當站的步驟相同）。 */
-    private static void project(HomeEntry e, ServerWorld world, UniverseId id) {
+    private static void project(HomeEntry e, ServerWorld world, UniverseId id) { project(e, world, id, e.chamber); }
+
+    /** 同上，留下投影的是 {@code chamber}（M9 T12：另一座已拆除的艙，不在 chamber registry）。 */
+    private static void project(HomeEntry e, ServerWorld world, UniverseId id, UUID chamber) {
         var authorities = CollapseAuthorities.get(e.server);
         var index = ProjectionProtectionIndex.get(e.server);
-        var pending = authorities.writeProjection(new ProjectionLedger.Entry(e.chamber, id, DimensionRole.OVERWORLD, e.frame.controllerPos(), e.frame.outwardFacing(), ProjectionLedger.Entry.Status.PENDING));
+        var pending = authorities.writeProjection(new ProjectionLedger.Entry(chamber, id, DimensionRole.OVERWORLD, e.frame.controllerPos(), e.frame.outwardFacing(), ProjectionLedger.Entry.Status.PENDING));
         index.confirmed(pending);
         e.c.assertTrue(ProjectionWriter.write(world, e.frame, ProjectionWriter.Mode.FIRST_WRITE).status() == ProjectionWriter.Status.WRITTEN, "M8_T10_FIXTURE：C 的投影寫入");
         index.confirmed(authorities.writeProjection(pending.entry().orElseThrow().withStatus(ProjectionLedger.Entry.Status.COMPLETE)));
+    }
+
+    /**
+     * M9 T12 V15 (2)（spec 4.2～4.4、[D-8]；同 V13 的接管斷言）：這座艙（Y）從投影艙 B 經一般門抽到 U（EXISTING）。U 在這座艙的位置留有另一座已拆除的艙 X 的 COMPLETE 投影（X 不在
+     * chamber registry；ledger 與方塊以正式的寫入順序留下）；U 的艙內有裝了物品的箱子與一位非旁觀的外人 Q，側牆缺一格、門關著。READY 時：ledger 的 (X,U) 是 SUPERSEDED（SupersededBy＝Y）、
+     * (Y,U) 是 COMPLETE、位置相同；保護索引的 uniqueSite 回 (Y,U)；箱子內容相同、Q 活著而且位置不變、沒有「投影艙第一次出現」；外殼已修復、門開著；接管的 INFO 恰一則。跨越之後看到進入
+     * 另一個宇宙，這一趟以 ALL_CROSSED 收尾。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_general_door_takeover_windows", tickLimit = 2600)
+    public void m7_home_m9_general_door_takeover_windows(TestContext c) {
+        var label = "m7_home_m9_general_door_takeover_windows";
+        var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> {
+            var capture = new LogCapture("quantumchamber");
+            e.hooks.add(capture::close);
+            var id = UniverseId.of(UUID.randomUUID());
+            var world = M6ProfileProbePhases.fixtureSource(e.server, id, "normal");
+            e.hooks.add(M7HomeClosureGameTests.holdChunks(world, e.frame));
+            var old = UUID.randomUUID();
+            project(e, world, id, old);
+            var chest = chest(world, e.frame, Items.EMERALD);
+            var kept = contents(world, chest);
+            var q = M7ExploreFixture.visitor(e);
+            M7ExploreFixture.place(e, q, world, ChamberSpaceCoordinates.position(e.frame, 2.5, 1, 4.5));
+            q.player().changeGameMode(net.minecraft.world.GameMode.CREATIVE);
+            q.player().setNoGravity(true);
+            var qAt = q.player().getPos();
+            var wall = ChamberGeometry.localToWorld(e.frame, 0, 3, 3);
+            c.assertTrue(new ChamberDoorService().applyTarget(world, e.frame, DoorState.CLOSED).succeeded(), "M9_T12_PRECONDITION：U 的門關著");
+            ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(wall, Blocks.AIR.getDefaultState(), 3));
+            var authorities = CollapseAuthorities.get(e.server);
+            c.assertTrue(M5GameTestSupport.projectionMismatches(world, e.frame, true).contains(wall) && kept != null
+                    && authorities.projection(old, id).value().filter(entry -> entry.status() == ProjectionLedger.Entry.Status.COMPLETE).isPresent()
+                    && M7ExploreFixture.projection(e, id).equals("ABSENT"), "M9_T12_PRECONDITION：U 有 X 的 COMPLETE、側牆缺一格、箱子在、Y 在 U 沒有紀錄");
+            // 當站不在候選池，所以 EXISTING 的門一定是 U。
+            M7ExploreCorridorGameTests.discovery(e, List.of(e.entry.universeId(), id));
+            departTo(e, 0, QuantumCandidate.Existing.class, label, (sid, door) -> {
+                var selected = M7ExploreCorridorGameTests.select(e, sid, 0, door, label);
+                Runnable watch = () -> M7ExploreFixture.requireRootUntouched(e, label);
+                M7ExploreFixture.awaitCommitted(e, selected, label, watch, target -> {
+                    c.assertTrue(target.equals(id), "DESTINATION_WRONG（" + label + "）：目的地是候選指定的 U：" + target);
+                    M7ExploreFixture.awaitReady(e, sid, label, watch, ready -> {
+                        var x = authorities.projection(old, id).value().orElse(null);
+                        var y = authorities.projection(e.chamber, id).value().orElse(null);
+                        c.assertTrue(x != null && x.status() == ProjectionLedger.Entry.Status.SUPERSEDED && x.supersededBy().equals(java.util.Optional.of(e.chamber))
+                                && y != null && y.status() == ProjectionLedger.Entry.Status.COMPLETE && y.site().equals(x.site()),
+                                "TAKEOVER_LEDGER（" + label + "）：(X,U) SUPERSEDED（SupersededBy＝Y）、(Y,U) COMPLETE、同一位置：X=" + x + " Y=" + y);
+                        c.assertTrue(HomeEndpointAuthority.inspectEntry(e.server, new HomeSessionRecord.EntryEndpoint(e.chamber, id, world.getRegistryKey().getValue(), DimensionRole.OVERWORLD,
+                                e.frame.controllerPos(), e.frame.outwardFacing(), dev.quantumchamber.chamber.ChamberInstanceKind.PROJECTION)) == EntryStatus.VALID,
+                                "TAKEOVER_NOT_VERIFIED（" + label + "）：uniqueSite 回 (Y,U)，U 的投影以 Y 的端點核實");
+                        c.assertTrue(kept.equals(contents(world, chest)), "TAKEOVER_CHEST_LOST（" + label + "）：箱子內容相同：" + contents(world, chest));
+                        c.assertTrue(q.player().isAlive() && q.player().getServerWorld() == world && q.player().getPos().equals(qAt), "TAKEOVER_BYSTANDER（" + label + "）：Q 活著、位置不變");
+                        c.assertTrue(capture.marked(org.apache.logging.log4j.Level.INFO, CollapseService.LOG_MARKER.getName(), "投影艙第一次出現", sid.toString()).isEmpty()
+                                && capture.marked(org.apache.logging.log4j.Level.INFO, CollapseService.LOG_MARKER.getName(), "接管舊外殼：", sid.toString()).size() == 1,
+                                "TAKEOVER_ARRIVAL（" + label + "）：接管走修復、不經第一次出現，接管的 INFO 恰一則");
+                        var mismatches = M5GameTestSupport.projectionMismatches(world, e.frame, true);
+                        c.assertTrue(mismatches.isEmpty() && M7HomePassageSupport.plainDoor(world, e.frame, true), "TAKEOVER_NOT_REPAIRED（" + label + "）：外殼已修復、門開著：" + mismatches);
+                        hud(e, 0, label + "（跨越之前）");
+                        crossAlone(e, ready, world, ARRIVED_EXISTING, label, e::finish);
+                    });
+                });
+            });
+        });
     }
 
     /** projection ledger 檔案的 SHA-256。 */

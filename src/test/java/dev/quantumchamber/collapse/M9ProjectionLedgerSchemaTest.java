@@ -482,6 +482,89 @@ class M9ProjectionLedgerSchemaTest {
             () -> assertEquals(2, disk.schemaVersion()));
     }
 
+    /**
+     * M9 T12（plan [P-7]、spec 7.1、[D-30]）：一般寫入的新 key 落在其他艙的非 SUPERSEDED 紀錄的同一位置時，{@code writeProjection} 回 CORRUPT（{@code AUTHORITY_CORRUPT}），不寫檔、不嘗試寫入、
+     * 不變成未確認、權威仍健康。對照：同一個 Controller 位置但朝向不同、別的宇宙的同座標，都不是同一位置，照常寫 PENDING；同一位置只剩 SUPERSEDED 與接管者自己時，別的艙的新 key
+     * 仍落在接管者占用的位置。
+     */
+    @Test void newKeyAtOccupiedSiteIsCorrupt() throws Exception {
+        var save = save("occupied-site");
+        var authorities = initialized(save);
+        assertEquals(WriteResult.Status.WRITTEN, authorities.writeProjection(old(Status.PENDING)).status(), "fixture：舊艙在 POS 的 PENDING");
+        byte[] before = Files.readAllBytes(projectionFile(save));
+        int readsBefore = reads.get();
+        assertAll(
+            () -> assertCorrupt(authorities.writeProjection(fresh(Status.PENDING)), "新 key 落在舊艙 PENDING 占用的位置"));
+        assertAll("被拒的寫入",
+            () -> assertArrayEquals(before, Files.readAllBytes(projectionFile(save)), "不寫檔"),
+            () -> assertEquals(readsBefore, reads.get(), "不嘗試寫入"),
+            () -> assertFalse(authorities.unconfirmed(Authority.PROJECTION_LEDGER), "不變成未確認"),
+            () -> assertEquals(Optional.empty(), authorities.unhealthy(Authority.PROJECTION_LEDGER), "單次的 CORRUPT 不讓權威不健康"));
+        assertAll("不是同一位置",
+            () -> assertEquals(WriteResult.Status.WRITTEN, authorities.writeProjection(at(NEW, U, POS, Direction.EAST, Status.PENDING)).status(), "同座標不同朝向"),
+            () -> assertEquals(WriteResult.Status.WRITTEN, authorities.writeProjection(at(LATER, OTHER_U, POS, Direction.NORTH, Status.PENDING)).status(), "別的宇宙的同座標"));
+
+        var takenSave = save("occupied-site-taken-over");
+        var taken = onDisk(takenSave, takenOver(Status.COMPLETE).toNbt());
+        assertAll(() -> assertCorrupt(taken.writeProjection(at(LATER, U, POS, Direction.NORTH, Status.PENDING)), "被接管之後，同一位置由接管者占用"));
+    }
+
+    /** M9 T12（plan [P-7]、spec 7.1）：{@code ProjectionLedger.with} 的新 key 不得落在其他艙的非 SUPERSEDED 紀錄的同一位置（ledger 的不變量）；既有 key 的 PENDING→COMPLETE 不受影響。 */
+    @Test void withRejectsNewKeyAtOccupiedSite() {
+        var occupied = ProjectionLedger.empty().with(old(Status.PENDING));
+        var shared = ProjectionLedger.fromNbt(m8Nbt(List.of(old(Status.PENDING), fresh(Status.PENDING))));
+        assertAll(
+            () -> assertThrows(IllegalArgumentException.class, () -> occupied.with(fresh(Status.PENDING)), "新 key 落在舊艙 PENDING 占用的位置"),
+            () -> assertThrows(IllegalArgumentException.class, () -> occupied.with(old(Status.COMPLETE)).with(fresh(Status.PENDING)), "新 key 落在舊艙 COMPLETE 占用的位置"),
+            () -> assertThrows(IllegalArgumentException.class, () -> takenOver(Status.COMPLETE).with(at(LATER, U, POS, Direction.NORTH, Status.PENDING)),
+                    "被接管之後，同一位置由接管者占用"),
+            () -> assertEquals(List.of(old(Status.PENDING), at(NEW, U, POS, Direction.EAST, Status.PENDING)),
+                    occupied.with(at(NEW, U, POS, Direction.EAST, Status.PENDING)).entries(), "同座標不同朝向不是同一位置"),
+            () -> assertEquals(List.of(old(Status.COMPLETE), fresh(Status.PENDING)), shared.with(old(Status.COMPLETE)).entries(),
+                    "既有的不唯一位置（decode 建立）：既有 key 的 PENDING→COMPLETE 照舊"));
+    }
+
+    /**
+     * M9 T12（spec 4.3 第 4 步、[D-42]、v1.2 技術席 T2-I1）：接管寫入的內容進了 ledger 的 {@code current}（WRITTEN、WRITE_FAILED）時設「（本艙, 宇宙）接管後還沒 checkpoint」的記號；
+     * 寫入之前就被拒（閘門 UNCONFIRMED、前置判斷 CORRUPT）時不設。記號只在記憶體，清除之後就沒有。
+     */
+    @Test void takeoverMarkFollowsTheTakeoverContentInCurrent() throws Exception {
+        var written = initialized(save("mark-written"));
+        assertEquals(WriteResult.Status.WRITTEN, written.writeProjection(old(Status.PENDING)).status(), "fixture");
+        assertFalse(written.takeoverUncheckpointed(NEW, U), "接管之前沒有記號");
+        assertEquals(WriteResult.Status.WRITTEN, written.writeTakeover(fresh(Status.PENDING)).status(), "fixture：接管寫入");
+        boolean markedAfterWritten = written.takeoverUncheckpointed(NEW, U);
+        boolean otherUniverseUnmarked = !written.takeoverUncheckpointed(NEW, OTHER_U) && !written.takeoverUncheckpointed(OLD, U);
+        written.clearTakeoverUncheckpointed(NEW, U);
+        boolean clearedAfterClear = !written.takeoverUncheckpointed(NEW, U);
+
+        var failedSave = save("mark-write-failed");
+        var failed = initialized(failedSave);
+        assertEquals(WriteResult.Status.WRITTEN, failed.writeProjection(old(Status.PENDING)).status(), "fixture");
+        failReadbackOnce = ProjectionLedger.FILE_NAME;
+        var failure = failed.writeTakeover(fresh(Status.PENDING));
+        boolean markedAfterWriteFailed = failed.takeoverUncheckpointed(NEW, U);
+        var gated = failed.writeTakeover(at(LATER, U, ELSEWHERE, Direction.NORTH, Status.PENDING));
+
+        var fullRows = new NbtList();
+        for (int seed = 0; seed < ProjectionLedger.MAX_ENTRIES; seed++) fullRows.add(completeRow(seed));
+        var full = new NbtCompound(); full.putInt("SchemaVersion", 1); full.put("Entries", fullRows);
+        var capped = onDisk(save("mark-capped"), full);
+        var target = ProjectionLedgerTest.entry(7, Direction.SOUTH, Status.COMPLETE);
+        var self = new Entry(NEW, target.universeId(), DimensionRole.OVERWORLD, target.controllerPos(), Direction.SOUTH, Status.PENDING);
+        var rejected = capped.writeTakeover(self);
+        assertAll(
+            () -> assertTrue(markedAfterWritten, "WRITTEN：設記號"),
+            () -> assertTrue(otherUniverseUnmarked, "只有（本艙, 這個宇宙）"),
+            () -> assertTrue(clearedAfterClear, "清除之後沒有記號"),
+            () -> assertEquals(WriteResult.Status.WRITE_FAILED, failure.status(), () -> failure.toString()),
+            () -> assertTrue(markedAfterWriteFailed, "WRITE_FAILED（roll-forward，current 已含接管內容）：設記號"),
+            () -> assertEquals(WriteResult.Status.UNCONFIRMED, gated.status(), () -> gated.toString()),
+            () -> assertFalse(failed.takeoverUncheckpointed(LATER, U), "閘門 UNCONFIRMED（寫入之前被拒）：不設記號"),
+            () -> assertCorrupt(rejected, "已達上限：前置判斷 CORRUPT"),
+            () -> assertFalse(capped.takeoverUncheckpointed(NEW, target.universeId()), "前置判斷 CORRUPT（寫入之前被拒）：不設記號"));
+    }
+
     // ---- fixtures ----
 
     private static Entry at(UUID chamber, UniverseId universe, BlockPos pos, Direction facing, Status status) {

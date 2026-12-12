@@ -155,18 +155,21 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
     private static Path root(MinecraftServer server) { return server.getSavePath(WorldSavePath.ROOT); }
 
     /** 這個案期間的 discovery 恰為 {@code ids}（依序、都由別人發現）；收尾還原成原本的內容，不影響同一個 server 的其他案。要在出發之前呼叫。 */
-    static void discovery(HomeEntry e, List<UniverseId> ids) {
+    static void discovery(HomeEntry e, List<UniverseId> ids) { discovery(e.server, e.hooks, ids); }
+
+    /** 同上，沒有 {@code HomeEntry} 時（M9 T12：原地重建之前還沒有 B）。 */
+    static void discovery(net.minecraft.server.MinecraftServer server, M2CorridorGameTests.TestHooks hooks, List<UniverseId> ids) {
         try {
-            var original = UniverseDiscoveryState.load(root(e.server));
-            e.hooks.add(() -> {
-                try { original.save(root(e.server)); } catch (IOException failure) { throw new IllegalStateException("還原 discovery 失敗", failure); }
+            var original = UniverseDiscoveryState.load(root(server));
+            hooks.add(() -> {
+                try { original.save(root(server)); } catch (IOException failure) { throw new IllegalStateException("還原 discovery 失敗", failure); }
             });
             var empty = new NbtCompound();
             empty.putInt("SchemaVersion", 1);
             empty.put("Records", new NbtList());
             var state = UniverseDiscoveryState.fromNbt(empty);
             for (var id : ids) state = state.append(id, 0, UUID.randomUUID()).next();
-            state.save(root(e.server));
+            state.save(root(server));
         } catch (IOException failure) { throw new GameTestException("M8_T7_FIXTURE：寫 discovery 失敗：" + failure); }
     }
 

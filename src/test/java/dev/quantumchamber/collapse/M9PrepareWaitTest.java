@@ -55,7 +55,7 @@ class M9PrepareWaitTest {
     }
 
     /**
-     * spec 2.5 的表：每個等待產生點的類別（不多不少），以及類別 → key（spec 第 10 節；M9Feedback 的 message 與 key 一致）。TAKEOVER 在 T12 加（接管）。
+     * spec 2.5 的表：每個等待產生點的類別（不多不少），以及類別 → key（spec 第 10 節；M9Feedback 的 message 與 key 一致）。M9 T12 加接管的兩個產生點（TAKEOVER、CONFIRMING；plan Task 12 的具名 RED 寫成 {@code eachProducerCarriesSpecReason}，實際的方法是這一個）。
      */
     @Test
     void reasonToCategoryToKey() {
@@ -73,6 +73,8 @@ class M9PrepareWaitTest {
         expected.put("DISCOVERY_UNCONFIRMED", "CONFIRMING");       // discovery 未確認
         expected.put("PRELOAD_NOT_FULL", "LOADING");               // 兩個呼叫端（CollapseService、HomePassage）的 preload 分支
         expected.put("STATION_AUTHORITY", "CONFIRMING");           // 一般門列的當站權威技術等待（HomePassage.prepareStep 的 WAIT）
+        expected.put("TAKEOVER_OLD_TRIP", "TAKEOVER");             // M9 T12：接管要等舊艙的旅程結束（spec 4.2「要等（TAKEOVER）」）
+        expected.put("TAKEOVER_UNCONFIRMED", "CONFIRMING");        // M9 T12：接管要等 registry／journal 讀得到、舊艙未確認的寫入確認（spec 4.2「要等（CONFIRMING）」）
         var actual = new LinkedHashMap<String, String>();
         for (var reason : WaitReason.values()) actual.put(reason.name(), reason.category().name());
         assertEquals(expected, actual, "每個等待產生點的類別（spec 2.5 的表）");
@@ -82,6 +84,7 @@ class M9PrepareWaitTest {
         keys.put("OCCUPIED", "message.quantumchamber.m9.prepare_wait.occupied");
         keys.put("CONFIRMING", "message.quantumchamber.m9.prepare_wait.confirming");
         keys.put("UNSTABLE", "message.quantumchamber.m9.prepare_wait.unstable");
+        keys.put("TAKEOVER", "message.quantumchamber.m9.prepare_wait.takeover");
         keys.put("ROOT", "message.quantumchamber.m9.home_wait.root");
         var actualKeys = new LinkedHashMap<String, String>();
         for (var category : WaitReason.Category.values()) actualKeys.put(category.name(), category.message().key());

@@ -661,6 +661,12 @@ public final class CollapseAuthorities {
         return written == null ? WriteResult.of(WriteResult.Status.WRITTEN, complete) : WriteResult.failed(written);
     }
 
+    /** M9 T12 RED 骨架：「（本艙, 宇宙）接管後還沒 checkpoint」的記號（[D-42]）。GREEN 之前恆為假。 */
+    public boolean takeoverUncheckpointed(UUID chamber, UniverseId universe) { return false; }
+
+    /** M9 T12 RED 骨架：清除記號。 */
+    void clearTakeoverUncheckpointed(UUID chamber, UniverseId universe) { }
+
     /**
      * NEW 的 discovery 追加（spec §6.4、§8.2 第 4 步；RESOLVE 物化成功之後呼叫）。欄位與 idempotency 依
      * {@link UniverseDiscoveryState#append}：沒有這個 UniverseId 時 checked 追加（{@code APPENDED}）；已有時必須 {@code gameplayEligible} 而且

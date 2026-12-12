@@ -47,6 +47,7 @@ import dev.quantumchamber.collapse.SealedReason;
 import dev.quantumchamber.gametest.M5GameTestSupport.DormantOrigin;
 import dev.quantumchamber.gametest.M5UniverseSupport.ResolvedUniverse;
 import dev.quantumchamber.mixin.ServerWorldRecoveryStorageAccessor;
+import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.registry.ModBlocks;
 import dev.quantumchamber.superposition.SessionState;
@@ -2671,6 +2672,503 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_place_refused_creative", tickLimit = 400)
     public void m9_place_refused_creative(TestContext context) {
         placeRefused(context, "m9_place_refused_creative", GameMode.CREATIVE);
+    }
+
+    // ---- M9 T12：原地重建，新艙接管舊外殼（spec 4、V13、V14、V23；fixture 是 M9TakeoverFixture） ----
+
+    /**
+     * M9 T12 V13（spec 4.2～4.4、[D-8]、[D-25]、[D-26]、[D-42]；被接管者 COMPLETE、Controller 在）：原艙 X 以 NEW 正式塌縮到宇宙 U（COMPLETE），之後拆除 X、同位置同朝向重建 Y
+     * （{@link M9TakeoverFixture#rebuilt}）。U 的 interior 放一個裝了物品的箱子、一位非旁觀玩家 Q 站在 interior；外殼缺一格、25 格門關上（修復有格可寫），協調器對 U 的外觀維護暫停
+     * （修復的格數才確定）。Y 選 EXISTING U 出發：沒有 SEALED；ledger 的 (X,U) 是 SUPERSEDED（SupersededBy＝Y），(Y,U) 是 COMPLETE、位置相同；保護索引的 uniqueSite 回 (Y,U)；
+     * 箱子內容逐項相同；Q 全程活著、位置不變；沒有「投影艙第一次出現」；修復寫入的格數等於與目標不同的不變量 cell 數（26），READY 之前 checkpoint 恰一次；接管的 INFO 恰一則；
+     * U 的外殼逐格等於文末修訂 R-3 的表（V26 末句）；刷新之後 U 的投影以 Y 的端點核實、燈號不是 Dead。P 跨過通道之後收到 {@code m5.arrived_existing}。catalog 增量 1（只有 U）。
+     * 對照組（位置偏 3 格、只相交）照舊 PROJECTION_CONFLICT，是既有的 {@link #prepare_seals_a_conflict_when_another_chamber_completed_an_overlapping_projection}。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_takeover_complete_controller_present", tickLimit = 2400)
+    public void m5_universe_m9_takeover_complete_controller_present(TestContext context) {
+        begin(context, "m5_universe_m9_takeover_complete_controller_present");
+        var hooks = new M2CorridorGameTests.TestHooks();
+        M9TakeoverFixture.rebuilt(context, hooks, M9TakeoverFixture.Old.COMPLETE, M9TakeoverFixture.NO_ROWS, stage -> {
+            var u = stage.universe(); var frame = stage.frame(); var journal = stage.journal(); var capture = stage.capture();
+            var witness = new LinkedHashMap<String, Boolean>();
+            var chest = M9TakeoverFixture.chest(u, frame, 2, 1, 2, List.of(new ItemStack(Items.DIAMOND, 5), new ItemStack(Items.EMERALD, 3)));
+            var kept = M9TakeoverFixture.contents(u, chest);
+            var q = M9TakeoverFixture.bystander(stage, 4.5, 1, 4.5).player();
+            var qAt = q.getPos();
+            var hole = local(frame, 0, 3, 3);
+            ChamberProtectionService.get().authorizedMutation(() -> {
+                u.setBlockState(hole, Blocks.AIR.getDefaultState());
+                for (var cell : M5GameTestSupport.door(frame)) u.setBlockState(cell, QuantumBulkheadBlock.withOpen(u.getBlockState(cell), false));
+            });
+            M9TestHooks.pauseProjectionAppearance(context, u, frame.controllerPos(), hooks);
+            int differing = M5GameTestSupport.projectionMismatches(u, frame, true).size();
+            witness.put("fixtureDamagedAndUntouched", differing == 26 && M9TakeoverFixture.untouched(stage, ProjectionLedger.Entry.Status.COMPLETE) && kept != null
+                    && !kept.isEmpty());
+            var sid = M9TakeoverFixture.depart(stage);
+            stage.observe(call -> M5GameTestSupport.state(journal, sid));
+            takeoverSettled(stage, sid, 600, ready -> {
+                witness.put("notSealed", M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY") && capture.matching(Level.ERROR, sid.toString()).isEmpty());
+                witness.put("takenOver", M9TakeoverFixture.takenOver(stage));
+                witness.put("uniqueSiteIsY", M9TakeoverFixture.uniqueSiteIsRebuilt(stage));
+                witness.put("chestKept", kept.equals(M9TakeoverFixture.contents(u, chest)));
+                witness.put("bystanderAliveInPlace", q.isAlive() && q.getServerWorld() == u && q.getPos().equals(qAt));
+                witness.put("noArrival", M9TakeoverFixture.noArrival(capture, sid));
+                witness.put("repairWroteTheDifferingCells", M9TakeoverFixture.repairWritten(capture, sid) == differing);
+                var calls = stage.since(stage.checkpointBase());
+                witness.put("oneCheckpointBeforeReady", calls.size() == 1 && !calls.getFirst().failed() && calls.getFirst().observed().equals("COLLAPSING"));
+                witness.put("oneTakeoverInfo", M9TakeoverFixture.takeoverInfos(capture, sid) == 1);
+                witness.put("shellIsTheTable", M5GameTestSupport.shellMismatches(u, frame).isEmpty()
+                        && M5GameTestSupport.decorationCells(u, frame).equals(M5GameTestSupport.expectedDecorationCells(frame)));
+                witness.put("invariantCellsAreTheTarget", M5GameTestSupport.projectionMismatches(u, frame, true).isEmpty());
+                witness.put("verifiedForY", M9TakeoverFixture.verifiedForRebuilt(stage));
+                witness.put("lampNotDead", M5GameTestSupport.lamp(u, frame) != 5);
+                M5GameTestSupport.hud(stage.origin().connection);
+                M9TakeoverFixture.cross(stage, ready + 1);
+                whenTicks(context, ready + 3, 20, () -> !journal.flushedRecords().containsKey(sid), ended -> {
+                    witness.put("pArrivedInU", stage.p().getServerWorld() == u);
+                    witness.put("existingArrivalTitle", M5GameTestSupport.hud(stage.origin().connection).titles()
+                            .equals(M5GameTestSupport.arrivalTitle(M9TakeoverFixture.ARRIVED_EXISTING)));
+                    LOGGER.info("M9_TAKEOVER_COMPLETE differing={} repair={} checkpoints={} witness={}", differing, M9TakeoverFixture.repairWritten(capture, sid), calls, witness);
+                    releaseThenComplete(context, hooks, witness, "V13 接管（COMPLETE、Controller 在）：" + witness + " ledger=" + ledger(stage), 20, () -> true);
+                }, () -> "P 跨過之後 Y 這一趟沒有結束：record=" + M5GameTestSupport.state(journal, sid) + " witness=" + witness, hooks);
+            });
+        });
+    }
+
+    /**
+     * M9 T12 V14 (1)（spec 4.2「沒有進行中旅程」依 [Q18] 讀成「沒有永久封存以外的列」、[D-9]）：X 拆除之後只剩一筆已確認的永久封存列（EXISTING_INELIGIBLE fixture）→ 可接管：
+     * Y 這一趟沒有 SEALED、到 PASSAGE_READY；ledger 接管；X 的封存列原樣保留。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_takeover_after_permanent_seal_only", tickLimit = 2400)
+    public void m5_universe_m9_takeover_after_permanent_seal_only(TestContext context) {
+        begin(context, "m5_universe_m9_takeover_after_permanent_seal_only");
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var sealedRow = new SessionRecoveryRecord[1];
+        M9TakeoverFixture.rebuilt(context, hooks, M9TakeoverFixture.Old.COMPLETE, (origin, old) -> sealedRow[0] = M5GameTestSupport.sealedFixture(origin.server,
+                M4CandidateTestAccess.origin(old, origin.frame.controllerPos()), Map.of(UUID.randomUUID(), true), SealedReason.EXISTING_INELIGIBLE, origin.owned), stage -> {
+            var journal = stage.journal(); var capture = stage.capture();
+            var witness = new LinkedHashMap<String, Boolean>();
+            var sealed = sealedRow[0];
+            witness.put("onlyAPermanentSealLeft", sealed != null && dev.quantumchamber.chamber.ChamberSessions.gateway().permanentlySealedOnly(stage.server(), stage.old()));
+            var sid = M9TakeoverFixture.depart(stage);
+            takeoverSettled(stage, sid, 600, ready -> {
+                witness.put("notSealed", M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY") && capture.matching(Level.ERROR, sid.toString()).isEmpty());
+                witness.put("takenOver", M9TakeoverFixture.takenOver(stage) && M9TakeoverFixture.uniqueSiteIsRebuilt(stage));
+                witness.put("sealedRowKept", sealed.equals(journal.flushedRecords().get(sealed.sessionUuid())) && sealed.equals(journal.records().get(sealed.sessionUuid())));
+                LOGGER.info("M9_TAKEOVER_PERMANENT_ONLY witness={}", witness);
+                releaseThenComplete(context, hooks, witness, "V14 (1) 只剩永久封存列：" + witness + " ledger=" + ledger(stage), 20, () -> true);
+            });
+        });
+    }
+
+    /**
+     * M9 T12 V14 (2)、V07 的 TAKEOVER（spec 4.2「要等（TAKEOVER）」、2.5、[D-9]）：X 拆除之後以 fixture 留一筆 X 的非永久列（DORMANT 收據）。Y 這一趟（P 在艙內、N 是在艙外的原參與者）
+     * 的 PREPARE 停在 TAKEOVER 等待：不封存、不寫 ledger（X 仍是 COMPLETE、Y 沒有紀錄）；預載完成當下或之後的連續兩個時點，P 各恰收到一則 {@code prepare_wait.takeover}，N 一則都沒有。
+     * 之後移除那筆列：同一個 server tick 的塌縮流程就接管，走修復到 PASSAGE_READY。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_takeover_waits_for_old_trip", tickLimit = 2600)
+    public void m5_universe_m9_takeover_waits_for_old_trip(TestContext context) {
+        begin(context, "m5_universe_m9_takeover_waits_for_old_trip");
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var oldRow = new UUID[1];
+        M9TakeoverFixture.rebuilt(context, hooks, M9TakeoverFixture.Old.COMPLETE, (origin, old) -> oldRow[0] = M9TakeoverFixture.activeRow(origin, old), stage -> {
+            var server = stage.server(); var journal = stage.journal(); var frame = stage.frame();
+            var witness = new LinkedHashMap<String, Boolean>();
+            var outsider = M5UniverseSupport.extraPlayer(context, hooks, frame);
+            var sid = M9TakeoverFixture.depart(stage, orderedPeople(stage.p().getUuid(), outsider.player().getUuid()));
+            var log = new M9PrepareWaitSupport.Log(List.of(stage.origin().connection, outsider));
+            whenTicks(context, stage.tick() + 2, 300, M9PrepareWaitSupport.polling(log, server, () -> M9PrepareWaitSupport.legacyPreloadedAt(server, sid) >= 0), preloaded -> {
+                int since = M9PrepareWaitSupport.legacySince(server, sid);
+                int established = M9PrepareWaitSupport.legacyPreloadedAt(server, sid);
+                int first = since + 200 * Math.max(1, (established - since + 199) / 200);
+                M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, first + 202, () -> {
+                    M9PrepareWaitSupport.requireSlots(log, List.of(stage.origin().connection), List.of(outsider), since, established, M9PrepareWaitSupport.TAKEOVER, 2,
+                            first + 203, "V14 (2) TAKEOVER");
+                    witness.put("waitingNotSealed", M5GameTestSupport.state(journal, sid).equals("COLLAPSING") && capture(stage).matching(Level.ERROR, sid.toString()).isEmpty());
+                    witness.put("ledgerNotWritten", M9TakeoverFixture.untouched(stage, ProjectionLedger.Entry.Status.COMPLETE));
+                    witness.put("oldRowStillThere", journal.flushedRecords().containsKey(oldRow[0]));
+                    int removeAt = server.getTicks() + 1;
+                    M9PrepareTimeoutSupport.atServerTick(context, hooks, removeAt, () -> {
+                        cleanupFixtures(server, List.of(oldRow[0]));
+                        M9PrepareTimeoutSupport.afterCollapse(context, hooks, removeAt, "V14 (2) 移除舊列", () -> {
+                            witness.put("oldRowRemoved", !journal.flushedRecords().containsKey(oldRow[0]));
+                            witness.put("takenOverOnTheSameTick", M9TakeoverFixture.takenOver(stage));
+                        }, () -> takeoverSettled(stage, sid, 600, ready -> {
+                            witness.put("readyAfterTakeover", M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY") && M9TakeoverFixture.uniqueSiteIsRebuilt(stage));
+                            LOGGER.info("M9_TAKEOVER_WAITS since={} established={} removeAt={} log={} witness={}", since, established, removeAt, log, witness);
+                            releaseThenComplete(context, hooks, witness, "V14 (2) 舊艙還有非永久列：" + witness + " ledger=" + ledger(stage), 20, () -> true);
+                        }));
+                    });
+                });
+            }, () -> "Y 沒有完成預載：record=" + M5GameTestSupport.state(journal, sid), hooks);
+        });
+    }
+
+    /**
+     * M9 T12 V14 (3)（spec 4.2、[Q18]「這段等待算在 5 分鐘上限內」、2.3、V04）：同 (2)，但那筆列不移除，等到逾時（上限以 testmod 接點縮短）：舊列的逾時取消照 V04 成立（列移除、
+     * 門一般開門、latch、P 恰一則 {@code m9.prepare_timed_out}、逾時 WARN 一則而且寫明最後一次等待的是接管、取消成立的 INFO 一則、目的宇宙保留、票已釋放）；沒有接管（ledger 不變）。
+     * catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_takeover_wait_then_timeout", tickLimit = 2400)
+    public void m5_universe_m9_takeover_wait_then_timeout(TestContext context) {
+        begin(context, "m5_universe_m9_takeover_wait_then_timeout");
+        var hooks = new M2CorridorGameTests.TestHooks();
+        M9TakeoverFixture.rebuilt(context, hooks, M9TakeoverFixture.Old.COMPLETE, (origin, old) -> M9TakeoverFixture.activeRow(origin, old), stage -> {
+            var server = stage.server(); var journal = stage.journal(); var frame = stage.frame(); var capture = stage.capture();
+            var witness = new LinkedHashMap<String, Boolean>();
+            var limit = M9TestHooks.overridePrepareTimeoutLimit(context, hooks, M9PrepareTimeoutSupport.UNSET);
+            var sid = M9TakeoverFixture.depart(stage);
+            whenTicks(context, stage.tick() + 2, 300, () -> M9PrepareWaitSupport.legacyPreloadedAt(server, sid) >= 0, preloaded -> {
+                int since = M9PrepareWaitSupport.legacySince(server, sid);
+                var held = new M9PrepareTimeoutSupport.Held(since, stage.universe(), sid, stage.rebuilt(), stage.id(), null, limit);
+                int expiry = server.getTicks() + 20;
+                held.expireAt(expiry);
+                M9PrepareTimeoutSupport.atServerTick(context, hooks, expiry, () -> {
+                    M9PrepareTimeoutSupport.m9(stage.origin().connection);
+                    M9PrepareTimeoutSupport.afterCollapse(context, hooks, expiry, "V14 (3) 逾時", () -> {
+                        witness.putAll(M9PrepareTimeoutSupport.cancelled(context, frame, capture, held, List.of(stage.origin().connection), 0));
+                        var warns = capture.marked(Level.WARN, CollapseService.LOG_MARKER.getName(), M9PrepareTimeoutSupport.TIMEOUT_WARN, sid.toString());
+                        witness.put("timeoutWarnNamesTheTakeoverWait", warns.size() == 1 && warns.getFirst().message().contains(TAKEOVER_WAIT));
+                        witness.put("notTakenOver", M9TakeoverFixture.untouched(stage, ProjectionLedger.Entry.Status.COMPLETE));
+                    }, () -> {
+                        LOGGER.info("M9_TAKEOVER_TIMEOUT since={} expiry={} witness={}", since, expiry, witness);
+                        releaseThenComplete(context, hooks, witness, "V14 (3) 接管等待逾時：" + witness + " ledger=" + ledger(stage), 20, () -> true);
+                    });
+                });
+            }, () -> "Y 沒有完成預載：record=" + M5GameTestSupport.state(journal, sid), hooks);
+        });
+    }
+
+    /**
+     * M9 T12 V14 (4)（spec 4.2「要等（CONFIRMING）」、規格席 M-3）：X 拆除、沒有任何列，但接管判定讀到的 chamber registry 不健康（testmod 接點只對接管判定注入 loadError；
+     * 出發閘門讀到的 registry 照常，所以這一趟留在 PREPARE）：等待、不封存，P 收到的是 {@code prepare_wait.confirming}（不是 takeover），ledger 不寫。解除注入之後接管、到 PASSAGE_READY。
+     * catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_takeover_registry_unhealthy_confirming", tickLimit = 2600)
+    public void m5_universe_m9_takeover_registry_unhealthy_confirming(TestContext context) {
+        begin(context, "m5_universe_m9_takeover_registry_unhealthy_confirming");
+        var hooks = new M2CorridorGameTests.TestHooks();
+        M9TakeoverFixture.rebuilt(context, hooks, M9TakeoverFixture.Old.COMPLETE, M9TakeoverFixture.NO_ROWS, stage -> {
+            var server = stage.server(); var journal = stage.journal();
+            var witness = new LinkedHashMap<String, Boolean>();
+            var unhealthy = M9TestHooks.unhealthyTakeoverRegistry(context, hooks);
+            var sid = M9TakeoverFixture.depart(stage);
+            var log = new M9PrepareWaitSupport.Log(List.of(stage.origin().connection));
+            whenTicks(context, stage.tick() + 2, 300, M9PrepareWaitSupport.polling(log, server, () -> M9PrepareWaitSupport.legacyPreloadedAt(server, sid) >= 0), preloaded -> {
+                int since = M9PrepareWaitSupport.legacySince(server, sid);
+                int established = M9PrepareWaitSupport.legacyPreloadedAt(server, sid);
+                int first = since + 200 * Math.max(1, (established - since + 199) / 200);
+                M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, first + 202, () -> {
+                    M9PrepareWaitSupport.requireSlots(log, List.of(stage.origin().connection), List.of(), since, established, M9PrepareWaitSupport.CONFIRMING, 2, first + 203,
+                            "V14 (4) registry 不健康");
+                    witness.put("registryReadByTheJudgment", M9TestHooks.unhealthyTakeoverRegistryReads() > 0);
+                    witness.put("waitingNotSealed", M5GameTestSupport.state(journal, sid).equals("COLLAPSING") && capture(stage).matching(Level.ERROR, sid.toString()).isEmpty());
+                    witness.put("ledgerNotWritten", M9TakeoverFixture.untouched(stage, ProjectionLedger.Entry.Status.COMPLETE));
+                    unhealthy.run();
+                    takeoverSettled(stage, sid, 600, ready -> {
+                        witness.put("takenOverAfterTheRegistryHealed", M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY") && M9TakeoverFixture.takenOver(stage));
+                        LOGGER.info("M9_TAKEOVER_REGISTRY_UNHEALTHY since={} established={} log={} witness={}", since, established, log, witness);
+                        releaseThenComplete(context, hooks, witness, "V14 (4) registry 不健康：" + witness + " ledger=" + ledger(stage), 20, () -> true);
+                    });
+                });
+            }, () -> "Y 沒有完成預載：record=" + M5GameTestSupport.state(journal, sid), hooks);
+        });
+    }
+
+    /**
+     * M9 T12 V14 (5)（spec 4.3 第 0、4 步、[D-25]、第 9 節、技術席 C-1）：接管寫入在 atomic move 之後讀回受控失敗一次（WRITE_FAILED，roll-forward）：Y 這一趟 SEALED(PROJECTION_FAILED)
+     * （可重試）、投影 ledger 未確認、索引仍是 X（uniqueSite 回 X 的 COMPLETE）、「接管後還沒 checkpoint」的記號已設。權威依退避收斂之後，Y 依邊緣觸發重試（退避期過後 P 由艙外再進入）：
+     * 不得 PROJECTION_CONFLICT；uniqueSite 回 (Y,U)；走修復到 PASSAGE_READY；ledger 是接管後的內容；SEALED 重試恰一次。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_takeover_write_failed_then_retry", tickLimit = 2600)
+    public void m5_universe_m9_takeover_write_failed_then_retry(TestContext context) {
+        writeFailedThenRetry(context, "m5_universe_m9_takeover_write_failed_then_retry", M9TakeoverFixture.Old.COMPLETE);
+    }
+
+    /**
+     * M9 T12 V14 (5) 的另一案（[D-42]、v1.2 技術席 T2-I1）：V23 (4) 的前置（X 是 M9 build 的 PENDING、Controller 在，方塊已等於 Y 的目標；協調器對 U 的外觀維護暫停），同樣讓接管寫入
+     * WRITE_FAILED、收斂、重試：重試時修復寫 0 格，READY 之前仍 checkpoint 恰一次（記號在 WRITE_FAILED 時設），READY 之後記號已清除。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_takeover_write_failed_zero_repair_checkpoints", tickLimit = 2600)
+    public void m5_universe_m9_takeover_write_failed_zero_repair_checkpoints(TestContext context) {
+        writeFailedThenRetry(context, "m5_universe_m9_takeover_write_failed_zero_repair_checkpoints", M9TakeoverFixture.Old.PENDING_CONTROLLER_PRESENT);
+    }
+
+    /** V14 (5) 兩案的本體；{@code old} 是 PENDING（Controller 在）時另暫停外觀維護，斷言重試時修復寫 0 格仍 checkpoint 恰一次。 */
+    private static void writeFailedThenRetry(TestContext context, String name, M9TakeoverFixture.Old old) {
+        begin(context, name);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        boolean zeroRepair = old == M9TakeoverFixture.Old.PENDING_CONTROLLER_PRESENT;
+        M9TakeoverFixture.rebuilt(context, hooks, old, M9TakeoverFixture.NO_ROWS, stage -> {
+            var server = stage.server(); var journal = stage.journal(); var capture = stage.capture(); var frame = stage.frame(); var p = stage.p();
+            var authorities = CollapseAuthorities.get(server);
+            var witness = new LinkedHashMap<String, Boolean>();
+            var oldStatus = zeroRepair ? ProjectionLedger.Entry.Status.PENDING : ProjectionLedger.Entry.Status.COMPLETE;
+            if (zeroRepair) M9TestHooks.pauseProjectionAppearance(context, stage.universe(), frame.controllerPos(), hooks);
+            var fault = M5GameTestSupport.installCheckedReadFault(context, ProjectionLedger.FILE_NAME, 0, 1, hooks);
+            var sid = M9TakeoverFixture.depart(stage);
+            stage.observe(call -> M5GameTestSupport.state(journal, sid));
+            whenTicks(context, stage.tick() + 2, 600, () -> sealedWith(journal, sid, SealedReason.PROJECTION_FAILED), sealed -> {
+                witness.put("writeFailedOnce", fault.hits() == 1);
+                witness.put("ledgerUnconfirmed", authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER));
+                witness.put("indexStillTheOld", M9TakeoverFixture.uniqueSite(stage).filter(entry -> entry.chamberUuid().equals(stage.old())
+                        && entry.status() == oldStatus).isPresent());
+                witness.put("markSetOnWriteFailed", authorities.takeoverUncheckpointed(stage.rebuilt(), stage.id()));
+                witness.put("oneRetryableWarn", capture.marked(Level.WARN, CollapseService.LOG_MARKER.getName(), "SEALED(PROJECTION_FAILED)", sid.toString()).size() == 1
+                        && capture.matching(Level.ERROR, sid.toString()).isEmpty());
+                int base = stage.checkpoints().calls().size();
+                moveOutside(p, frame);
+                whenTicks(context, sealed + 1, 400, () -> !authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER), converged -> {
+                    witness.put("convergedToTheTakeover", M9TakeoverFixture.takenOver(stage));
+                    // per-session 退避（200 tick）之後由艙外再進入。
+                    at(context, Math.max(converged + 1, sealed + 205), hooks, () -> moveInside(p, frame));
+                    takeoverSettled(stage, sid, 600, Math.max(converged + 2, sealed + 206), ready -> {
+                        witness.put("retriedWithoutConflict", M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY")
+                                && !sealedWith(journal, sid, SealedReason.PROJECTION_CONFLICT) && capture.matching(Level.ERROR, sid.toString()).isEmpty());
+                        witness.put("retriedOnce", capture.matching(Level.INFO, "SEALED 重試", sid.toString()).size() == 1);
+                        witness.put("uniqueSiteIsY", M9TakeoverFixture.uniqueSiteIsRebuilt(stage) && M9TakeoverFixture.takenOver(stage));
+                        if (zeroRepair) {
+                            var calls = stage.since(base);
+                            witness.put("zeroRepairStillCheckpointsOnce", M9TakeoverFixture.repairWritten(capture, sid) == 0 && calls.size() == 1
+                                    && calls.getFirst().observed().equals("COLLAPSING"));
+                            witness.put("markClearedAfterReady", !authorities.takeoverUncheckpointed(stage.rebuilt(), stage.id()));
+                        }
+                        LOGGER.info("M9_TAKEOVER_WRITE_FAILED old={} sealed={} converged={} ready={} witness={}", old, sealed, converged, ready, witness);
+                        releaseThenComplete(context, hooks, witness, "V14 (5) 接管寫入 WRITE_FAILED 之後重試（" + old + "）：" + witness + " ledger=" + ledger(stage), 20, () -> true);
+                    });
+                }, () -> "投影 ledger 沒有收斂：witness=" + witness, hooks);
+            }, () -> "接管寫入失敗之後沒有 SEALED(PROJECTION_FAILED)：record=" + M5GameTestSupport.state(journal, sid) + " hits=" + fault.hits() + " ledger=" + ledger(stage), hooks);
+        });
+    }
+
+    /**
+     * M9 T12 V23 (1)（[Ctl-fix1-2]、規格席 I-3）：X 只有 PENDING、U 的 Controller 在（X 的第一次寫入完成、原生存檔 checkpoint 受控失敗，COMPLETE 沒有寫成）。U 的 interior 放一個裝了物品的箱子、
+     * 一位非旁觀玩家 Q 站在 interior。Y 出發：接管寫入之後 (X,U) SUPERSEDED、(Y,U) COMPLETE；箱子內容與 Q 不變（活著、位置不變）；沒有「投影艙第一次出現」；走修復到 PASSAGE_READY，
+     * READY 之前 U 至少一次 checkpoint。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_takeover_pending_controller_present", tickLimit = 2400)
+    public void m5_universe_m9_takeover_pending_controller_present(TestContext context) {
+        begin(context, "m5_universe_m9_takeover_pending_controller_present");
+        var hooks = new M2CorridorGameTests.TestHooks();
+        M9TakeoverFixture.rebuilt(context, hooks, M9TakeoverFixture.Old.PENDING_CONTROLLER_PRESENT, M9TakeoverFixture.NO_ROWS, stage -> {
+            var u = stage.universe(); var frame = stage.frame(); var journal = stage.journal(); var capture = stage.capture();
+            var witness = new LinkedHashMap<String, Boolean>();
+            var chest = M9TakeoverFixture.chest(u, frame, 2, 1, 2, List.of(new ItemStack(Items.GOLD_INGOT, 7)));
+            var kept = M9TakeoverFixture.contents(u, chest);
+            var q = M9TakeoverFixture.bystander(stage, 4.5, 1, 4.5).player();
+            var qAt = q.getPos();
+            witness.put("fixturePendingWithController", M9TakeoverFixture.untouched(stage, ProjectionLedger.Entry.Status.PENDING)
+                    && M9TakeoverFixture.controllerPresent(u, frame) && kept != null && !kept.isEmpty());
+            var sid = M9TakeoverFixture.depart(stage);
+            stage.observe(call -> M5GameTestSupport.state(journal, sid));
+            takeoverSettled(stage, sid, 600, ready -> {
+                witness.put("readyNotSealed", M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY") && capture.matching(Level.ERROR, sid.toString()).isEmpty());
+                witness.put("takenOver", M9TakeoverFixture.takenOver(stage) && M9TakeoverFixture.uniqueSiteIsRebuilt(stage));
+                witness.put("chestKept", kept.equals(M9TakeoverFixture.contents(u, chest)));
+                witness.put("bystanderAliveInPlace", q.isAlive() && q.getServerWorld() == u && q.getPos().equals(qAt));
+                witness.put("noArrival", M9TakeoverFixture.noArrival(capture, sid));
+                witness.put("repaired", M9TakeoverFixture.repairWritten(capture, sid) >= 0);
+                witness.put("checkpointBeforeReady", stage.since(stage.checkpointBase()).stream().anyMatch(call -> !call.failed() && call.observed().equals("COLLAPSING")));
+                LOGGER.info("M9_TAKEOVER_PENDING_PRESENT repair={} checkpoints={} witness={}", M9TakeoverFixture.repairWritten(capture, sid),
+                        stage.since(stage.checkpointBase()), witness);
+                releaseThenComplete(context, hooks, witness, "V23 (1) 只有 PENDING、Controller 在：" + witness + " ledger=" + ledger(stage), 20, () -> true);
+            });
+        });
+    }
+
+    /**
+     * M9 T12 V23 (2)（[Ctl-fix1-2]、規格席 I-3、spec 4.4 第四列）：X 只有 PENDING、U 的 Controller 不在（X 寫 PENDING 之後、第一次寫入之前就結束）。U 的 interior 先放一格石頭與一個裝了物品的
+     * 箱子，一位非旁觀玩家 Q 站在 interior、一位 R 站在一格外殼目標格（地板）上。接管寫入之後 ledger 同 (1)；修復先 OCCUPIED 等待（R 擋住），R 離開之後寫外殼、Controller 與門；interior 的
+     * 石頭與箱子內容不變；兩位玩家都活著；沒有「投影艙第一次出現」，沒有人因投影死亡。READY 之前 U 至少一次 checkpoint。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_takeover_pending_controller_absent", tickLimit = 2400)
+    public void m5_universe_m9_takeover_pending_controller_absent(TestContext context) {
+        begin(context, "m5_universe_m9_takeover_pending_controller_absent");
+        var hooks = new M2CorridorGameTests.TestHooks();
+        M9TakeoverFixture.rebuilt(context, hooks, M9TakeoverFixture.Old.PENDING_CONTROLLER_ABSENT, M9TakeoverFixture.NO_ROWS, stage -> {
+            var u = stage.universe(); var frame = stage.frame(); var journal = stage.journal(); var capture = stage.capture();
+            var witness = new LinkedHashMap<String, Boolean>();
+            var stone = local(frame, 4, 1, 2);
+            ChamberProtectionService.get().authorizedMutation(() -> u.setBlockState(stone, Blocks.STONE.getDefaultState(), 3));
+            var chest = M9TakeoverFixture.chest(u, frame, 2, 1, 2, List.of(new ItemStack(Items.IRON_INGOT, 9)));
+            var kept = M9TakeoverFixture.contents(u, chest);
+            var q = M9TakeoverFixture.bystander(stage, 4.5, 1, 4.5).player();
+            var qAt = q.getPos();
+            var r = M9TakeoverFixture.bystander(stage, 3.5, 0, 3.5).player();
+            witness.put("fixturePendingWithoutController", M9TakeoverFixture.untouched(stage, ProjectionLedger.Entry.Status.PENDING)
+                    && !M9TakeoverFixture.controllerPresent(u, frame) && kept != null && !kept.isEmpty());
+            var sid = M9TakeoverFixture.depart(stage);
+            stage.observe(call -> M5GameTestSupport.state(journal, sid));
+            whenTicks(context, stage.tick() + 2, 600, () -> M9TakeoverFixture.takenOver(stage), takenOver -> {
+                // 接管寫入已確認；R 擋住修復（OCCUPIED）。
+                at(context, takenOver + 20, hooks, () -> {
+                    witness.put("occupiedWhileRStands", M5GameTestSupport.state(journal, sid).equals("COLLAPSING") && !M9TakeoverFixture.controllerPresent(u, frame)
+                            && r.isAlive() && q.isAlive());
+                    M9TakeoverFixture.standAt(r, u, frame, 3.5, 1, -4.5);
+                });
+                takeoverSettled(stage, sid, 600, takenOver + 21, ready -> {
+                    witness.put("readyNotSealed", M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY") && capture.matching(Level.ERROR, sid.toString()).isEmpty());
+                    witness.put("takenOver", M9TakeoverFixture.takenOver(stage) && M9TakeoverFixture.uniqueSiteIsRebuilt(stage));
+                    witness.put("shellControllerDoorWritten", M5GameTestSupport.projectionMismatches(u, frame, true).isEmpty() && M9TakeoverFixture.controllerPresent(u, frame));
+                    witness.put("interiorKept", u.getBlockState(stone).isOf(Blocks.STONE) && kept.equals(M9TakeoverFixture.contents(u, chest)));
+                    witness.put("bothAlive", q.isAlive() && r.isAlive() && q.getPos().equals(qAt));
+                    witness.put("noArrival", M9TakeoverFixture.noArrival(capture, sid));
+                    witness.put("noProjectionDeath", !q.isDead() && !r.isDead() && q.getHealth() > 0 && r.getHealth() > 0);
+                    witness.put("checkpointBeforeReady", stage.since(stage.checkpointBase()).stream().anyMatch(call -> !call.failed() && call.observed().equals("COLLAPSING")));
+                    LOGGER.info("M9_TAKEOVER_PENDING_ABSENT takenOver={} ready={} repair={} witness={}", takenOver, ready, M9TakeoverFixture.repairWritten(capture, sid), witness);
+                    releaseThenComplete(context, hooks, witness, "V23 (2) 只有 PENDING、Controller 不在：" + witness + " ledger=" + ledger(stage), 20, () -> true);
+                });
+            }, () -> "沒有接管：record=" + M5GameTestSupport.state(journal, sid) + " ledger=" + ledger(stage), hooks);
+        });
+    }
+
+    /**
+     * M9 T12 V23 (3)（[Ctl-fix1-2]、技術席 M-1 的 (a)、spec 4.1 最後一點）：Y 在 U 已有 PENDING（M9 T12 之前的 build 留下的既有不唯一：一般寫入的新 key 現在不能落在占用的位置，
+     * 所以 fixture 直接放進已確認的 ledger）、X 有 COMPLETE：同一筆接管寫入中 (Y,U) 前進為 COMPLETE、(X,U) SUPERSEDED，走修復到 PASSAGE_READY；READY 之前 U 至少一次 checkpoint。
+     * catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_takeover_self_pending_advances", tickLimit = 2400)
+    public void m5_universe_m9_takeover_self_pending_advances(TestContext context) {
+        begin(context, "m5_universe_m9_takeover_self_pending_advances");
+        var hooks = new M2CorridorGameTests.TestHooks();
+        M9TakeoverFixture.rebuilt(context, hooks, M9TakeoverFixture.Old.COMPLETE, M9TakeoverFixture.NO_ROWS, stage -> {
+            var journal = stage.journal(); var capture = stage.capture();
+            var witness = new LinkedHashMap<String, Boolean>();
+            var shared = M9TakeoverFixture.legacySharedSite(stage);
+            witness.put("fixtureSharedSite", shared.stream().filter(entry -> entry.universeId().equals(stage.id())
+                    && entry.controllerPos().equals(stage.frame().controllerPos())).map(entry -> entry.chamberUuid() + "=" + entry.status()).toList()
+                    .equals(List.of(stage.old() + "=COMPLETE", stage.rebuilt() + "=PENDING")));
+            var sid = M9TakeoverFixture.depart(stage);
+            stage.observe(call -> M5GameTestSupport.state(journal, sid));
+            takeoverSettled(stage, sid, 600, ready -> {
+                witness.put("readyNotSealed", M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY") && capture.matching(Level.ERROR, sid.toString()).isEmpty());
+                witness.put("selfAdvancedInTheTakeover", M9TakeoverFixture.takenOver(stage) && M9TakeoverFixture.uniqueSiteIsRebuilt(stage)
+                        && M9TakeoverFixture.takeoverInfos(capture, sid) == 1);
+                witness.put("repaired", M9TakeoverFixture.repairWritten(capture, sid) >= 0);
+                witness.put("checkpointBeforeReady", stage.since(stage.checkpointBase()).stream().anyMatch(call -> !call.failed() && call.observed().equals("COLLAPSING")));
+                LOGGER.info("M9_TAKEOVER_SELF_PENDING witness={}", witness);
+                releaseThenComplete(context, hooks, witness, "V23 (3) Y 已有 PENDING：" + witness + " ledger=" + ledger(stage), 20, () -> true);
+            });
+        });
+    }
+
+    /**
+     * M9 T12 V23 (4)（[D-42]、v1.1 技術席 T-I1）：X 只有 PENDING、U 的 Controller 在，X 第一次寫入的方塊已等於 Y 的目標（M9 build 的合金、裝飾與 {@code panel}；協調器對 U 的外觀維護
+     * 暫停，結果確定）。接管寫入確認之後 Y 的修復寫 0 格，READY 之前 checkpoint 恰一次；之後「接管後還沒 checkpoint」的記號已清除。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_takeover_zero_repair_checkpoints_once", tickLimit = 2400)
+    public void m5_universe_m9_takeover_zero_repair_checkpoints_once(TestContext context) {
+        begin(context, "m5_universe_m9_takeover_zero_repair_checkpoints_once");
+        var hooks = new M2CorridorGameTests.TestHooks();
+        M9TakeoverFixture.rebuilt(context, hooks, M9TakeoverFixture.Old.PENDING_CONTROLLER_PRESENT, M9TakeoverFixture.NO_ROWS, stage -> {
+            var journal = stage.journal(); var capture = stage.capture();
+            var authorities = CollapseAuthorities.get(stage.server());
+            var witness = new LinkedHashMap<String, Boolean>();
+            M9TestHooks.pauseProjectionAppearance(context, stage.universe(), stage.frame().controllerPos(), hooks);
+            witness.put("fixtureAlreadyTheTarget", M5GameTestSupport.projectionMismatches(stage.universe(), stage.frame(), true).isEmpty()
+                    && M9TakeoverFixture.untouched(stage, ProjectionLedger.Entry.Status.PENDING) && !authorities.takeoverUncheckpointed(stage.rebuilt(), stage.id()));
+            var sid = M9TakeoverFixture.depart(stage);
+            stage.observe(call -> M5GameTestSupport.state(journal, sid));
+            takeoverSettled(stage, sid, 600, ready -> {
+                var calls = stage.since(stage.checkpointBase());
+                witness.put("readyNotSealed", M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY") && capture.matching(Level.ERROR, sid.toString()).isEmpty());
+                witness.put("takenOver", M9TakeoverFixture.takenOver(stage));
+                witness.put("zeroRepair", M9TakeoverFixture.repairWritten(capture, sid) == 0);
+                witness.put("checkpointExactlyOnceBeforeReady", calls.size() == 1 && !calls.getFirst().failed() && calls.getFirst().observed().equals("COLLAPSING"));
+                witness.put("markCleared", !authorities.takeoverUncheckpointed(stage.rebuilt(), stage.id()));
+                LOGGER.info("M9_TAKEOVER_ZERO_REPAIR checkpoints={} witness={}", calls, witness);
+                releaseThenComplete(context, hooks, witness, "V23 (4) 修復寫 0 格仍 checkpoint：" + witness + " ledger=" + ledger(stage), 20, () -> true);
+            });
+        });
+    }
+
+    /**
+     * M9 T12 V23 (5)（[D-42]：記號跟著（本艙, 宇宙），不跟著這一趟）：同 (4) 的前置。第一趟：U 目的 chunks 的 checkpoint 就緒被保留，接管寫入確認、修復寫 0 格之後停在 checkpoint
+     * 之前（記號已設、ledger 已是 Y 的 COMPLETE），P 親手關門結束這一趟。同一個 instance 裡 Y 的第二趟（新 SID）再抽到 U：修復寫 0 格，READY 之前仍 checkpoint 恰一次；第三趟
+     * （記號已清除）修復寫 0 格時不 checkpoint（既有捷徑照舊）。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_takeover_mark_spans_trips", tickLimit = 3200)
+    public void m5_universe_m9_takeover_mark_spans_trips(TestContext context) {
+        begin(context, "m5_universe_m9_takeover_mark_spans_trips");
+        var hooks = new M2CorridorGameTests.TestHooks();
+        M9TakeoverFixture.rebuilt(context, hooks, M9TakeoverFixture.Old.PENDING_CONTROLLER_PRESENT, M9TakeoverFixture.NO_ROWS, stage -> {
+            var u = stage.universe(); var frame = stage.frame(); var journal = stage.journal(); var capture = stage.capture(); var p = stage.p();
+            var server = stage.server();
+            var authorities = CollapseAuthorities.get(server);
+            var witness = new LinkedHashMap<String, Boolean>();
+            M9TestHooks.pauseProjectionAppearance(context, u, frame.controllerPos(), hooks);
+            var hold = M5GameTestSupport.holdEntityStorage(context, u, volumeChunks(frame), hooks);
+            var first = M9TakeoverFixture.depart(stage);
+            stage.observe(call -> M5GameTestSupport.state(journal, first));
+            whenTicks(context, stage.tick() + 2, 600, () -> M9TakeoverFixture.takenOver(stage) && hold.hits() >= 3, held -> {
+                witness.put("firstTripMarkedBeforeCheckpoint", authorities.takeoverUncheckpointed(stage.rebuilt(), stage.id()) && stage.since(stage.checkpointBase()).isEmpty()
+                        && M5GameTestSupport.state(journal, first).equals("COLLAPSING"));
+                // P 親手關門：PREPARE 期間的參與者關門結束這一趟（PREPARE_DOOR_CLOSED）。
+                witness.put("firstTripClosedByTheParticipant", interact(stage.origin().world, local(frame, 3, 3, 0), p).isAccepted());
+                at(context, held + 1, hooks, () -> {
+                    witness.put("firstTripGone", !journal.flushedRecords().containsKey(first) && !journal.records().containsKey(first));
+                    witness.put("markSurvivesTheTrip", authorities.takeoverUncheckpointed(stage.rebuilt(), stage.id()));
+                    hold.release();
+                    moveOutside(p, frame);
+                    int base2 = stage.checkpoints().calls().size();
+                    var second = M9TakeoverFixture.depart(stage);
+                    stage.observe(call -> M5GameTestSupport.state(journal, second));
+                    takeoverSettled(stage, second, 600, held + 3, ready2 -> {
+                        var calls2 = stage.since(base2);
+                        witness.put("secondTripZeroRepairCheckpointsOnce", M5GameTestSupport.state(journal, second).equals("PASSAGE_READY")
+                                && M9TakeoverFixture.repairWritten(capture, second) == 0 && calls2.size() == 1 && calls2.getFirst().observed().equals("COLLAPSING"));
+                        witness.put("markClearedAfterTheSecondTrip", !authorities.takeoverUncheckpointed(stage.rebuilt(), stage.id()));
+                        cleanupFixtures(server, List.of(second));
+                        moveOutside(p, frame);
+                        at(context, ready2 + 2, hooks, () -> {
+                            int base3 = stage.checkpoints().calls().size();
+                            var third = M9TakeoverFixture.depart(stage);
+                            stage.observe(call -> M5GameTestSupport.state(journal, third));
+                            takeoverSettled(stage, third, 600, ready2 + 4, ready3 -> {
+                                witness.put("thirdTripZeroRepairNoCheckpoint", M5GameTestSupport.state(journal, third).equals("PASSAGE_READY")
+                                        && M9TakeoverFixture.repairWritten(capture, third) == 0 && stage.since(base3).isEmpty());
+                                witness.put("noError", capture.matching(Level.ERROR, first.toString()).isEmpty() && capture.matching(Level.ERROR, second.toString()).isEmpty()
+                                        && capture.matching(Level.ERROR, third.toString()).isEmpty());
+                                LOGGER.info("M9_TAKEOVER_MARK_SPANS_TRIPS held={} ready2={} ready3={} checkpoints={} witness={}", held, ready2, ready3, stage.checkpoints().calls(), witness);
+                                releaseThenComplete(context, hooks, witness, "V23 (5) 記號跨趟：" + witness + " ledger=" + ledger(stage), 20, () -> true);
+                            });
+                        });
+                    });
+                });
+            }, () -> "第一趟沒有接管或沒有停在 checkpoint 之前：record=" + M5GameTestSupport.state(journal, first) + " hold=" + hold.hits() + " ledger=" + ledger(stage), hooks);
+        });
+    }
+
+    /** 接管等待時 600 ticks WARN 與逾時 WARN 裡「正在等／最後一次等待的原因」的字句（production 的 {@code Step.Waiting.what}，寫成字面）。 */
+    private static final String TAKEOVER_WAIT = "接管要等舊艙的旅程結束";
+
+    /** 參與者依順序（第一位是選門者），都已返還。 */
+    private static Map<UUID, Boolean> orderedPeople(UUID... people) {
+        var map = new LinkedHashMap<UUID, Boolean>();
+        for (var person : people) map.put(person, true);
+        return map;
+    }
+
+    private static LogCapture capture(M9TakeoverFixture.Stage stage) { return stage.capture(); }
+
+    /** 等 Y 這一趟到 PASSAGE_READY 或 SEALED（從下兩個 test tick 起，最多 {@code ticks}），再執行 {@code then}。 */
+    private static void takeoverSettled(M9TakeoverFixture.Stage stage, UUID sid, int ticks, java.util.function.IntConsumer then) {
+        takeoverSettled(stage, sid, ticks, stage.tick() + 2, then);
+    }
+
+    private static void takeoverSettled(M9TakeoverFixture.Stage stage, UUID sid, int ticks, int from, java.util.function.IntConsumer then) {
+        var journal = stage.journal();
+        whenTicks(stage.context(), Math.max(from, (int) stage.context().getTick() + 1), ticks,
+                () -> Set.of("PASSAGE_READY", "SEALED").contains(M5GameTestSupport.state(journal, sid)), then,
+                () -> "M9_T12：Y 這一趟沒有到 PASSAGE_READY 或 SEALED：record=" + M5GameTestSupport.state(journal, sid) + " ledger=" + ledger(stage), stage.hooks());
+    }
+
+    /** 診斷用：U 在這座艙位置的 ledger 紀錄（艙=狀態）。 */
+    private static List<String> ledger(M9TakeoverFixture.Stage stage) {
+        var authorities = CollapseAuthorities.get(stage.server());
+        if (authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER)) return List.of("UNCONFIRMED");
+        return authorities.confirmedProjections().stream().filter(entry -> entry.universeId().equals(stage.id()))
+                .map(entry -> entry.chamberUuid() + "=" + entry.status() + entry.supersededBy().map(by -> "(by " + by + ")").orElse("")).toList();
     }
 
     /** {@link #m9_place_refused_survival} 與 {@link #m9_place_refused_creative} 的本體。 */

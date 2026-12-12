@@ -30,6 +30,7 @@ import org.slf4j.LoggerFactory;
  * <li>同 tick 先後（T10，plan [P-14] 的 V06 (2b)「逾時先」）：{@code CollapseTickEndHookMixin} 在塌縮流程 tick 結束時呼叫 {@link #collapseTickEnded}；{@link #afterCollapseTick}。
  *     T11 的一般門列也在同一個 tick 推進（{@code HomePassage} 由 {@code CollapseService.tick} 呼叫），所以同一個接點也適用。</li>
  * <li>一般門列逾時結案的 latch 拒絕注入（T11，spec V06 (1)）：{@code HomeCloseLatchRejectMixin} 讀 {@link #timeoutLatchRejected}；{@link #rejectTimeoutLatch}。</li>
+ * <li>接管判定讀到的 chamber registry 不健康（T12，spec V14 (4)）：{@code TakeoverRegistryFaultMixin} 讀 {@link #takeoverRegistry}；{@link #unhealthyTakeoverRegistry}。</li>
  * </ul>
  */
 public final class M9TestHooks {
@@ -73,6 +74,32 @@ public final class M9TestHooks {
     /** {@code ProjectionAppearancePauseMixin} 呼叫：{@code world} 裡 Controller 在 {@code controller} 的投影的外觀維護是否暫停中。 */
     public static boolean projectionAppearancePaused(RegistryKey<World> world, BlockPos controller) {
         return !PAUSED.isEmpty() && PAUSED.containsKey(new Site(world, controller.toImmutable()));
+    }
+
+    /** T12 的開關名稱：接管判定讀到的 chamber registry 不健康（{@link #unhealthyTakeoverRegistry}）。 */
+    private static final String TAKEOVER_REGISTRY_UNHEALTHY = "接管判定讀到的 chamber registry 不健康";
+    /** {@link #takeoverRegistry} 在開關開著時換掉 registry 的次數。 */
+    private static final java.util.concurrent.atomic.AtomicInteger TAKEOVER_REGISTRY_READS = new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * T12（spec V14 (4)「registry 不健康（注入 loadError）→ 等待、不封存」）：開著期間，接管判定（{@code TakeoverJudgment.root}）讀到的 chamber registry 換成一份 {@code loadError} 已設的
+     * {@code ChamberRegistryState}（{@code fromNbt} 讀不到 SchemaVersion 時的那一種），{@code requireHealthy} 照 production 丟出。只換接管判定的這一次讀取：出發閘門（{@code sourceSignal}）
+     * 讀到的 registry 照常，所以這一趟留在 PREPARE。恢復規則比照 T8 的開關（{@link #hold}）。回傳提早關掉的動作。
+     */
+    static Runnable unhealthyTakeoverRegistry(TestContext context, M2CorridorGameTests.TestHooks hooks) {
+        TAKEOVER_REGISTRY_READS.set(0);
+        return hold(context, hooks, TAKEOVER_REGISTRY_UNHEALTHY);
+    }
+
+    /** {@link #unhealthyTakeoverRegistry} 開著期間，接管判定讀 registry 的次數。 */
+    static int unhealthyTakeoverRegistryReads() { return TAKEOVER_REGISTRY_READS.get(); }
+
+    /** {@code TakeoverRegistryFaultMixin} 呼叫：開關開著時回一個讀不到（{@code loadError}）的 registry，否則原樣回傳 {@code registry}。 */
+    public static java.util.function.Supplier<dev.quantumchamber.chamber.ChamberRegistryState> takeoverRegistry(
+            java.util.function.Supplier<dev.quantumchamber.chamber.ChamberRegistryState> registry) {
+        if (SWITCHES.isEmpty() || !SWITCHES.containsKey(TAKEOVER_REGISTRY_UNHEALTHY)) return registry;
+        TAKEOVER_REGISTRY_READS.incrementAndGet();
+        return () -> dev.quantumchamber.chamber.ChamberRegistryState.fromNbt(new net.minecraft.nbt.NbtCompound());
     }
 
     /** T8 的開關名稱（{@link #SWITCHES} 的 key）。 */

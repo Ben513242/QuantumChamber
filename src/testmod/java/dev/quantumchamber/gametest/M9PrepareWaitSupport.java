@@ -28,6 +28,8 @@ final class M9PrepareWaitSupport {
     static final String OCCUPIED = PREFIX + "prepare_wait.occupied";
     static final String CONFIRMING = PREFIX + "prepare_wait.confirming";
     static final String UNSTABLE = PREFIX + "prepare_wait.unstable";
+    /** M9 T12：接管要等舊艙的旅程結束（spec 2.5 的 TAKEOVER）。 */
+    static final String TAKEOVER = PREFIX + "prepare_wait.takeover";
     static final String ROOT = PREFIX + "home_wait.root";
 
     private M9PrepareWaitSupport() {}

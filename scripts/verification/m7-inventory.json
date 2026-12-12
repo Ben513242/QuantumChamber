@@ -415,6 +415,7 @@
       "quantumchamber:m1_empty|m7homeentrytripgametests.formal_a_and_b_reload_independently",
       "quantumchamber:m1_empty|m7homeentrytripgametests.entry_join_startup_and_stop_never_start_new_sid",
       "quantumchamber:m1_empty|m7homeentrytripgametests.entry_owned_door_and_unmanned_closure_and_seal_release",
+      "quantumchamber:m1_empty|m7homeentrytripgametests.m7_home_m9_trapped_player_returns_home_after_takeover_windows",
       "quantumchamber:m1_empty|m7homeentrygametests.entry_unverified_projection_stays_inert",
       "quantumchamber:m1_empty|m7homeentrygametests.entry_comparator_follows_local_stage_and_a_stays_protected",
       "quantumchamber:m1_empty|m7homeentrygametests.entry_busy_elsewhere_shows_eleven_and_never_starts",
@@ -455,6 +456,7 @@
       "quantumchamber:m1_empty|m7preparewaitgametests.m7_home_m9_general_wait_confirming_windows",
       "quantumchamber:m1_empty|m7preparewaitgametests.m7_home_m9_general_wait_unstable_windows",
       "quantumchamber:m1_empty|m7preparewaitgametests.m7_home_m9_general_no_wait_prompt_while_paused_windows",
+      "quantumchamber:m1_empty|m7preparewaitgametests.m7_home_m9_general_wait_takeover_windows",
       "quantumchamber:m1_empty|m7preparewaitgametests.m7_home_m9_home_no_wait_prompt_while_paused_windows",
       "quantumchamber:m1_empty|m7preparewaitgametests.m7_home_m9_home_wait_root_unknown_windows",
       "quantumchamber:m1_empty|m7preparetimeoutgametests.m7_home_m9_general_prepare_timeout_closes_windows",
@@ -525,7 +527,8 @@
       "quantumchamber:m1_empty|m7exploresourcegametests.source_authority_invalid_seals_permanent",
       "quantumchamber:m1_empty|m7exploresourcegametests.source_technical_wait_neither_seals_nor_closes",
       "quantumchamber:m1_empty|m7exploresourcegametests.source_unreadable_retry_without_participants",
-      "quantumchamber:m1_empty|m7exploretripgametests.first_arrival_kills_everyone_inside_and_keeps_their_items"
+      "quantumchamber:m1_empty|m7exploretripgametests.first_arrival_kills_everyone_inside_and_keeps_their_items",
+      "quantumchamber:m1_empty|m7exploretripgametests.m7_home_m9_general_door_takeover_windows"
     ],
     "native": [
       "close-ordinary-before-close",
