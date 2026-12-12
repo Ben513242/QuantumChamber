@@ -48,7 +48,7 @@
 - Tier 3：`pwsh -NoProfile -File scripts/verification/run-all.ps1`（約 2.5 小時；以 `END ALL exit=0 HEAD=<sha>` 判定），之後跑 `scripts/verification/m8-accept-check.ps1`。W10 producer 的身分核對與重建見 `scripts/verification/README.md`。
 
 ## 目前接手入口
-- **M9**（等待與提示、原地重建、外觀、合金外殼與生存取得）：T1～T6、T6A（使用者第 37～40 題：外殼裝飾、能量柱、走廊合金，spec v1.4）、T7（材質已由使用者確認）、T8、T9、T10、T11 已結案；下一片是高風險的 T12，之後 T13～T15。9×9×9 正式結構不放 M9，M9 之後另評；M9 收尾後排一個「測試分層整理」任務（使用者 2026-12-11）。
+- **M9**（等待與提示、原地重建、外觀、合金外殼與生存取得）：T1～T6、T6A（使用者第 37～40 題：外殼裝飾、能量柱、走廊合金，spec v1.4）、T7（材質已由使用者確認）、T8、T9、T10、T11、T12 已結案；下一片是高風險的 T13，之後 T14、T15。9×9×9 正式結構不放 M9，M9 之後另評；M9 收尾後排一個「測試分層整理」任務（使用者 2026-12-11）。
 - 先讀：
   - M9 note `docs/implementation-notes/2026-12-10-m9-chamber-polish.md` 最上方的「最新」節與「範圍裁示」節；
   - spec `docs/superpowers/specs/2026-12-10-m9-chamber-polish-design.md`；

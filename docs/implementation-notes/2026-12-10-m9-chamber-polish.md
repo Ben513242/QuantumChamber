@@ -46,7 +46,14 @@ controller 的讀法與過渡（不是使用者裁示）：
 - 重型 CI 只在 `main`、tag 與手動 dispatch 跑；controller 在 T10～T14 這類高風險片之後、以及 Tier 3 之前手動觸發。
 - 已起草並兩席清零的 spec v1.4 修訂（第 37～40 題）照寫入，那是範圍修訂、不是結案文件；寫入後不另派文件審查。plan 的 T6A 改寫成輕量格式。
 
-## 最新：T11 結案（2026-12-12，高風險，T4 檔 `HomeClosure`）
+## 最新：T12 結案（2026-12-12，高風險）
+
+1. 改動：原地重建的新艙接管舊外殼（spec 第 4 節、7.1、[D-25]、[D-26]、[D-42]）。判定在新小類別 `TakeoverJudgment`（registry 三態 DEAD／REGISTERED／UNREADABLE，journal 比照 `permanentlySealedOnly` 但「沒有列」也成立），`project` 的第 0～4 步在新小類別 `ProjectionTakeover`；`DestinationPreparer.project`、`SuperpositionSessionManager.takeoverTrips`、`CollapseAuthorities`（[D-42] 記號只在記憶體；[P-7] 的 `writeProjection` 回 CORRUPT）、`ProjectionLedger.with`（[P-7]）只做接線。新提示 `prepare_wait.takeover`。保護檔、存檔 schema、CI 段都沒動；新 testmod mixin `TakeoverRegistryFaultMixin`（V14 (4)）。與 plan 修改清單不同：`HomePassage`、`HomeEndpointAuthority` 沒改（TAKEOVER 類別由 `project` 的 WaitReason 帶出；registry 分類不經 `rootRecord`，兩者等價），另改了 `M7ExploreCorridorGameTests`。commit：`5e8bed9`（Step 0：T11 審查交下的五項）、`45a5d22`（RED）、`25924ff`（GREEN）、`41aee41`（V14 (5) 兩案改呼叫正式 `convergeIfNeeded`、README）。
+2. 驗證（高風險）：4 個定向負控 NC1～NC4（接管寫成 PENDING——interior 被清、有人死；舊艙還有非永久列也接管；WRITE_FAILED 不設記號；跳過 site 對齊）各被具名殺、還原相同。Tier 1（`41aee41`）：`gradlew test` 1472 案（1470 通過、2 略過）；default 198／198、M5 104／104；M7 13 段全 `M7_VERIFIED PASS`。另依 plan 跑 `m5-collapse-probe.ps1 -Only w4,w4b,w6,w6x,degraded` 一次（CI 沒有這組；controller 的決定）：10 phase PASS。CI 待讀回。過程中的非預期失敗（原判保留、只改測試）：EntryTrip RED 第一次是 fixture 拆 X 時拉桿掉落；M5 GREEN 第一輪 V14 (5) 兩案以為閒置時會收斂。
+3. 審查：規格席 ✅ C0／I0／M6；品質席初審 C0／I1／M7，I-1（舊艙只留舊列時可拆、接管永遠等）經 controller 讀碼質疑、同席再核前提不成立（拆除要 OFF，有非永久列時供電協調到不了 OFF）→ 改判 Approved C0／I0／M8（M9 SDD `t12/review-spec.md`、`review-quality.md`）。實作者請判斷的 4 點（整份 journal 有未確認寫入就 CONFIRMING、同艙 TAKEOVER 優先、新 testmod mixin、V23 (3) 注入 PENDING）兩席都判合理，不必問使用者。
+4. 遺留：規格 M-1～M-4、M-6 與品質 M-2～M-5 併入 T13 Step 0（M9 SDD `t13/step0-from-t12.md`）；品質 M-1、M-6、M-8 列技術債表（M-8 是 spec 字句，T15 一起問使用者）；規格 M-5 即本節第 1 點的清單差異。
+
+## （歷史）T11 結案（2026-12-12，高風險，T4 檔 `HomeClosure`）
 
 1. 改動：一般門列準備的 5 分鐘逾時取消。`HomeClosure` 只改 plan 第 7 節 Q1 的四處（`prepareTimeout`、`PrepareTimeoutResult`／`onPrepareTimedOut`、`notifyClosed` 的新分支、類別說明）加 import，`decide`、`participantClose`、`onEntryStopped`、`converge`、`latch` 不變，其他 T4 檔沒動；判定與 per-SID 取消退避在新小類別 `GeneralPrepareTimeout`，`HomePassage` 只做接線（`Row.cancelBackoff`）。逾時判斷在 `prepareStep` 之後、只在 PAUSED／WAIT／DESTINATION；PAUSED 而當站權威會封存時不取消（使用者 07:3x 裁示，spec 2.6 已補）。V06 (2b) 與 T10 同結構，照使用者 23:4x 第 2 題斷言；V06 (4) 注入真的 ROLL_FORWARD_PENDING。建 `PrepareTimeout` 段（第 32 題）。commit：`6e47a75`（Step 0：T7、T10 審查交下的六項，含 `LegacyPrepareTimeout` 失敗路徑修正）、`b864b83`（RED）、`89a255b`（GREEN）、`4e79e88`（CI）。
 2. 驗證（高風險）：4 個定向負控 NC-1～NC-4（RFP 仍推進——實測會用過時的列寫投影、斷電 tick 也判逾時、退避共用 `state.backoff`、當站要封存的 tick 也判逾時）各被具名殺、還原相同。Tier 1（`4e79e88`）：`gradlew test` 1464 案（1462 通過、2 略過）；default 198／198、M5 92／92；M7 13 段全 `M7_VERIFIED PASS`（PrepareTimeout 7）。CI 48851953842 `windows-native` success；手動重型 48851953953 的 Windows 各 job（m7-validation、m6-native、m7-home-native 六片＋aggregate）全 success，m7-validation Windows 64.3 分、PrepareTimeout 段 151 秒。Ubuntu `build`：push 的 CI 是 M5 `m5_universe_m9_old_timeout_vs_close_timeout_first` 一案失敗；手動重型那一次是 M5 23 案失敗（含這一案）（照錄，不採計）。
@@ -916,6 +923,9 @@ controller 的決定（不是使用者裁示）：
 | `LegacyPrepareTimeout` 兩處 log 字句和實際行為不完全相符（沒換新時也寫「從 0 起算」；收斂成移除的 INFO 寫「由正規化改為一般開門」） | 程式 | T10 品質席 M-8 |
 | V04「只斷電再供電不出發」本身沒有鑑別力（那時門開著、P 也沒有量子狀態效果；latch 與比較器另有直接斷言） | 測試 | T10 規格席 M-5 |
 | 一般門列的取消退避（`HomePassage.Row.cancelBackoff`）同樣跨 PREPARE 段落累積、不重設（同 T10 品質席 M-4；要收緊先問使用者） | 玩法（已知行為） | T11 品質席 M-4 |
+| 接管寫入排在 §9.2 相交檢查之前（spec 4.3 的順序）：舊艙 X 只有 PENDING、又與另一座已拆艙 Z 的 COMPLETE 相交時，Y 會先接管成 COMPLETE 再被永久封存，留下一筆沒寫過方塊卻受保護的 COMPLETE（極少見；不壞檔、不致死） | 程式（已知限制） | T12 品質席 M-1 |
+| `CollapseAuthorities.takeoverUncheckpointed`、`TakeoverJudgment.Root`／`Verdict` 為了 testmod 設成 public | 程式 | T12 品質席 M-6 |
+| spec [D-9] 理由欄「已拆除艙的一般門旅程會照常走完」與第 14 節「接管要等」字句不準：依現行拆除規則（拆除要 OFF，有非永久列時到不了 OFF；有一般門列時拆除被拒），TAKEOVER 等待在遊戲內推論不可達，保留為防禦；改 spec 字句要先問使用者，T15 一起問 | spec 字句 | T12 品質席 M-8（I-1 前提再核） |
 
 ## 下一步
 
@@ -929,6 +939,6 @@ controller 的決定（不是使用者裁示）：
    - 變弱的 5 處（盤點的 B1～B5；Ubuntu 的 B6 只列不計）：B1 隨 `m7-ci-gametest.ps1` 的修改消失，B2 由 `gates.ps1` 那一行消除；剩下 fixture 與 workflow 的 B3、B4、B5，共 3 處，列進本檔的技術債表。Step0b 結案時要核實 B1、B2 確實消失。第 16 題選項說明寫「剩下 4 處」，是 controller 撰題時算錯：5 處只扣了 B1，漏扣 `gates.ps1` 那一行消掉的 B2。以盤點的編號為準，剩 3 處。
    - 舊 root 的重放（controller 的決定，不是使用者裁示）：修改之前留下的 M7 root 沒有新的 log manifest。不為了重放舊 root 而加「沒有 manifest 就退回只讀 `latest.log`」的退路，因為那會放寬檢查。定向驗證改為：用修改後的腳本跑一段新的 M7 GameTest，產生新 root，再用 `-VerifyOnly` 重放。
 3. （已完成）binding spec 起草 → 獨立審查清零：v1.3 於 2026-12-10 採用。plan → 獨立審查清零 → 問使用者（第 30～36 題，含 T4 檔 `HomeClosure` 的改法）→ 2026-12-10 採用。見「（歷史）接手核實、Step0b 收尾、第 22～36 題、spec 與 plan 採用」節。
-4. Subagent-Driven Development 實作 T1～T15（進行中：T1～T11（含 T6A）已結案，見本檔最上方的「最新：T11 結案」節與其後的歷史節；下一片是高風險的 T12（兩席審查）；2026-12-11 起依「使用者裁示：輕量驗證與開發節奏」節；逐片進度看 M9 SDD `progress.md`）；外觀材質截圖交使用者確認（T7，由 Claude 代操作，第 35 題）。
+4. Subagent-Driven Development 實作 T1～T15（進行中：T1～T12（含 T6A）已結案，見本檔最上方的「最新：T12 結案」節與其後的歷史節；下一片是高風險的 T13（兩席審查）；2026-12-11 起依「使用者裁示：輕量驗證與開發節奏」節；逐片進度看 M9 SDD `progress.md`）；外觀材質截圖交使用者確認（T7，由 Claude 代操作，第 35 題）。
 5. 收尾：人工 smoke、試玩版（第 3 題）、整分支審查、結案文件。main、tag `m9`、工作樹退役各自另問。
 6. M9 之後：使用者 2026-12-11 15:5x 原話「M9 收尾後排一個測試分層整理任務，才可以加快開發速度」（起因是問「目前CI都是端到端測試嗎，有做測試分層嗎」）。controller 的讀法：M9 合併之後、下一個功能 milestone 之前排一個獨立任務，目標是縮短 CI 與本機完整回歸、讓 production 改動的回饋更快；M9 收尾問下一個 milestone 的範圍時列在最前面一起確認。M9 期間不做。
