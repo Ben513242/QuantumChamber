@@ -136,6 +136,29 @@ loom {
                 if (providers.gradleProperty(property).isPresent()) vmArg "-Dquantumchamber.m9takeover.${key}=${providers.gradleProperty(property).get()}"
             }
         }
+        // M9 T15（使用者 2026-12-12「加開發用開關，Tier 3 沿用（建議）」）：人工 smoke（H01、H02、H07）用的開發 dedicated server，帶 testmod（source sourceSets.testmod）。
+        // 只影響這個開發 run，不碰 jar／remapJar／sourcesJar（release 與 sources JAR 照舊不含 testmod）。testmod 的 environment 是 server，所以是 server run（無頭，nogui），
+        // 用不帶 testmod 的開發 client（runClient）連進來。runDir 一律是新的 run/smoke-server-<nonce>（-PsmokeNonce 必填，見下方 runSmokeServer 的 doFirst），不用 run/client-base。
+        // -PsmokeHoldPrepare／-PsmokeHoldHomeRoot（true 或 false）轉成 -Dquantumchamber.smoke.holdPrepare／holdHomeRoot，由 testmod 的 M9SmokeSwitches 讀；
+        // -Dquantumchamber.smoke.run=true 標示這是 smoke run。用法見 scripts/verification/README.md「M9 T15：人工 smoke 的開發開關」。
+        smokeServer {
+            server()
+            name 'M9 Manual Smoke Server'
+            source sourceSets.testmod
+            def nonce = providers.gradleProperty('smokeNonce').getOrElse('disabled')
+            if (!(nonce ==~ /[a-z0-9]+(?:-[a-z0-9]+)*/)) throw new GradleException('smoke nonce 只能包含小寫英數與連字號')
+            runDir "run/smoke-server-${nonce}"
+            programArg 'nogui'
+            vmArg '-Dquantumchamber.smoke.run=true'
+            ['holdPrepare', 'holdHomeRoot'].each { key ->
+                def property = 'smoke' + key.capitalize()
+                if (providers.gradleProperty(property).isPresent()) {
+                    def value = providers.gradleProperty(property).get()
+                    if (!(value ==~ /true|false/)) throw new GradleException("-P${property} 只接受 true 或 false")
+                    vmArg "-Dquantumchamber.smoke.${key}=${value}"
+                }
+            }
+        }
         m6UniverseProbe {
             server()
             name 'M6 Universe Native Diagnostic Probe'
@@ -298,6 +321,16 @@ loom {
             if (!m5ProbeNonce.isPresent() || m5ProbeNonce.get() == 'disabled') {
                 throw new GradleException("${probeRun} 必須以 -Pm5ProbeNonce=<nonce> 指定 runDir")
             }
+        }
+    }
+}
+
+// M9 T15：smoke 伺服器必須以 -PsmokeNonce=<nonce> 指定新的 runDir（run/smoke-server-<nonce>），沒有指定時不啟動，避免落到共用的 run/smoke-server-disabled。
+tasks.named('runSmokeServer') {
+    doFirst {
+        def nonce = providers.gradleProperty('smokeNonce')
+        if (!nonce.isPresent() || nonce.get() == 'disabled') {
+            throw new GradleException('runSmokeServer 必須以 -PsmokeNonce=<nonce> 指定 runDir（run/smoke-server-<nonce>）')
         }
     }
 }
