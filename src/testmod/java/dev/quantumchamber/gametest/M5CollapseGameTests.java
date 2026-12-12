@@ -1501,7 +1501,7 @@ public final class M5CollapseGameTests implements FabricGameTest {
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_terminated_forgets_after_release", tickLimit = 200)
     public void m9_terminated_forgets_timeout_memory_only_after_release(TestContext context) {
-        M4PerTestUniverseProbe.begin(context, "m9_terminated_forgets_timeout_memory_only_after_release");
+        M4PerTestUniverseProbe.begin(context,"m9_terminated_forgets_timeout_memory_only_after_release");
         var server = context.getWorld().getServer(); var journal = SessionRecoveryState.get(server);
         var hooks = new M2CorridorGameTests.TestHooks();
         var owned = new ArrayList<UUID>();
