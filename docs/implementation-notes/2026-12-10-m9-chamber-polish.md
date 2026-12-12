@@ -46,7 +46,14 @@ controller 的讀法與過渡（不是使用者裁示）：
 - 重型 CI 只在 `main`、tag 與手動 dispatch 跑；controller 在 T10～T14 這類高風險片之後、以及 Tier 3 之前手動觸發。
 - 已起草並兩席清零的 spec v1.4 修訂（第 37～40 題）照寫入，那是範圍修訂、不是結案文件；寫入後不另派文件審查。plan 的 T6A 改寫成輕量格式。
 
-## 最新：T13 結案（2026-12-12，高風險）
+## 最新：T14 結案（2026-12-12，高風險，跨重啟）
+
+1. 改動：原生鏈「接管之後重啟」（spec V17）放進獨立的 phase 表（使用者第 34 題「另立清單，既有 69 項與 W10 都不動」）：testmod 入口 `M9TakeoverRecoveryProbe`、chain `M5CollapseTakeoverChain`、`M5CollapseRun.Configuration` 參數化成 `Identity`（`Identity.M5` 與原值逐字相同）、Gradle run `m9Takeover`、`m5-collapse-probe.ps1` 的 `$m9Chains`／`M9_AGGREGATE`／summary `m9Phases`、`run-all.ps1` 的 7c 核對與 SUMMARY `m9takeover=`。plan 列的四處（`M5CollapseRecoveryProbe.PHASES`、probe 的 `$chains`／`$tablePhases`／W10 函式、run-all 的 `$expectedCollapse` 與 7b、`Assert-W10FullEvidence`）逐字未變（`items=36 diff=0`）；plan 的退路沒用到。Step 0（T13 交下的六項）含少量 production log：`SiteOwnership` 的非預期例外記去重 WARN、活著的列被拒門權威改記去重 WARN。依輕量裁示不做 plan S3 的 AST 抽取與兩個負例、不跑 run-all（controller 的決定；7c 第一次實跑在 Tier 3）。commit：`dfc03d4`（Step 0）、`d6e2404`（本體）、`e681064`（修正輪 1：停服後再核 ERROR 與磁碟、修復路徑斷言、off-thread WARN、log 名稱、README、註解）。
+2. 驗證：Step 0 負控（活列改回 INFO）被 `M9SiteOwnershipTest#deniedLiveRowsWarnAndSealedRowsInfo` 殺、還原相同。W10 producer 身分 14／14、console 65001。`e681064`：`-Only w10,takeover` PASS（W10 兩 phase；takeover 兩 phase、53 個具名斷言，含 `noErrorThroughStop`、`takenOverOnDiskAfterStop`、`repairAtRestart`）、`-Only w6x` PASS；`d6e2404` 的 main-only PASS（release／sources JAR `testmodHits=0`）；`gradlew test` 1480 案（1478 通過、2 略過）；M7 SealRelease 13（`e681064`），Passage 24、HomeDoor 23、ExploreTrip 11（`d6e2404`）全 `M7_VERIFIED PASS`。CI 待讀回；Tier 3 接著以 `e681064` 跑。
+3. 審查：規格席 ✅ C0／I0／M5（7c 以真實證據唯讀模擬全成立）、品質席 Approved C0／I0／M6；修正輪 1 由品質席窄審 Approved C0／I0／M0（M9 SDD `t14/review-spec.md`、`review-quality.md`）。
+4. 遺留：品質 M-2（鎖可移進 catch、WARN 字句）、M-6（M6／M7 probe 的屬性隔離斷言沒加 `m9takeover`；`M7HomeClosurePhases` 是 T4 檔不動），規格 M-4（`shellProtectedAtStart` 抽樣）、M-5（`ended()` 少兩項 V17 不要求的斷言）列技術債表。
+
+## （歷史）T13 結案（2026-12-12，高風險）
 
 1. 改動：接管之後的門權威、開服提醒與解除提示（spec 4.5、4.7、4.8、[D-12]、[D-13]）。擁有者核對在新小類別 `SiteOwnership`（經 `ProjectionProtectionIndex.uniqueSite`，只讀記憶體；讀不到時維持既有行為），開服提醒的分級在 `SealReminder`（registry 健康而原艙已拆除記 INFO，仍登記或讀不到照舊 ERROR；沿用 `TakeoverJudgment.root`）；`OriginDoors.homeSessionAt`、`HomePassage` 的門動作與 `remindAtStartup`、`CollapseService.remindAtStartup`、`SuperpositionSessionManager.exploreTrip` 只做接線。`PERMANENT_RELEASE_HINT` 與 4.7 的 INFO 與 spec 逐字相同。建 `SealRelease` 段（使用者第 32 題）：`M7SealReleaseGameTests` 由 Corridor 移出，兩個平台都跑。保護檔、存檔 schema 都沒動。commit：`15ee8fb`（Step 0：T12 交下的九項，含 V15 (2) 補修復格數＝26 與 checkpoint 恰一次）、`6e7918a`（RED）、`14e7ede`（GREEN）、`f2f6bd5`（測試：走訪順序也重抽 Y）、`24182e9`（CI）。
 2. 驗證（高風險）：4 個定向負控 NC1b～NC4（`homeSessionAt` 不依擁有者篩選、門權威整個關掉、已拆除艙仍記 ERROR、registry 讀不到也當已拆除）各被具名殺、還原相同；NC1 第一輪以 `ORDER_PRECONDITION` 失敗（測試的走訪順序前提，原判保留）→ `f2f6bd5`。Tier 1（`24182e9`）：`gradlew test` 1476 案（1474 通過、2 略過）；default 199／199、M5 104／104；M7 14 段全 `M7_VERIFIED PASS`（SealRelease 13 案、本機 50 秒）。另跑 `m5-collapse-probe.ps1 -Only trr,sealclose,sealmembrane` 一次：6 phase PASS。CI 待讀回。
@@ -933,6 +940,9 @@ controller 的決定（不是使用者裁示）：
 | 接管寫入排在 §9.2 相交檢查之前（spec 4.3 的順序）：舊艙 X 只有 PENDING、又與另一座已拆艙 Z 的 COMPLETE 相交時，Y 會先接管成 COMPLETE 再被永久封存，留下一筆沒寫過方塊卻受保護的 COMPLETE（極少見；不壞檔、不致死） | 程式（已知限制） | T12 品質席 M-1 |
 | `CollapseAuthorities.takeoverUncheckpointed`、`TakeoverJudgment.Root`／`Verdict` 為了 testmod 設成 public | 程式 | T12 品質席 M-6 |
 | spec [D-9] 理由欄「已拆除艙的一般門旅程會照常走完」與第 14 節「接管要等」字句不準：依現行拆除規則（拆除要 OFF，有非永久列時到不了 OFF；有一般門列時拆除被拒），TAKEOVER 等待在遊戲內推論不可達，保留為防禦；改 spec 字句要先問使用者，T15 一起問 | spec 字句 | T12 品質席 M-8（I-1 前提再核） |
+| `SiteOwnership.owner` 每次呼叫都先加鎖取去重 set（只有例外路徑用得到）；去重鍵不含位置，WARN 沒寫「之後不再記」 | 程式 | T14 品質席 M-2 |
+| `M6UniverseRecoveryProbe`、`M7HomeClosurePhases`（T4 檔）的屬性隔離斷言沒加 `m9takeover` 前綴（實務上不會混） | 測試 | T14 品質席 M-6 |
+| takeover 鏈的 `shellProtectedAtStart` 是抽樣核對；`ended()` 比 M5 的 `expectEnd` 少 `activeWorldKeyIsTheDestination`、`oneUniverseWorld`（V17 不要求） | 測試 | T14 規格席 M-4、M-5 |
 
 ## 下一步
 
@@ -946,6 +956,6 @@ controller 的決定（不是使用者裁示）：
    - 變弱的 5 處（盤點的 B1～B5；Ubuntu 的 B6 只列不計）：B1 隨 `m7-ci-gametest.ps1` 的修改消失，B2 由 `gates.ps1` 那一行消除；剩下 fixture 與 workflow 的 B3、B4、B5，共 3 處，列進本檔的技術債表。Step0b 結案時要核實 B1、B2 確實消失。第 16 題選項說明寫「剩下 4 處」，是 controller 撰題時算錯：5 處只扣了 B1，漏扣 `gates.ps1` 那一行消掉的 B2。以盤點的編號為準，剩 3 處。
    - 舊 root 的重放（controller 的決定，不是使用者裁示）：修改之前留下的 M7 root 沒有新的 log manifest。不為了重放舊 root 而加「沒有 manifest 就退回只讀 `latest.log`」的退路，因為那會放寬檢查。定向驗證改為：用修改後的腳本跑一段新的 M7 GameTest，產生新 root，再用 `-VerifyOnly` 重放。
 3. （已完成）binding spec 起草 → 獨立審查清零：v1.3 於 2026-12-10 採用。plan → 獨立審查清零 → 問使用者（第 30～36 題，含 T4 檔 `HomeClosure` 的改法）→ 2026-12-10 採用。見「（歷史）接手核實、Step0b 收尾、第 22～36 題、spec 與 plan 採用」節。
-4. Subagent-Driven Development 實作 T1～T15（進行中：T1～T13（含 T6A）已結案，見本檔最上方的「最新：T13 結案」節與其後的歷史節；下一片是高風險的 T14（原生鏈「接管之後重啟」，兩席審查），之後 Tier 3 與 T15；2026-12-11 起依「使用者裁示：輕量驗證與開發節奏」節；逐片進度看 M9 SDD `progress.md`）；外觀材質截圖交使用者確認（T7，由 Claude 代操作，第 35 題）。
+4. Subagent-Driven Development 實作 T1～T15（進行中：T1～T14（含 T6A）已結案，見本檔最上方的「最新：T14 結案」節與其後的歷史節；接著以 `e681064` 跑 Tier 3（run-all＋accept-check），再做 T15；2026-12-11 起依「使用者裁示：輕量驗證與開發節奏」節；逐片進度看 M9 SDD `progress.md`）；外觀材質截圖交使用者確認（T7，由 Claude 代操作，第 35 題）。
 5. 收尾：人工 smoke、試玩版（第 3 題）、整分支審查、結案文件。main、tag `m9`、工作樹退役各自另問。
 6. M9 之後：使用者 2026-12-11 15:5x 原話「M9 收尾後排一個測試分層整理任務，才可以加快開發速度」（起因是問「目前CI都是端到端測試嗎，有做測試分層嗎」）。controller 的讀法：M9 合併之後、下一個功能 milestone 之前排一個獨立任務，目標是縮短 CI 與本機完整回歸、讓 production 改動的回饋更快；M9 收尾問下一個 milestone 的範圍時列在最前面一起確認。M9 期間不做。
