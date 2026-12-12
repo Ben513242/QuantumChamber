@@ -14,6 +14,7 @@
 - v1.4（2026-12-11）：依使用者第 37～40 題加外殼依位置裝飾、能量柱、走廊改合金；文末新增「修訂（2026-12-11，使用者第 37～40 題）」節，本文配合改的句子見「v1.4 相對 v1.3 的修改（摘要）」。
 - v1.4 勘誤（2026-12-11 23:4x，使用者裁示）：V06 (2)「逾時先」的終態改照現行程式（只有逾時一個終局；玩家同一 tick 的那一下是一般的關門，條件成立就以新 SID 出發）。T10 Step 0 讀碼時發現原字句「一般開門（逾時先）」和現行程式不同；使用者選「照現行程式，改驗收字句（建議）」，T11 的同類情況照同一個選擇處理。原文見 M9 note。本文只改 V06 這一列。
 - v1.4 勘誤（2026-12-12 07:3x，使用者裁示）：2.6 加一點「一般門列在提交被拒的退避等待中到期、而當站權威已確定會封存時，這個 tick 不取消、等退避結束封存」；第 14 節加兩點已知限制（退避期間到期而之後必封存、取消寫出結果不明期間）。T11 規格席指出 spec 沒寫這種情況、照字面取消會讓整座艙收不了尾；使用者選「先等封存、這次不逾時（建議）」。原文見 M9 note。
+- v1.4 勘誤（2026-12-12，使用者 T15 第 1 題）：文末新增「勘誤（2026-12-12，M9 整分支審查後；使用者 T15 第 1 題）」節：E-2 接管的「要等（TAKEOVER）」在遊戲內推論不可達、是防禦分支（更正 [D-9] 理由與第 14 節「接管要等」）；E-3 [D-29] 同一 instance 收斂成移除是防禦分支；E-4 一般門列的取消不會回 RESTORED。程式與遊戲行為不變；本文不改，衝突時以該節為準。
 
 ### v1.4 相對 v1.3 的修改（摘要）
 
@@ -1733,3 +1734,46 @@ client 的 render layer 不改（合金仍是不透光完整方塊，預設 laye
 28. 升級當下若有一趟旅程在走廊裡，那一趟的走廊仍是基岩，下一趟起是合金（R-7）。
 29. [Q37] 的使用注意：外層夾層與裝甲不受保護、不會出現在投影艙；正面要留門口與 Controller（R-11）。
 30. 挖下帶裝飾的格得到一般合金，玩家放不出裝飾；裝飾由艙自己在閒置時補上（R-9）。
+
+## 勘誤（2026-12-12，M9 整分支審查後；使用者 T15 第 1 題）
+
+M9 的整分支規格席審查（M9 SDD `t15/review-branch-spec.md` 的 Q-1～Q-3；源頭是 T12 品質席 M-8、T10 規格席 M-2、T11 規格席 M-1）發現三處說明與現行程式不符；遊戲行為與程式都不變。使用者 2026-12-12 選「三處都照實更正（建議）」，選項說明：「在 spec 文末勘誤節照實改寫這三處的字句（註明是推論不可達的防禦分支、一般門旅程不會出現「已還原」），程式與遊戲行為都不變；寫入後由一席核對字句。」（題目與選項原文照錄於 M9 SDD `user-m9-t15-ruling-20261212.md`；所選選項的說明也記在 M9 note「第十六次」。）為了不讓既有行號位移，本文（2.3、2.4、4.2、[D-9]、[D-29]、第 9 節、V06、第 12 節、第 14 節、第 15 節、第 16 節 B.11）不改；與本節衝突時，以本節為準。
+
+### E-2　接管的「要等（TAKEOVER）」在遊戲內推論不可達
+
+- 原文：
+  - [D-9] 理由欄：「已拆除艙的一般門旅程會照常走完（M8 第 6 節），期間它的外殼不能被接管；改成技術等待，由 5 分鐘上限收尾，而不是永久封存（M5 :554 原本的處置，第 16 節 B.11）。」
+  - 第 14 節：「**接管要等**：舊艙已拆除但還有一般門旅程在進行時，新艙到那個宇宙要等，最多 5 分鐘後取消這趟（[Q18]）。」
+  - 第 16 節 B.11：「舊艙已拆除但旅程還在進行時，改成技術等待、5 分鐘後取消這趟」。
+- 實際（讀碼；T12 品質席 I-1 前提再核，M9 SDD `t12/review-quality.md`）：
+  - 原艙的 registry 紀錄只經 `ChamberRegistry.removeOrigin` 移除（呼叫端只有 `ChamberLifecycleService.completeRemoval`），條件是 power state 為 OFF。三個入口（創造模式攻擊的 `mayMutate`、生存挖掘的 `SurvivalMining.permits`、setBlockState 的保護閘門）另外要求本 server instance 的供電協調已算出 OFF（`ChamberProtectionService` 的 `reconciledOffOrigins`；存檔裡留下的 OFF 不算）。
+  - 舊艙只要有永久封存以外的列，供電協調就到不了 OFF：MEASURED／DORMANT 的 `returnToOrigin` 不會成功；COLLAPSING、可重試的 SEALED、PASSAGE_READY 只設 POWERED 或 RETURNING；只有全部列都是永久封存時，M7 v1.6 D 的解除路徑才設 OFF。有暫占或 runtime 時同樣到不了 OFF；走廊 reservation 跟著 session，有 session 時艙是忙碌的，同樣到不了 OFF。
+  - 有 HOME 列或一般門列時，拆除另被 `HomeRootFence.permitsRemoval` 擋下。
+  - 所以「舊艙已拆除，卻仍有永久封存以外的列、runtime、暫占或走廊 reservation」在遊戲內推論不可達。M4～M8 的舊版是否曾在還有舊列時讓艙到 OFF，沒有逐版核對。
+- 勘誤：
+  - [D-9] 理由欄的那一句改讀為：「依現行拆除規則（拆除要 OFF；有永久封存以外的列時到不了 OFF；有 HOME 列或一般門列時拆除另被拒），已拆除的艙不會留下進行中的旅程。『要等（TAKEOVER）』是防禦分支：萬一出現（例如繞過遊戲內的拆除路徑），以技術等待由 5 分鐘上限收尾，而不是永久封存。」
+  - 第 14 節「接管要等」那一點改讀為：「**接管要等（防禦分支）**：依現行拆除規則，遊戲內推論遇不到；萬一舊艙已拆除而仍有旅程紀錄（例如繞過遊戲內的拆除，或舊版留下的存檔，未核對），新艙到那個宇宙要等，最多 5 分鐘後取消這趟（[Q18]）。」
+  - 第 16 節 B.11 的「舊艙已拆除但旅程還在進行時」同樣讀成上述防禦情況。
+- 不變：4.2 的三態表與判定、[Q18] 的讀法、V14 (2)(3) 的驗收（以 fixture 造出這個狀態）。「要等（CONFIRMING）」的暫時等待（舊艙的資料讀不到、有未確認的寫入）在遊戲內仍走得到，不受本節影響。
+
+### E-3　[D-29]「同一 instance 收斂成移除時補設 latch」是防禦分支
+
+- 原文：2.4 舊列的第一個子點、[D-29]、第 9 節「舊列逾時：終局結果不明」那一列、V06 (5)、第 12 節 `CollapseService.java`、`OriginDoors.java` 那一列的「收斂成移除時補上鎖」、第 15 節上鎖事件第 5 種的「含同一 instance 內收斂成移除時」。
+- 實際（讀碼；T10 規格席 M-2，M9 SDD `t10/review-spec.md`）：
+  - QUARANTINED：舊列的取消在 `terminate` 回 QUARANTINED 時，該 SID 一定在 flushed 裡（`SessionRecoveryState.java:711-718`），之後其他 flush 對隔離中的 SID 只寫上一份 flushed authority，而 `convergeQuarantined` 以記憶體內的 flushed 為目標，COLLAPSING 原樣保留（`:449-451`、`:472`）。
+  - ROLL_FORWARD_PENDING：`terminate` 只在 `quarantine` 回 false 時回 ROLL_FORWARD_PENDING（`:718`），而 `quarantine` 只在 current 仍有這一列、在 roll-forward 中、已 checked 時才回 false（`:433`），所以收斂的目標仍是那一列，不是移除。
+  - 所以在同一個 server instance 內不會收斂成移除，「收斂成移除」沒有自然路徑。
+- 勘誤：上列各處描述的行為保留，改讀為防禦分支（推論不可達）。V06 (5) 的驗收讀為：「以模擬造出『同一 instance 收斂成移除』時，原艙 latch 為真。」
+- 不變：「重啟之後才收斂成移除，不設 latch」的已知限制（第 14 節）。
+
+### E-4　一般門列的取消不會回 RESTORED
+
+- 原文：
+  - 2.3：「一般門列新入口在核對時不 mint，或 `latchHomeClose` 回 REJECTED 或 RESTORED」；
+  - 2.4 一般門列：「REJECTED／RESTORED 時」；
+  - V06 (1)：「以 journal 寫出故障注入讓取消回 RESTORED」（一般門列的那一案；V06 原寫在 ExploreDoor 段，依使用者第 32 題在 PrepareTimeout 段）。
+- 實際（讀碼；T11 規格席 M-1，M9 SDD `t11/review-spec.md`）：`latchHomeClose` 走 `commitHomeEdge(…, restore=false)`（`SessionRecoveryState.java:824`），而 `finishHome` 在 `!restore` 時只會回 ROLL_FORWARD_PENDING（`:924`），所以一般門列的取消不會回 RESTORED。
+- 勘誤：
+  - 2.3、2.4 的一般門列讀為「回 REJECTED」（RESTORED 只適用舊列）。
+  - V06 (1) 依列的種類分開讀：舊列是「以 journal 寫出故障注入讓取消回 RESTORED」；一般門列是「以 testmod 讓取消在寫入前被拒（REJECTED）」。兩者驗的是同一個「照常推進、取消退避記一次失敗」的分支。
+- 不變：這個分支的行為（不送逾時提示、門仍由 PREPARE 擁有、準備照常推進、取消依自己的退避重試）。

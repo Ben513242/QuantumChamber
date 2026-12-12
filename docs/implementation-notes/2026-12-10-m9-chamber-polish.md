@@ -49,7 +49,7 @@ controller 的讀法與過渡（不是使用者裁示）：
 ## 最新：T14 結案（2026-12-12，高風險，跨重啟）
 
 1. 改動：原生鏈「接管之後重啟」（spec V17）放進獨立的 phase 表（使用者第 34 題「另立清單，既有 69 項與 W10 都不動」）：testmod 入口 `M9TakeoverRecoveryProbe`、chain `M5CollapseTakeoverChain`、`M5CollapseRun.Configuration` 參數化成 `Identity`（`Identity.M5` 與原值逐字相同）、Gradle run `m9Takeover`、`m5-collapse-probe.ps1` 的 `$m9Chains`／`M9_AGGREGATE`／summary `m9Phases`、`run-all.ps1` 的 7c 核對與 SUMMARY `m9takeover=`。plan 列的四處（`M5CollapseRecoveryProbe.PHASES`、probe 的 `$chains`／`$tablePhases`／W10 函式、run-all 的 `$expectedCollapse` 與 7b、`Assert-W10FullEvidence`）逐字未變（`items=36 diff=0`）；plan 的退路沒用到。Step 0（T13 交下的六項）含少量 production log：`SiteOwnership` 的非預期例外記去重 WARN、活著的列被拒門權威改記去重 WARN。依輕量裁示不做 plan S3 的 AST 抽取與兩個負例、不跑 run-all（controller 的決定；7c 第一次實跑在 Tier 3）。commit：`dfc03d4`（Step 0）、`d6e2404`（本體）、`e681064`（修正輪 1：停服後再核 ERROR 與磁碟、修復路徑斷言、off-thread WARN、log 名稱、README、註解）。
-2. 驗證：Step 0 負控（活列改回 INFO）被 `M9SiteOwnershipTest#deniedLiveRowsWarnAndSealedRowsInfo` 殺、還原相同。W10 producer 身分 14／14、console 65001。`e681064`：`-Only w10,takeover` PASS（W10 兩 phase；takeover 兩 phase、53 個具名斷言，含 `noErrorThroughStop`、`takenOverOnDiskAfterStop`、`repairAtRestart`）、`-Only w6x` PASS；`d6e2404` 的 main-only PASS（release／sources JAR `testmodHits=0`）；`gradlew test` 1480 案（1478 通過、2 略過）；M7 SealRelease 13（`e681064`），Passage 24、HomeDoor 23、ExploreTrip 11（`d6e2404`）全 `M7_VERIFIED PASS`。CI 待讀回；Tier 3 接著以 `e681064` 跑。
+2. 驗證：Step 0 負控（活列改回 INFO）被 `M9SiteOwnershipTest#deniedLiveRowsWarnAndSealedRowsInfo` 殺、還原相同。W10 producer 身分 14／14、console 65001。`e681064`：`-Only w10,takeover` PASS（W10 兩 phase；takeover 兩 phase、53 個具名斷言，含 `noErrorThroughStop`、`takenOverOnDiskAfterStop`、`repairAtRestart`）、`-Only w6x` PASS；`d6e2404` 的 main-only PASS（release／sources JAR `testmodHits=0`）；`gradlew test` 1480 案（1478 通過、2 略過）；M7 SealRelease 13（`e681064`），Passage 24、HomeDoor 23、ExploreTrip 11（`d6e2404`）全 `M7_VERIFIED PASS`。Tier 3 第一次（`run-all-8be3cf69da52458684d42adc9ec305a5`，HEAD `4092727`，12:27～14:50）：所有執行期步驟 exit 0（含 m5-collapse 與新的 takeover 鏈、m6-native、m7-home-native、ci-rule），最後的 summary 以「per-test begin 呼叫 58 個，可解析的宣告 57 個」FAIL，原判保留：T13 Step 0 新增的 default 案 `m9_terminated_forgets_timeout_memory_only_after_release`（`15ee8fb`）把 `M4PerTestUniverseProbe.begin(context,"…")` 寫成逗號後有空格，run-all 的嚴格樣式（`run-all.ps1:392`）認不出。只改 testmod 那一行的空白之後換新 root 整份重跑。
 3. 審查：規格席 ✅ C0／I0／M5（7c 以真實證據唯讀模擬全成立）、品質席 Approved C0／I0／M6；修正輪 1 由品質席窄審 Approved C0／I0／M0（M9 SDD `t14/review-spec.md`、`review-quality.md`）。
 4. 遺留：品質 M-2（鎖可移進 catch、WARN 字句）、M-6（M6／M7 probe 的屬性隔離斷言沒加 `m9takeover`；`M7HomeClosurePhases` 是 T4 檔不動），規格 M-4（`shellProtectedAtStart` 抽樣）、M-5（`ended()` 少兩項 V17 不要求的斷言）列技術債表。
 
@@ -740,6 +740,14 @@ controller 的決定（不是使用者裁示；全文照錄在 spec v1.4 文末�
 - 07:3x，T11 規格席 I-1（一般門列在提交被拒的退避等待中到期，而當站（出發的投影艙 B）的紀錄已壞、之後一定會封存；spec 只寫了「已進入 SEALED 先於逾時」，照字面取消會讓整座艙收不了尾）：使用者選「先等封存、這次不逾時（建議）」——「程式現在就是這樣：等退避結束（最多約 10 分鐘，期間門是開的），再由既有規則封存、走既有的解除路徑。不改程式，只補 spec 勘誤與已知限制。代價：這種極少見的情況要超過 5 分鐘才結束。」spec 2.6 與第 14 節已補（v1.4 勘誤）。
 - 同一時段使用者原話：「今天周末可以跑」（push 與手動 CI 不必避開 06:45～08:00；controller 讀成只限 2026-12-12 這一天）。
 
+### 第十六次（T15：spec 字句更正、資料損壞提示、人工 smoke；2026-12-12）
+
+原文照錄在 M9 SDD `user-m9-t15-ruling-20261212.md`；題目與選項由 controller 撰寫（13:0x 發問）。第 2 題引號內的提示字句是 controller 的轉述，實際字句是「旅行資料暫時無法讀取（例如正在重新載入設定），請稍後再試。」（`zh_tw.json:48`），問的是「暫時」一詞，裁示不受影響。
+- 第 1 題（整分支規格席的 Q-1～Q-3：接管的「要等（TAKEOVER）」在遊戲內推論不可達、[D-29] 同一 instance 收斂成移除沒有自然路徑、一般門列的取消不會回 RESTORED）：使用者選「三處都照實更正（建議）」——「在 spec 文末勘誤節照實改寫這三處的字句（註明是推論不可達的防禦分支、一般門旅程不會出現「已還原」），程式與遊戲行為都不變；寫入後由一席核對字句。」寫入 spec 文末「勘誤（2026-12-12，M9 整分支審查後；使用者 T15 第 1 題）」節（E-2～E-4）。
+- 第 2 題（候選資料檔損壞時被拒提示說「暫時」）：使用者選「只在 README 寫明（建議）」——「提示字句不改，README 的已知限制寫明：這個提示也可能代表資料檔損壞，重開也不會好，要找管理員處理。不改程式與 spec。」
+- 第 3 題（T15 人工 smoke H01～H08，H09 選做）：使用者選「由 Claude 代操作（建議）」——「完整回歸通過、試玩版 JAR 打包之後，由 Claude 以鍵鼠自動輸入＋截圖＋唯讀指令代操作，照 M7、M8 的做法；需要下載 Fabric 官方 server launcher 架 release 伺服器時再另外問你。」controller 的讀法：只限 M9 T15 這一輪（含 smoke 中修正 production bug 之後的重驗），比照 M7、M8 不列常駐規則。
+- 同時告知（不需裁示）：T11 第十五次題目把「當站（出發的投影艙 B）」寫成「目的地的投影艙」（見上一節）。
+
 ## 範圍摘要（controller 的整理，以上方原文為準）
 
 M9 做下面幾件事，收尾時出試玩版（第 3 題）；第 6 點是第 21 題追加的。權限不做（第 8、12 題），現況與做法留在本檔「權限：現況與做法」節；離線參與者另開 milestone（第 2 題）。
@@ -940,6 +948,7 @@ controller 的決定（不是使用者裁示）：
 | 接管寫入排在 §9.2 相交檢查之前（spec 4.3 的順序）：舊艙 X 只有 PENDING、又與另一座已拆艙 Z 的 COMPLETE 相交時，Y 會先接管成 COMPLETE 再被永久封存，留下一筆沒寫過方塊卻受保護的 COMPLETE（極少見；不壞檔、不致死） | 程式（已知限制） | T12 品質席 M-1 |
 | `CollapseAuthorities.takeoverUncheckpointed`、`TakeoverJudgment.Root`／`Verdict` 為了 testmod 設成 public | 程式 | T12 品質席 M-6 |
 | spec [D-9] 理由欄「已拆除艙的一般門旅程會照常走完」與第 14 節「接管要等」字句不準：依現行拆除規則（拆除要 OFF，有非永久列時到不了 OFF；有一般門列時拆除被拒），TAKEOVER 等待在遊戲內推論不可達，保留為防禦；改 spec 字句要先問使用者，T15 一起問 | spec 字句 | T12 品質席 M-8（I-1 前提再核） |
+| spec 2.3 把一般門列的「寫出結果不明」寫成 ROLL_FORWARD_PENDING 與 QUARANTINED，但 `latchHomeClose` 只回 COMMITTED 或 ROLL_FORWARD_PENDING，一般門列不會出現 QUARANTINED（處置相同、沒有實害；不在使用者 T15 第 1 題的三處內，要改 spec 字句再問） | spec 字句 | T15 勘誤核對的觀察 |
 | `SiteOwnership.owner` 每次呼叫都先加鎖取去重 set（只有例外路徑用得到）；去重鍵不含位置，WARN 沒寫「之後不再記」 | 程式 | T14 品質席 M-2 |
 | `M6UniverseRecoveryProbe`、`M7HomeClosurePhases`（T4 檔）的屬性隔離斷言沒加 `m9takeover` 前綴（實務上不會混） | 測試 | T14 品質席 M-6 |
 | takeover 鏈的 `shellProtectedAtStart` 是抽樣核對；`ended()` 比 M5 的 `expectEnd` 少 `activeWorldKeyIsTheDestination`、`oneUniverseWorld`（V17 不要求） | 測試 | T14 規格席 M-4、M-5 |
