@@ -2877,7 +2877,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
 
     /**
      * M9 T12 V14 (5)（spec 4.3 第 0、4 步、[D-25]、第 9 節、技術席 C-1）：接管寫入在 atomic move 之後讀回受控失敗一次（WRITE_FAILED，roll-forward）：Y 這一趟 SEALED(PROJECTION_FAILED)
-     * （可重試）、投影 ledger 未確認、索引仍是 X（uniqueSite 回 X 的 COMPLETE）、「接管後還沒 checkpoint」的記號已設。權威依退避收斂之後，Y 依邊緣觸發重試（退避期過後 P 由艙外再進入）：
+     * （可重試）、投影 ledger 未確認、索引仍是 X（uniqueSite 回 X 的 COMPLETE）、「接管後還沒 checkpoint」的記號已設。權威依退避收斂之後（測試呼叫正式的 {@code convergeIfNeeded}，比照
+     * {@code awaitConvergedThenComplete}；Y 已封存，沒有準備在推動收斂），Y 依邊緣觸發重試（退避期過後 P 由艙外再進入）：
      * 不得 PROJECTION_CONFLICT；uniqueSite 回 (Y,U)；走修復到 PASSAGE_READY；ledger 是接管後的內容；SEALED 重試恰一次。catalog 增量 1。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_takeover_write_failed_then_retry", tickLimit = 2600)
@@ -2918,7 +2919,12 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                         && capture.matching(Level.ERROR, sid.toString()).isEmpty());
                 int base = stage.checkpoints().calls().size();
                 moveOutside(p, frame);
-                whenTicks(context, sealed + 1, 400, () -> !authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER), converged -> {
+                // 投影 ledger 的收斂由下一次決策（或這裡）呼叫正式的 convergeIfNeeded 推動（Y 已封存，沒有準備在推動它；比照 M5UniverseHold.awaitConvergedThenComplete），
+                // 權威的退避 200 tick 之後才重寫。
+                whenTicks(context, sealed + 1, 400, () -> {
+                    authorities.convergeIfNeeded(CollapseAuthorities.Authority.PROJECTION_LEDGER);
+                    return !authorities.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER);
+                }, converged -> {
                     witness.put("convergedToTheTakeover", M9TakeoverFixture.takenOver(stage));
                     // per-session 退避（200 tick）之後由艙外再進入。
                     at(context, Math.max(converged + 1, sealed + 205), hooks, () -> moveInside(p, frame));

@@ -1524,3 +1524,20 @@ M9 plan Task 11（spec 2.2～2.4、2.6、[D-1]、[D-2]、[D-4]；V02 的決策�
   - V06 (1)：一般門列的 latch 是 roll-forward，寫出失敗只會是 ROLL_FORWARD_PENDING，所以以 `M9TestHooks.rejectTimeoutLatch`（`HomeCloseLatchRejectMixin` 在 `SessionRecoveryState.latchHomeClose` 的 HEAD 回 REJECTED，只對指定 SID 的 `PREPARE_TIMEOUT`）造「寫入之前被拒」。
   - V06 (4)：既有的 journal flush 探針讓逾時結案的那一次寫出失敗，得到真的 ROLL_FORWARD_PENDING；同一刻放開目的世界 entity storage 的保留，照常推進的話那個 tick 會寫投影（鑑別停止推進）。
   - 排程：每個 callback 只排一筆，`atServerTick` 再執行時略過（原版 `GameTestState` 重排 hash map 時正在執行的那一筆可能再執行一次，T11 RED 實測過一次）。
+
+## M9 T12：原地重建，新艙接管舊外殼（預期數字與測試接點）
+
+M9 plan Task 12（spec 4.2～4.4、7.1、第 9 節的接管各列；V07 的 TAKEOVER、V13、V14、V15、V23、V26 末句）。`DestinationPreparer.project` 在讀到已確認的投影 ledger 之後、實體交叉檢查之前呼叫 `ProjectionTakeover.prepare`（第 0 步 site 對齊 → 同一位置其他艙的非 SUPERSEDED 紀錄 → `TakeoverJudgment` 判定 → `CollapseAuthorities.writeTakeover` → 確認後再對齊、重讀 `known`）。「（本艙, 宇宙）接管後還沒 checkpoint」的記號在 `CollapseAuthorities`（`takeoverUncheckpointed`；WRITTEN 或 WRITE_FAILED 時設，修復之後驗證寫 0 格時清，只在記憶體）。一般寫入的新 key 不得落在其他艙占用的位置（`ProjectionLedger.with` 丟 IAE、`writeProjection` 回 CORRUPT，plan [P-7]）。等待提示多一類 `message.quantumchamber.m9.prepare_wait.takeover`（`WaitReason.TAKEOVER_OLD_TRIP`；registry／journal 讀不到或舊艙有未確認寫入是 `TAKEOVER_UNCONFIRMED`，提示照舊 `prepare_wait.confirming`）。log：INFO「接管舊外殼：session=… 被接管的紀錄=…」、INFO「投影保護索引的 site 對齊：…」（換了快照時）、INFO「這次修復一格都沒有寫，但這座艙接管這個宇宙的舊外殼之後還沒有原生存檔 checkpoint…」；等待的字句「接管要等舊艙的旅程結束…」「接管要等確認舊艙的資料…」進 600 ticks WARN 與逾時 WARN。
+
+- 預期數字（T12 之後；以實測為準）：
+  - JUnit：新類別 `M9TakeoverJudgmentTest`（3）；`M9ProjectionLedgerSchemaTest` 加 `newKeyAtOccupiedSiteIsCorrupt`、`withRejectsNewKeyAtOccupiedSite`、`takeoverMarkFollowsTheTakeoverContentInCurrent`（+3）；`M9PrepareWaitTest`、`M9LangTest` 的表加接管（案數不變）；T12 Step 0 另加 2（`M9LegacyPrepareTimeoutTest`、`M9GeneralPrepareTimeoutTest` 各 1）。合計 1464 → 1472。
+  - M5 GameTest：+12（`m5_universe_m9_takeover_*`，都在 `M5UniverseProjectionGameTests`），92 → 104。
+  - M7：`PrepareWait` 10（+`m7_home_m9_general_wait_takeover_windows`）、`EntryTrip` 15（+`m7_home_m9_trapped_player_returns_home_after_takeover_windows`）、`ExploreTrip` 11（+`m7_home_m9_general_door_takeover_windows`）、`PrepareTimeout` 8（T12 Step 0）；`windows.gametest` 206 → 210，`portable.gametest` 53 不變。沒有新增 CI 段。
+  - default GameTest 不變。
+- 測試接點（只在 testmod）：
+  - fixture `M9TakeoverFixture`：X 以 NEW 正式塌縮到 U，停在 COMPLETE、只有 PENDING＋Controller 在（checkpoint 探針讓第一次 checkpoint 失敗 → SEALED(PROJECTION_FAILED)）、只有 PENDING＋Controller 不在（`holdEntityStorage` 擋在第一次寫入之前）；終局 API 結束 X 的這一趟；斷電、協調到 OFF，以創造模式拆除的正式入口 `ChamberLifecycleService.dismantleOrigin` 拆 X；原地放 Controller、供電、協調器登記成 Y（`M7SealReleaseGameTests.rebuild`）。U 的 checkpoint 從一開始就由探針記下（`Stage.observe` 換觀察的 session）。
+  - V14 (4)：`M9TestHooks.unhealthyTakeoverRegistry`／`TakeoverRegistryFaultMixin`（`@ModifyVariable` 在 `TakeoverJudgment.root` 的 HEAD 把 registry 換成 `loadError` 已設的一份）：只影響接管判定的這一次讀取，出發閘門（`sourceSignal`）讀到的 registry 照常，這一趟才會留在 PREPARE。
+  - V14 (5)：`installCheckedReadFault(ProjectionLedger.FILE_NAME, 0, 1)` 讓接管寫入的讀回失敗一次（roll-forward）；Y 封存之後沒有準備在推動投影 ledger 的收斂，測試在等待條件裡呼叫正式的 `convergeIfNeeded`（比照 `M5UniverseHold.awaitConvergedThenComplete`）。
+  - V23 (3)：M9 T12 起一般寫入的新 key 不能落在占用的位置，「Y 已有 PENDING、X 有 COMPLETE」的既有不唯一以 `M9TakeoverFixture.legacySharedSite` 直接放進記憶體中已確認的 ledger（比照 `M7ExploreFixture.mismatchStation`）。
+  - M7 的 PrepareWait、ExploreTrip 兩案的 X 是不在 chamber registry 的 UUID（等同已拆除；ledger 與方塊以正式的寫入順序留下）；EntryTrip 一案真的拆除 X、原地重建 Y（NativeEntry 的拉桿掛在 Controller 上，拆除時掉落，重建之後掛回再扳）。
+
