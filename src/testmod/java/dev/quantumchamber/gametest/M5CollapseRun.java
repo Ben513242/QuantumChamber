@@ -204,34 +204,51 @@ final class M5CollapseRun {
      * probe 的設定（system property {@code quantumchamber.m5collapse.*}，由 build.gradle 的 m5Collapse run 從 {@code -Pm5Collapse*} 轉入；F6-2c Step 0 由
      * {@code M5CollapseRecoveryProbe} 移到這裡，runner 不再依賴 entrypoint）。
      */
-    record Configuration(String phase, String nonce, String startupNonce, Path root, Path evidence) {
-        /** 沒有 phase 屬性時回 null（probe 關閉）；有但不合法（含不在 {@code phases} 裡的 phase）時丟出。 */
+    record Configuration(String phase, String nonce, String startupNonce, Path root, Path evidence, Identity identity) {
+        /** 沒有 phase 屬性時回 null（probe 關閉）；有但不合法（含不在 {@code phases} 裡的 phase）時丟出。M5 的 probe（{@link Identity#M5}）。 */
         static Configuration read(Set<String> phases) {
-            String prefix = "quantumchamber.m5collapse.";
+            return read(phases, Identity.M5);
+        }
+
+        /**
+         * M9 T14（使用者第 34 題「另立清單，既有 69 項與 W10 都不動」）：同上，屬性前綴、root 目錄名、evidence 位置與 receipt 的 producer 由 {@code identity} 給（M9 的 takeover 鏈：
+         * {@code M9TakeoverRecoveryProbe}）。M5 的值（{@link Identity#M5}）與 M9 T14 之前寫死的完全相同。
+         */
+        static Configuration read(Set<String> phases, Identity identity) {
+            String prefix = identity.propertyPrefix();
             String phase = System.getProperty(prefix + "phase");
             if (phase == null) return null;
             String nonce = System.getProperty(prefix + "nonce", ""), startup = System.getProperty(prefix + "startupNonce", "");
             String supplied = System.getProperty(prefix + "root", "");
             if (!phases.contains(phase) || !nonce.matches("[a-z0-9]+(?:-[a-z0-9]+)*") || nonce.equals("disabled") || !startup.matches("[0-9a-f]{32}") || supplied.isBlank()) {
-                throw new IllegalStateException("M5 collapse probe 的設定不合法：phase=" + phase + " nonce=" + nonce + " startupNonce=" + startup + " root=" + supplied);
+                throw new IllegalStateException(identity.label() + " 的設定不合法：phase=" + phase + " nonce=" + nonce + " startupNonce=" + startup + " root=" + supplied);
             }
             try {
                 var given = Path.of(supplied);
                 var root = given.toRealPath();
                 if (!given.isAbsolute() || !root.equals(given.normalize()) || !root.equals(Path.of("").toRealPath())
-                        || !root.getFileName().toString().equals("m5-collapse-" + nonce) || !root.getParent().getFileName().toString().equals("run")) {
-                    throw new IllegalStateException("M5 collapse probe 的 root 必須是 cwd 的 run/m5-collapse-" + nonce + "：" + supplied);
+                        || !root.getFileName().toString().equals(identity.rootPrefix() + nonce) || !root.getParent().getFileName().toString().equals("run")) {
+                    throw new IllegalStateException(identity.label() + " 的 root 必須是 cwd 的 run/" + identity.rootPrefix() + nonce + "：" + supplied);
                 }
-                var evidence = root.getParent().getParent().resolve(OWNER).resolve("collapse-" + nonce).resolve(phase);
-                if (!evidence.toRealPath().equals(evidence)) throw new IllegalStateException("M5 collapse probe 的 evidence 必須是 canonical 路徑：" + evidence);
+                var evidence = root.getParent().getParent().resolve(identity.evidenceOwner()).resolve(identity.evidencePrefix() + nonce).resolve(phase);
+                if (!evidence.toRealPath().equals(evidence)) throw new IllegalStateException(identity.label() + " 的 evidence 必須是 canonical 路徑：" + evidence);
                 for (var existing : List.of("final.json", "halt.json", "events.jsonl", RECEIPT_NBT)) {
                     if (Files.exists(evidence.resolve(existing))) throw new IllegalStateException("phase evidence 已有 " + existing + "，禁止重跑：" + evidence);
                 }
-                return new Configuration(phase, nonce, startup, root, evidence);
+                return new Configuration(phase, nonce, startup, root, evidence, identity);
             } catch (IOException failure) {
-                throw new UncheckedIOException("M5 collapse probe 的 root 或 evidence 不存在：" + supplied, failure);
+                throw new UncheckedIOException(identity.label() + " 的 root 或 evidence 不存在：" + supplied, failure);
             }
         }
+    }
+
+    /**
+     * M9 T14：一個跨 JVM probe 的身分（{@link Configuration#read(Set, Identity)}）：system property 的前綴、root 目錄名的前綴（{@code run/<rootPrefix><nonce>}）、evidence 的 owner 與
+     * 目錄名前綴（{@code <repo>/<evidenceOwner>/<evidencePrefix><nonce>/<phase>}）、receipt 的 {@code producer}，以及錯誤訊息的名稱。
+     */
+    record Identity(String propertyPrefix, String rootPrefix, String evidenceOwner, String evidencePrefix, String producer, String label) {
+        /** M5 的塌縮 probe（{@code M5CollapseRecoveryProbe}）：M9 T14 之前寫死的值。 */
+        static final Identity M5 = new Identity("quantumchamber.m5collapse.", "m5-collapse-", OWNER, "collapse-", "M5CollapseRecoveryProbe", "M5 collapse probe");
     }
 
     // ---- 狀態 ----
@@ -372,7 +389,7 @@ final class M5CollapseRun {
 
     /** {@code onInitialize}：記下 JVM 的身分、建立 phase、執行開服前的準備，再註冊 listener。 */
     void start(PhaseFactory factory) {
-        proof.put("producer", "M5CollapseRecoveryProbe");
+        proof.put("producer", config.identity().producer());
         proof.put("phase", config.phase());
         proof.put("phaseTable", phaseTable);
         proof.put("nonce", config.nonce());

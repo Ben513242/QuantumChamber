@@ -121,6 +121,21 @@ loom {
                 if (providers.gradleProperty(property).isPresent()) vmArg "-Dquantumchamber.m5collapse.${key}=${providers.gradleProperty(property).get()}"
             }
         }
+        // M9 T14（spec V17；使用者第 34 題「另立清單，既有 69 項與 W10 都不動」）：「接管之後重啟」的跨 JVM probe（M9TakeoverRecoveryProbe，自己的 phase 表）。
+        // 比照 m5Collapse：每個 phase 一個 JVM，root 由 scripts/verification/m5-collapse-probe.ps1 建立，只轉入 -Pm9Takeover* 四個屬性；不帶 collapseSuspended（probe 也斷言 JVM 沒有它）。
+        // 只影響 testmod 的 run（source sourceSets.testmod），release JAR 與 main-only 不受影響。
+        m9Takeover {
+            server()
+            name 'M9 Takeover Recovery Probe'
+            source sourceSets.testmod
+            def nonce = providers.gradleProperty('m9TakeoverNonce').getOrElse('disabled')
+            if (!(nonce ==~ /[a-z0-9]+(?:-[a-z0-9]+)*/)) throw new GradleException('M9 takeover nonce 只能包含小寫英數與連字號')
+            runDir "run/m9-takeover-${nonce}"
+            ['phase', 'nonce', 'startupNonce', 'root'].each { key ->
+                def property = 'm9Takeover' + key.capitalize()
+                if (providers.gradleProperty(property).isPresent()) vmArg "-Dquantumchamber.m9takeover.${key}=${providers.gradleProperty(property).get()}"
+            }
+        }
         m6UniverseProbe {
             server()
             name 'M6 Universe Native Diagnostic Probe'

@@ -21,7 +21,8 @@
       "dev.quantumchamber.gametest.M6UniverseRecoveryProbe",
       "dev.quantumchamber.gametest.M6SettingsTraceProbe",
       "dev.quantumchamber.gametest.M7HomeFenceStartupProbe",
-      "dev.quantumchamber.gametest.M7HomeProbe"
+      "dev.quantumchamber.gametest.M7HomeProbe",
+      "dev.quantumchamber.gametest.M9TakeoverRecoveryProbe"
     ],
     "fabric-gametest": [
       "dev.quantumchamber.gametest.M6UniverseGameTests",

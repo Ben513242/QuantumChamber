@@ -556,6 +556,29 @@ Step 'summary' {
         if(-not ($halted -or $stopped)){throw "M5 collapse phase 沒有依預期結束：$($phase.phase) ending=$($phase.ending) status=$($receipt.status) javaExit=$($phase.javaExitCode)"}
     }
     Assert-W10FullEvidence $collapse $head
+    # 7c. M9 T14（使用者第 34 題「另立清單，既有 69 項與 W10 都不動（建議）」）：takeover 鏈在另立的 phase 表，結果在 collapse summary 的 m9Phases（不在 phases）；上面的 7b、
+    #     $expectedCollapse 與 Assert-W10FullEvidence 不動。exact：chain/phase/結束/窗口、每份 receipt 的 phaseTable 等於 M9 的表、producer、halt／stop 的結束條件同 7b，
+    #     JVM (PID, StartTime) 與 startupNonce 與 M5 的 phases 合起來互不相同。
+    $m9Phases=@($collapse.m9Phases)
+    $expectedM9=@('takeover:takeover-crash:halt:DESTINATION_CHECKPOINT','takeover:takeover-restart:stop:')
+    $observedM9=@($m9Phases | ForEach-Object {($_.nonce -replace '^[0-9a-f]{32}-','')+':'+$_.phase+':'+$_.ending+':'+$_.window})
+    if(($observedM9 -join ',') -cne ($expectedM9 -join ',')){throw "M9 takeover phases 不符：$($observedM9 -join ',')"}
+    $expectedM9Table=@('takeover-crash','takeover-restart')
+    $allCollapse=@($collapsePhases)+@($m9Phases)
+    if(@($allCollapse | ForEach-Object {"$($_.javaPid)@$($_.javaStartTimeUtc)"} | Sort-Object -Unique).Count -ne $allCollapse.Count){throw 'M9 takeover phases 必須各自使用不同 JVM (PID, StartTime)'}
+    if(@($allCollapse | ForEach-Object startupNonce | Sort-Object -Unique).Count -ne $allCollapse.Count){throw 'M9 takeover phases 必須各自使用不同 startupNonce'}
+    foreach($phase in $m9Phases) {
+        $receipt=Read-Json $phase.receipt
+        $phaseTable=@($receipt.phaseTable)
+        if($phaseTable.Count -ne $expectedM9Table.Count){throw "M9 takeover phaseTable 不符：$($phase.phase)；Count=$($phaseTable.Count)，預期 $($expectedM9Table.Count)"}
+        for($index=0;$index -lt $expectedM9Table.Count;$index++){
+            if($phaseTable[$index] -isnot [string] -or -not [string]::Equals($phaseTable[$index],$expectedM9Table[$index],[StringComparison]::Ordinal)){throw "M9 takeover phaseTable 不符：$($phase.phase)；index=$index"}
+        }
+        if((Hash $phase.receipt) -ne $phase.receiptSha256.ToLowerInvariant() -or $receipt.pid -ne $phase.javaPid -or $receipt.startupNonce -ne $phase.startupNonce -or $receipt.runtimeScope -ne 'testmod-present' -or $receipt.phase -cne $phase.phase -or $receipt.producer -cne 'M9TakeoverRecoveryProbe'){throw "M9 takeover receipt 不符：$($phase.receipt)"}
+        $halted=$phase.ending -eq 'halt' -and $receipt.status -eq 'HALT' -and $receipt.window -ceq $phase.window -and $phase.javaExitCode -eq 77 -and $phase.gradleExitCode -ne 0 -and (Split-Path -Leaf $phase.receipt) -eq 'halt.json' -and $receipt.hit -eq 1 -and @($receipt.failures).Count -eq 0 -and $receipt.crashPointFailure -ceq 'none'
+        $stopped=$phase.ending -eq 'stop' -and $receipt.status -eq 'PASS' -and $phase.javaExitCode -eq 0 -and $phase.gradleExitCode -eq 0 -and (Split-Path -Leaf $phase.receipt) -eq 'final.json'
+        if(-not ($halted -or $stopped)){throw "M9 takeover phase 沒有依預期結束：$($phase.phase) ending=$($phase.ending) status=$($receipt.status) javaExit=$($phase.javaExitCode)"}
+    }
     # 8. CI 綠燈規則：以 HEAD workflow 原文逐字執行，對本次 full gate XML。
     $workflowHash=(Get-FileHash -LiteralPath (Join-Path $repo '.github/workflows/build.yml') -Algorithm SHA256).Hash
     $ci=[ordered]@{}
@@ -620,8 +643,9 @@ Step 'summary' {
         m7HomeSegments=$m7Segments
         m6Native=[ordered]@{summary=$nativeFile;sha256=Hash $nativeFile;mode='PER_CHAIN';phaseCount=$native.phaseCount;chains=$native.chains;functionalAssertionsRemainRed=$true}
         m5Collapse=[ordered]@{summary=$collapseFile;runId=$collapse.runId;phaseCount=$collapsePhases.Count;halts=@($collapsePhases | Where-Object {$_.ending -eq 'halt'}).Count};ci=$ci
+        m9Takeover=[ordered]@{summary=$collapseFile;phaseCount=$m9Phases.Count;halts=@($m9Phases | Where-Object {$_.ending -eq 'halt'}).Count}
         roots=[ordered]@{full=$full;normal=$normal;legacy=$legacy;m5=$m5;m6=$m6;main=$main;m3=$m3}}
     $summary | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $runRoot 'summary.json') -Encoding utf8
-    Write-Output "SUMMARY default=$($defaultCases.Count-$bad.Count)/$($defaultCases.Count) windows=$windowsCases legacy=$($legacyCases.Count)/$($legacyCases.Count) m5=$($m5Cases.Count)/$($m5Cases.Count) m6=$($m6Cases.Count)/$($m6Cases.Count) m6pace=$($m6Oracle.pacing.tps) normal=$($normalCases.Count)/13 perTest=$fullReceipts+$normalReceipts+$legacyReceipts junit=$junitTotal failures=$failures errors=$errors skipped=$junitSkipped windowsCheckpoint=$windowsTests release=$($release.entries)entries/$($release.classes)classes sources=$($sources.entries) testmodHits=0 mainOnly=$($oracle.status) m3=4+5 recovery=$($phases.Count) m5collapse=$($collapsePhases.Count) m6native=DIAGNOSTIC:$(@($native.phases | Where-Object expectedMode -CEQ 'DIAGNOSTIC').Count),FUNCTIONAL:$(@($native.phases | Where-Object expectedMode -CEQ 'FUNCTIONAL').Count) ci=win:$($ci['win-green']),ubuntu:$($ci['ubuntu-green']) m7native=$($m7Native.status):$($m7Native.rows) m7scale=$($m7Scale[0].status):$(@($m7Scale[0].junitCases).Count) m7game=$m7GameLine"
+    Write-Output "SUMMARY default=$($defaultCases.Count-$bad.Count)/$($defaultCases.Count) windows=$windowsCases legacy=$($legacyCases.Count)/$($legacyCases.Count) m5=$($m5Cases.Count)/$($m5Cases.Count) m6=$($m6Cases.Count)/$($m6Cases.Count) m6pace=$($m6Oracle.pacing.tps) normal=$($normalCases.Count)/13 perTest=$fullReceipts+$normalReceipts+$legacyReceipts junit=$junitTotal failures=$failures errors=$errors skipped=$junitSkipped windowsCheckpoint=$windowsTests release=$($release.entries)entries/$($release.classes)classes sources=$($sources.entries) testmodHits=0 mainOnly=$($oracle.status) m3=4+5 recovery=$($phases.Count) m5collapse=$($collapsePhases.Count) m6native=DIAGNOSTIC:$(@($native.phases | Where-Object expectedMode -CEQ 'DIAGNOSTIC').Count),FUNCTIONAL:$(@($native.phases | Where-Object expectedMode -CEQ 'FUNCTIONAL').Count) ci=win:$($ci['win-green']),ubuntu:$($ci['ubuntu-green']) m7native=$($m7Native.status):$($m7Native.rows) m7scale=$($m7Scale[0].status):$(@($m7Scale[0].junitCases).Count) m7game=$m7GameLine m9takeover=$($m9Phases.Count)"
 }
 Say "END ALL exit=0 HEAD=$((git -c "safe.directory=$repo" -C $repo rev-parse HEAD).Trim())"

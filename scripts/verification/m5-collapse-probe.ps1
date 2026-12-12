@@ -11,7 +11,7 @@
 # （原因、PID、jstack 檔名、最後的 log 行），判 FAIL；最新 CIM CreationDate 獨立核對身分。
 # JVM 尚未找到時會重新查 nonce；確認沒有該 JVM 且 launcher 身分相符，才結束本次 launcher handle。
 # 參數：
-#   -Only          只跑指定 chain（例如 -Only w2,w3；以 pwsh -File 呼叫時也接受逗號分隔的單一字串）；未指定時跑全部
+#   -Only          只跑指定 chain（例如 -Only w2,w3；以 pwsh -File 呼叫時也接受逗號分隔的單一字串）；未指定時跑全部（M9 T14 起也接受另立 phase 表 $m9Chains 的 takeover）
 #   -EvidenceRoot  彙整 collapse-run-<runId>.json 的位置；必須在 repo 內且被 gitignore，預設 <repo>/.superpowers/verification
 #   -Gradle        gradle.bat／gradlew.bat；預設 Gradle 8.8 wrapper dist，不存在時用 <repo>/gradlew.bat
 #   -IdleSeconds   JVM 沒有任何新輸出多久判為卡住；預設 90（正常 phase 的 log 間隔最長約 6 秒）
@@ -97,8 +97,15 @@ $chains = [ordered]@{
 }
 # chain 表的全部 phase（依 chain 的順序）：與每個 receipt 的 phaseTable（probe 的 phase 表）逐一比對，任何一邊多出或少了 phase 都判 FAIL。
 $tablePhases = @($chains.Values | ForEach-Object { $_ } | ForEach-Object { $_.phase })
+# M9 T14（使用者第 34 題「另立清單，既有 69 項與 W10 都不動（建議）」）：另立的 phase 表（testmod M9TakeoverRecoveryProbe.phases()；runM9Takeover）。上面的 $chains、$tablePhases
+# 與 W10 的核對都不含它；它的 receipt 以 $m9TablePhases 核 phaseTable，結果另存在 $m9Results（summary 的 m9Phases），不進 $taskResults（W10_AGGREGATE 只看 $chains）。
+$m9Chains = [ordered]@{
+    # V17：新艙 Y 接管舊艙 X 在 U 的舊外殼（checked 寫入已確認），修復之後、目的 chunks 的 checkpoint 之前 halt（不存檔）；重啟之後 Y 的列繼續 PREPARE 到 READY、跨越、終局。
+    'takeover' = @(@{phase='takeover-crash'; ending='halt'; window='DESTINATION_CHECKPOINT'}, @{phase='takeover-restart'; ending='stop'; window=''})
+}
+$m9TablePhases = @($m9Chains.Values | ForEach-Object { $_ } | ForEach-Object { $_.phase })
 $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-foreach ($name in $Only) { if (-not $chains.Contains($name)) { throw "未知的 chain：$name（可用：$($chains.Keys -join ', ')）" } }
+foreach ($name in $Only) { if (-not $chains.Contains($name) -and -not $m9Chains.Contains($name)) { throw "未知的 chain：$name（可用：$((@($chains.Keys) + @($m9Chains.Keys)) -join ', ')）" } }
 
 
 # W10 跨版整合：固定舊v2每輪產生partial，現版以受審自動驗證接單次restart。
@@ -492,17 +499,22 @@ $probeOwner = Resolve-Evidence -Context $probeContext -Path (Join-Path $taskProj
 $taskRunId = [guid]::NewGuid().ToString('N')
 $probeContext.RunId=$taskRunId; $probeContext.EvidenceOwner=$probeOwner
 $taskResults = [System.Collections.Generic.List[object]]::new()
+# M9 T14：另立 phase 表的 context（runM9Takeover、-Pm9Takeover*、run/m9-takeover-<nonce>、M9 SDD 的 takeover-<nonce>/<phase>）；Gradle、init script、逾時與編碼同 $probeContext。
+$m9Owner = Resolve-Evidence -Context $probeContext -Path (Join-Path $taskProject '.superpowers/sdd/2026-12-10-m9-chamber-polish')
+$m9Context = [pscustomobject]@{Project=$taskProject; Gradle=$taskGradle; InitScript=$probeContext.InitScript; RunId=$taskRunId; RootPrefix='m9-takeover'; EvidencePrefix='takeover'; EvidenceOwner=$m9Owner; Task='runM9Takeover'; PropertyPrefix='m9Takeover'; NonceProperty='quantumchamber.m9takeover.startupNonce'; IdleSeconds=$IdleSeconds; PhaseMinutes=$PhaseMinutes; GradleEncoding=$probeContext.GradleEncoding; LogEncoding=$probeContext.LogEncoding}
+$m9Results = [System.Collections.Generic.List[object]]::new()
 
 # 共用 launcher／timeout 在 probe-common.ps1；本 wrapper 保留 phase 表、receipt 與世界鎖 oracle。
-function Invoke-M5Phase([string]$Nonce, [string]$Phase, [string]$Root, [string]$Ending, [string]$Window) {
-    $state=Invoke-OwnedPhase -Context $probeContext -Nonce $Nonce -Phase $Phase -Root $Root
+# M9 T14：只加三個參數（預設值就是原行為）：-PhaseTable（核 receipt 的 phaseTable 用哪一張表，預設 $tablePhases）、-Context（預設 $probeContext）、-Results（結果加進哪一份，預設 $taskResults）。
+function Invoke-M5Phase([string]$Nonce, [string]$Phase, [string]$Root, [string]$Ending, [string]$Window, $PhaseTable = $tablePhases, $Context = $probeContext, $Results = $taskResults) {
+    $state=Invoke-OwnedPhase -Context $Context -Nonce $Nonce -Phase $Phase -Root $Root
     $phaseEvidence=$state.PhaseEvidence; $startupNonce=$state.StartupNonce; $launcher=$state.Launcher
     $javaProcess=$state.JavaProcess; $javaId=$state.JavaId; $javaStart=$state.JavaStart; $javaExit=$javaProcess.ExitCode
     $stdout=Join-Path $phaseEvidence 'stdout.log'; $stderr=Join-Path $phaseEvidence 'stderr.log'
-    $gradleOutput = (Get-SharedText -Path $stdout -Encoding $probeContext.GradleEncoding) + (Get-SharedText -Path $stderr -Encoding $probeContext.GradleEncoding)
+    $gradleOutput = (Get-SharedText -Path $stdout -Encoding $Context.GradleEncoding) + (Get-SharedText -Path $stderr -Encoding $Context.GradleEncoding)
     $finalPath = Join-Path $phaseEvidence 'final.json'
     $haltPath = Join-Path $phaseEvidence 'halt.json'
-    $note = Get-PhaseFailureNote -Context $probeContext -State $state
+    $note = Get-PhaseFailureNote -Context $Context -State $state
     if ($Ending -eq 'stop') {
         if ($launcher.ExitCode -ne 0) { throw "Gradle 非零退出：$($launcher.ExitCode)（$note）；保留 root：$Root" }
         if ($javaExit -ne 0) { throw "JVM exit code $javaExit（預期正常停止的 0；$note）；保留 root：$Root" }
@@ -527,9 +539,9 @@ function Invoke-M5Phase([string]$Nonce, [string]$Phase, [string]$Root, [string]$
     # 三份表的一致性：receipt 的 ending 是 probe 的 phase 宣告的結束；phaseTable 是 probe 的整張 phase 表。
     if ($receipt.ending -cne $Ending.ToUpperInvariant()) { throw "receipt 的 ending=$($receipt.ending) 與 chain 表的 $Ending 不同：$receiptPath" }
     $receiptTable = @($receipt.phaseTable)
-    if (($receiptTable -join ',') -cne ($tablePhases -join ',')) {
-        $onlyJava = @($receiptTable | Where-Object { $_ -cnotin $tablePhases })
-        $onlyTable = @($tablePhases | Where-Object { $_ -cnotin $receiptTable })
+    if (($receiptTable -join ',') -cne ($PhaseTable -join ',')) {
+        $onlyJava = @($receiptTable | Where-Object { $_ -cnotin $PhaseTable })
+        $onlyTable = @($PhaseTable | Where-Object { $_ -cnotin $receiptTable })
         throw "probe 的 phase 表與 chain 表不一致（順序也必須相同）：只在 probe=[$($onlyJava -join ',')] 只在 chain 表=[$($onlyTable -join ',')]：$receiptPath"
     }
     if ($receipt.runtimeScope -ne 'testmod-present' -or 'quantumchamber-testmod' -notin $receipt.loadedModIds) { throw 'collapse receipt 必須明確標示 testmod runtime，不能冒充 main-only' }
@@ -546,9 +558,9 @@ function Invoke-M5Phase([string]$Nonce, [string]$Phase, [string]$Root, [string]$
     Get-ChildItem -LiteralPath (Join-Path $Root 'world/data') -File | ForEach-Object { [ordered]@{name=$_.Name;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash} } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $phaseEvidence 'data-hashes.json') -Encoding UTF8
     $identity = [ordered]@{ phase=$Phase; ending=$Ending; window=$Window; nonce=$Nonce; startupNonce=$startupNonce; javaPid=$javaId; javaStartTimeUtc=$javaStart.ToString('o'); javaExitCode=$javaExit; gradleExitCode=$launcher.ExitCode; lockReleased=$true; root=$Root; receipt=$receiptPath; receiptSha256=(Get-FileHash -LiteralPath $receiptPath -Algorithm SHA256).Hash }
     $identity.auxiliaryLogs = $auxiliaryLogs
-    $identity.logEncodings = [ordered]@{latestLog=$probeContext.LogEncoding.WebName; gradle=$probeContext.GradleEncoding.WebName; gradleCodePage=$probeContext.GradleEncoding.CodePage}
+    $identity.logEncodings = [ordered]@{latestLog=$Context.LogEncoding.WebName; gradle=$Context.GradleEncoding.WebName; gradleCodePage=$Context.GradleEncoding.CodePage}
     $identity | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $phaseEvidence 'launcher.json') -Encoding UTF8
-    $taskResults.Add([pscustomobject]$identity)
+    $Results.Add([pscustomobject]$identity)
     Write-Output "PASS $Phase ending=$Ending pid=$javaId javaExit=$javaExit root=$Root"
 }
 
@@ -704,11 +716,26 @@ foreach ($chain in $chains.Keys) {
     $nonces = @($chainResults | Select-Object -ExpandProperty startupNonce -Unique)
     if ($identities.Count -ne $chainResults.Count -or $nonces.Count -ne $chainResults.Count) { throw "chain $chain 的每個 phase 必須是不同的 JVM（PID@StartTime 與 startupNonce）" }
 }
+# M9 T14：另立的 phase 表（$m9Chains）在 $chains 之後依序跑（-Only 為空時全部跑，否則只跑 -Only 列到的）；receipt 以 $m9TablePhases 核 phaseTable，結果加進 $m9Results（不進 $taskResults）。
+foreach ($chain in $m9Chains.Keys) {
+    if ($Only.Count -gt 0 -and $chain -notin $Only) { continue }
+    $owned = New-OwnedRoot -Context $m9Context -Suffix $chain
+    $chainStart = $m9Results.Count
+    foreach ($entry in $m9Chains[$chain]) {
+        Invoke-M5Phase $owned.nonce $entry.phase $owned.root $entry.ending $entry.window -PhaseTable $m9TablePhases -Context $m9Context -Results $m9Results
+    }
+    $chainResults = @($m9Results[$chainStart..($m9Results.Count-1)])
+    $identities = @($chainResults | ForEach-Object { "$($_.javaPid)@$($_.javaStartTimeUtc)" } | Select-Object -Unique)
+    $nonces = @($chainResults | Select-Object -ExpandProperty startupNonce -Unique)
+    if ($identities.Count -ne $chainResults.Count -or $nonces.Count -ne $chainResults.Count) { throw "chain $chain 的每個 phase 必須是不同的 JVM（PID@StartTime 與 startupNonce）" }
+}
+$expectedM9Phases=@($m9Chains.Keys | Where-Object { $Only.Count -eq 0 -or $_ -cin $Only } | ForEach-Object { $m9Chains[$_] } | ForEach-Object phase)
+if ((@($m9Results | ForEach-Object phase) -join ',') -cne ($expectedM9Phases -join ',')) { throw 'M9_AGGREGATE：takeover 鏈的 phase 順序不符' }
 $expectedRunPhases=@($chains.Keys | Where-Object { $Only.Count -eq 0 -or $_ -cin $Only } | ForEach-Object { $chains[$_] } | ForEach-Object phase)
 if ((@($taskResults | ForEach-Object phase) -join ',') -cne ($expectedRunPhases -join ',') -or
     @($taskResults | ForEach-Object { "$($_.javaPid)@$($_.javaStartTimeUtc)" } | Sort-Object -Unique).Count -ne $taskResults.Count -or
     @($taskResults | ForEach-Object startupNonce | Sort-Object -Unique).Count -ne $taskResults.Count) { throw 'W10_AGGREGATE：phase順序／全輪JVM唯一性不符' }
 $summaryPath = Join-Path $EvidenceRoot "collapse-run-$taskRunId.json"
 if (Test-Path -LiteralPath $summaryPath) { throw "collapse 彙整已存在，禁止覆寫：$summaryPath" }
-[ordered]@{status='PASS'; runId=$taskRunId; only=@($Only); phaseCount=$taskResults.Count; phases=@($taskResults); w10=$w10Integration} | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
+[ordered]@{status='PASS'; runId=$taskRunId; only=@($Only); phaseCount=$taskResults.Count; phases=@($taskResults); w10=$w10Integration; m9Phases=@($m9Results)} | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
 Write-Output "M5 collapse evidence: $summaryPath"
