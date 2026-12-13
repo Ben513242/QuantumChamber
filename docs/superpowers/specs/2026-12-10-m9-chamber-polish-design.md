@@ -15,6 +15,7 @@
 - v1.4 勘誤（2026-12-11 23:4x，使用者裁示）：V06 (2)「逾時先」的終態改照現行程式（只有逾時一個終局；玩家同一 tick 的那一下是一般的關門，條件成立就以新 SID 出發）。T10 Step 0 讀碼時發現原字句「一般開門（逾時先）」和現行程式不同；使用者選「照現行程式，改驗收字句（建議）」，T11 的同類情況照同一個選擇處理。原文見 M9 note。本文只改 V06 這一列。
 - v1.4 勘誤（2026-12-12 07:3x，使用者裁示）：2.6 加一點「一般門列在提交被拒的退避等待中到期、而當站權威已確定會封存時，這個 tick 不取消、等退避結束封存」；第 14 節加兩點已知限制（退避期間到期而之後必封存、取消寫出結果不明期間）。T11 規格席指出 spec 沒寫這種情況、照字面取消會讓整座艙收不了尾；使用者選「先等封存、這次不逾時（建議）」。原文見 M9 note。
 - v1.4 勘誤（2026-12-12，使用者 T15 第 1 題）：文末新增「勘誤（2026-12-12，M9 整分支審查後；使用者 T15 第 1 題）」節：E-2 接管的「要等（TAKEOVER）」在遊戲內推論不可達、是防禦分支（更正 [D-9] 理由與第 14 節「接管要等」）；E-3 [D-29] 同一 instance 收斂成移除是防禦分支；E-4 一般門列的取消不會回 RESTORED。程式與遊戲行為不變；本文不改，衝突時以該節為準。
+- v1.4 勘誤（2026-12-13，使用者整合裁示第 4 題）：文末新增「勘誤（2026-12-13，使用者整合裁示第 4 題）」節：E-5～E-10 照實列出整分支規格席指出的六處字句與已核准做法不同步（V01 的常數名、V08 與 V32 的原始碼守門、第 12 節 `ChamberProtectionService.java`「不改」、第 15 節的 `strip=true`、2.5 HOME 表的 ROOT、plan 第 9 節 V17 列的 AST 核對段）。不涉玩法、不是縮小驗收，程式與遊戲行為不變；本文不改，衝突時以該節為準。
 
 ### v1.4 相對 v1.3 的修改（摘要）
 
@@ -1777,3 +1778,44 @@ M9 的整分支規格席審查（M9 SDD `t15/review-branch-spec.md` 的 Q-1～Q-
   - 2.3、2.4 的一般門列讀為「回 REJECTED」（RESTORED 只適用舊列）。
   - V06 (1) 依列的種類分開讀：舊列是「以 journal 寫出故障注入讓取消回 RESTORED」；一般門列是「以 testmod 讓取消在寫入前被拒（REJECTED）」。兩者驗的是同一個「照常推進、取消退避記一次失敗」的分支。
 - 不變：這個分支的行為（不送逾時提示、門仍由 PREPARE 擁有、準備照常推進、取消依自己的退避重試）。
+
+## 勘誤（2026-12-13，使用者整合裁示第 4 題）
+
+M9 的整分支規格席審查（M9 SDD `t15/review-branch-spec.md` 的 4.3 節與 M-3）指出六處字句與已核准的做法不同步；都不涉玩法、不是縮小驗收，程式與遊戲行為都不變。使用者 2026-12-13 選「在 spec 文末加勘誤（建議）」，選項說明：「在 spec 文末加一節勘誤照實列出六點，正文不動；併進整合狀態文件那一筆，一席文件審查。」（題目與選項原文照錄在 M9 note「範圍裁示」第十八次的「裁示原文」小節；M9 SDD 的原文檔隨工作樹刪除。）本文（1.1、2.5、第 12 節、第 15 節、V01、V08、V32、R-12）不改；與本節衝突時，以本節為準。
+
+### E-5　V01 的常數名
+
+- 原文：1.1 名詞表「準備逾時」列與 V01 的「`PREPARE_TIMEOUT_TICKS`＝6000」。
+- 實際：程式的常數是 `PrepareTimeout.LIMIT_TICKS`（`collapse/PrepareTimeout.java:14`），值同為 6000。
+- 勘誤：兩處的 `PREPARE_TIMEOUT_TICKS` 讀為 `PrepareTimeout.LIMIT_TICKS`。值與判定不變。
+
+### E-6　V08 的「逐點」與 V32 的「另以原始碼守門」
+
+- 原文：V08「`DestinationPreparer` 每個 `Step.Waiting`／`Readiness.Waiting` 的產生點都帶 2.5 表中的類別（逐點）」；V32「另以原始碼守門：client 分支只經這個純函式回傳…」。
+- 實際：使用者 2026-12-11 的輕量裁示禁止新增綁死實作細節的原始碼正則守門（M9 note「使用者裁示：輕量驗證與開發節奏」節）。V08 改成產生點的對照表 JUnit（`M9PrepareWaitTest`）加每個類別至少一個 GameTest 行為案，造不出行為案的產生點由對照表鎖住（T9 結案）；V32 的原始碼守門（plan 原列的 `M9ClientAttackTest#clientBranchOnlyReturnsThroughPureFunction`）取消，純函式的逐一列舉照做，真 client 由人工 smoke H08 驗。
+- 勘誤：V08 的「逐點」讀為「產生點的對照表 JUnit，加每個類別至少一個行為案」；V32 的「另以原始碼守門」那一句不適用。
+
+### E-7　第 12 節的 `ChamberProtectionService.java`「不改」
+
+- 原文：第 12 節修改範圍表 `chamber/ChamberProtectionService.java` 那一列「不改」；R-12 的「`chamber/ChamberProtectionService.java` 仍不改」。
+- 實際：T6 新增 package-private 的 `attachedRegistry(ServerWorld)`（`chamber/ChamberProtectionService.java:82`），給生存挖掘判斷 registry 是否健康（`chamber/SurvivalMining.java:109`）；T6 的一席審查判為可接受的偏離。保護規則沒有改。
+- 勘誤：兩處讀為「只新增 package-private 的 `attachedRegistry`；保護規則不改」。
+
+### E-8　第 15 節的 `strip=true`
+
+- 原文：第 15 節「M5§9.2 :536」那一列的「Controller 左右兩格是 `strip=true` 的燈條」。
+- 實際：v1.4 修訂以 `deco`＋`facing` 取代 `strip`（R-2、R-14），Controller 左右兩格的燈條是 `deco=1`；R-14 補充了「shell 的目標是 R-3 的表」，但這一列的 `strip=true` 字句沒有跟著改。
+- 勘誤：讀為「shell 的目標是 R-3 的表；Controller 左右兩格是 `deco=1` 的燈條」。
+
+### E-9　2.5 HOME 表的 ROOT
+
+- 原文：2.5 HOME 列表的 ROOT 列「…或 A 的核對是 UNKNOWN（`rootUnknown`，`:431`）」。
+- 實際：`HomeWait.classify` 也把 `RootStatus.LOW` 歸成 ROOT（`collapse/HomeWait.java:23`）。PREPARE 以 `requirePower=false` 核對，推論不會回 LOW，沒有實害（整分支規格席 M-6）。
+- 勘誤：ROOT 列讀為「A 的核對是 UNKNOWN 或 LOW」。
+
+### E-10　V17 的「AST 抽出的新核對段」（plan 第 9 節）
+
+- 原文：plan 第 9 節 V 對應表 V17 列「定向 `-Only w10,takeover` 與 AST 抽出的新核對段」（plan Task 14 S3 同）。這是 plan 的字句，不在 spec 本文；整分支審查把它列在同一組，這裡一併記下。
+- 實際：T14 依輕量裁示（不新增驗證腳本的負控 fixture）沒有做 AST 抽出與兩個負例；run-all 的新核對段（7c）第一次實跑在 Tier 3 的第一次 `run-all-8be3cf69da52458684d42adc9ec305a5`（HEAD `4092727`；執行期步驟全過，summary 因 per-test begin 呼叫的空格 FAIL），通過的是第五次 `run-all-cc07f0dee91944a091c0834667e3c198`（HEAD `771b1db`）：自然 `END ALL exit=0`，SUMMARY `m9takeover=2`。
+- 勘誤：V17 的定向證據讀為「`-Only w10,takeover` 加 Tier 3 的完整回歸」。
+- 不變（E-5～E-10）：玩法、程式、各 V 的其他驗收內容。

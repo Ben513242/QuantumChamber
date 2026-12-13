@@ -13,7 +13,7 @@
 
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
-- 現行工作樹：`.worktrees/m9-chamber-polish`，分支 `codex/m9-chamber-polish`（從 main `e0e6b3d` 開出）。`.worktrees/m6-w10-m5-producer`（W10 producer，Tier 3 會用到）保留不動。
+- M9 工作樹：`.worktrees/m9-chamber-polish`，分支 `codex/m9-chamber-polish`（從 main `e0e6b3d` 開出）。M9 已整合，工作樹依下方專屬裁示在整合狀態文件 push 之後退役；實際狀態以 `git worktree list` 與檔案系統為準。分支在本機與 origin 保留。`.worktrees/m6-w10-m5-producer`（W10 producer，Tier 3 會用到）保留不動。
 - 不用 `reset --hard`、`checkout --`、`clean`、`add -A`、不帶參數的 `stash`、`amend`；逐檔 stage。`main` 只用 `--ff-only`。不 force push、不刪遠端 ref、不建 PR、不建 `LICENSE`。
 - 正常 push 有持續授權（使用者 2026-10-24）。push 與手動觸發 CI 避開本機 06:45～08:00。
 - 每個 milestone 合併 `main` 並打 tag 之後，才開下一個 worktree 與分支。文件不得提前寫「已合併」「已 push」「人工驗收已通過」；實際狀態以 git、遠端 ref 與 tag 為準。
@@ -47,13 +47,22 @@
 - 手動跑重型 CI：`gh workflow run build.yml --ref codex/m9-chamber-polish -f run_heavy_probes=true`
 - Tier 3：`pwsh -NoProfile -File scripts/verification/run-all.ps1`（約 2.5 小時；以 `END ALL exit=0 HEAD=<sha>` 判定），之後跑 `scripts/verification/m8-accept-check.ps1`。W10 producer 的身分核對與重建見 `scripts/verification/README.md`。
 
+## M9 整合與工作樹退役專屬裁示（2026-12-13）
+使用者以 AskUserQuestion 四題分別作答，再加一題追加題，都選建議項（題目與選項由 controller 撰寫）。下列是所選選項說明的原文；題目與未選選項的原文見 M9 note「範圍裁示」第十八次的「裁示原文」小節（SDD 的原文檔隨工作樹刪除）。
+- main：「快轉到 cbfa710（建議）」——「主 checkout 以 git merge --ff-only 從 e0e6b3d 前進到 cbfa710，push main 後讀回確認。…」選項說明後半句「主 checkout 裡你放的未追蹤圖片（docs 下的 9×9×9 構造圖）不受影響，我不會動它。」是 controller 撰題錯誤：分支已追蹤同路徑的圖，快轉被 git 中止，改問追加題，使用者選「移開→快轉→核對後刪複本（建議）」——「先把你的原檔移到 repo 外的暫存資料夾並記 SHA-256，再 --ff-only 快轉到 cbfa710、push main；git 會在原位置寫回同一張圖。核對寫回的檔案和原檔 SHA-256 相同之後，刪掉暫存複本（不同就停下來問你，複本保留）。」
+- tag：「建立在 cbfa710（建議）」——「main 快轉之後，在 cbfa710（含結案文件）建立 annotated tag m9 並 push、讀回，之後不移動。比照 M8 的 tag 指向結案文件那一筆。」
+- 工作樹：「比照 M8 文字紀錄後刪除（建議）」——「main 與 tag 處理完，先 push 一筆整合狀態文件，再核對路徑唯一、不是 reparse point、沒有 Java 在用、session.lock 已釋放，然後 git worktree remove 並 prune，不做外部備份。分支在本機與 origin 保留；W10 producer 工作樹保留不動。repo 外的證據夾、release 伺服器與試玩版保留到你說可以刪。」
+- spec 勘誤：「在 spec 文末加勘誤（建議）」——「在 spec 文末加一節勘誤照實列出六點，正文不動；併進整合狀態文件那一筆，一席文件審查。」
+- 執行（2026-12-13）：`cbfa710` 的 CI 49008724014 attempt 1 是熔岩偶發（使用者 2026-11-18 裁示可忽略），依 2026-12-07 的單一 job 重跑規則以 `gh run rerun --failed` 重跑 attempt 1 失敗的兩個 job（`windows-native` 與不採計的 Ubuntu `build`），attempt 2 的 Windows `windows-native` success。主 checkout 的未追蹤原圖移到 repo 外之後，main 以 `--ff-only` 從 `e0e6b3d` 前進到 `cbfa710` 並 push（讀回相同）；寫回的圖 SHA-256 相同，暫存複本已刪除。annotated tag `m9` object `5e45cce96dfdf896efa67ee06405de48f7040be2`、peeled `cbfa710`，已 push 並讀回。spec 勘誤 E-5～E-10 與工作樹退役在整合狀態文件那一筆與它 push 之後。
+- 四項（加上追加題）都只用這一次，不外推為其他 main 前進、tag、工作樹退役或刪除的授權（controller 的讀法，比照 M7、M8）。
+
 ## 目前接手入口
-- **M9**（等待與提示、原地重建、外觀、合金外殼與生存取得）：T1～T14（含 T6A）已結案，T15 已結案（結案文件待本 commit 的同 SHA CI）。最終證據：Tier 3 `run-all-cc07f0de…`（HEAD `771b1db`，code `e3203c4`）自然 `END ALL exit=0`，accept-check 正例 `ACCEPT_FAILS=0`、舊值負控 `ACCEPT_FAILS=1`；最終 code pin `c7ec5b8`（只加人工 smoke 用的 testmod 開發開關，`src/main` 與 `e3203c4` 相同；使用者同意沿用 `771b1db` 的 Tier 3；開關一席 C0／I0／M6），同 SHA CI（push 48989198865、手動重型 48989203642）Windows 各 job 全 success；人工 smoke（2026-12-12～13，Claude 代操作）H01～H08 PASS（H05 的 Sodium／Iris 未驗）、H09（選做）未做；整分支兩席 C0／I0；試玩版 `C:\Users\Ben\Documents\QC-test-builds\2026-12-12-c7ec5b8\`。人工 smoke 開關的用法與順序見 `scripts/verification/README.md`「M9 T15」節。
-- 下一步（各自另問使用者）：main `--ff-only`、tag `m9`、工作樹退役；之後先做「測試分層整理」（使用者 2026-12-11），再評估 9×9×9 正式結構排在哪個 milestone（不放 M9）。
+- **M9**（等待與提示、原地重建、外觀、合金外殼與生存取得）已完成並整合：main＝`cbfa710`（2026-12-13 以 `--ff-only` 從 `e0e6b3d` 前進），annotated tag `m9` peeled `cbfa710`。T1～T15（含 T6A）已結案，最終 code pin `c7ec5b8`；最終證據是 Tier 3 `run-all-cc07f0de…`（HEAD `771b1db`）自然 `END ALL exit=0`、`c7ec5b8` 與 `cbfa710` 的 Windows CI，人工 smoke H01～H08 PASS（H05 的 Sodium／Iris 未驗）、H09 未做。細節見 M9 note 最上方「最新：M9 整合與工作樹退役」節。
+- 本筆整合狀態文件只在 feature 分支；main 是否再前進到本筆另問使用者。M9 工作樹在本筆 push 之後退役，刪除結果由下一個 milestone 開工時的文件記錄；main 與 tag 的 push CI（49046105241、49046111212）也由那時讀回。
+- 下一步：先做「測試分層整理」（使用者 2026-12-11），再評估 9×9×9 正式結構（不放 M9）；開工前和使用者確認範圍，另開新的 worktree 與分支。
 - 先讀：
   - M9 note `docs/implementation-notes/2026-12-10-m9-chamber-polish.md` 最上方的「最新」節與「範圍裁示」節；
   - spec `docs/superpowers/specs/2026-12-10-m9-chamber-polish-design.md`；
   - plan `docs/superpowers/plans/2026-12-10-m9-chamber-polish.md`；
-  - 逐片進度 `.superpowers/sdd/2026-12-10-m9-chamber-polish/progress.md`（gitignored）。
-- `main`＝`e0e6b3d`；tag `m8` 的 peeled 是 `197a132`。
-- 主 checkout 的 `docs/MC量子盒子構造9×9×9 雙層裝甲＋紅石夾層.jpeg` 是未追蹤檔，內容和分支上的同名檔相同；合併 `main` 之前要先移開。
+  - 逐片進度 `.superpowers/sdd/2026-12-10-m9-chamber-polish/progress.md`（gitignored；工作樹退役後隨之刪除，以 M9 note 的文字紀錄為準）。
+- `main`＝`cbfa710`；tag `m9` 的 peeled 是 `cbfa710`，tag `m8` 的 peeled 是 `197a132`。主 checkout 的 `docs/MC量子盒子構造9×9×9 雙層裝甲＋紅石夾層.jpeg` 在 main 快轉後已是追蹤檔。
