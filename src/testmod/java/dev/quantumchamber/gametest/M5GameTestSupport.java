@@ -1370,6 +1370,23 @@ final class M5GameTestSupport {
         return tickets(world, DESTINATION_TICKET, sid);
     }
 
+    private static final net.minecraft.server.world.ChunkTicketType<ChunkPos> PRELOAD_GENERATED = net.minecraft.server.world.ChunkTicketType.create(
+            "quantumchamber_test_preload_generated", Comparator.comparingLong(ChunkPos::toLong));
+
+    /**
+     * 預載範圍（{@link #preloadArea}）的 chunk 在這個 tick 同步產生（server thread 等地形產生完，不經過 tick），並以 test 自己的 ticket（level 與 production
+     * 的預載 ticket 相同）留住到 {@code hooks} 釋放。等 PASSAGE_READY 的有界等待因此只量 PREPARE 本身，不量 CI 機器產生地形的快慢（48760637330、48930781127 等
+     * 曾在 400 tick 逾時）。production 的預載 ticket 照常由 PREPARE 加上與釋放，{@link #destinationTickets} 只看它的名稱，不受這個 ticket 影響。
+     */
+    static void generatePreload(ServerWorld world, ChamberFrame frame, M2CorridorGameTests.TestHooks hooks) {
+        var chunks = preloadArea(frame);
+        hooks.add(() -> { for (var pos : chunks) world.getChunkManager().removeTicket(PRELOAD_GENERATED, pos, 0, pos); });
+        for (var pos : chunks) {
+            world.getChunkManager().addTicket(PRELOAD_GENERATED, pos, 0, pos);
+            world.getChunk(pos.x, pos.z);
+        }
+    }
+
     /** 首個 PREPARE 等待的單次唯讀觀測；診斷失敗不得改寫 GameTest 的原判決。 */
     static void prepare400Snapshot(String test, int resolved, UUID sid, ChamberFrame frame, ServerWorld universe,
             SessionRecoveryState journal, String target, boolean alreadyReady,
@@ -1499,6 +1516,15 @@ final class M5GameTestSupport {
         for (int x = bounds.getMinX() - 3; x <= bounds.getMaxX() + 4; x++)
             for (int z = bounds.getMinZ() - 3; z <= bounds.getMaxZ() + 4; z++) chunks.add(new ChunkPos(new BlockPos(x, 0, z)));
         return Set.copyOf(chunks);
+    }
+
+    /**
+     * 預載範圍的每個 chunk 已是 WorldChunk、實體已從磁碟讀回（M8 T13 Step 0；原本是 {@code M5UniverseProjectionGameTests} 的 private，測試分層整理 S1 移來共用）。與
+     * {@code ChunkSaveCheckpoint} 的就緒判斷同一個條件，但直接讀 entity manager，不經 {@link #holdEntityStorage} 的攔截，所以保留還擋著時也看得到實際狀態。
+     */
+    static boolean entityStorageLoaded(ServerWorld world, ChamberFrame frame) {
+        var manager = ((dev.quantumchamber.mixin.ServerWorldRecoveryStorageAccessor) world).quantumchamber$entityManager();
+        return preloadArea(frame).stream().allMatch(pos -> world.getChunkManager().getWorldChunk(pos.x, pos.z) != null && manager.isLoaded(pos.toLong()));
     }
 
     // ---- 候選門 ----

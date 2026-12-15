@@ -155,9 +155,11 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
     }
 
     /**
-     * 一般門列 UNSTABLE：同 OCCUPIED 先造重做的現場（沒有 Q），目的宇宙預載範圍的 entity storage 由保留擋住 checkpoint；看到重做已寫入（Controller 的 block entity 換掉）之後放開保留，
-     * 每個 tick 以授權寫入把一格不變量 cell 改成 AIR（checkpoint 之前的再驗每次都要修復）。開始改動當下或之後的連續兩個時點，甲各恰收到一則 {@code prepare_wait.unstable}
-     * （之前的時點只能是載入）；乙沒有。之後甲親手關門取消。
+     * 一般門列 UNSTABLE：同 OCCUPIED 先造重做的現場（沒有 Q），目的宇宙預載範圍的 entity storage 由保留擋住 checkpoint；看到重做已寫入（Controller 的 block entity 換掉）、
+     * 而且預載範圍的實體實際已從磁碟讀回（{@link M5GameTestSupport#entityStorageLoaded}，保留只擋 checkpoint 的判斷、不擋載入）之後才放開保留，每個 tick 以授權寫入把一格
+     * 不變量 cell 改成 AIR（checkpoint 之前的再驗每次都要修復）。開始改動當下或之後的連續兩個時點，甲各恰收到一則 {@code prepare_wait.unstable}（之前的時點只能是載入）；
+     * 乙沒有。之後甲親手關門取消。測試分層整理 S1：原本看到重做就放開保留，假設之後 200 tick 內讀完；CI 49046105241 放開之後的第一個時點仍是載入（遊戲正確），
+     * 所以改成先等實際讀完再放開，放開的當下原因就成立。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_general_wait_unstable_windows", tickLimit = 3000)
     public void m7_home_m9_general_wait_unstable_windows(TestContext c) {
@@ -171,7 +173,8 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
                 hold[0] = M5GameTestSupport.holdEntityStorage(e.c, world, M5GameTestSupport.preloadArea(e.frame), e.hooks);
             }, station -> general(e, station.row().sessionUuid(), label, (since, log) -> {
                 var world = station.destination();
-                M7HomeClosureGameTests.until(c, label + "/rewritten", 600, M9PrepareWaitSupport.polling(log, e.server, () -> M5GameTestSupport.controller(world, e.frame) != placed[0]), e.step(() -> {
+                M7HomeClosureGameTests.until(c, label + "/rewritten", 600, M9PrepareWaitSupport.polling(log, e.server, () -> M5GameTestSupport.controller(world, e.frame) != placed[0]), e.step(() ->
+                        M7HomeClosureGameTests.until(c, label + "/loaded", 600, M9PrepareWaitSupport.polling(log, e.server, () -> M5GameTestSupport.entityStorageLoaded(world, e.frame)), e.step(() -> {
                     int established = e.server.getTicks();
                     int first = since + 200 * Math.max(1, (established - since + 199) / 200);
                     hold[0].release();
@@ -181,7 +184,8 @@ public final class M7PrepareWaitGameTests implements FabricGameTest {
                                 first + 203, label);
                         cancelByDoor(e, world, label);
                     });
-                }), e.step(() -> { throw new GameTestException("M9_T9_FIXTURE（" + label + "）：重做沒有寫入：row=" + e.homeRow()); }));
+                }), e.step(() -> { throw new GameTestException("M9_T9_FIXTURE（" + label + "）：預載範圍的實體一直沒有從磁碟讀回"); }))),
+                        e.step(() -> { throw new GameTestException("M9_T9_FIXTURE（" + label + "）：重做沒有寫入：row=" + e.homeRow()); }));
             }));
         });
     }

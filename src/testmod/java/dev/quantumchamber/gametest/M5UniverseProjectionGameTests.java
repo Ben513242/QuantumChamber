@@ -20,6 +20,7 @@ import static dev.quantumchamber.gametest.M5UniverseSupport.newCollapse;
 import static dev.quantumchamber.gametest.M5UniverseSupport.openOrigin;
 import static dev.quantumchamber.gametest.M5UniverseSupport.outside;
 import static dev.quantumchamber.gametest.M5UniverseSupport.passageOpened;
+import static dev.quantumchamber.gametest.M5UniverseSupport.passageToUniverse;
 import static dev.quantumchamber.gametest.M5UniverseSupport.preloaded;
 import static dev.quantumchamber.gametest.M5UniverseSupport.prepared;
 import static dev.quantumchamber.gametest.M5UniverseSupport.releaseThenComplete;
@@ -46,7 +47,6 @@ import dev.quantumchamber.collapse.ProjectionWriter;
 import dev.quantumchamber.collapse.SealedReason;
 import dev.quantumchamber.gametest.M5GameTestSupport.DormantOrigin;
 import dev.quantumchamber.gametest.M5UniverseSupport.ResolvedUniverse;
-import dev.quantumchamber.mixin.ServerWorldRecoveryStorageAccessor;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.registry.ModBlocks;
@@ -507,6 +507,15 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         universe.setBlockState(wet, Blocks.AIR.getDefaultState());
         universe.setBlockState(outside(frame,9,4,3),Blocks.AIR.getDefaultState());
         universe.setBlockState(outside(frame,9,3,3),Blocks.AIR.getDefaultState());
+        // 對照組的水流路徑在宇宙的自然地形裡（CI 49008724014 的 wet 在 y=-55，正是 deepslate 層洞穴空氣換成熔岩的高度；那次 wet 變成圓石）。
+        // 路徑每一格的鄰格，除了路徑本身、dry 與活塞對照組的方塊，都換成石頭，自然的熔岩或水就流不進來。
+        var controlPath = List.of(source, wet, outside(frame, 9, 4, 3), outside(frame, 9, 3, 3), controlTarget);
+        var keep = new HashSet<BlockPos>(controlPath);
+        keep.addAll(List.of(dry, controlStone, outside(frame, 9, 2, 2)));
+        for (var cell : controlPath) for (var side : net.minecraft.util.math.Direction.values()) {
+            var next = cell.offset(side);
+            if (keep.add(next)) universe.setBlockState(next, Blocks.STONE.getDefaultState());
+        }
         java.util.function.Supplier<String> waterGeometry=() -> {
             var samples=new ArrayList<String>();
             for(int x=5;x<=9;x++) for(int y=3;y<=4;y++) {
@@ -738,7 +747,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             // 清掉投影附近原有的非玩家實體再放開：下面的 quietArrivalNotRecorded 才是決定的。
             var hold = M5GameTestSupport.holdEntityStorage(context, universe, area, hooks);
             var cleared = new int[]{-1};
-            whenTicks(context, resolved + 1, 400, () -> hold.hits() > 0 && entityStorageLoaded(universe, frame), heldAt -> {
+            whenTicks(context, resolved + 1, 400, () -> hold.hits() > 0 && M5GameTestSupport.entityStorageLoaded(universe, frame), heldAt -> {
                 witness.put("clearedBeforeFirstWrite", ProjectionWriter.controllerPresence(universe, frame) == ProjectionWriter.ControllerPresence.ABSENT);
                 // T14 Step 0（T13 Step 0 窄審 S0-M-2）：真的有實體要清的對照——投影範圍中央放一台裝了鑽石的箱子礦車，清場要移除它（cleared≥1）、清掉內容物、不掉落物品；
                 // 之後「沒有移除實體、不記第一次出現」的見證不變（quietArrivalNotRecorded）。
@@ -752,7 +761,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                         && universe.getEntitiesByClass(ItemEntity.class, box(frame).expand(8), item -> true).isEmpty());
                 hold.release();
             }, () -> (hold.hits() == 0 ? "M5_T12A_FIXTURE（hits=0：寫入器沒有在第一次寫入之前問 entity storage，可能是 production 回歸）" : "TEST_BUDGET（實體讀回太慢）")
-                    + "：第一次寫入之前沒有等到預載範圍的實體讀回：hits=" + hold.hits() + " loaded=" + entityStorageLoaded(universe, frame) + " record="
+                    + "：第一次寫入之前沒有等到預載範圍的實體讀回：hits=" + hold.hits() + " loaded=" + M5GameTestSupport.entityStorageLoaded(universe, frame) + " record="
                     + M5GameTestSupport.state(journal, sid), hooks);
             whenTicks(context, resolved + 1, 20, () -> !M5GameTestSupport.destinationTickets(universe, sid).isEmpty(), ticketed -> {
                 var tickets = M5GameTestSupport.destinationTickets(universe, sid);
@@ -1583,7 +1592,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                     context.assertTrue(!witness.containsValue(false), "另一座艙的寫入未確認期間：" + witness + " hits=" + hold.hits() + " record="
                             + M5GameTestSupport.state(journal, sid));
                     // T13 Step 0（T12A 窄審 F1-TESTS-02）：放開保留之前清掉 U 的投影附近原有的非玩家實體，下面的「移除的實體=0」才是決定的。
-                    context.assertTrue(entityStorageLoaded(universe, frame), "M5_T12A_FIXTURE：放開保留之前，預載範圍的實體已從磁碟讀回");
+                    context.assertTrue(M5GameTestSupport.entityStorageLoaded(universe, frame), "M5_T12A_FIXTURE：放開保留之前，預載範圍的實體已從磁碟讀回");
                     int cleared = clearEntities(universe, frame);
                     hold.release();
                     whenTicks(context, converged + 1, 100, () -> !prepared(capture, sid).isEmpty(), ready -> {
@@ -2227,7 +2236,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         var p = origin.player();
         var originWatcher = M5UniverseSupport.extraPlayer(context, hooks, frame);
         var other = new ChamberFrame(outside(frame, 35, 6, 0), frame.outwardFacing());
-        collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+        passageToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             var universeWatcher = M5UniverseSupport.extraPlayer(context, hooks, frame);
             whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
@@ -2311,15 +2320,6 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
     /** 正式的 session gateway（{@code SuperpositionSessionManager}）。 */
     private static dev.quantumchamber.superposition.SuperpositionSessionManager gate() {
         return (dev.quantumchamber.superposition.SuperpositionSessionManager) dev.quantumchamber.chamber.ChamberSessions.gateway();
-    }
-
-    /**
-     * 預載範圍的每個 chunk 已是 WorldChunk、實體已從磁碟讀回（T13 Step 0）。與 {@code ChunkSaveCheckpoint} 的就緒判斷同一個條件，但直接讀 entity manager，
-     * 不經 {@code holdEntityStorage} 的攔截，所以保留還擋著時也看得到實際狀態。
-     */
-    private static boolean entityStorageLoaded(ServerWorld world, ChamberFrame frame) {
-        var manager = ((ServerWorldRecoveryStorageAccessor) world).quantumchamber$entityManager();
-        return M5GameTestSupport.preloadArea(frame).stream().allMatch(pos -> world.getChunkManager().getWorldChunk(pos.x, pos.z) != null && manager.isLoaded(pos.toLong()));
     }
 
     /**

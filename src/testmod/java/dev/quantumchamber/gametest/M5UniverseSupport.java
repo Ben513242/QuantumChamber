@@ -132,6 +132,23 @@ final class M5UniverseSupport {
     }
 
     /**
+     * 等「400 tick 內提交 PASSAGE_READY」的通道 test 用的 {@link #collapsedToUniverse}：{@code ready} 之前，先在同一個 tick 同步產生目的宇宙的預載範圍
+     * （{@link M5GameTestSupport#generatePreload}；投影在 U 的同座標，所以用原艙的 frame）。PREPARE 的第一個 tick 就看到預載已 FULL，有界等待只量 PREPARE 本身，
+     * 不量 CI 機器產生地形的快慢。量預載或載入等待的 test（例如 M9 的等待提示）照舊用 {@link #collapsedToUniverse}。
+     */
+    static void passageToUniverse(TestContext context, DormantOrigin origin, M2CorridorGameTests.TestHooks hooks, List<UUID> others, ResolvedUniverse ready) {
+        newCollapse(context, origin, hooks, false, others, (tick, universe, sid, chamber, id) -> {
+            M5GameTestSupport.generatePreload(universe, origin.frame, hooks);
+            ready.ready(tick, universe, sid, chamber, id);
+        });
+    }
+
+    /** 同 {@link #passageToUniverse(TestContext, DormantOrigin, M2CorridorGameTests.TestHooks, List, ResolvedUniverse)}，沒有其他原參與者。 */
+    static void passageToUniverse(TestContext context, DormantOrigin origin, M2CorridorGameTests.TestHooks hooks, ResolvedUniverse ready) {
+        passageToUniverse(context, origin, hooks, List.of(), ready);
+    }
+
+    /**
      * PREPARE 系列 test 共用的前段（F4b-3 Step 0，F4b-2 quality Q-M5）：建好 {@link DormantOrigin}，失敗時轉成 test 失敗（{@link M5UniverseHold#asTestFailure}，hooks 已由
      * {@code DormantOrigin.open} 釋放）。之後通常接 {@link #collapsedToUniverse}。
      */

@@ -49,5 +49,12 @@ M9 note「最新：M9 整合與工作樹退役」交代由下一個工作開工�
 
 ### S0（文件）
 - 改動：新增本設計與本 note；AGENTS 的工作樹那一行、「目前接手入口」與手動跑重型 CI 的 `--ref` 改為本任務。
-- 驗證：工作樹基準 `.\gradlew.bat test`（HEAD `4a4cbfc`）1,480 案、0 失敗、2 略過，2 分 21 秒。文件一席審查：沒有擋 commit 的錯；6 點不精確（main-only 開服鏈與 JAR 掃描的實作位置、三條鏈「都跑到」的核對在 run-all 裡、行號、開發分支也跑 Ubuntu build、本節漏列一處、S2～S3 之間 run-all 的狀態）都已改進設計與本 note。
+- 驗證：工作樹基準 `.\gradlew.bat test`（HEAD `4a4cbfc`）1,480 案、0 失敗、2 略過，2 分 21 秒。S0 commit `23f1d72`。文件一席審查：沒有擋 commit 的錯；6 點不精確（main-only 開服鏈與 JAR 掃描的實作位置、三條鏈「都跑到」的核對在 run-all 裡、行號、開發分支也跑 Ubuntu build、本節漏列一處、S2～S3 之間 run-all 的狀態）都已改進設計與本 note。
 - 遺留：無。
+
+### S1（三個偶發；只改 testmod）
+- 熔岩：`M5UniverseProjectionGameTests` 對照組水流路徑的每個鄰格（路徑、dry 與活塞對照組的方塊以外）換成石頭。依據：CI 49008724014 的 `M5_WATER_GEOMETRY stage=timeout` 樣本，wet 在 y=−55（deepslate 層洞穴空氣換成熔岩的高度）變成圓石。
+- PASSAGE_READY：新增 `M5GameTestSupport.generatePreload`（預載範圍同步產生並以 test ticket 留住）與 `M5UniverseSupport.passageToUniverse`，只用在緊接著等 400 tick PASSAGE_READY 的 13 處（Passage 12、Projection 的 `m9_column_passage_and_projection` 1）；400 上限不變。
+- M9 unstable：M7 `m7_home_m9_general_wait_unstable_windows` 與 M5 `m5_universe_m9_wait_unstable` 改成預載範圍的實體實際讀完（`M5GameTestSupport.entityStorageLoaded`，由 Projection 的 private 移來共用）才放開保留；判定與 tickLimit 不變。M5 那一案還沒在 CI 失敗過，寫法相同所以一併改（controller 決定）。
+- 驗證（Tier 1）：`gradlew test` 1,480 案、0 失敗、2 略過；M5 run 104／104（6.1 分；本機預載等待 92 次，中位數 0、最大 63 tick）；M7 PrepareWait 段 `M7_VERIFIED PASS`（10 案，3 分）。push CI 見下一筆紀錄。
+- 遺留：本機重現不了 CI 的慢，偶發是否消除以之後的 CI 為準。

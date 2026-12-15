@@ -19,6 +19,7 @@ import static dev.quantumchamber.gametest.M5UniverseSupport.membraneInfos;
 import static dev.quantumchamber.gametest.M5UniverseSupport.openOrigin;
 import static dev.quantumchamber.gametest.M5UniverseSupport.outside;
 import static dev.quantumchamber.gametest.M5UniverseSupport.passageOpened;
+import static dev.quantumchamber.gametest.M5UniverseSupport.passageToUniverse;
 import static dev.quantumchamber.gametest.M5UniverseSupport.prepared;
 import static dev.quantumchamber.gametest.M5UniverseSupport.reappliedTicks;
 import static dev.quantumchamber.gametest.M5UniverseSupport.reapplyCauses;
@@ -107,7 +108,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var p = origin.player();
         var outsider = extraPlayer(context, hooks, frame);
         var n = outsider.player();
-        collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+        passageToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             moveInside(n, frame);
             M5GameTestSupport.overlayKeys(origin.connection); M5GameTestSupport.overlayKeys(outsider);
@@ -209,7 +210,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var p = origin.player();
         var second = extraPlayer(context, hooks, frame);
         var b = second.player();
-        collapsedToUniverse(context, origin, hooks, List.of(b.getUuid()), (resolved, universe, sid, chamber, id) -> {
+        passageToUniverse(context, origin, hooks, List.of(b.getUuid()), (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             moveInside(b, frame);
             M5GameTestSupport.overlayKeys(origin.connection); M5GameTestSupport.overlayKeys(second);
@@ -295,7 +296,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var p = origin.player();
         var n = extraPlayer(context, hooks, frame).player();
         var doorCell = local(frame, 3, 3, 0);
-        collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+        passageToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
                 M5GameTestSupport.overlayKeys(origin.connection);
@@ -453,7 +454,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var origin = openOrigin(context, hooks);
         var frame = origin.frame; var capture = origin.capture;
         var p = origin.player();
-        collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
+        passageToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             var authorities = CollapseAuthorities.get(server);
             whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid1).equals("PASSAGE_READY"), firstReady -> {
@@ -498,7 +499,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var origin = openOrigin(context, hooks);
         var frame = origin.frame; var capture = origin.capture;
         var p = origin.player();
-        collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+        passageToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
                 var fault = M5GameTestSupport.installNativeMoveFault(context, p.getUuid(), universe.getRegistryKey(), 2, 0, hooks);
@@ -568,7 +569,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var p1 = origin.player();
         var second = extraPlayer(context, hooks, frame);
         var p2 = second.player();
-        collapsedToUniverse(context, origin, hooks, List.of(p2.getUuid()), (resolved, universe, sid, chamber, id) -> {
+        passageToUniverse(context, origin, hooks, List.of(p2.getUuid()), (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             moveInside(p2, frame);
             whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
@@ -687,7 +688,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var p1 = origin.player();
         var second = extraPlayer(context, hooks, frame);
         var p2 = second.player();
-        collapsedToUniverse(context, origin, hooks, List.of(p2.getUuid()), (resolved, universe, sid, chamber, id) -> {
+        passageToUniverse(context, origin, hooks, List.of(p2.getUuid()), (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             moveInside(p2, frame);
             whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
@@ -842,7 +843,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         } catch (RuntimeException failure) { throw asTestFailure(context, "fixture", failure); }
         double[] columns = {1.5, 2.5, 5.5, 3.5};
         double[] heights = {1, 1, 1, 1.42};
-        collapsedToUniverse(context, origin, hooks, players.subList(1, 4).stream().map(ServerPlayerEntity::getUuid).toList(), (resolved, universe, sid, chamber, id) -> {
+        passageToUniverse(context, origin, hooks, players.subList(1, 4).stream().map(ServerPlayerEntity::getUuid).toList(), (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             for (var player : players.subList(1, 4)) moveInside(player, frame);
             whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
@@ -1012,7 +1013,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var origin = openOrigin(context, hooks);
         var frame = origin.frame; var capture = origin.capture;
         var p = origin.player();
-        collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+        passageToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
                 M5TestHooks.StepPause[] pause = {null};
@@ -1135,7 +1136,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var origin = openOrigin(context, hooks);
         var frame = origin.frame; var capture = origin.capture;
         var p = origin.player();
-        collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+        passageToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             var controller = M5GameTestSupport.controller(world, frame);
             whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
@@ -1176,7 +1177,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var origin = openOrigin(context, hooks);
         var frame = origin.frame; var capture = origin.capture;
         var p = origin.player();
-        collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+        passageToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
                 long expires = journal.flushedRecords().get(sid).collapse().passageExpiresAtGameTime();
@@ -1282,7 +1283,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var q = second.player();
         var doorCell = local(frame, 3, 3, 0);
         var end = how.reason;
-        collapsedToUniverse(context, origin, hooks, List.of(q.getUuid()), (resolved, universe, sid, chamber, id) -> {
+        passageToUniverse(context, origin, hooks, List.of(q.getUuid()), (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             moveInside(q, frame);
             whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
@@ -1632,7 +1633,10 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
             var damaged = local(frame, 6, 3, 3);
             whenTicks(context, resolved + 1, 40, M9PrepareWaitSupport.polling(log, server, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0), entered -> {
                 int since = M9PrepareWaitSupport.legacySince(server, sid);
-                whenTicks(context, entered + 1, 900, M9PrepareWaitSupport.polling(log, server, () -> M5GameTestSupport.controller(universe, frame) != placed), rewritten -> {
+                whenTicks(context, entered + 1, 900, M9PrepareWaitSupport.polling(log, server, () -> M5GameTestSupport.controller(universe, frame) != placed), rewritten ->
+                        // 測試分層整理 S1：預載範圍的實體實際讀完才放開保留（保留只擋 checkpoint 的判斷），放開的當下原因就成立；不假設放開之後到下一個時點之前讀完
+                        // （同一個寫法的 M7 一般門列在 CI 49046105241 因此失敗）。
+                        whenTicks(context, rewritten + 1, 600, M9PrepareWaitSupport.polling(log, server, () -> M5GameTestSupport.entityStorageLoaded(universe, frame)), loaded -> {
                     int established = server.getTicks();
                     int first = since + 200 * Math.max(1, (established - since + 199) / 200);
                     hold.release();
@@ -1645,7 +1649,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                             releaseThenComplete(context, hooks, new LinkedHashMap<>(), "舊列 UNSTABLE", 20, () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
                         }, () -> "停止改動之後沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid), hooks);
                     });
-                }, () -> "TEST_BUDGET 重做沒有寫入：record=" + M5GameTestSupport.state(journal, sid), hooks);
+                }, () -> "TEST_BUDGET 預載範圍的實體一直沒有從磁碟讀回：record=" + M5GameTestSupport.state(journal, sid), hooks),
+                        () -> "TEST_BUDGET 重做沒有寫入：record=" + M5GameTestSupport.state(journal, sid), hooks);
             }, () -> "RESOLVE 之後沒有進入 PREPARE：record=" + M5GameTestSupport.state(journal, sid), hooks);
         });
     }
