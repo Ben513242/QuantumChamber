@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       run_heavy_probes:
-        description: 是否執行重型 job（m7-validation、m6-native、m7-home-native 與 aggregate）
+        description: 是否執行重型 job（m7-validation、m6-native、cross-restart-native、m7-home-native 與 aggregate）
         type: boolean
         default: true
 
@@ -464,6 +464,80 @@ jobs:
             run/m6-universe-*/world/data/**
             run/m6-universe-*/world/dimensions/quantumchamber/universe/**
           if-no-files-found: error
+
+  # 測試分層整理 S3（使用者 2026-12-14 第 2、3 題）：M3、M4 恢復、M5 塌縮（不含 W10）三條原生跨 JVM 鏈合成一個重型 job，觸發條件同其他重型 job、平行執行。
+  # 防的是跨重啟壞檔、吞物（同一個 JVM 內的測試抓不到重啟後的狀態錯誤）；Tier 3（run-all.ps1）退場後，這三條鏈只在這裡跑。W10（m5 舊版存檔 → 現版）綁本機 producer 工作樹，不在 CI 跑。
+  cross-restart-native:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.run_heavy_probes)
+    runs-on: windows-latest
+    # 上限依 2026-12-15 本機實跑（M3 2.9 分、M4 7.1 分、M5＋M9 接管 19.8 分）約 3 倍抓：各執行 step 10／25／60 分、編譯 20 分；job 135 分＝各 step 上限加總再留 setup 時間，
+    # 低於 m7-validation 的 150 分。這些只管卡住；每個 phase 另有腳本自己的上限（M3 每 phase 300 秒，M4／M5 每 phase 8 分、idle 90 秒）。
+    timeout-minutes: 135
+    env:
+      CROSS_RESTART_ROOT: .superpowers/cross-restart
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      # 先編譯：M3 每個 phase 的 Gradle 呼叫總時限 300 秒（gates.ps1），冷的 runner 上 Loom 設定加編譯可能吃掉大半，phase 本身就沒有時間跑完。
+      - name: 編譯跨重啟鏈
+        id: build
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          ./gradlew.bat classes testmodClasses --console=plain
+          if ($LASTEXITCODE -ne 0) { throw 'CROSS_RESTART_BUILD_FAILED' }
+      - name: 執行 M3 跨重啟鏈
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          & ./scripts/verification/gates.ps1 -Mode M3 -Label m3 -EvidenceRoot (Join-Path $PWD $env:CROSS_RESTART_ROOT) -Gradle (Join-Path $PWD 'gradlew.bat')
+      # 三條鏈互不連坐：前一條失敗時照跑（編譯失敗才略過），一次看到全部的失敗。
+      - name: 執行 M4 恢復跨重啟鏈
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          & ./scripts/verification/m4-recovery-probe.ps1 -EvidenceRoot (Join-Path $PWD $env:CROSS_RESTART_ROOT) -Gradle (Join-Path $PWD 'gradlew.bat')
+      # 不帶 -Only 會跑 W10，並先做綁本機 producer 工作樹路徑的 preflight，所以明列 W10 以外的全部 chain（含 M9 另立表的 takeover）。
+      # 新增或刪除 chain 時同時改這裡與 cross-restart-check.ps1 的預期清單；漏改時下一步的核對會紅燈。
+      - name: 執行 M5 塌縮跨重啟鏈（不含 W10）
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 60
+        shell: pwsh
+        run: |
+          $chains = @('w1','w2','w3','w5','w4','w4b','w6','w6x','degraded','unload','w7','readycommit','terminaldoor','crossedpending','trr','trrpending','h6race',
+            'w8','w9','w9io','w9cd','unreadable','w8late','unreadablelate','waitinglate','waitingdoor','preparedoor','sealclose','sealdoorway','sealmembrane','sealmembranejoined',
+            'w11','w12','takeover')
+          & ./scripts/verification/m5-collapse-probe.ps1 -Only $chains -EvidenceRoot (Join-Path $PWD $env:CROSS_RESTART_ROOT) -Gradle (Join-Path $PWD 'gradlew.bat')
+      # 防的是 mode 或 -Only 清單寫錯、某條鏈沒跑到卻是綠燈：M3 九份 receipt 都 PASS，M4 恰 25 個 phase，M5 的 phase 恰為預期的 67 個、M9 接管恰 2 個。
+      - name: 確認三條跨重啟鏈都跑到
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          & ./scripts/verification/cross-restart-check.ps1 -EvidenceRoot (Join-Path $PWD $env:CROSS_RESTART_ROOT)
+      - name: 上傳跨重啟鏈失敗證據
+        if: ${{ failure() || cancelled() }}
+        timeout-minutes: 10
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-restart-native-failure
+          compression-level: 1
+          include-hidden-files: true
+          path: |
+            .superpowers/cross-restart/**
+            .superpowers/sdd/2026-09-21-m4-candidate-doors/**
+            .superpowers/sdd/2026-10-01-m5-collapse-passage/**
+            .superpowers/sdd/2026-12-10-m9-chamber-polish/**
+            run/m3-*/logs/**
+            run/m4-recovery-*/logs/**
+            run/m5-collapse-*/logs/**
+            run/m9-takeover-*/logs/**
+            !**/classload-*.log
+          if-no-files-found: warn
 
   # M7 T4 B2b-3：Windows 原生 M7 回程終局跨 JVM 鏈（86 列；T4B 起 47 列，T5-5 起多 corridor 族 10 列，T6-7a 起多 transfer 族 7 列，T7-4 起多 entry 族 1 列，
   # M8 T13 起多 explore 族 13 列，M8 T14 起多 explore-trip 族 8 列）分六片平行執行：三個門態各 13 列，restart、receipt、entry 與 explore-trip 四族（4＋4＋1＋8 列，T7-4 起 entry、M8 T14 起 explore-trip 併入這一片，不新增 job 或 step）同一片依序執行，

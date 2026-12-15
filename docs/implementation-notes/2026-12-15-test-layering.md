@@ -77,6 +77,12 @@ M9 note「最新：M9 整合與工作樹退役」交代由下一個工作開工�
 - controller 決定：Scale 段實際上和 `windows-native` 的 JUnit 重複，但拿掉等於改由較寬的上限管這組測試（放寬時限，紅線），照留；M7 Main 段的 JAR 角色檢查（恰一個 sources JAR 等）拿掉，`verifySourceRemap` 與 `-Artifacts` 已涵蓋；`m7-home-probe.ps1` 執行路徑裡的 phase log 鑑識照留（使用者同意的範圍是 SelfTest 與收據負控）。
 - 遺留：每個 M7 段都帶 `--rerun-tasks` 重新編譯，可再省幾分鐘（超出本次範圍）；`src/test` 兩處註解提到已不存在的 m7-ci-gametest 宣告限制（無害）。
 
+### S3（三條跨重啟鏈進 CI；Tier 3 退場）
+- 改動：`build.yml` 新增 Windows 重型 job `cross-restart-native`（觸發條件同其他重型 job）：先編譯（避免冷 runner 把 Loom 設定與編譯算進 M3 第一個 phase 的 300 秒）→ M3（`gates.ps1 -Mode M3`）→ M4 恢復（`m4-recovery-probe.ps1`）→ M5 塌縮（`m5-collapse-probe.ps1 -Only` 明列 W10 以外 33 條 chain 加 M9 `takeover`）→ `cross-restart-check.ps1`；失敗或取消時上傳證據。三條鏈互不連坐。上限依本機實跑約 3 倍（各 step 10／25／60 分、編譯 20 分、job 135 分，低於 `m7-validation` 的 150 分）。刪除 `run-all.ps1`、`m8-accept-check.ps1`（沒有執行期依賴）。
+- `cross-restart-check.ps1`（79 行）只核都跑到：M3 九份 receipt PASS；M4 25 phase 正常停止；M5 依序恰為 67 列（run-all 的 `$expectedCollapse` 去掉 W10 兩列）、M9 接管 2 列，另核 probe 的 phase 表去掉 W10 後等於這份清單（probe 新增 chain 而 `-Only` 沒跟上時紅燈；Tier 3 退場後 CI 是唯一跑這些鏈的地方）。
+- 驗證：子代理本機照 job 的 `run:` 原文逐步實跑，M3 171 秒（9 receipt）、M4 425 秒（25 phase）、M5＋M9 1,189 秒（67＋2 phase）、核對 `CROSS_RESTART PASS M3,M4,M5`，都 exit 0，沒有環境錯誤；改壞的複本（M5 少 w12、M3 少一份 receipt、M4 一個 phase 失敗、phase 表多一條）都 exit 1。重型 CI 見下一筆紀錄。
+- 遺留：本機三條鏈約 30 分，CI runner 慢時加上 setup 可能 60～70 分，可能超過 `m7-validation` 而拉長 main CI；以重型 CI 實測判斷，若拉長，拆成兩個平行 job 要先問使用者（第 3 題選了合成一個 job）。還提到 run-all 的文件與 testmod 註解留給 S4。
+
 ## 待使用者裁示（結案時一起問）
 - M7 Scale 段（15 案）與 `windows-native` 的 JUnit 重複：拿掉要改由 `windows-native` 建置步驟的上限管（屬放寬時限）。
 - `m7-home-probe.ps1`（T4 檔）執行路徑裡的 phase log 鑑識是否也拿掉（M6 同類的已拿掉）。
