@@ -10,7 +10,8 @@
   - 評估報告 `docs/superpowers/specs/2026-12-15-9x9x9-evaluation.md`；
   - 9×9×9 note 的「報告裁示」節：開 M10、11×11×11 三層同心、投影只帶外裝甲、同意兩處存檔 schema 變更。
 - spec v1.0 已採用（16:1x）：`docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md`。使用者選了登記檔「只有高階艙才帶」，以及「照 v0.2 採用，寫 plan 並開始 P1」，原文在下方「spec 裁示」節。還沒有改 `src/`。
-- 下一步：寫 plan `docs/superpowers/plans/2026-12-15-m10-advanced-chamber.md`，一席審查後開始 P1。
+- plan 已定稿：`docs/superpowers/plans/2026-12-15-m10-advanced-chamber.md`，經一席審查（C0／I7／M8），全數處理。
+- 下一步：派實作者做 P1（幾何與外裝甲判定，只加新類別與 JUnit），完成後一席審查，再 commit。
 - `EnterWorktree` 對這個工作樹也會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。
 
 ## 範圍裁示
