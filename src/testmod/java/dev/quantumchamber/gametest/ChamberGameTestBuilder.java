@@ -4,6 +4,7 @@ import dev.quantumchamber.chamber.*;
 import dev.quantumchamber.registry.ModBlocks;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.TestContext;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
@@ -96,8 +97,8 @@ public final class ChamberGameTestBuilder {
     // 高階 fixture 一律用下面的常數與 advancedController，不混用 7 的 CONTROLLER／controller(context)：(7,7,4) 在高階艙是門格。
     // 外裝甲、夾層、門前通道由 test 自己以 local 座標的手寫規則推得（advancedZone），不讀 production 的 ChamberTierGeometry。
 
-    /** {@link #buildAdvanced} 的錨點相對 7×7×7 錨點的位移。 */
-    private static final BlockPos ADVANCED_OFFSET = new BlockPos(0, 2, 0);
+    /** {@link #buildAdvanced} 的錨點相對 7×7×7 錨點的位移（M10 P5 起 public：M7 的 {@code NativeEntry}／{@code HomeEntry} 以它當 offset 蓋高階原艙）。 */
+    public static final BlockPos ADVANCED_OFFSET = new BlockPos(0, 2, 0);
     /** 高階艙（NORTH）的 Controller（模板相對座標）。 */
     public static final BlockPos ADVANCED_CONTROLLER = new BlockPos(7, 9, 4);
     /** 高階艙（NORTH）的供電位置：Controller 上方 local (3,7,0)，在夾層裡。其他朝向也是 Controller 正上方一格。 */
@@ -149,7 +150,29 @@ public final class ChamberGameTestBuilder {
      * {@link #advancedController(TestContext)} 只適用於 {@link #buildAdvanced} 的錨點，移過的艙改用依 frame 算的 helper。
      */
     public static ChamberFrame buildAdvancedAt(TestContext context, boolean open, Direction facing, BlockState armor, BlockPos offset) {
-        var frame = build(context, open, facing, false, true, offset, ModBlocks.ADAPTIVE_ALLOY.getDefaultState());
+        return buildAdvanced(context, open, facing, armor, offset, true);
+    }
+
+    /**
+     * M10 P5（plan P-3）：同 {@link #buildAdvanced}，但同 {@link #buildForSession} 不標記 M1 foundation（M5 的塌縮 fixture 要讓 session 開始）。錨點、供電位置與 controller 存取
+     * 同 {@link #buildAdvanced}（{@link #ADVANCED_CONTROLLER}、{@link #ADVANCED_POWER}、{@link #advancedController(TestContext)}）。
+     */
+    public static ChamberFrame buildAdvancedForSession(TestContext context, boolean open, Direction facing, BlockState armor) {
+        return buildAdvanced(context, open, facing, armor, ADVANCED_OFFSET, false);
+    }
+
+    /**
+     * M10 P5（plan P-3）：只把 {@code frame} 這座艙的外裝甲 553 格以授權寫入蓋成 {@code armor}，夾層與門前通道不動（M7 的 {@code NativeEntry} 已在門前掛了拉桿、站了 operator）。
+     * 呼叫端負責讓外框範圍落在模板內（錨點＋(0,2,0)）。
+     */
+    public static void advancedArmor(ServerWorld world, ChamberFrame frame, BlockState armor) {
+        ChamberProtectionService.get().authorizedMutation(() -> {
+            for (var pos : advancedCells(frame, AdvancedZone.ARMOR)) world.setBlockState(pos, armor, 3);
+        });
+    }
+
+    private static ChamberFrame buildAdvanced(TestContext context, boolean open, Direction facing, BlockState armor, BlockPos offset, boolean foundation) {
+        var frame = build(context, open, facing, false, foundation, offset, ModBlocks.ADAPTIVE_ALLOY.getDefaultState());
         ChamberProtectionService.get().authorizedMutation(() -> {
             for (int x = -2; x <= 8; x++) for (int y = -2; y <= 8; y++) for (int z = -2; z <= 8; z++) {
                 var zone = advancedZone(x, y, z);

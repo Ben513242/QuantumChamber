@@ -1,6 +1,7 @@
 package dev.quantumchamber.gametest.mixin;
 
 import dev.quantumchamber.chamber.ChamberFrame;
+import dev.quantumchamber.chamber.ChamberTier;
 import dev.quantumchamber.collapse.ProjectionWriter;
 import dev.quantumchamber.gametest.M5TestHooks;
 import net.minecraft.block.BlockState;
@@ -25,6 +26,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * 是換掉結果的故障注入（{@code setReturnValue}，即取消；GameTest 經 {@code M5GameTestSupport.installProjectionWriteFault}、probe 經 {@code M5CollapseRun.install} 安裝），
  * 在 {@code quantumchamber-test.mixins.json} 排在前面。實測：fault 取消的那一次，這個 hook（{@code PROJECTION_REPAIRED}）<b>不會被呼叫</b>；沒有 fault 時、fault 用完之後
  * 都照常呼叫一次。所以「投影寫入失敗之後」的窗口不能用 {@code PROJECTION_REPAIRED} 觀察，要選之後的程式點。
+ * <p>M10 spec 6.2 第 2 點：{@code write} 的 injector 掛在 4 參數的 {@code write(ServerWorld, ChamberFrame, Mode, ChamberTier)}（3 參數的版本委派到它，每次呼叫仍只經過一次）；
+ * {@code writeCell} 的簽名不變。
  */
 @Mixin(value=ProjectionWriter.class,remap=false)
 abstract class ProjectionWriterCrashWindowMixin {
@@ -36,9 +39,9 @@ abstract class ProjectionWriterCrashWindowMixin {
                 new M5TestHooks.ProjectionCell(world,frame,mode,pos.toImmutable(),callback.getReturnValueZ()));
     }
 
-    @Inject(method="write(Lnet/minecraft/server/world/ServerWorld;Ldev/quantumchamber/chamber/ChamberFrame;Ldev/quantumchamber/collapse/ProjectionWriter$Mode;)Ldev/quantumchamber/collapse/ProjectionWriter$Result;",
+    @Inject(method="write(Lnet/minecraft/server/world/ServerWorld;Ldev/quantumchamber/chamber/ChamberFrame;Ldev/quantumchamber/collapse/ProjectionWriter$Mode;Ldev/quantumchamber/chamber/ChamberTier;)Ldev/quantumchamber/collapse/ProjectionWriter$Result;",
             at=@At("RETURN"),remap=false,require=1)
-    private static void quantumchamberTest$writeWindow(ServerWorld world,ChamberFrame frame,ProjectionWriter.Mode mode,
+    private static void quantumchamberTest$writeWindow(ServerWorld world,ChamberFrame frame,ProjectionWriter.Mode mode,ChamberTier tier,
             CallbackInfoReturnable<ProjectionWriter.Result> callback) {
         M5TestHooks.reachedCrashWindow(M5TestHooks.CrashWindow.PROJECTION_REPAIRED,new M5TestHooks.ProjectionWrite(world,frame,mode,callback.getReturnValue()));
     }

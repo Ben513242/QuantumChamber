@@ -4,6 +4,8 @@ import static dev.quantumchamber.collapse.CollapseService.LOG_MARKER;
 
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberGeometry;
+import dev.quantumchamber.chamber.ChamberTier;
+import dev.quantumchamber.chamber.ChamberTierGeometry;
 import dev.quantumchamber.mixin.PlayerManagerSaveInvoker;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -39,6 +41,8 @@ import org.slf4j.LoggerFactory;
  * <li>{@link #savePlayers}：之後第一次成功的原生存檔 checkpoint 之後，存下死者名單上在線的人的 playerdata（D-36）。</li>
  * </ol>
  * 只在 server thread 使用。這裡的每一則 log（含 debug）都帶 {@link CollapseService#LOG_MARKER}。
+ * <p>M10 spec 6.3：範圍依 entry 的尺寸（{@code tier}，由 {@link DestinationPreparer#project} 傳入）。tier 11 是外框範圍 11×11×11：致死、移除與粒子都跟著用它；致死之後的掉落物
+ * 仍移進本體的 interior（與尺寸無關）。上面說的「7×7×7」在 tier 11 時改讀為外框範圍。
  */
 final class ProjectionArrival {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
@@ -63,11 +67,11 @@ final class ProjectionArrival {
      * 第一次出現（spec 修訂 R-1 第 4 點第 2～5 步；第 1 步的寫方塊由呼叫端做完）。{@code killed} 是跨 PREPARE 段落保留的死者名單（{@link DestinationPreparer.SessionProgress#killed}）：
      * 每處理完一人，只要他已經死亡就立即加入，即使傷害的呼叫在他死後才丟出例外。外層攔下 {@link RuntimeException}、記 WARN，不往外丟；每個實體各自攔例外，其他照常。
      */
-    static void arrive(CollapseTarget target, ServerWorld world, Collection<UUID> killed) {
+    static void arrive(CollapseTarget target, ServerWorld world, Collection<UUID> killed, ChamberTier tier) {
         var sid = target.sessionUuid();
         try {
             var frame = target.frame();
-            var range = range(frame);
+            var range = range(frame, tier);
             // 1. 範圍內還活著的玩家，不分模式（含創造與旁觀，D-35）。騎乘中的人在移除載具之前取樣；只碰到邊界的不算（INSET）。
             var victims = world.getPlayers(player -> !player.isDead() && player.getBoundingBox().intersects(range));
             // 2～4. 先移除原本就在範圍內的非玩家實體，再記下附近還在的實體，最後致死：死者的掉落物才不會被當成原本就在地上而移除（D-36）。
@@ -77,8 +81,8 @@ final class ProjectionArrival {
             for (var player : victims) kill(player, killed, dead, sid);
             // 5. 致死之後新出現的非玩家實體，不論死在哪裡，一律移進 interior、速度歸零（R-1 第 6 點）。
             settle(world, ChamberGeometry.interiorBox(frame), entities(world, range.expand(NEARBY)), before, sid);
-            // 6. 粒子（R-1 第 8 點）。沒有人死也照發。
-            effects(world, frame);
+            // 6. 粒子（R-1 第 8 點；M10 spec 6.3：在外框範圍六個面的外側）。沒有人死也照發。
+            effects(world, frame, tier);
             // 7. 紀錄（R-1 第 10 點）：管理員可以查是哪座艙、誰選的門。
             if (!dead.isEmpty() || removed > 0) {
                 LOGGER.info(LOG_MARKER, "投影艙第一次出現（spec 修訂 R-1）：session={} chamber={} 目的地={} 選門者={} 死者={} 移除的實體={}", sid, target.chamberUuid(),
@@ -116,9 +120,9 @@ final class ProjectionArrival {
      * 出現的特效（D-37：之後加音效只改這裡）。艙體六個面的外側各發兩筆非強制的粒子：沿用艙體輝光藍白色的 dust transition 40 顆、{@code END_ROD} 12 顆。同一個世界 32 格內的
      * 玩家看得到，尊重玩家的粒子設定（比照 {@code ChamberGlowEmitter}）。失敗只記 debug，不影響流程。
      */
-    static void effects(ServerWorld world, ChamberFrame frame) {
+    static void effects(ServerWorld world, ChamberFrame frame, ChamberTier tier) {
         try {
-            var box = box(frame);
+            var box = box(frame, tier);
             var center = box.getCenter();
             var dust = new DustColorTransitionParticleEffect(new Vector3f(0.35f, 0.85f, 1.0f), new Vector3f(0.65f, 0.9f, 1.0f), 1.5f);
             for (var face : Direction.values()) {
@@ -148,14 +152,14 @@ final class ProjectionArrival {
         return Math.max(min, Math.min(max, value));
     }
 
-    /** 投影的 7×7×7（整格），與寫入器同一個推導（{@link ProjectionWriter#box}）。 */
-    private static Box box(ChamberFrame frame) {
-        return ProjectionWriter.box(ChamberGeometry.bounds(frame));
+    /** 投影的範圍（整格；tier 7 是 7×7×7，tier 11 是外框範圍），與寫入器同一個推導（{@link ProjectionWriter#box}、{@link ChamberTierGeometry#bounds}）。 */
+    private static Box box(ChamberFrame frame, ChamberTier tier) {
+        return ProjectionWriter.box(ChamberTierGeometry.bounds(frame, tier));
     }
 
-    /** 範圍：7×7×7 每一面內縮 {@link #INSET}。 */
-    static Box range(ChamberFrame frame) {
-        return box(frame).contract(INSET);
+    /** 範圍：依尺寸的範圍每一面內縮 {@link #INSET}。 */
+    static Box range(ChamberFrame frame, ChamberTier tier) {
+        return box(frame, tier).contract(INSET);
     }
 
     /** bbox 與 {@code area} 相交、還在世界上的非玩家實體。以實體索引逐一比對（範圍查詢對很高或放大過的實體會漏），先複製成清單：之後會移除或移動它們。 */

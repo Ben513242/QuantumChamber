@@ -11,9 +11,11 @@
   - 9×9×9 note 的「報告裁示」節：開 M10、11×11×11 三層同心、投影只帶外裝甲、同意兩處存檔 schema 變更。
 - spec v1.0 已採用（16:1x）：`docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md`。使用者選了登記檔「只有高階艙才帶」，以及「照 v0.2 採用，寫 plan 並開始 P1」，原文在下方「spec 裁示」節。
 - plan 已定稿：`docs/superpowers/plans/2026-12-15-m10-advanced-chamber.md`，經一席審查（C0／I7／M8），全數處理。
-- 進度：P1（`06f26ad`）、P2（`0530c31`）、P3（`3032801`，CI 的 JAR 檢查因命名失敗，`2bc1a38` 已修）、P3a（`9f948eb`）、P4 已完成，見「交回紀錄」。P2 是第一段（不改存檔）的可停點。
-- 下一步：P5（投影寫入、尺寸來源、到達、衝突、保護索引），屬高風險，兩席審查；開工前先估時限。
-- 待勘誤 E-1 見 P4 紀錄，milestone 收尾時一起問使用者。
+- 進度：P1（`06f26ad`）、P2（`0530c31`）、P3（`3032801`，CI 的 JAR 檢查因命名失敗，`2bc1a38` 已修）、P3a（`9f948eb`）、P4（`861c728`）、P5 已完成，見「交回紀錄」。P2 是第一段（不改存檔）的可停點。
+- 下一步：
+  - CI 偶發修正片（見「CI 偶發裁示」節）；
+  - P6：跨重啟鏈、W10、README。
+- 待勘誤 E-1（P4 紀錄）、E-2（P5 紀錄），milestone 收尾時一起問使用者。
 - `EnterWorktree` 對這個工作樹也會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。
 
 ## 範圍裁示
@@ -108,6 +110,31 @@ controller 讀法（不是使用者裁示）：
   - P2 的高階 GameTest fixture 外裝甲底面在 y=−60，正好落在主世界底下 5 層（P2 的 GameTest log：Controller 在 y=−52，Controller 的 local y 是 6，外裝甲底面的 local y 是 −2）。所以高階錨點改成「7 的錨點＋(0,2,0)」，外框範圍變成 y 1..11，仍塞得進 `m1_empty`（這是 plan P-3 的技術調整）。
   - 另外加一個專門的案例，固定「底層基岩不轉」。
 - 這次授權只用在這件事，不外推到其他玩法規則。
+
+### CI 偶發裁示（2026-12-15 21:0x）
+
+P4（`861c728`）的 push CI run 49531353874 中，`windows-native` 的 M5 GameTest 有 5 案失敗，都是「有界等待約 400 tick 逾時，紀錄停在 COLLAPSING」：
+- `m5_universe_m9_no_wait_prompt_while_ready_paused`
+- `prepare_seals_a_conflict_when_another_chamber_completed_an_overlapping_projection`
+- `checkpoint_waits_for_a_clean_recheck_while_the_invariant_cells_keep_changing`
+- `prepare_new_runs_the_destination_side_then_opens_the_passage`
+- `prepare_rejected_seal_write_hands_the_door_back_open_until_the_retry_seals_it`
+
+controller 的判斷是既有測試的偶發，不是 M10 回歸，依據如下：
+- 這一步花了 804 秒，同分支前幾次約 590 秒；
+- log 裡沒有任何 P4 新程式丟出的例外；
+- 同一份程式碼在本機跑過三次 M5，都全過。
+
+controller 以 AskUserQuestion 問處理方式，題目與選項由 controller 撰寫。使用者選了「另開一片修根因（建議）」，該選項的說明原文是：「P5、P6 照常推進。在合併 main 之前另開一片：讓「等待目的端載入」的期間不加速 tick，各案的 tick 上限不改。如果查完發現修法需要放寬任何時限，我會再問你。」
+
+未選的選項：
+- 「直接放寬這 5 案的等待」——「把這 5 案約 400 tick 的有界等待放寬（例如到 1200 tick）。最快，但屬於放寬時限，也可能蓋掉真的變慢的回歸。」
+- 「先觀察，不處理」——「只記在 note，看之後的 push 與合併前的重型 CI 會不會再發生，再決定。合併前如果又紅，一樣要處理。」
+
+controller 讀法（不是使用者裁示）：
+- 「修根因、不放寬時限」是這次授權的界線。
+- P5 技術席指出，`M5GameTestSupport.generatePreload` 正是過去為同類偶發加的修法（run 48760637330、48930781127）：先同步產生預載範圍，有界等待就不再包含非同步產生地形的時間。這和「等待期間不加速」是同一個目的，而且不改任何時限，所以優先採用。
+- 修法只要涉及放寬任何時限，就再問使用者。
 
 ## 寫 spec 的輸入（controller 整理，spec 起草時再逐條讀碼確認）
 
@@ -235,7 +262,7 @@ controller 讀法（不是使用者裁示）：
   - 終界結構與已轉好的合金照舊（已知限制）。
 - push CI：`9f948eb` 的 run 49523836665，`windows-native` success（同一次 push 也包含 `2bc1a38` 的改名修正，JAR 檢查通過）。
 
-**P4 ledger schema 3、寫入契約、接管、HOME 端點（2026-12-15 19:4x）**
+**P4 ledger schema 3、寫入契約、接管、HOME 端點（2026-12-15 19:3x）**
 - 改動：
   - `ProjectionLedger.Entry.tier`，6、7 參數建構子保留；schema 3；`with` 不准改尺寸；`takeover` 沿用被接管者的尺寸；新增 `takeoverTierMismatch`；
   - `CollapseAuthorities.writeProjection`：PENDING→COMPLETE 尺寸不同時回 CORRUPT；WRITTEN 回傳 ledger 實際寫入的那一筆；
@@ -256,3 +283,45 @@ controller 讀法（不是使用者裁示）：
 - 遺留：
   - 給 P5：V14 必須明確斷言 tier 11 的投影經 `inspectEntry` 得到 VALID，而且能走走廊回家。目前把 `inspectEntry` 改回舊的 `expected::equals`，所有測試都還是會過（技術席 M-5）。
   - HOME 比對第二段沒有反向測試（規格席 M-2，`confirmed` 已擋下前提，接受）。
+- push CI：`861c728` 的 run 49531353874 中，`windows-native` 的 M5 GameTest 有 5 案逾時失敗。判斷是既有偶發，處理方式見「CI 偶發裁示」節。同一個 job 裡其他步驟（建置、default、M4、M6、Main-only、JAR 檢查）都是 success。
+
+**P5 投影寫入、尺寸來源、到達、衝突、保護索引（2026-12-15 21:5x）**
+- 時限估算：依據 main CI 49473351771 的實測時間。
+  - ExploreTrip：改動前 251 秒，估計約 281 秒；
+  - EntryTrip：改動前 217 秒，估計約 238 秒；
+  - M5：改動前 475 秒，估計約 485 秒。
+  
+  三項都遠低於回報線。README:1169「ExploreTrip 接近 450 秒」已過時，P6 一併修正。
+- 改動：
+  - `ProjectionWriter` 新增 4 參數 `write`：FIRST_WRITE 寫 1331 格、REPAIR 寫 771 格，`loaded` 與擋人範圍都改用外框範圍；
+  - 新增 `ProjectionTierSource`：依序取既有 entry、登記 record、7，最後做高度防禦；
+  - `DestinationPreparer`：在接管之後、衝突之前決定尺寸，之後一律用 entry 的尺寸；
+  - `ProjectionArrival` 改用外框範圍；`ProjectionProtectionIndex` 改用外框範圍與 `invariant`；
+  - 兩個 writer mixin 改掛 4 參數 `write`；
+  - 新增 M5 的 `M10UniverseGameTests`（6 案）、ExploreTrip 3 案、EntryTrip 2 案、JUnit `M10ProjectionTierTest`；
+  - `gates.ps1` 的 `$M5RunClasses` 與 `m7-inventory.json` 跟著更新。
+- 驗證：
+  - 實作者：
+    - `build`（JUnit 1531）與 JAR 檢查都 PASS；
+    - M5 110 案（root `gate-m10-p5-final-m5-2698773d10f241d0b13d1df62d216762`）；
+    - default 209 案（`gate-m10-p5-final-40c4c3604e9949a9a30e656c55142014`）；
+    - ExploreTrip 14 案（`m7-m10-p5b-exploretrip-8573b46820d84daa81f74298ded77f67`）；
+    - EntryTrip 17 案（`m7-m10-p5d-entrytrip-a68e2d72bc624707b3b91ff538ec4b00`）；
+    - probe `w4,w6x` PASS，兩個窗口都打得到；
+    - 以上全部 0 失敗。
+  - M7 段中途有三次紅燈，都是新 fixture 的問題：同一個 tick 才蓋好就操作、在 A 艙內就供電。修好後換新 root 重跑。規格席抽查過失敗的 root，確認原因在測試，不在正式程式碼。
+  - 審查修正之後重跑：`build`（JUnit 1531）、JAR 檢查、M5 110 案（`gate-m10-p5-fix-m5-b4d50c33fef0429b8e6f70655bb7b1b2`），都 0 失敗。修正只改了 M5 類別、註解與說明，所以 default 與 M7 段沒有重跑。
+- 審查：規格席 C0／I0／M6，技術席 C0／I1／M5。
+  - 技術席 I-1：新案例 V09、V12 改用 `generatePreload`，和 CI 偶發同一類的風險；
+  - V13 的破壞斷言改用創造模式玩家；
+  - V09 補上「移除的實體＝1」與 checkpoint chunk 探針；
+  - 改正 `M5GameTestSupport` 的註解與 `ProjectionWriter` 的類別說明。
+- controller 接受的實作者決定：
+  - (b) 高度防禦只用在從登記 record 取尺寸的時候；
+  - (c) V13 的流體斷言改成「未授權寫成水回 false」；
+  - (d) `DormantOrigin.whenRegistered` 改讀 `power` 欄位，7×7×7 的行為不變。
+- 待勘誤（收尾時問使用者）E-2：spec 10.1 V11「record 已移除時用 7」標在 M5 層，但從原艙出發走不到這種情況（`CollapseService.java:1105-1109` 要求紀錄存在）。改放到 M7 ExploreTrip 的 `m7_home_m10_removed_root_trip_windows`，情境是從投影艙出發、原艙紀錄消失；斷言內容不變，JUnit 另外測規則本身。
+- 遺留：
+  - spec 6.1「record 已 destroyed 也用它的 Tier」沒有測試。`RootFaults.destroyRecord` 用 9 參數建構子，會把 tier 掉回 7，不能直接拿來測。
+  - V09 的 checkpoint chunk 斷言這次 `outerChunks` 等於 `bodyChunks`，分不出 7 與 11；跨 chunk 的情況由 JUnit 涵蓋。
+  - 給 P6：README 的「M5 run 四個 class」要改成五個；`m5_universe_prepare_degraded` 是唯一案例的說法也要改。

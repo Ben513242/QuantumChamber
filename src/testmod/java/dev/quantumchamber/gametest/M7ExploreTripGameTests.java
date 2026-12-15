@@ -18,6 +18,7 @@ import dev.quantumchamber.chamber.ChamberRegistryState;
 import dev.quantumchamber.chamber.ChamberSessionGateway.StartResult;
 import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.chamber.ChamberSpaceCoordinates;
+import dev.quantumchamber.chamber.ChamberTier;
 import dev.quantumchamber.collapse.CollapseAuthorities;
 import dev.quantumchamber.collapse.CollapseBackoff;
 import dev.quantumchamber.collapse.CollapseService;
@@ -759,6 +760,124 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
         ChamberControllerBlock.refreshState(world, pos);
         c.assertTrue(started == StartResult.REJECTED && comparator(world, e.frame) == 0 && e.homeRow() == null && !gate().globalChamberBusy(e.server, e.chamber),
                 "DEAD_CHAMBER_DEPARTED（" + where + "）：原艙拆除之後不能出發，比較器 0：" + started + " " + comparator(world, e.frame) + " " + e.homeRow());
+    }
+
+    // ---------------------------------------------------------------- M10 V11：從投影艙出發時新宇宙的尺寸
+
+    /**
+     * M10 V11（spec 6.1；從 7 的舊投影出發）：A 是高階艙（錨點＋(0,2,0)、合金外裝甲、供電之後登記成 ADVANCED），當站 B 是 {@link HomeEntry} 以 7×7×7 寫的舊投影。從 B 選 NEW 的門到
+     * C：C 的投影紀錄是尺寸 11 的 COMPLETE，本體外殼是目標、外裝甲 553 格都是素面合金；之後甲跨越到 C，這一趟以 ALL_CROSSED 收尾。防的風險：尺寸錯（照出發的 B 寫成 7）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m10_old_projection_trip_windows", tickLimit = 3400)
+    public void m7_home_m10_old_projection_trip_windows(TestContext c) {
+        var label = "m7_home_m10_old_projection_trip_windows";
+        var e = advancedHomeEntry(c);
+        e.guard(() -> {
+            advancedRoot(e, label);
+            var station = CollapseAuthorities.get(e.server).projection(e.chamber, e.entry.universeId()).value().orElse(null);
+            c.assertTrue(station != null && station.tier() == ChamberTier.STANDARD, "M10_FIXTURE（" + label + "）：當站 B 是 7 的舊投影：" + station);
+            tierTrip(e, label, ChamberTier.ADVANCED, () -> { });
+        });
+    }
+
+    /**
+     * M10 V11（spec 3.4 的已知行為，固定實際行為）：A 登記成 ADVANCED 之後斷電、協調到 OFF，再拆掉整圈外裝甲：登記紀錄仍是 ADVANCED（只在轉成通電時判定）。這時從 B 出發到新的 C，C 仍是尺寸 11。
+     * 防的風險：尺寸來源偷讀 A 的方塊（違反 M8 5.3「目的端不讀 A」），或行為悄悄改變而沒有人知道。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m10_stripped_root_trip_windows", tickLimit = 3400)
+    public void m7_home_m10_stripped_root_trip_windows(TestContext c) {
+        var label = "m7_home_m10_stripped_root_trip_windows";
+        var e = advancedHomeEntry(c);
+        e.guard(() -> {
+            advancedRoot(e, label);
+            rootOff(e, label);
+            ChamberGameTestBuilder.advancedArmor(e.a, e.frame, net.minecraft.block.Blocks.AIR.getDefaultState());
+            var record = ChamberRegistryState.get(e.server).registry().records().get(e.chamber);
+            c.assertTrue(record != null && record.tier() == ChamberTier.ADVANCED, "M10_FIXTURE（" + label + "）：A 斷電、拆掉外裝甲之後登記仍是 ADVANCED：" + record);
+            tierTrip(e, label, ChamberTier.ADVANCED, () -> { });
+        });
+    }
+
+    /**
+     * M10 V11（spec 6.1 第 2 點「record 不存在時用 7」）：A 登記成 ADVANCED、斷電之後，B 出發到走廊、還沒選門時 A 的紀錄就不在了（比照 V14(b) 的 {@link #loseRoot}）。選 NEW 的門到 C：
+     * C 是尺寸 7 的 COMPLETE，外裝甲的位置沒有素面合金。從原艙出發走不到這一點（M5 的閘門要原艙在 registry），所以放在這一段（spec 10.1 寫在 M5 層，實作的偏離）。
+     * 防的風險：讀不到登記時卡住或亂猜尺寸（M8 D-7：拆除當下已在進行的旅程照常走完）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m10_removed_root_trip_windows", tickLimit = 3800)
+    public void m7_home_m10_removed_root_trip_windows(TestContext c) {
+        var label = "m7_home_m10_removed_root_trip_windows";
+        var e = advancedHomeEntry(c);
+        e.guard(() -> {
+            advancedRoot(e, label);
+            rootOff(e, label);
+            var root = new M7HomeEntryGameTests.RootFaults(e);
+            e.hooks.add(root::restoreAll);
+            tierTrip(e, label, ChamberTier.STANDARD, () -> loseRoot(e, root, label));
+        });
+    }
+
+    /** M10：A 在高階艙的錨點（7×7×7 的錨點＋(0,2,0)）、還沒供電的 {@link HomeEntry}；當站 B 仍是 7×7×7 的投影。 */
+    private static HomeEntry advancedHomeEntry(TestContext c) {
+        return new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), false, net.minecraft.util.math.Direction.NORTH, ChamberGameTestBuilder.ADVANCED_OFFSET,
+                (server, id) -> M6ProfileProbePhases.fixtureSource(server, id, "normal"));
+    }
+
+    /**
+     * M10：A 補上合金外裝甲（553 格，授權寫入），扳拉桿供電：協調器在轉成通電時把登記等級判成 ADVANCED。拉桿掛在門前通道 local (3,6,−1)；operator 原本站在 local (3.5,6,−1.5)，
+     * 他的 bbox 會碰到外裝甲 local (3,7,−2)，先移到門前通道裡低一點的地方。A 是這個 tick 才蓋的，Controller 的 load-sync 還沒處理，拉桿的鄰格更新不會刷新：扳完之後正式呼叫一次
+     * 協調器（比照 {@code M7HomeEntryTripGameTests} 的原地重建）。
+     */
+    private static void advancedRoot(HomeEntry e, String label) {
+        var spot = ChamberSpaceCoordinates.position(e.frame, 3.5, 4, -1.5);
+        e.f.operator.player().refreshPositionAndAngles(spot.x, spot.y, spot.z, 0, 0);
+        ChamberGameTestBuilder.advancedArmor(e.a, e.frame, dev.quantumchamber.registry.ModBlocks.ADAPTIVE_ALLOY.getDefaultState());
+        e.f.power();
+        new dev.quantumchamber.chamber.ChamberPowerCoordinator().refresh(e.a, e.frame.controllerPos());
+        var record = ChamberRegistryState.get(e.server).registry().records().get(e.chamber);
+        e.c.assertTrue(e.a.isReceivingRedstonePower(e.frame.controllerPos()) && record != null && record.tier() == ChamberTier.ADVANCED,
+                "M10_FIXTURE（" + label + "）：A 補上外裝甲、供電之後登記成 ADVANCED：" + record);
+    }
+
+    /** M10：A 斷電（扳回拉桿），刷新之後協調到 OFF。 */
+    private static void rootOff(HomeEntry e, String label) {
+        e.f.power();
+        ChamberControllerBlock.refreshState(e.a, e.frame.controllerPos());
+        var record = ChamberRegistryState.get(e.server).registry().records().get(e.chamber);
+        e.c.assertTrue(!e.a.isReceivingRedstonePower(e.frame.controllerPos()) && record != null && record.powerState() == dev.quantumchamber.chamber.ChamberPowerState.OFF,
+                "M10_FIXTURE（" + label + "）：A 斷電、協調到 OFF：" + record);
+    }
+
+    /**
+     * M10：從 B 出發、甲選 NEW 的門（選門之前先執行 {@code beforeSelect}），到 C 準備完成時核 C 的尺寸（{@link #requireTier}），之後甲跨越到 C，以 ALL_CROSSED 收尾。
+     */
+    private static void tierTrip(HomeEntry e, String label, ChamberTier expected, Runnable beforeSelect) {
+        departTo(e, 0, QuantumCandidate.New.class, label, (sid, door) -> {
+            beforeSelect.run();
+            var selected = M7ExploreCorridorGameTests.select(e, sid, 0, door, label);
+            M7ExploreFixture.awaitCommitted(e, selected, label, () -> { }, id -> M7ExploreFixture.awaitDestination(e, id, 800, label, () -> { }, world -> {
+                M7ExploreFixture.generate(e, world);
+                M7ExploreFixture.awaitReady(e, sid, label, () -> { }, ready -> {
+                    requireTier(e, id, world, expected, label);
+                    hud(e, 0, label + "（跨越之前）");
+                    crossAlone(e, ready, world, ARRIVED_NEW, label, e::finish);
+                });
+            }));
+        });
+    }
+
+    /**
+     * M10：C 的投影紀錄是尺寸 {@code expected} 的 COMPLETE，本體外殼 218 格是目標；外裝甲 553 格（test 自己的 {@link ChamberGameTestBuilder#advancedCells}）在 11 時都是素面合金，
+     * 在 7 時沒有一格是（C 是 normal 地形，不會自己長出合金）。
+     */
+    private static void requireTier(HomeEntry e, UniverseId id, ServerWorld world, ChamberTier expected, String label) {
+        var entry = CollapseAuthorities.get(e.server).projection(e.chamber, id).value().orElse(null);
+        e.c.assertTrue(entry != null && entry.status() == ProjectionLedger.Entry.Status.COMPLETE && entry.tier() == expected,
+                "M10_TIER_WRONG（" + label + "）：C 的投影紀錄是尺寸 " + expected.size() + " 的 COMPLETE：" + entry);
+        var plain = dev.quantumchamber.registry.ModBlocks.ADAPTIVE_ALLOY.getDefaultState();
+        var body = M5GameTestSupport.projectionMismatches(world, e.frame, true);
+        long armor = ChamberGameTestBuilder.advancedCells(e.frame, ChamberGameTestBuilder.AdvancedZone.ARMOR).stream().filter(pos -> world.getBlockState(pos).equals(plain)).count();
+        e.c.assertTrue(body.isEmpty() && armor == (expected == ChamberTier.ADVANCED ? 553 : 0),
+                "M10_PROJECTION_SIZE（" + label + "）：C 的本體外殼是目標，外裝甲的素面合金格數符合尺寸 " + expected.size() + "：本體不符 " + body.size() + " 格，外裝甲合金 " + armor + " 格");
     }
 
     // ---------------------------------------------------------------- M8 T12A：投影艙第一次出現（V23）

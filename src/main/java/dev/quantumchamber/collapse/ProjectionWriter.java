@@ -5,6 +5,9 @@ import dev.quantumchamber.chamber.ChamberControllerBlockEntity;
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberGeometry;
 import dev.quantumchamber.chamber.ChamberProtectionService;
+import dev.quantumchamber.chamber.ChamberSpaceCoordinates;
+import dev.quantumchamber.chamber.ChamberTier;
+import dev.quantumchamber.chamber.ChamberTierGeometry;
 import dev.quantumchamber.chamber.DoorPanels;
 import dev.quantumchamber.chamber.MembraneState;
 import dev.quantumchamber.chamber.QuantumBulkheadBlock;
@@ -16,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
@@ -41,13 +45,18 @@ import net.minecraft.util.math.Box;
  *     門）中與目標不同的格，不碰 interior，保留之前玩家在投影艙內的修改，門因此回到開啟。兩種模式都只寫與目標不同的格；第一次寫入時，Controller 的位置上
  *     若已有 Controller（例如寫到一半 crash 之後的 PENDING），先清成 AIR 再寫，讓 block entity 一定是新建的預設值。</li>
  * <li><b>寫入方式</b>（plan 決策 3，比照原版 {@code /setblock}）：寫入前對既有的 block entity 呼叫 {@link Clearable#clear}，箱子等容器在原版的
- *     {@code onStateReplaced} 不會噴出物品；flags 為 {@link #FLAGS}（{@code NOTIFY_LISTENERS | FORCE_STATE | SKIP_DROPS}：不送鄰格的方塊更新，也不送形狀更新，
- *     鄰格不觸發物理與紅石）；全部在 {@link ChamberProtectionService#authorizedMutation} 之內（COMPLETE 投影的不變量 cell 受 §9.3 保護）。</li>
+ *     {@code onStateReplaced} 不會噴出物品；flags 為 {@link #FLAGS}（{@code NOTIFY_LISTENERS | FORCE_STATE | SKIP_DROPS}：寫入本身不送鄰格的方塊更新，也不送形狀更新）；
+ *     全部在 {@link ChamberProtectionService#authorizedMutation} 之內（COMPLETE 投影的不變量 cell 受 §9.3 保護）。<b>旗標管不到被覆寫方塊自己的 {@code onStateReplaced}</b>
+ *     （M10 P5 審查技術席 M-5 更正）：原版不看旗標，被覆寫的紅石線、中繼器、比較器、紅石火把、通電中的拉桿或按鈕仍會通知鄰格，範圍外的紅石元件因此可能被觸發（例如投擲器或
+ *     發射器動作一次）。容器都先 {@link Clearable#clear}，不會噴出物品；被觸發的投擲器、發射器丟出的是它自己的物品，物品仍在世界上，不是吞物。</li>
  * <li><b>既有 entity</b>：任何非旁觀玩家的 bbox 與這次要寫入的 cell 相交時，一個方塊都不寫（{@link Status#BLOCKED_BY_PLAYER}，呼叫端下一個 tick 再試）。
  *     第一次寫入的檢查範圍是整個 7×7×7；修復只看這次要寫的不變量 cell，所以留在投影艙 interior 的玩家不會擋住修復。非玩家 entity 不檢查、不移動、不移除，
  *     方塊照常寫入，後果交由原版處理（spec §2）。M8 T12A（spec 修訂 R-1）：第一次寫入、而且 Controller 的位置還沒有 Controller 時，就是投影艙第一次出現，不檢查玩家、照常
  *     寫入；範圍內的玩家與非玩家 entity 由呼叫端（{@code DestinationPreparer} 交給 {@code ProjectionArrival}）處置。Controller 已在（重做）與修復照舊檢查。</li>
  * <li><b>前提</b>：目的 volume 涵蓋的 chunk 都已是 FULL（F4b-2 的預載）。有任何一個不是時不讀不寫任何一格、不載入 chunk，回 {@link Status#NOT_LOADED}。</li>
+ * <li><b>尺寸</b>（M10 spec 6.2）：4 參數的 {@link #write(ServerWorld, ChamberFrame, Mode, ChamberTier)} 依 entry 的尺寸寫；上面說的「7×7×7」「volume」在 tier 11 時是外框範圍
+ *     （{@link ChamberTierGeometry#bounds}，11×11×11）。第一次寫入另把外裝甲 553 格寫成素面合金（預設狀態），夾層 337 格與門前通道 98 格清成 AIR，共 1331 格；修復的不變量 cell
+ *     另加外裝甲，共 771 格，夾層、門前通道與 interior 不碰。{@code loaded} 與第一次寫入的擋人範圍都跟著用外框範圍。3 參數的版本是 tier 7（testmod 直接呼叫）。</li>
  * </ul>
  */
 public final class ProjectionWriter {
@@ -131,16 +140,21 @@ public final class ProjectionWriter {
         return mode == Mode.FIRST_WRITE && controllerPresence(world, frame) == ControllerPresence.ABSENT;
     }
 
-    /**
-     * 依 {@code mode} 寫入投影（見類別說明），回傳結果；不丟出例外（寫入時的例外轉成 {@link Status#WRITE_FAILED}）。只在 server thread 呼叫（否則丟
-     * {@link IllegalStateException}，這是 caller 錯誤）。
-     */
+    /** tier 7 的寫入（M10 spec 6.2 第 1 點：保留給 testmod 直接呼叫），委派到 {@link #write(ServerWorld, ChamberFrame, Mode, ChamberTier)}。 */
     public static Result write(ServerWorld world, ChamberFrame frame, Mode mode) {
-        Objects.requireNonNull(world, "world"); Objects.requireNonNull(frame, "frame"); Objects.requireNonNull(mode, "mode");
+        return write(world, frame, mode, ChamberTier.STANDARD);
+    }
+
+    /**
+     * 依 {@code mode} 與尺寸 {@code tier} 寫入投影（見類別說明），回傳結果；不丟出例外（寫入時的例外轉成 {@link Status#WRITE_FAILED}）。只在 server thread 呼叫（否則丟
+     * {@link IllegalStateException}，這是 caller 錯誤）。testmod 的 {@code ProjectionWriteFaultMixin}、{@code ProjectionWriterCrashWindowMixin} 以完整描述子掛在這個方法上。
+     */
+    public static Result write(ServerWorld world, ChamberFrame frame, Mode mode, ChamberTier tier) {
+        Objects.requireNonNull(world, "world"); Objects.requireNonNull(frame, "frame"); Objects.requireNonNull(mode, "mode"); Objects.requireNonNull(tier, "tier");
         requireServerThread(world);
-        var bounds = ChamberGeometry.bounds(frame);
+        var bounds = ChamberTierGeometry.bounds(frame, tier);
         if (!loaded(world, bounds)) return new Result(Status.NOT_LOADED, 0, List.of(), List.of(), Optional.empty());
-        var targets = targets(frame, mode);
+        var targets = targets(frame, mode, tier);
         var pending = new LinkedHashMap<BlockPos, BlockState>();
         targets.forEach((pos, target) -> { if (needsWrite(world, frame, mode, pos, target)) pending.put(pos, target); });
         var reach = mode == Mode.FIRST_WRITE ? List.of(box(bounds)) : pending.keySet().stream().map(Box::new).toList();
@@ -167,12 +181,33 @@ public final class ProjectionWriter {
      * M9 的門板位置（spec 5.2），外殼格的目標是合金與依位置的裝飾（{@link ShellTargets#target}，spec 6.1.6、修訂 R-5）；Controller 的目標燈號是預設的 0，但比對時不看燈號（{@link #matches}）。
      */
     static Map<BlockPos, BlockState> targets(ChamberFrame frame, Mode mode) {
+        return targets(frame, mode, ChamberTier.STANDARD);
+    }
+
+    /**
+     * 同 {@link #targets(ChamberFrame, Mode)}，依尺寸（M10 spec 6.2 第 3 點）：本體的目標與 tier 7 相同；tier 11 另有外框範圍裡本體以外的格——外裝甲是素面合金（預設狀態，
+     * {@code deco=0}、{@code facing=north}），夾層與門前通道是 AIR，修復只含外裝甲。順序是外框範圍的 local x、y、z 由小到大（tier 7 就是 0..6，與 M9 相同）。
+     */
+    static Map<BlockPos, BlockState> targets(ChamberFrame frame, Mode mode, ChamberTier tier) {
         var controller = ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, frame.outwardFacing());
         var door = QuantumBulkheadBlock.withDoor(ModBlocks.QUANTUM_BULKHEAD.getDefaultState(), true, MembraneState.NONE);
         var air = Blocks.AIR.getDefaultState();
+        var armorTarget = ModBlocks.ADAPTIVE_ALLOY.getDefaultState();
+        Set<BlockPos> armor = tier == ChamberTier.ADVANCED ? ChamberTierGeometry.armorCells(frame) : Set.of();
         var result = new LinkedHashMap<BlockPos, BlockState>();
         int last = ChamberGeometry.OUTER_SIZE - 1;
-        for (int x = 0; x <= last; x++) for (int y = 0; y <= last; y++) for (int z = 0; z <= last; z++) {
+        // 外框範圍每邊比本體多出的格數：tier 7 是 0，tier 11 是 2。
+        int margin = (tier.size() - ChamberGeometry.OUTER_SIZE) / 2;
+        for (int x = -margin; x <= last + margin; x++) for (int y = -margin; y <= last + margin; y++) for (int z = -margin; z <= last + margin; z++) {
+            boolean body = x >= 0 && x <= last && y >= 0 && y <= last && z >= 0 && z <= last;
+            if (!body) {
+                // 本體以外（只有 tier 11）：外裝甲、夾層、門前通道。
+                var pos = ChamberSpaceCoordinates.block(frame, x, y, z);
+                boolean armored = armor.contains(pos);
+                if (!armored && mode == Mode.REPAIR) continue;
+                result.put(pos, armored ? armorTarget : air);
+                continue;
+            }
             boolean shell = ChamberGeometry.isShellCell(x, y, z);
             if (!shell && mode == Mode.REPAIR) continue;
             BlockState target;
@@ -250,7 +285,10 @@ public final class ProjectionWriter {
         return true;
     }
 
-    /** 投影的 7×7×7（整格）。{@code ProjectionArrival} 的範圍也由它推導（M8 T12A 審查 PRODUCTION-04：同一個推導只有一份，兩處的範圍才不會不一致）。 */
+    /**
+     * 投影的範圍（整格；M10 起是 {@code bounds} 傳進來的外框範圍）。{@code ProjectionArrival} 的範圍也由它推導（M8 T12A 審查 PRODUCTION-04：同一個推導只有一份，兩處的範圍才不會
+     * 不一致）。
+     */
     static Box box(BlockBox bounds) {
         return new Box(bounds.getMinX(), bounds.getMinY(), bounds.getMinZ(), bounds.getMaxX() + 1, bounds.getMaxY() + 1, bounds.getMaxZ() + 1);
     }

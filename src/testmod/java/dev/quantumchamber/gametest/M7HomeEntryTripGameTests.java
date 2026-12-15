@@ -403,6 +403,138 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
         }), e.step(() -> { throw new GameTestException("ENV_B_NOT_TICKING：U 的 Controller chunk 200 tick 內沒有開始 block ticking"); }));
     }
 
+    // ---------------------------------------------------------------- M10 V14：高階投影當 B 端點
+
+    /**
+     * M10 V14（spec 6.8）：A 是 7×7×7（正式 {@code attemptArm} 登記、供電），B 是尺寸 11 的投影（以正式的寫入順序留下：checked PENDING（尺寸 11）→ 4 參數寫入器的 FIRST_WRITE →
+     * COMPLETE），甲站在 B 艙內。
+     * <ul>
+     * <li>B 當 HOME 端點：{@code HomeEndpointAuthority.inspectEntry} 回 {@code VALID}，不是 {@code ENTRY_AUTHORITY_INVALID}（P4 的遺留：把比對改回整筆 {@code equals} 時這裡會紅）；</li>
+     * <li>甲在 B 親手開關門出發 → 走廊只有一扇 HOME 門 → 點 HOME → 回 B → READY → 越過 B 的門板中線 → 在 A 的本體裡、同 XYZ，收到 {@code home_arrived}；HOME 列移除，收據是
+     *     ALL_CROSSED。</li>
+     * </ul>
+     * 防的風險：回不了家（高階投影被判成無效的端點）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m10_advanced_station_home_windows", tickLimit = 4000)
+    public void m7_home_m10_advanced_station_home_windows(TestContext c) {
+        advancedStationHome(c, false, "m7_home_m10_advanced_station_home_windows");
+    }
+
+    /**
+     * M10 V14 的另一案：A 本身是高階艙（NativeEntry 的錨點＋(0,2,0)、補上合金外裝甲、供電之後登記成 ADVANCED；門凹進 2 格，前面是門前通道），B 同上是尺寸 11 的投影。從 B 回家，
+     * 到達的位置在 A 的本體裡（門板中線外側 local z=0.3，不在門前通道），HOME 列移除。防的風險：回家落在門前通道或外裝甲裡。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m10_advanced_root_home_windows", tickLimit = 4000)
+    public void m7_home_m10_advanced_root_home_windows(TestContext c) {
+        advancedStationHome(c, true, "m7_home_m10_advanced_root_home_windows");
+    }
+
+    /** V14 兩案共用：建 A（{@code advancedRoot} 時是高階艙）與尺寸 11 的 B，核 B 端點是 VALID，之後甲從 B 回家（{@link #advancedGoesHome}）。 */
+    private static void advancedStationHome(TestContext c, boolean advancedRoot, String label) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var f = new M2CorridorGameTests.NativeEntry(c, 1, Direction.NORTH, true, advancedRoot ? ChamberGameTestBuilder.ADVANCED_OFFSET : BlockPos.ORIGIN);
+        var front = new Front(c, hooks, f);
+        front.guard(() -> {
+            var a = c.getWorld();
+            var server = f.server;
+            M7HomeClosureGameTests.requireCandidateStores(server);
+            c.assertTrue(new ChamberActivationService().attemptArm(a, f.controller()).accepted() && f.controller().chamberUuid() != null, "正式 A 登記");
+            var frame = new ChamberFrame(f.controller().getPos(), f.controller().getCachedState().get(ChamberControllerBlock.FACING));
+            var pos = frame.controllerPos();
+            var chamber = f.controller().chamberUuid();
+            if (advancedRoot) {
+                // 拉桿掛在門前通道 local (3,6,−1)；operator 原本的位置碰到外裝甲 local (3,7,−2)，先移到門前通道裡低一點的地方。
+                var spot = ChamberSpaceCoordinates.position(frame, 3.5, 4, -1.5);
+                f.operator.player().refreshPositionAndAngles(spot.x, spot.y, spot.z, 0, 0);
+                ChamberGameTestBuilder.advancedArmor(a, frame, ModBlocks.ADAPTIVE_ALLOY.getDefaultState());
+            }
+            // B：尺寸 11 的 COMPLETE 投影（正式的寫入順序，與 HomeEntry 造當站的步驟相同，只差尺寸）。
+            var id = UniverseId.of(UUID.randomUUID());
+            var b = M6ProfileProbePhases.fixtureSource(server, id, "normal");
+            hooks.add(M7HomeClosureGameTests.holdChunks(b, frame));
+            var authorities = dev.quantumchamber.collapse.CollapseAuthorities.get(server);
+            var index = dev.quantumchamber.collapse.ProjectionProtectionIndex.get(server);
+            var pending = authorities.writeProjection(new dev.quantumchamber.collapse.ProjectionLedger.Entry(chamber, id, DimensionRole.OVERWORLD, pos, frame.outwardFacing(),
+                    dev.quantumchamber.collapse.ProjectionLedger.Entry.Status.PENDING, Optional.empty(), dev.quantumchamber.chamber.ChamberTier.ADVANCED));
+            index.confirmed(pending);
+            c.assertTrue(dev.quantumchamber.collapse.ProjectionWriter.write(b, frame, dev.quantumchamber.collapse.ProjectionWriter.Mode.FIRST_WRITE,
+                    dev.quantumchamber.chamber.ChamberTier.ADVANCED).status() == dev.quantumchamber.collapse.ProjectionWriter.Status.WRITTEN, "B 的高階投影寫入");
+            var complete = authorities.writeProjection(pending.entry().orElseThrow().withStatus(dev.quantumchamber.collapse.ProjectionLedger.Entry.Status.COMPLETE));
+            index.confirmed(complete);
+            c.assertTrue(complete.entry().filter(entry -> entry.status() == dev.quantumchamber.collapse.ProjectionLedger.Entry.Status.COMPLETE
+                    && entry.tier() == dev.quantumchamber.chamber.ChamberTier.ADVANCED).isPresent(), "M10_FIXTURE（" + label + "）：B 是尺寸 11 的 COMPLETE：" + complete);
+            ((dev.quantumchamber.chamber.ChamberControllerBlockEntity) b.getBlockEntity(pos)).setInstanceKind(ChamberInstanceKind.PROJECTION);
+            // V14 第 1 點（P4 遺留）：尺寸 11 的投影當 B 端點，inspectEntry 回 VALID。
+            var endpoint = new HomeSessionRecord.EntryEndpoint(chamber, id, b.getRegistryKey().getValue(), DimensionRole.OVERWORLD, pos, frame.outwardFacing(),
+                    ChamberInstanceKind.PROJECTION);
+            var status = dev.quantumchamber.collapse.HomeEndpointAuthority.inspectEntry(server, endpoint);
+            c.assertTrue(status == dev.quantumchamber.collapse.HomeEndpointAuthority.EntryStatus.VALID,
+                    "M10_HOME_ENDPOINT_INVALID（" + label + "）：尺寸 11 的投影當 B 端點，inspectEntry 回 VALID：" + status);
+            var player = f.players.getFirst().player();
+            var spot = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(frame, 1, 1, 3));
+            c.assertTrue(player.teleport(b, spot.x, spot.y, spot.z, java.util.Set.of(), 0, 0) && player.getServerWorld() == b, "甲站在 B 艙內");
+            player.setVelocity(Vec3d.ZERO);
+            // 甲已離開 A 才扳拉桿供電（比照 HomeEntry 的建構子：參與者先到 B，A 艙內沒有人，不會出發）。A 是這個 tick 才蓋的，Controller 的 load-sync 還沒處理，
+            // 拉桿的鄰格更新不會刷新：正式呼叫一次協調器（比照上面的原地重建）。
+            f.power();
+            new dev.quantumchamber.chamber.ChamberPowerCoordinator().refresh(a, pos);
+            var record = ChamberRegistryState.get(server).registry().records().get(chamber);
+            var rootTier = advancedRoot ? dev.quantumchamber.chamber.ChamberTier.ADVANCED : dev.quantumchamber.chamber.ChamberTier.STANDARD;
+            c.assertTrue(a.isReceivingRedstonePower(pos) && record != null && record.tier() == rootTier && f.record() == null,
+                    "M10_FIXTURE（" + label + "）：A 供電、沒有出發，登記等級是 " + rootTier + "：" + record + " origin=" + f.record());
+            var e = new M7HomeCorridorGameTests.HomeEntry(c, hooks, f, id, b, front.deregister);
+            e.guard(() -> advancedGoesHome(c, e, hooks, label));
+        });
+    }
+
+    /** V14 的後半：甲在 B（尺寸 11 的投影）親手開關門出發，點唯一的 HOME 門，回 B、READY，越過 B 的門板中線回到 A 的本體裡（比照 {@link #trappedGoesHome}）。 */
+    private static void advancedGoesHome(TestContext c, M7HomeCorridorGameTests.HomeEntry e, M2CorridorGameTests.TestHooks hooks, String label) {
+        var player = e.player(0);
+        var releaseBTicking = holdBTicking(e.b, e.frame, e.hooks);
+        M7HomeClosureGameTests.until(c, label + "/b_ticking", 200, () -> M7HomePassageSupport.entryTicking(e.b, e.frame), e.step(() -> {
+            c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "甲親手開 B 的門");
+            M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
+            // B 的 Controller 是這個 tick 才由寫入器放下的，load-sync 還沒處理：比照 enterB，門開著等一個刷新週期（期間不得出發）再關門。
+            M7HomePassageSupport.entryWindow(c, e.b, e.frame, 21, 1, 100, "B 門開著的一個刷新週期", e::nextTick, () -> {
+                if (M7HomeCorridorGameTests.provisionalSid(e.chamber) != null || e.homeRow() != null)
+                    throw new GameTestException("ENTRY_STARTED_WHILE_OPEN（" + label + "）：B 門開著時不得出發：row=" + e.homeRow());
+            }, () -> advancedDeparts(c, e, hooks, label, releaseBTicking));
+        }), e.step(() -> { throw new GameTestException("ENV_B_NOT_TICKING（" + label + "）：B 的 Controller chunk 200 tick 內沒有開始 block ticking"); }));
+    }
+
+    /** V14 的後半（續）：甲親手關 B 門出發，點 HOME、回 B、READY、越過中線回到 A 的本體裡。 */
+    private static void advancedDeparts(TestContext c, M7HomeCorridorGameTests.HomeEntry e, M2CorridorGameTests.TestHooks hooks, String label, Runnable releaseBTicking) {
+        var player = e.player(0);
+        var connection = e.f.players.getFirst();
+        c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "甲親手關 B 的門");
+        var sid = e.requireArming("M10_NOT_DEPARTED（" + label + "：甲在尺寸 11 的 B 親手關門；evaluations=" + entryEvaluations(e.b, e.frame) + "）").sessionUuid();
+        e.awaitSuperposition(label, row -> {
+            releaseBTicking.run();
+            c.assertTrue(row.sessionUuid().equals(sid) && row.chamberUuid().equals(e.chamber) && row.entryEndpoint().equals(e.entry) && row.rootAnchor().equals(e.root),
+                    "SID／Entry／Root：甲出發的 HOME 列，Entry 是尺寸 11 的 B、Root 是 A：" + row);
+            selectAndReturn(c, e, sid, 0, label, () -> awaitReady(c, e, sid, label, () -> {
+                M7HomeEntryGameTests.hud(c, connection, "READY（跨越之前）");
+                stepAcross(e, 0, () -> {
+                    c.assertTrue(M7HomePassageSupport.arrivedAt(e.server, player, e.frame, M7HomePassageSupport.column(0), 1, M7HomePassageSupport.OUTSIDE_MIDLINE),
+                            "ARRIVAL_POSE：越過中線之後在 A 同 XYZ：" + player.getServerWorld().getRegistryKey().getValue() + " " + player.getPos());
+                    var body = ChamberGeometry.bounds(e.frame);
+                    var at = player.getBlockPos();
+                    c.assertTrue(player.getServerWorld() == e.a && body.contains(at),
+                            "M10_HOME_OUTSIDE_BODY（" + label + "）：回家的位置在 A 的本體裡（不在門前通道或外裝甲）：" + at + " body=" + body);
+                    var arrived = M7HomeEntryGameTests.hud(c, connection, "到達");
+                    c.assertTrue(arrived.titles().equals(List.of("fade 10/70/20", "title " + HOME_ARRIVED)), "ARRIVAL_TITLE_MISSING：到達 A 的人收到 home_arrived：" + arrived);
+                    releasedAt(c, e, sid, e.b, label + "/arrived", () -> {
+                        var closed = receipt(e.server, sid);
+                        c.assertTrue(closed != null && closed.home().closeIntent() instanceof HomeSessionRecord.Close close
+                                && close.reason() == HomeSessionRecord.CloseReason.ALL_CROSSED && closed.home().crossed().equals(List.of(player.getUuid())),
+                                "ALL_CROSSED_RECEIPT：HOME 列以 ALL_CROSSED 收尾：" + brief(closed));
+                        e.finish();
+                    });
+                });
+            }));
+        });
+    }
+
     /**
      * 設計稿 4.2（plan :783 定案「維持不動」）：選定之後（COLLAPSING，T6 Trip fixture＋B 端點登記）B 斷電：協調器呼叫 returnToEntry 也不寫——列仍選定、不轉 RETURNING、沒有停止，
      * 協調器持續評估，B 比較器 11。再上電、原參與者走出再走進之後，T6 的 B 端續行到 PASSAGE_READY（B 15）；最後以原艙停止收尾。

@@ -590,12 +590,23 @@ final class M5GameTestSupport {
         final LogCapture capture;
         /** 收尾時要移除的 session（{@link #own} 寫入的收據，或 test 自己加入的）。 */
         final List<UUID> owned;
+        /**
+         * 這座原艙的紅石塊位置（test 結構的相對座標；M10 P5，plan P-3）：{@link #open} 是 {@link #POWER}，{@link #openAdvanced} 是高階艙自己的
+         * {@link ChamberGameTestBuilder#ADVANCED_POWER}（(7,10,4)，高階 Controller (7,9,4) 的正上方）。不能混用：7×7×7 的 {@link #POWER} (7,8,4) 在高階艙（錨點＋(0,2,0)）是
+         * local (3,5,0) 的門格。
+         */
+        final BlockPos power;
         private final M2CorridorGameTests.TestHooks hooks;
 
         private DormantOrigin(TestContext context, ChamberFrame frame, ConnectedGameTestPlayer connection, LogCapture capture, List<UUID> owned,
                 M2CorridorGameTests.TestHooks hooks) {
+            this(context, frame, connection, capture, owned, hooks, POWER);
+        }
+
+        private DormantOrigin(TestContext context, ChamberFrame frame, ConnectedGameTestPlayer connection, LogCapture capture, List<UUID> owned,
+                M2CorridorGameTests.TestHooks hooks, BlockPos power) {
             this.context = context; this.world = context.getWorld(); this.server = world.getServer(); this.frame = frame;
-            this.connection = connection; this.capture = capture; this.owned = owned; this.hooks = hooks;
+            this.connection = connection; this.capture = capture; this.owned = owned; this.hooks = hooks; this.power = power;
         }
 
         /** 建置朝北的原艙、連線一位玩家（不受重力）並移到艙外，再開始擷取 {@code quantumchamber} 的 log。失敗時先釋放 hooks。 */
@@ -616,16 +627,38 @@ final class M5GameTestSupport {
             } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
         }
 
+        /**
+         * M10 P5（plan P-3）：同 {@link #open}，但原艙是朝北的高階艙（{@link ChamberGameTestBuilder#buildAdvancedForSession}，錨點是 7×7×7 的錨點＋(0,2,0)，外裝甲以
+         * {@code armor} 蓋；AIR 就是只有本體、在同一個位置的 7×7×7）。供電位置是 {@link ChamberGameTestBuilder#ADVANCED_POWER}（Controller 上方 local (3,7,0)，在夾層），
+         * 收尾時斷電的也是它。玩家移到門外 local (3.5, 1, −2.5)：在外框範圍外。
+         */
+        static DormantOrigin openAdvanced(TestContext context, M2CorridorGameTests.TestHooks hooks, BlockState armor) {
+            var server = context.getWorld().getServer();
+            var frame = new ChamberFrame(context.getAbsolutePos(ChamberGameTestBuilder.ADVANCED_CONTROLLER), Direction.NORTH);
+            var owned = new ArrayList<UUID>();
+            ConnectedGameTestPlayer[] connection = {null};
+            hooks.add(() -> { if (connection[0] != null) connection[0].close(); });
+            hooks.add(() -> context.setBlockState(ChamberGameTestBuilder.ADVANCED_POWER, Blocks.AIR));
+            hooks.add(() -> cleanupFixtures(server, owned));
+            try {
+                ChamberGameTestBuilder.buildAdvancedForSession(context, false, Direction.NORTH, armor);
+                connection[0] = new ConnectedGameTestPlayer(context.getWorld());
+                connection[0].player().setNoGravity(true);
+                moveOutside(connection[0].player(), frame);
+                return new DormantOrigin(context, frame, connection[0], captureLogs(hooks), owned, hooks, ChamberGameTestBuilder.ADVANCED_POWER);
+            } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+        }
+
         ServerPlayerEntity player() { return connection.player(); }
 
         /**
          * 以呼叫當下的 test tick（{@code context.getTick()}，記為 t0）為基準（F4a-0 fix round 1，quality Q2）：t0+2 供電（經 {@link #at}，例外時先釋放
          * hooks）；從 t0+3 起等原艙註冊並進入 IDLE（最多 40 tick），之後以那個 tick 與 Controller 的 chamber UUID 呼叫 {@code ready}。可以在 test
-         * 方法本體（t0=0）或任何 callback 裡呼叫。
+         * 方法本體（t0=0）或任何 callback 裡呼叫。供電的位置是這座原艙的 {@link #power}（M10 P5）。
          */
         void whenRegistered(BiConsumer<Integer, UUID> ready) {
             int start = Math.toIntExact(context.getTick());
-            at(context, start + 2, hooks, () -> context.setBlockState(POWER, Blocks.REDSTONE_BLOCK));
+            at(context, start + 2, hooks, () -> context.setBlockState(power, Blocks.REDSTONE_BLOCK));
             whenTicks(context, start + 3, 40, () -> registeredIdle(world, frame),
                     registered -> ready.accept(registered, controller(world, frame).chamberUuid()), () -> "原艙沒有註冊並進入 IDLE", hooks);
         }

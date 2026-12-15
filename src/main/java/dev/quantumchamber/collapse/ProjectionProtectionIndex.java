@@ -5,6 +5,7 @@ import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberGeometry;
 import dev.quantumchamber.chamber.ChamberRegistry;
 import dev.quantumchamber.chamber.ChamberRegistryState;
+import dev.quantumchamber.chamber.ChamberTierGeometry;
 import dev.quantumchamber.universe.DimensionRole;
 import dev.quantumchamber.universe.UniverseId;
 import dev.quantumchamber.universe.UniverseKeys;
@@ -65,6 +66,9 @@ import org.slf4j.LoggerFactory;
  *     成功，新的 instance 自動解除。健康在每個 {@code END_SERVER_TICK} 同步一次，也在 {@link #degradation} 查詢時同步。</li>
  * <li>Origin 拆除之後 entry 保留：索引不看 chamber registry（Dead Chamber 照樣受保護）。不改 {@code ChamberRegistryState}，投影不進 chamber registry 或
  *     {@code ProjectionIndex}。</li>
+ * <li><b>尺寸</b>（M10 spec 6.6）：每筆依 entry 的尺寸先算好外框範圍（{@link ChamberTierGeometry#bounds}；tier 7 是 7×7×7，tier 11 是 11×11×11），依 chunk 的索引與
+ *     {@link #intersecting} 都用它；{@link #protects} 的不變量判斷是 {@link ChamberTierGeometry#invariant}（tier 11 另加外裝甲；夾層、門前通道、interior 不保護）。
+ *     退化模式維持只保護本體外殼（[D-10]）。上面說的「7×7×7 的邊界」在 tier 11 時是本體外殼加外裝甲。</li>
  * </ul>
  * 這裡的 log 記的是索引本身（不屬於任何 session），一律帶 {@link CollapseService#TICK_LOG_MARKER}：建立時一則 INFO；退化時一則 WARN（不附 stack）；建立或
  * 同步時發生非預期的例外時記 ERROR（附 stack，只記這一次），並以退化規則 fail closed。
@@ -325,8 +329,8 @@ public final class ProjectionProtectionIndex {
     }
 
     /**
-     * 熱路徑：這一格是否受投影保護。COMPLETE 投影的不變量 cell（7×7×7 的邊界）；退化時另加「登記中的 OVERWORLD Origin 艙在動態 Overworld 同位置的不變量 cell」。
-     * interior 不保護。只讀記憶體。
+     * 熱路徑：這一格是否受投影保護。COMPLETE 投影依尺寸的不變量 cell（tier 7 是 7×7×7 的邊界；tier 11 另加外裝甲，M10 spec 6.6）；退化時另加「登記中的 OVERWORLD Origin 艙在
+     * 動態 Overworld 同位置的不變量 cell」（只有本體外殼，不含外裝甲，[D-10]）。interior、夾層與門前通道不保護。只讀記憶體；每個候選是固定次數的整數比較。
      */
     boolean protects(RegistryKey<World> worldKey, BlockPos pos) {
         var view = snapshot.worlds().get(worldKey);
@@ -334,11 +338,12 @@ public final class ProjectionProtectionIndex {
             var candidates = view.byChunk().get(ChunkPos.toLong(pos.getX() >> 4, pos.getZ() >> 4));
             if (candidates != null) {
                 for (var indexed : candidates) {
-                    if (indexed.entry().status() == ProjectionLedger.Entry.Status.COMPLETE && onShell(indexed.bounds(), pos)) return true;
+                    if (indexed.entry().status() == ProjectionLedger.Entry.Status.COMPLETE && indexed.invariant(pos)) return true;
                 }
             }
         }
         var origins = registry;
+        // M10 [D-10]：退化模式以登記檔保護，只保護本體外殼（onShell 本體 bounds）：findAt 在 tier 11 也會命中外裝甲，這層過濾把它排除。
         if (degraded == null || origins == null || !dynamicOverworld(worldKey)) return false;
         return origins.findAt(DimensionRole.OVERWORLD, pos)
                 .filter(record -> record.originDimensionRole() == DimensionRole.OVERWORLD
@@ -432,12 +437,19 @@ public final class ProjectionProtectionIndex {
 
     private record Key(UUID chamber, UniverseId universe) { }
 
-    private record Indexed(ProjectionLedger.Entry entry, RegistryKey<World> world, BlockBox bounds) {
+    /** 一筆已登記的投影：{@code bounds} 是依 entry 尺寸的外框範圍（M10 spec 6.6），收錄時算好一次。 */
+    private record Indexed(ProjectionLedger.Entry entry, RegistryKey<World> world, ChamberFrame frame, BlockBox bounds) {
         static Indexed of(ProjectionLedger.Entry entry, RegistryKey<World> world) {
-            return new Indexed(entry, world, ChamberGeometry.bounds(new ChamberFrame(entry.controllerPos(), entry.outwardFacing())));
+            var frame = new ChamberFrame(entry.controllerPos(), entry.outwardFacing());
+            return new Indexed(entry, world, frame, ChamberTierGeometry.bounds(frame, entry.tier()));
         }
 
         Key key() { return new Key(entry.chamberUuid(), entry.universeId()); }
+
+        /** {@code pos} 是不是這筆投影依尺寸的不變量 cell（{@link ChamberTierGeometry#invariant}）；外框範圍外先以整數比較排除。 */
+        boolean invariant(BlockPos pos) {
+            return bounds.contains(pos) && ChamberTierGeometry.invariant(frame, entry.tier(), pos);
+        }
     }
 
     /** 一個世界的索引：依 chunk 找投影（含 PENDING）、Controller 位置（PENDING 與 COMPLETE），以及依登記順序的全部投影。不可變。 */

@@ -5,7 +5,9 @@ import static dev.quantumchamber.collapse.CollapseService.LOG_MARKER;
 import dev.quantumchamber.candidate.QuantumCandidate;
 import dev.quantumchamber.candidate.UniverseDiscoveryRecord;
 import dev.quantumchamber.chamber.ChamberFrame;
-import dev.quantumchamber.chamber.ChamberGeometry;
+import dev.quantumchamber.chamber.ChamberRegistryState;
+import dev.quantumchamber.chamber.ChamberTier;
+import dev.quantumchamber.chamber.ChamberTierGeometry;
 import dev.quantumchamber.collapse.CollapseService.WriteStep;
 import dev.quantumchamber.persistence.ChunkSaveCheckpoint;
 import dev.quantumchamber.universe.DimensionRole;
@@ -186,6 +188,8 @@ final class DestinationPreparer {
      * </ol>
      * 這一段回過 {@link Step.Prepared} 之後，同一個 {@code segment} 不得再呼叫：這一段寫過方塊時 {@link SegmentProgress#written} 仍為真，每次呼叫都會再走到
      * {@link ChunkSaveCheckpoint#save}，也就是每個 tick 做一次全伺服器存檔。準備完成之後只重試提交 PASSAGE_READY。
+     * <p>M10（spec 6.1～6.5）：接管處理之後、衝突檢查之前，以 {@link ProjectionTierSource} 決定這個宇宙的投影尺寸（既有 entry 優先，否則艙登記 record 的等級）。衝突以這個尺寸的
+     * 外框範圍檢查；PENDING 帶這個尺寸寫入；之後的寫入、第一次出現、checkpoint 的相關 chunks 與再驗都用寫入結果的 entry 的尺寸。上面說的「volume」在 tier 11 時是外框範圍。
      */
     Step project(CollapseTarget target, SessionProgress session, SegmentProgress segment, ServerWorld world, ProjectionProtectionIndex index) {
         requireDestination(target, world.getRegistryKey());
@@ -221,17 +225,23 @@ final class DestinationPreparer {
                 case ABSENT -> { }
             }
         }
-        var conflict = conflict(index.intersecting(world.getRegistryKey(), ChamberGeometry.bounds(frame)), target.chamberUuid(), id);
+        // M10 spec 6.1：這個宇宙的投影尺寸。既有 entry 優先；沒有時讀記憶體裡的艙登記 record（不讀 A 的方塊；registry 不健康時丟出，由呼叫端記 WARN、下一個 tick 再試，
+        // 不在壞掉的登記檔上替這個宇宙決定永久的尺寸）。
+        var tier = ProjectionTierSource.tier(known.value(), () -> registeredTier(target.chamberUuid()), frame, world);
+        // M10 spec 6.4：以本艙這個尺寸的外框範圍，對索引裡各筆的外框範圍檢查衝突。
+        var conflict = conflict(index.intersecting(world.getRegistryKey(), ChamberTierGeometry.bounds(frame, tier)), target.chamberUuid(), id);
         if (conflict.isPresent()) {
             return new Step.Sealed(SealedReason.PROJECTION_CONFLICT, new IllegalStateException("目的 volume 已有另一座艙的 COMPLETE 投影（spec §9.2，不覆寫）："
                     + conflict.get()));
         }
         var pending = authorities.writeProjection(new ProjectionLedger.Entry(target.chamberUuid(), id, DimensionRole.OVERWORLD, frame.controllerPos(),
-                frame.outwardFacing(), ProjectionLedger.Entry.Status.PENDING));
+                frame.outwardFacing(), ProjectionLedger.Entry.Status.PENDING, Optional.empty(), tier));
         if (!pending.succeeded()) {
             return new Step.Sealed(pending.sealedReason().orElseThrow(), pending.failure().orElseThrow());
         }
         var entry = pending.entry().orElseThrow();
+        // 之後一律用寫入結果的 entry 的尺寸（spec 6.1 規則補充：既有 key 時 ledger 回傳原本那一筆）。
+        var size = entry.tier();
         if (!entry.equals(segment.registered)) {
             index.confirmed(pending);
             segment.registered = entry;
@@ -245,10 +255,10 @@ final class DestinationPreparer {
             if (arriving && !ChunkSaveCheckpoint.ready(world, Set.copyOf(PassageTransferPolicy.preloadChunks(frame)))) {
                 return new Step.Waiting(WaitReason.ENTITY_STORAGE_NOT_LOADED, "目的世界的 entity storage 尚未完整載入（投影第一次出現之前）");
             }
-            var first = ProjectionWriter.write(world, frame, mode);
+            var first = ProjectionWriter.write(world, frame, mode, size);
             // 寫入之前不在、寫入之後在，就是第一次出現：在判斷寫入結果之前處置，所以「寫完才失敗」也只處置這一次（之後重試看到 Controller 已在，是重做）。不往外丟。
             if (arriving && ProjectionWriter.controllerPresence(world, frame) == ProjectionWriter.ControllerPresence.PRESENT) {
-                ProjectionArrival.arrive(target, world, session.killed);
+                ProjectionArrival.arrive(target, world, session.killed, size);
             }
             var firstStop = stopped(first);
             if (firstStop != null) return firstStop;
@@ -275,13 +285,13 @@ final class DestinationPreparer {
             segment.writtenCells = first.written();
             session.uncheckpointed = true;
         }
-        var chunks = volumeChunks(frame);
+        var chunks = volumeChunks(frame, size);
         if (!ChunkSaveCheckpoint.ready(world, chunks)) {
             return new Step.Waiting(WaitReason.CHECKPOINT_NOT_READY, "目的 chunks 的原生存檔 checkpoint 未就緒（chunk 或 entity storage 尚未完整載入）");
         }
         // checkpoint 之前先再驗（F4b-2 fix round 1，quality Q-I1）：修復了任何一格、或被擋住，都不存檔、下一個 tick 再驗，所以不變量 cell 一直被改動
         // （或有人站在要修復的格上）時不會每個 tick 都做一次 checkpoint（ChunkSaveCheckpoint 的呼叫端契約）。
-        var recheck = ProjectionWriter.write(world, frame, ProjectionWriter.Mode.REPAIR);
+        var recheck = ProjectionWriter.write(world, frame, ProjectionWriter.Mode.REPAIR, size);
         var recheckStop = stopped(recheck);
         if (recheckStop != null) return recheckStop;
         if (recheck.written() > 0) {
@@ -295,7 +305,7 @@ final class DestinationPreparer {
         // M8 T12A（spec 修訂 R-1 第 4 點第 6 步、D-36）：checkpoint 只存世界，存下來之後才存第一次出現的死者的 playerdata。先取出名單並清空，失敗只記 WARN、不往外丟，
         // 所以不會因為它每個 tick 再做一次全伺服器存檔。不改世界，下面的驗證結論不變。
         ProjectionArrival.savePlayers(server, session, target.sessionUuid());
-        var verify = ProjectionWriter.write(world, frame, ProjectionWriter.Mode.REPAIR);
+        var verify = ProjectionWriter.write(world, frame, ProjectionWriter.Mode.REPAIR, size);
         var verifyStop = stopped(verify);
         if (verifyStop != null) return verifyStop;
         if (verify.written() > 0) {
@@ -442,13 +452,31 @@ final class DestinationPreparer {
                 && !(entry.chamberUuid().equals(chamber) && entry.universeId().equals(universe))).findFirst();
     }
 
-    /** 投影的 7×7×7 涵蓋的 chunk（原生存檔 checkpoint 的相關 chunks）。 */
+    /** 投影的 7×7×7 涵蓋的 chunk（tier 7 的 {@link #volumeChunks(ChamberFrame, ChamberTier)}；{@code CollapseService.volumeChunks} 與 JUnit 的接點）。 */
     static Set<ChunkPos> volumeChunks(ChamberFrame frame) {
-        var bounds = ChamberGeometry.bounds(frame);
+        return volumeChunks(frame, ChamberTier.STANDARD);
+    }
+
+    /**
+     * 投影依尺寸的外框範圍涵蓋的 chunk（原生存檔 checkpoint 的相關 chunks；M10 spec 6.5）。是 {@link PassageTransferPolicy#preloadChunks} 的子集：預載是本體 bbox 外擴 3 格，
+     * 外框範圍是外擴 2 格。
+     */
+    static Set<ChunkPos> volumeChunks(ChamberFrame frame, ChamberTier tier) {
+        var bounds = ChamberTierGeometry.bounds(frame, tier);
         var chunks = new LinkedHashSet<ChunkPos>();
         for (int x = bounds.getMinX() >> 4; x <= bounds.getMaxX() >> 4; x++)
             for (int z = bounds.getMinZ() >> 4; z <= bounds.getMaxZ() >> 4; z++) chunks.add(new ChunkPos(x, z));
         return Set.copyOf(chunks);
+    }
+
+    /**
+     * 這座艙在艙登記檔的等級（M10 spec 6.1 第 2 點，前例 {@code TakeoverJudgment.root}）：record 存在（含已拆除）時是它的等級，不存在時為空。登記檔不健康時丟出
+     * （開服時已擋下，執行期間不會發生）。
+     */
+    private Optional<ChamberTier> registeredTier(UUID chamber) {
+        var state = ChamberRegistryState.get(server);
+        state.requireHealthy();
+        return Optional.ofNullable(state.registry().records().get(chamber)).map(record -> record.tier());
     }
 
     /** 一個 session 在目的世界持有的預載 ticket：世界與 ticket 涵蓋的 chunk（{@link PassageTransferPolicy#preloadChunks}）。 */
