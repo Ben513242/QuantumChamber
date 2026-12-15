@@ -221,6 +221,8 @@ public final class M10UniverseGameTests implements FabricGameTest {
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             var protection = ChamberProtectionService.get();
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> !prepared(capture, sid1).isEmpty(), first -> {
                 witness.put("firstProjectionIsEleven", entry(server, chamber, id).filter(entry -> entry.tier() == ChamberTier.ADVANCED).isPresent());
                 var stone = cell(frame, -1, 2, 3); var chest = cell(frame, 7, 2, 3); var plank = cell(frame, 3, 3, -1);
@@ -277,6 +279,8 @@ public final class M10UniverseGameTests implements FabricGameTest {
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             witness.put("registeredSeven", tier(server, chamber) == ChamberTier.STANDARD);
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> !prepared(capture, sid1).isEmpty(), first -> {
                 witness.put("firstProjectionIsSeven", entry(server, chamber, id).filter(entry -> entry.status() == ProjectionLedger.Entry.Status.COMPLETE
                         && entry.tier() == ChamberTier.STANDARD).isPresent());
@@ -368,6 +372,8 @@ public final class M10UniverseGameTests implements FabricGameTest {
         var frame = origin.frame; var capture = origin.capture;
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             var other = sideways(frame, 9);
             var otherChamber = UUID.randomUUID();
             witness.put("fixtureJustBeyondTheOuterRange", completeElsewhere(server, id, otherChamber, other)
@@ -411,6 +417,8 @@ public final class M10UniverseGameTests implements FabricGameTest {
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             var protection = ChamberProtectionService.get();
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> !prepared(capture, sid1).isEmpty(), first -> {
                 witness.put("completeWithTierEleven", entry(server, chamber, id).filter(entry -> entry.status() == ProjectionLedger.Entry.Status.COMPLETE
                         && entry.tier() == ChamberTier.ADVANCED).isPresent());

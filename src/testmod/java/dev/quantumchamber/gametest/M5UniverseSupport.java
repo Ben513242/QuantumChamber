@@ -134,7 +134,8 @@ final class M5UniverseSupport {
     /**
      * 等「400 tick 內提交 PASSAGE_READY」的通道 test 用的 {@link #collapsedToUniverse}：{@code ready} 之前，先在同一個 tick 同步產生目的宇宙的預載範圍
      * （{@link M5GameTestSupport#generatePreload}；投影在 U 的同座標，所以用原艙的 frame）。PREPARE 的第一個 tick 就看到預載已 FULL，有界等待只量 PREPARE 本身，
-     * 不量 CI 機器產生地形的快慢。量預載或載入等待的 test（例如 M9 的等待提示）照舊用 {@link #collapsedToUniverse}。
+     * 不量 CI 機器產生地形的快慢。量預載或載入等待的 test（例如 M9 的等待提示）照舊用 {@link #collapsedToUniverse}；其中只需要 LOADING 提示、不需要真的非同步預載的
+     * （例如 {@code no_wait_prompt}、{@code wait_confirming}），改在 RESOLVE 的 callback 裡自己呼叫 {@code generatePreload}，提示改由 {@code holdEntityStorage} 產生（CI 49531353874）。
      */
     static void passageToUniverse(TestContext context, DormantOrigin origin, M2CorridorGameTests.TestHooks hooks, List<UUID> others, ResolvedUniverse ready) {
         newCollapse(context, origin, hooks, false, others, (tick, universe, sid, chamber, id) -> {

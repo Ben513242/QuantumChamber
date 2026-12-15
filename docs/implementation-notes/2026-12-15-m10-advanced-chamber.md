@@ -325,3 +325,24 @@ controller 讀法（不是使用者裁示）：
   - spec 6.1「record 已 destroyed 也用它的 Tier」沒有測試。`RootFaults.destroyRecord` 用 9 參數建構子，會把 tier 掉回 7，不能直接拿來測。
   - V09 的 checkpoint chunk 斷言這次 `outerChunks` 等於 `bodyChunks`，分不出 7 與 11；跨 chunk 的情況由 JUnit 涵蓋。
   - 給 P6：README 的「M5 run 四個 class」要改成五個；`m5_universe_prepare_degraded` 是唯一案例的說法也要改。
+
+**CI 偶發修正（2026-12-15 22:3x，依「CI 偶發裁示」）**
+- 根因（CI 49531353874 的 log）：
+  - 新宇宙的預載要等非同步產生地形。這次慢的 runner 上，事先沒有同步產生的 26 筆等了 302～477 tick；main CI 49473351771 最多只有 214 tick。
+  - 有約 400 tick 有界等待的案例，把這段時間算了進去。
+  - 有用 `generatePreload` 或 `forceProjectionChunks` 的案例，預載都是 0 tick。
+- 改動：只動 testmod，純新增：
+  - 在 4 個 M5 類別的 35 處，於等待開始前呼叫既有的 `M5GameTestSupport.generatePreload`；
+  - 要驗非同步預載行為的案例延後才呼叫，例如 `prepare_new`、`prepare_power`、`wait_loading`、兩個 `old_timeout` 案。
+  - `tickLimit`、有界等待的 tick 數、`PREPARE_WAIT_TICKS` 都沒改，`src/main` 也沒改。
+- 驗證：
+  - 實作者：`build`（JUnit 1531）、M5 110 案（root `gate-m10-flake-m5-fbbb00e79364484ba33b6f88ea4bcfbf`），0 失敗；在 RESOLVE 就產生的案例，預載都是等了 0 tick。
+  - 審查修正之後，controller 重跑 M5 110 案（`gate-m10-flake2-m5-5fb08ebb21b34201ac8f706ee0cfc435`），0 失敗。
+  - 慢的 runner 本機重現不了，偶發是否消失，以之後的 push CI 為準。
+- 審查：一席 C0／I1／M2。
+  - I-1：`prepare_power` 的產生點早了 1 tick，會讓 `sealedAgainAfterTheEdge` 偶發失敗。已改到記下該 witness 之後才產生。
+  - Minor：`everyPreloadChunkFull` 補註解；`passageToUniverse` 的 javadoc 補一句。
+- controller 的決定：
+  - M7 段的同類案例不改：`formal_projection_trip_uses_real_controls` 與 `passage_participant_close_requires_player_reclose_windows` 的上限是 1200 tick，原生探針列是 1200～2400 tick，至少是觀測最差值 477 tick 的 2.5 倍。之後如果真的逾時，用同樣的 `generatePreload` 修，不放寬時限。
+  - `prepare400Snapshot` 診斷保留。
+- push CI：`cedb461` 的 run 49554997835 中，`windows-native` 的 M5 步驟（110 案）是 success。

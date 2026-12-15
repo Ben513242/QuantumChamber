@@ -767,8 +767,11 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                 var tickets = M5GameTestSupport.destinationTickets(universe, sid);
                 witness.put("enteredPrepareOnce", entered(capture, sid) == 1);
                 witness.put("ticketsCoverThePreloadAreaAtFull", tickets.keySet().equals(area) && tickets.values().stream().allMatch(level -> level == 33));
+                // CI 49531353874：production 加上 ticket、第一次查詢沒有 FULL（不阻塞）之後才同步產生預載範圍，preloadWaitedAtLeastOneTick 照舊成立，兩段 400 tick 的等待不含非同步產生地形的時間。
+                M5GameTestSupport.generatePreload(universe, frame, hooks);
                 whenTicks(context, ticketed, 400, () -> !prepared(capture, sid).isEmpty(), ready -> {
                     witness.put("preloadWaitedAtLeastOneTick", preloadWaitedTicks(capture, sid) >= 1);
+                    // generatePreload 自己的 ticket 會留到 hooks 釋放，所以這一項必定成立；production ticket 的範圍與等級由上面的 ticketsCoverThePreloadAreaAtFull 核對。
                     witness.put("everyPreloadChunkFull", area.stream().allMatch(chunk -> universe.getChunkManager().getWorldChunk(chunk.x, chunk.z) != null));
                     var calls = probe.calls();
                     witness.put("checkpointedTwiceBothWhilePending", calls.size() == 2 && calls.stream().allMatch(call -> call.observed().equals("FOUND PENDING")));
@@ -862,9 +865,12 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                 });
                 at(context, ticketed + 6, hooks, () -> moveInside(p, frame));
                 // 回到 PREPARE 的那個 tick 重新套用 sealed（F5-1 起準備完成的同一個 tick 就提交 PASSAGE_READY、門改為 passable，所以在準備完成之前看）。
-                whenTicks(context, ticketed + 7, 400, () -> entered(capture, sid) == 2, reentered -> witness.put("sealedAgainAfterTheEdge",
-                        M5GameTestSupport.doorSealed(context.getWorld(), frame)),
-                        () -> "邊緣觸發之後沒有回到 PREPARE：entered=" + entered(capture, sid), hooks);
+                whenTicks(context, ticketed + 7, 400, () -> entered(capture, sid) == 2, reentered -> {
+                    witness.put("sealedAgainAfterTheEdge", M5GameTestSupport.doorSealed(context.getWorld(), frame));
+                    // CI 49531353874：中斷（cutBeforeThePreloadCompleted）與重新 sealed 都見證之後才同步產生預載範圍。提早產生可能讓重新進入 PREPARE 的同一個 tick
+                    // 就準備完成、門改成 passable，sealedAgainAfterTheEdge 會偶發失敗（偶發修正片一席審查 I-1）。之後 400 tick 的等待不含非同步產生地形的時間。
+                    M5GameTestSupport.generatePreload(universe, frame, hooks);
+                }, () -> "邊緣觸發之後沒有回到 PREPARE：entered=" + entered(capture, sid), hooks);
                 whenTicks(context, ticketed + 7, 400, () -> entered(capture, sid) == 2 && prepared(capture, sid).size() == 1, resumed -> {
                     witness.put("resumedWithTheSameTickets", M5GameTestSupport.destinationTickets(universe, sid).keySet().equals(area));
                     witness.put("onePreloadCompletedAfterTheEdge", preloaded(capture, sid).size() == 1);
@@ -899,6 +905,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             var authorities = CollapseAuthorities.get(server);
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> !prepared(capture, sid1).isEmpty(), first -> {
                 var stone = local(frame, 2, 1, 2); var hole = local(frame, 0, 3, 3);
                 universe.setBlockState(stone, Blocks.STONE.getDefaultState());
@@ -955,6 +963,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         var p = origin.player();
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> !prepared(capture, sid1).isEmpty(), first -> {
                 var hole = local(frame, 0, 3, 3);
                 ChamberProtectionService.get().authorizedMutation(() -> {
@@ -1144,6 +1154,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             var witness = new LinkedHashMap<String, Boolean>();
             var authorities = CollapseAuthorities.get(server);
             var index = ProjectionProtectionIndex.get(server);
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             var other = new ChamberFrame(frame.controllerPos().offset(frame.outwardFacing().rotateYCounterclockwise(), 3), frame.outwardFacing());
             var otherChamber = UUID.randomUUID();
             var pending = authorities.writeProjection(new ProjectionLedger.Entry(otherChamber, id, DimensionRole.OVERWORLD, other.controllerPos(),
@@ -1183,6 +1195,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             var witness = new LinkedHashMap<String, Boolean>();
             var authorities = CollapseAuthorities.get(server);
             var index = ProjectionProtectionIndex.get(server);
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             var moved = new ProjectionLedger.Entry(chamber, id, DimensionRole.OVERWORLD, frame.controllerPos().up(), frame.outwardFacing(),
                     ProjectionLedger.Entry.Status.PENDING);
             var pending = authorities.writeProjection(moved);
@@ -1228,6 +1242,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             var witness = new LinkedHashMap<String, Boolean>();
             var authorities = CollapseAuthorities.get(server);
             var index = ProjectionProtectionIndex.get(server);
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> !prepared(capture, sid1).isEmpty(), first -> {
                 var stone = local(frame, 2, 1, 2); var hole = local(frame, 0, 3, 3);
                 universe.setBlockState(stone, Blocks.STONE.getDefaultState());
@@ -1331,6 +1347,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             var authorities = CollapseAuthorities.get(server);
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             var probe = M5GameTestSupport.installChunkCheckpointProbe(context, universe.getRegistryKey(), 1, call -> {
                 var lookup = authorities.projection(chamber, id);
                 return lookup.status() + lookup.value().map(entry -> " " + entry.status()).orElse("");
@@ -1471,6 +1489,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             var witness = new LinkedHashMap<String, Boolean>();
             var authorities = CollapseAuthorities.get(server);
             var d = local(frame, 3, 1, 0);
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             Runnable damage = () -> ChamberProtectionService.get().authorizedMutation(() -> universe.setBlockState(d, Blocks.AIR.getDefaultState()));
             var probe = M5GameTestSupport.installChunkCheckpointProbe(context, universe.getRegistryKey(), 0, call -> {
                 if (call == 0) damage.run();
@@ -1550,6 +1570,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
             var authorities = CollapseAuthorities.get(server);
             // M8 T12A：擋住第一次寫入的改成預載範圍的 entity storage 保留；Q 留在原地，身上 5 顆鑽石。
             var hold = M5GameTestSupport.holdEntityStorage(context, universe, M5GameTestSupport.preloadArea(frame), hooks);
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             var connection = new ConnectedGameTestPlayer(context.getWorld());
             hooks.add(connection::close);
             var q = connection.player();
@@ -1667,6 +1689,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         var p = origin.player();
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> !prepared(capture, sid1).isEmpty(), first -> {
                 // 先暫停協調器對這座投影的外觀維護（燈號照寫），再把門板改回 M8 時期的 panel=0：之後只有修復會補拼板。
                 M9TestHooks.pauseProjectionAppearance(context, universe, frame.controllerPos(), hooks);
@@ -1720,6 +1744,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         var p = origin.player();
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> !prepared(capture, sid1).isEmpty(), first -> {
                 var power = outside(frame, 3, 7, 0);
                 hooks.add(() -> universe.setBlockState(power, Blocks.AIR.getDefaultState()));
@@ -2051,6 +2077,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         var p = origin.player();
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> !prepared(capture, sid1).isEmpty(), first -> {
                 M9TestHooks.pauseProjectionAppearance(context, universe, frame.controllerPos(), hooks);
                 oldBedrockProjection(universe, frame);
@@ -2102,6 +2130,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         var p = origin.player();
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> !prepared(capture, sid1).isEmpty(), first -> {
                 oldBedrockProjection(universe, frame);
                 witness.put("m8BedrockProjection", M5GameTestSupport.bedrockShellCells(universe, frame) == M5GameTestSupport.SHELL_CELLS
@@ -2154,6 +2184,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         var p = origin.player();
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> !prepared(capture, sid1).isEmpty(), first -> {
                 M9TestHooks.pauseProjectionAppearance(context, universe, frame.controllerPos(), hooks);
                 M5GameTestSupport.plainAlloyShell(universe, frame);

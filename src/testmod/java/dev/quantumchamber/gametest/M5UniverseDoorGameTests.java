@@ -105,6 +105,8 @@ public final class M5UniverseDoorGameTests implements FabricGameTest {
             var witness = new LinkedHashMap<String, Boolean>();
             // F5-1：準備完成之後仍要驗 PREPARE 的門（F4b-3 時停在 READY stub），所以暫緩 PASSAGE_READY 的提交。
             var hold = M5GameTestSupport.holdReady(context, sid, hooks);
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             moveInside(n, frame);
             whenTicks(context, resolved + 1, 20, () -> entered(capture, sid) == 1, prepareAt -> {
                 witness.put("plainOpenWithANonParticipantInside", doorAll(world, frame, true, MembraneState.NONE));
@@ -247,6 +249,8 @@ public final class M5UniverseDoorGameTests implements FabricGameTest {
             var witness = new LinkedHashMap<String, Boolean>();
             var write = M5GameTestSupport.installProjectionWriteFault(context, universe.getRegistryKey(), ProjectionWriter.Mode.FIRST_WRITE, 1, hooks);
             var put = M5GameTestSupport.installJournalPutFault(context, sid, SessionState.SEALED, 1, hooks);
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, 20, () -> entered(capture, sid) == 1, prepareAt -> {
                 witness.put("sealedWhilePreparing", M5GameTestSupport.doorSealed(world, frame));
                 whenTicks(context, prepareAt, 400, () -> put.hits() == 1, rejectedAt -> {
@@ -293,6 +297,8 @@ public final class M5UniverseDoorGameTests implements FabricGameTest {
             var witness = new LinkedHashMap<String, Boolean>();
             // 收斂恢復之後要看 PREPARE 重新套用量子膜：準備完成之後暫緩 PASSAGE_READY 的提交，留在 PREPARE。
             var hold = M5GameTestSupport.holdReady(context, sid, hooks);
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, 20, () -> entered(capture, sid) == 1 && M5GameTestSupport.doorSealed(world, frame), prepareAt -> {
                 var fault = M5GameTestSupport.installConvergeFault(context, sid, hooks);
                 witness.put("quarantinedByTheTest", journal.quarantine(sid));
@@ -583,6 +589,8 @@ public final class M5UniverseDoorGameTests implements FabricGameTest {
             var witness = new LinkedHashMap<String, Boolean>();
             // F5-1：準備完成之後仍要驗 PREPARE 期間的門（F4b-3 時停在 READY stub），所以暫緩 PASSAGE_READY 的提交。
             var hold = M5GameTestSupport.holdReady(context, sid, hooks);
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, 600, () -> !prepared(capture, sid).isEmpty(), ready -> {
                 witness.put("sealedWhenPrepared", M5GameTestSupport.doorSealed(world, frame));
                 witness.put("readyHeldInPrepare", hold.hits() > 0 && M5GameTestSupport.state(journal, sid).equals("COLLAPSING"));

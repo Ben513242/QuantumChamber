@@ -341,6 +341,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var p = origin.player();
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, PREPARE_WAIT_TICKS, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
                 M5GameTestSupport.overlayKeys(origin.connection);
                 context.setBlockState(DormantOrigin.POWER, Blocks.AIR);
@@ -393,6 +395,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         collapsedToUniverse(context, origin, hooks, (resolved, universe, sid1, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             var firstReady = new boolean[1];
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             context.runAtTick(resolved + 400, () -> M5GameTestSupport.prepare400Snapshot(
                     "existing_passage_first", resolved, sid1, frame, universe, journal, "PASSAGE_READY", firstReady[0],
                     () -> CollapseAuthorities.get(server).projection(chamber, id)));
@@ -412,6 +416,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                         owned.add(second.sessionUuid());
                         journal.put(second); journal.flush(server);
                         var sid2 = second.sessionUuid();
+                        // CI 49531353874：B 投影在 U 的 far 座標，預載範圍不同於 D1；同樣先同步產生，D2 以 tick 計的等待不含非同步產生地形的時間。
+                        M5GameTestSupport.generatePreload(universe, far, hooks);
                         at(context, registered + 1, hooks, () -> moveInside(q, far));
                         whenTicks(context, registered + 2, 600, () -> M5GameTestSupport.state(journal, sid2).equals("PASSAGE_READY"), secondReady -> {
                             witness.put("revalidatedWithoutWriting", allocationEntries(server, id) == allocationBefore
@@ -765,6 +771,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
             // 通道的 60 秒從 PASSAGE_READY 起算，而等原生 autosave 的窗口最久要等一整個窗口：先暫緩提交；暫緩真的發生（準備完成）之後才等窗口，窗口開始之後才放行
             // （F5-1 fix round 1，quality Q-m5：原本的窗口可能在準備完成之前就開始，暫緩沒有發生，hits() 是 0）。
             var hold = M5GameTestSupport.holdReady(context, sid, hooks);
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, 800, () -> hold.hits() > 0, held -> {
                 witness.put("readyHeldInPrepare", hold.hits() > 0 && M5GameTestSupport.state(journal, sid).equals("COLLAPSING"));
                 M5GameTestSupport.afterAutosaveClear(context, held + 1, "passage_crossed_pending", 1800, (start, window) -> {
@@ -909,6 +917,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
             var flush = M5GameTestSupport.installFlushProbe(context, new M5GameTestSupport.FlushFault(server, "F5-1 GameTest 受控：提交 PASSAGE_READY 的 journal 寫出失敗", 1,
                     state -> Optional.ofNullable(state.records().get(sid)).filter(record -> record.state() == SessionState.PASSAGE_READY).isPresent()
                             && Optional.ofNullable(state.flushedRecords().get(sid)).filter(record -> record.state() == SessionState.COLLAPSING).isPresent()), hooks);
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, 500, () -> flush.failures() == 1, failedAt -> {
                     var record = journal.flushedRecords().get(sid);
                     witness.put("readyRestored", record.state() == SessionState.COLLAPSING && record.equals(journal.records().get(sid)) && passageOpened(capture, sid) == 0);
@@ -967,6 +977,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
             var flush = M5GameTestSupport.installFlushProbe(context, new M5GameTestSupport.FlushFault(server, "F5-2 GameTest 受控：提交 PASSAGE_READY 的 journal 寫出失敗", 1,
                     state -> Optional.ofNullable(state.records().get(sid)).filter(record -> record.state() == SessionState.PASSAGE_READY).isPresent()
                             && Optional.ofNullable(state.flushedRecords().get(sid)).filter(record -> record.state() == SessionState.COLLAPSING).isPresent()), hooks);
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             whenTicks(context, resolved + 1, 500, () -> flush.failures() == 1, failedAt -> {
                 witness.put("pausedWithAPlainDoor", M5GameTestSupport.state(journal, sid).equals("COLLAPSING") && doorAll(world, frame, true, MembraneState.NONE));
                 at(context, failedAt + 2, hooks, () -> context.setBlockState(DormantOrigin.POWER, Blocks.AIR));
@@ -1081,6 +1093,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
             java.util.function.Supplier<dev.quantumchamber.chamber.ChamberPowerState> power =
                     () -> ChamberRegistryState.get(server).registry().records().get(chamber).powerState();
             witness.put("dormantWithoutRuntime", !M4CandidateTestAccess.runtimeHeld(sid));
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             // RESOLVE 之後、第一次閘門評估之前斷電（這個 callback 早於那一次評估）。
             context.setBlockState(DormantOrigin.POWER, Blocks.AIR);
             whenTicks(context, resolved + 1, 60, () -> power.get() == dev.quantumchamber.chamber.ChamberPowerState.RETURNING, cut -> {
@@ -1432,6 +1446,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                 M9PrepareWaitSupport.pollUntil(context, M9PrepareWaitSupport.next(context, hooks), log, since + 402, () -> { int polled = (int) context.getTick();
                     M9PrepareWaitSupport.requirePrompts(log, List.of(origin.connection), List.of(outsider), since, M9PrepareWaitSupport.LOADING, 2, since + 403,
                             "舊列 LOADING");
+                    // CI 49531353874：載入提示已在真正的非同步預載下驗完，放開保留之前才同步產生預載範圍，之後 500 tick 的等待不含非同步產生地形的時間。
+                    M5GameTestSupport.generatePreload(universe, frame, hooks);
                     hold.release();
                     whenTicks(context, polled + 1, 500, M9PrepareWaitSupport.polling(log, server, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY")), readyAt -> {
                         int ready = server.getTicks();
@@ -1517,6 +1533,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var outsider = extraPlayer(context, hooks, frame);
         collapsedToUniverse(context, origin, hooks, List.of(outsider.player().getUuid()), (resolved, universe, sid, chamber, id) -> {
             var hold = M5GameTestSupport.holdEntityStorage(context, universe, M5GameTestSupport.preloadArea(frame), hooks);
+            // CI 49531353874：先同步產生 U 的預載範圍（第 200 tick 的載入提示仍由 entity storage 保留產生），放開保留之後 190 tick 的等待不含非同步產生地形的時間。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             var flush = M5GameTestSupport.installFlushProbe(context, new M5GameTestSupport.FlushFault(server, "M9 T9 GameTest 受控：提交 PASSAGE_READY 的 journal 寫出失敗", 1,
                     state -> Optional.ofNullable(state.records().get(sid)).filter(record -> record.state() == SessionState.PASSAGE_READY).isPresent()
                             && Optional.ofNullable(state.flushedRecords().get(sid)).filter(record -> record.state() == SessionState.COLLAPSING).isPresent()), hooks);
@@ -1568,6 +1586,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         collapsedToUniverse(context, origin, hooks, List.of(outsider.player().getUuid()), (resolved, universe, sid, chamber, id) -> {
             var authorities = CollapseAuthorities.get(server);
             var hold = M5GameTestSupport.holdEntityStorage(context, universe, M5GameTestSupport.preloadArea(frame), hooks);
+            // CI 49531353874：先同步產生 U 的預載範圍（第 200 tick 的載入提示仍由 entity storage 保留產生），下面以 tick 計的有界等待不含非同步產生地形的時間。
+            M5GameTestSupport.generatePreload(universe, frame, hooks);
             var log = new M9PrepareWaitSupport.Log(List.of(origin.connection, outsider));
             whenTicks(context, resolved + 1, 40, M9PrepareWaitSupport.polling(log, server, () -> M9PrepareWaitSupport.legacySince(server, sid) >= 0), entered -> {
                 int since = M9PrepareWaitSupport.legacySince(server, sid);
@@ -1736,6 +1756,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var outsider = extraPlayer(context, hooks, frame);
         M9PrepareTimeoutSupport.held(context, origin, hooks, List.of(outsider.player().getUuid()), held -> {
             var sid = held.sid();
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(held.universe(), frame, hooks);
             whenTicks(context, (int) context.getTick() + 1, 900, () -> !prepared(capture, sid).isEmpty(), preparedAt -> {
                 var witness = new LinkedHashMap<String, Boolean>();
                 var fault = new M5GameTestSupport.FlushFault(server, "M9 T10 GameTest 受控：逾時取消的 journal 寫出失敗（RESTORED）", 2, state -> {
@@ -1949,6 +1971,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         var frame = origin.frame; var capture = origin.capture;
         M9PrepareTimeoutSupport.held(context, origin, hooks, List.of(), held -> {
             var sid = held.sid();
+            // CI 49531353874：先同步產生 U 的預載範圍，下面以 tick 計的有界等待只量 PREPARE 本身，不含非同步產生地形的時間（慢的 runner 要 300～480 tick）。
+            M5GameTestSupport.generatePreload(held.universe(), frame, hooks);
             whenTicks(context, (int) context.getTick() + 1, 900, () -> !prepared(capture, sid).isEmpty(), preparedAt -> {
                 var witness = new LinkedHashMap<String, Boolean>();
                 var probe = new M9PrepareTimeoutSupport.QuarantineOnCancel(sid);
