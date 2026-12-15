@@ -8,6 +8,7 @@
   - spec 3.1 寫外裝甲判定的輸入是 `ChamberBlockView`。但 `ChamberBlockView` 分不出基岩與合金，做不到 3.1 要求的「有沒有基岩」，所以改讀 `BlockState`（P1 節，審查 I-1）。
   - 分類規則仍是 `WorldChamberBlockView.cellOf`，判定結果和 spec 相同。這是技術細節，不涉及玩法或存檔，不另問使用者（controller 的決定）。
 - **狀態**：定稿。初稿經一席審查（C0／I7／M8），controller 讀碼核實後全數處理，處置見各節標的審查項。之後開始 P1。
+  - 2026-12-15 18:2x：依 spec v1.1（使用者追加的天然基岩層裁示），新增 P3a 一節，並修改 P-3 的高階錨點。
 
 ## 0. 讀法
 
@@ -75,8 +76,9 @@
   
   實作時可以改名，但每個類別只放一件事。
 - **P-3　GameTest 的高階艙 fixture**：
-  - 不新增模板。高階錨點一律定義為「7×7×7 的錨點＋(0,1,0)」，例如 NORTH 是 (7,8,4)。
-  - controller 與審查員都手算過：四個朝向的外框範圍都落在 x、z 2..12、y 0..10，塞得進 `m1_empty`（16×12×16）。
+  - 不新增模板。高階錨點一律定義為「7×7×7 的錨點＋(0,2,0)」，例如 NORTH 是 (7,9,4)。
+  - 四個朝向的外框範圍都落在 x、z 2..12、y 1..11，塞得進 `m1_empty`（16×12×16）。
+  - P1～P3 用的是「＋(0,1,0)」，外框範圍 y 0..10。P3a 改成「＋(0,2,0)」：GameTest 模板的原點在世界 y=−60，原本外裝甲的底面正好落在主世界底下 5 層，會碰到天然基岩層的規則（spec 第 17 節）。
   - `ChamberGameTestBuilder` 的高階 overload：
     - 帶外裝甲的 `BlockState` 參數（V07 要用基岩）；
     - 夾層預設是空氣，測試要放紅石時另外寫；
@@ -199,6 +201,20 @@
   - `ChamberRegistryStateTest:68`、`:120` 照 spec 第 12 節確認仍成立；`:125-133` 照 P-7 改成 4。
 - **驗證**（審查 I-5）：Tier 1，`gradlew test`、default GameTest、M5 GameTest、本機 M7 `Main` 段。`Main` 段含 T4 的 `M7HomeClosureGameTests`，它用 9 參數建構子並以反射取用 `records`。其餘 M7 段交給合併前的重型 CI。
 - **審查**：高風險，兩席（規格、技術）平行審；只對壞檔、保護失效、斷不了電做少量定向負控。
+
+### P3a：天然基岩層（spec v1.1 第 17 節）
+
+- **來源**：使用者追加裁示「照建議修，連 M9 內壁一起」（2026-12-15 17:3x）。
+- **改動**：
+  - 新增純判定小類別：`bottomY`～`bottomY+4`，以及地獄的 123～127；
+  - `ShellTargets.convert` 與 `ArmorConversion.convert` 跳過這些格。`M9AppearanceWriteGuardTest` 照舊通過，不改；
+  - testmod 的高階錨點改成「＋(0,2,0)」（P-3）。
+- **測試**：
+  - JUnit：判定的邊界；
+  - default GameTest：7×7×7 的地板、高階外裝甲的底面落在底下 5 層，那些格維持基岩、其他格照常轉換，並先斷言前提。
+  - 檢查既有 fixture 與跨重啟 probe：有沒有外殼格落在底下 5 層、又斷言轉成合金。
+- **驗證**：Tier 1，跑 `gradlew test`、default GameTest、M5 GameTest。投影的外觀維護也走 `ShellTargets.convert`，所以 M5 GameTest 要跑。
+- **審查**：一席。
 
 ### P4：ledger schema 3、寫入契約、接管、HOME 端點（高風險）
 

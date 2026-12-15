@@ -11,8 +11,8 @@
   - 9×9×9 note 的「報告裁示」節：開 M10、11×11×11 三層同心、投影只帶外裝甲、同意兩處存檔 schema 變更。
 - spec v1.0 已採用（16:1x）：`docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md`。使用者選了登記檔「只有高階艙才帶」，以及「照 v0.2 採用，寫 plan 並開始 P1」，原文在下方「spec 裁示」節。
 - plan 已定稿：`docs/superpowers/plans/2026-12-15-m10-advanced-chamber.md`，經一席審查（C0／I7／M8），全數處理。
-- 進度：P1（`06f26ad`）、P2（`0530c31`）、P3 已完成，見「交回紀錄」。P2 是第一段（不改存檔）的可停點。
-- 下一步：P3a 天然基岩層，見「天然基岩層裁示」節，一席審查。之後是 P4（ledger schema 3），屬高風險，兩席審查。
+- 進度：P1（`06f26ad`）、P2（`0530c31`）、P3（`3032801`，CI 的 JAR 檢查因命名失敗，已另修）、P3a 已完成，見「交回紀錄」。P2 是第一段（不改存檔）的可停點。
+- 下一步：P4（ledger schema 3、寫入契約、接管、HOME 端點），屬高風險，兩席審查。
 - `EnterWorktree` 對這個工作樹也會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。
 
 ## 範圍裁示
@@ -102,7 +102,7 @@ controller 讀法（不是使用者裁示）：
 - 不做：
   - 已經轉成合金的格不轉回去，因為分不出原本是不是天然基岩。
   - 終界的出口傳送門、折躍門、黑曜石柱頂的基岩不在建議範圍內，列為已知限制。
-  - 投影在平行宇宙，生存玩家挖不動（`SurvivalMining` 定義第 3 點），所以投影不改。
+  - 投影在平行宇宙，生存玩家挖不動（`SurvivalMining` 定義第 3 點），所以投影寫入器不改。投影的外觀維護共用 `ShellTargets.convert`，跟著跳過（P3a 審查 M-1 澄清）。
 - 做法：等 P3 commit 之後另開一片「P3a 基岩層」，一席審查。
   - P2 的高階 GameTest fixture 外裝甲底面在 y=−60，正好落在主世界底下 5 層（P2 的 GameTest log：Controller 在 y=−52，Controller 的 local y 是 6，外裝甲底面的 local y 是 −2）。所以高階錨點改成「7 的錨點＋(0,2,0)」，外框範圍變成 y 1..11，仍塞得進 `m1_empty`（這是 plan P-3 的技術調整）。
   - 另外加一個專門的案例，固定「底層基岩不轉」。
@@ -212,3 +212,23 @@ controller 讀法（不是使用者裁示）：
   - 紀錄是 RETURNING、而且有電時（例如 BUSY 或返還一直失敗），每次刷新都重判。這是 spec 3.3 的字面，但和 3.4「通電中補外裝甲仍是 7」的白話說明不同：旅程中補齊外裝甲，會在 20 tick 內升成 11。
   - 登記檔本來就重疊時（手改或損壞），降級會被擋下，紀錄留在 11、記 WARN。
   - 沒有測試的部分：`setTier` 漏了移除只會留下無害的殘影；從門前通道 (3,6,−1) 斷電；RETURNING 接上電的 GameTest。
+- push CI：`3032801` 的 run 49517251045 中，`windows-native` 在「確認正式 JAR 不含測試碼」這一步失敗。訊息是 `M6_TESTMOD_LEAK`，entries 為 `ChamberTierJudgment$Probe.class`。
+  - 原因：`m6-ci-gametest.ps1:65` 會擋下 JAR 裡名稱含「probe」的檔案（`ModPresenceProbe` 除外）。這是命名撞到規則，不是測試碼外洩。
+  - 同一個 job 裡，前面的建置與 default、M4、M5、M6 GameTest 等步驟都是 success。
+  - 修正：介面改名為 `ChamberTierJudgment.WorldFacts`，方法改名為 `tierFacts`，腳本不改。本機 `gradlew build` 通過（JUnit 1514），同一支 `-VerifyOnly` 對正式 JAR 與 sources JAR 都是 PASS。
+  - 之後的實作：正式程式碼的類別名稱不要含「Probe」。
+
+**P3a 天然基岩層（2026-12-15 18:5x）**
+- 改動：
+  - 新增 `NaturalBedrockLayers`：判定 `bottomY`～`bottomY+4`，以及地獄的 123～127；
+  - `ShellTargets.convert` 與 `ArmorConversion.convert` 跳過這些高度上的基岩；已經是合金的格照常修正狀態（controller 決定，理由見 spec 第 17 節）；
+  - testmod 的高階錨點改成「＋(0,2,0)」，並新增低錨點的建法；
+  - spec 升到 v1.1（第 17 節等），plan 新增 P3a 節。
+- 驗證：
+  - 實作者：Tier 1 JUnit 1514；default 209 案（root `gate-m10-p3a-7986c22ccf844d9aace7222c5a7119a9`）；M5 104 案（`gate-m10-p3a-m5-f2abd146fa5c4c6a98f369891bff7e7d`）；全部 0 失敗。
+  - 依 log 推算，模板原點確實在 y=−60。
+  - 實作者查過既有的 fixture 與 probe，沒有外殼格落在底下 5 層；M7 段沒有跑。
+- 審查：一席 C0／I0／M4，都是文件措辭，已改 spec 的 1.2、第 15 節第 9 條、第 17 節、第 14 節與 note。
+- 遺留：
+  - `contains(World, BlockPos)` 的地獄判定只有一行，沒有測試（審查 M-4，接受）；
+  - 終界結構與已轉好的合金照舊（已知限制）。

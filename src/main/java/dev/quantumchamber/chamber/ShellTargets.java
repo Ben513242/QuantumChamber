@@ -16,7 +16,8 @@ import net.minecraft.util.math.Direction;
  * <li>目標（{@link #target}）：合金，{@code deco}、{@code facing} 依位置表（{@link #decoration}、{@link #decorationFacing}）：58 個裝飾格、其餘 134 格一般合金。位置只由 local 座標
  *     決定，{@code facing} 由外向 {@code o} 與 {@code r}＝{@code o} 逆時針（local +x）換算，世界座標經 {@link ChamberGeometry#localToWorld}，所以四個朝向的裝飾都在同一個相對位置。</li>
  * <li>轉換（{@link #convert}）：只換目前是基岩的格、只改狀態與目標不同的合金；其他格（空氣、別的方塊）、門板、Controller、interior 一律不碰，也不補缺格。
- *     全部在 {@link ChamberProtectionService#authorizedMutation} 內以 {@link DoorPanels#FLAGS} 寫（不通知鄰格、不做形狀更新：貼著外殼的 observer 不觸發）。
+ *     M10 P3a：天然基岩層（{@link NaturalBedrockLayers}：每個維度最底下 5 層、地獄 y=123～127）的基岩也不轉，維持基岩（不然「OFF 且已核對」時生存玩家挖得穿世界屏障）；
+ *     同一層裡已是合金的格照常改成目標狀態，已轉成合金的不轉回基岩。原艙與投影的轉換一律適用。全部在 {@link ChamberProtectionService#authorizedMutation} 內以 {@link DoorPanels#FLAGS} 寫（不通知鄰格、不做形狀更新：貼著外殼的 observer 不觸發）。
  *     {@code M9AppearanceWriteGuardTest} 守門：外殼轉換恰一處寫入、旗標是 chamber 端的常數，合金的 {@code deco} 只由 {@link #target} 給出；守門只掃 chamber package
  *     （collapse 的 {@code ProjectionWriter} 與走廊的 {@code SessionEntranceAllocator} 只用 {@link #target} 當寫入目標，不在這個守門內）。誰在什麼條件下轉換見
  *     {@code ChamberPowerCoordinator}（spec 6.1.5 的 (1)～(4)、6.1.6）。</li>
@@ -119,7 +120,8 @@ public final class ShellTargets {
     /**
      * 把 {@code frame} 這座艙的外殼轉成合金與裝飾（見類別說明），回傳寫了幾格（0＝已經轉好）。呼叫端確認轉換的條件、bounds 已載入、結構有效之後，在 server thread 呼叫：
      * bounds 已載入是呼叫端的保證，這個方法本身不檢查（讀寫的都是已載入的格，所以不會載入 chunk）。冪等；不寫 registry、journal、ledger。寫到一半丟出時已寫的格留著：
-     * 外殼是基岩、合金與部分裝飾混合，結構判定照樣有效（spec 6.1.3），下一次呼叫補完。
+     * 外殼是基岩、合金與部分裝飾混合，結構判定照樣有效（spec 6.1.3），下一次呼叫補完。M10 P3a：落在天然基岩層（{@link NaturalBedrockLayers}）的基岩跳過、
+     * 不算寫入，所以這種艙轉好之後再呼叫也回 0。
      */
     public static int convert(ServerWorld world, ChamberFrame frame) {
         Objects.requireNonNull(world, "world"); Objects.requireNonNull(frame, "frame");
@@ -129,7 +131,10 @@ public final class ShellTargets {
             for (int x = 0; x <= LAST; x++) for (int y = 0; y <= LAST; y++) for (int z = 0; z <= LAST; z++) {
                 if (!isShell(x, y, z)) continue;
                 var pos = ChamberGeometry.localToWorld(frame, x, y, z);
-                if (!needsConversion(world.getBlockState(pos), outward, x, y, z)) continue;
+                var current = world.getBlockState(pos);
+                // M10 P3a：天然基岩層的基岩維持基岩（挖不穿世界屏障）。
+                if (current.isOf(Blocks.BEDROCK) && NaturalBedrockLayers.contains(world, pos)) continue;
+                if (!needsConversion(current, outward, x, y, z)) continue;
                 if (world.setBlockState(pos, target(outward, x, y, z), DoorPanels.FLAGS)) written[0]++;
             }
         });

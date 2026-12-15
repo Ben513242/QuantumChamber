@@ -34,6 +34,14 @@ public final class ChamberGameTestBuilder {
         return build(context,open,facing,false,false,BlockPos.ORIGIN,shell);
     }
 
+    /**
+     * M10 P3a：同 {@link #buildWithShell}，但錨點再加 {@code offset}（模板相對；例如 (0,−1,0) 讓 NORTH 艙的地板落在模板 y 0）。{@link #CONTROLLER}、{@link #controller}
+     * 不適用於移過的艙，改用 {@code frame.controllerPos()}。
+     */
+    public static ChamberFrame buildWithShellAt(TestContext context,boolean open,Direction facing,BlockState shell,BlockPos offset) {
+        return build(context,open,facing,false,true,offset,shell);
+    }
+
     private static ChamberFrame build(TestContext context,boolean open,Direction facing,boolean missingShell,boolean foundation) {
         return build(context,open,facing,missingShell,foundation,BlockPos.ORIGIN);
     }
@@ -82,14 +90,18 @@ public final class ChamberGameTestBuilder {
     }
 
     // ---------------------------------------------------------------- M10 高階艙（11×11×11；plan P-3）
-    // 錨點＝7×7×7 的錨點＋(0,1,0)（NORTH 是 (7,8,4)）。四個朝向的外框範圍（local −2..8）都是模板相對 x、z 2..12、y 0..10，落在 m1_empty（16×12×16）內。
+    // 錨點＝7×7×7 的錨點＋(0,2,0)（NORTH 是 (7,9,4)）。四個朝向的外框範圍（local −2..8）都是模板相對 x、z 2..12、y 1..11，落在 m1_empty（16×12×16）內。
+    // M10 P3a：原本是＋(0,1,0)，外框底面在模板 y 0；GameTest 模板的原點在世界 y=−60，那一層落在主世界最底下 5 層（天然基岩層，外裝甲轉換跳過），所以上移一格。
+    // 要故意落在底層的案例用 buildAdvancedAt。
     // 高階 fixture 一律用下面的常數與 advancedController，不混用 7 的 CONTROLLER／controller(context)：(7,7,4) 在高階艙是門格。
     // 外裝甲、夾層、門前通道由 test 自己以 local 座標的手寫規則推得（advancedZone），不讀 production 的 ChamberTierGeometry。
 
+    /** {@link #buildAdvanced} 的錨點相對 7×7×7 錨點的位移。 */
+    private static final BlockPos ADVANCED_OFFSET = new BlockPos(0, 2, 0);
     /** 高階艙（NORTH）的 Controller（模板相對座標）。 */
-    public static final BlockPos ADVANCED_CONTROLLER = new BlockPos(7, 8, 4);
+    public static final BlockPos ADVANCED_CONTROLLER = new BlockPos(7, 9, 4);
     /** 高階艙（NORTH）的供電位置：Controller 上方 local (3,7,0)，在夾層裡。其他朝向也是 Controller 正上方一格。 */
-    public static final BlockPos ADVANCED_POWER = new BlockPos(7, 9, 4);
+    public static final BlockPos ADVANCED_POWER = new BlockPos(7, 10, 4);
 
     /** 高階艙 local 座標（−2..8）所屬的區（spec 1.1）。 */
     public enum AdvancedZone { BODY, INTERLAYER, ARMOR, PASSAGE }
@@ -125,11 +137,19 @@ public final class ChamberGameTestBuilder {
     }
 
     /**
-     * M10 P2（plan P-3、V07）：蓋一座高階艙並標記 M1 foundation（同 {@link #build}）。本體同 {@link #build}（外殼是一般合金、門開關依 {@code open}），錨點是 7×7×7 的錨點＋(0,1,0)；
+     * M10 P2（plan P-3、V07）：蓋一座高階艙並標記 M1 foundation（同 {@link #build}）。本體同 {@link #build}（外殼是一般合金、門開關依 {@code open}），錨點是 7×7×7 的錨點＋(0,2,0)；
      * 外裝甲 553 格以 {@code armor} 蓋（V07 用基岩），夾層與門前通道是空氣（要放紅石或其他方塊的測試另外寫）。
      */
     public static ChamberFrame buildAdvanced(TestContext context, boolean open, Direction facing, BlockState armor) {
-        var frame = build(context, open, facing, false, true, new BlockPos(0, 1, 0), ModBlocks.ADAPTIVE_ALLOY.getDefaultState());
+        return buildAdvancedAt(context, open, facing, armor, ADVANCED_OFFSET);
+    }
+
+    /**
+     * M10 P3a：同 {@link #buildAdvanced}，但錨點是 7×7×7 的錨點＋{@code offset}（例如 (0,1,0) 讓外框底面落在模板 y 0）。{@link #ADVANCED_CONTROLLER}、{@link #ADVANCED_POWER}、
+     * {@link #advancedController(TestContext)} 只適用於 {@link #buildAdvanced} 的錨點，移過的艙改用依 frame 算的 helper。
+     */
+    public static ChamberFrame buildAdvancedAt(TestContext context, boolean open, Direction facing, BlockState armor, BlockPos offset) {
+        var frame = build(context, open, facing, false, true, offset, ModBlocks.ADAPTIVE_ALLOY.getDefaultState());
         ChamberProtectionService.get().authorizedMutation(() -> {
             for (int x = -2; x <= 8; x++) for (int y = -2; y <= 8; y++) for (int z = -2; z <= 8; z++) {
                 var zone = advancedZone(x, y, z);

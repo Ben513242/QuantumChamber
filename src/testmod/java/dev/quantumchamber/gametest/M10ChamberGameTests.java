@@ -51,8 +51,10 @@ import org.apache.logging.log4j.Level;
  *     P3 起等級是登記紀錄的 {@code tier}（P2 的即時等級已移除），斷言改讀登記。</li>
  * <li>第二段 P3（spec 3.3、第 5 節）：V04 的 GameTest 部分（升級、降級、保護跟著更新）、V06（原艙保護、夾層照常、夾層拉桿斷電），以及 P2 審查 M-3（外殼轉換的條件不成立時，
  *     判成 11 也不轉外裝甲）。保護一律以 {@code ChamberProtectionService.mayMutate} 或「未授權的 {@code setBlockState} 回 false」斷言，不用爆炸、活塞（spec 10.1）。</li>
+ * <li>第三段 P3a（天然基岩層裁示）：落在主世界最底下 5 層的 7×7×7 地板與高階艙外裝甲底面維持基岩，其餘照常轉成合金。</li>
  * </ul>
- * 高階艙由 {@link ChamberGameTestBuilder#buildAdvanced} 蓋（錨點是 7×7×7 的錨點＋(0,1,0)，plan P-3），整座 11×11×11 都在模板內，每案只有一座艙（兩座艙的情境——鄰艙、
+ * 高階艙由 {@link ChamberGameTestBuilder#buildAdvanced} 蓋（錨點是 7×7×7 的錨點＋(0,2,0)，plan P-3；P3a 由＋(0,1,0) 上移一格，外框底面離開主世界最底下 5 層），
+ * 整座 11×11×11 都在模板內，每案只有一座艙（兩座艙的情境——鄰艙、
  * 重疊——在 JUnit 的 registry 層驗，plan P3 Step 0 的決定）；NORTH 以外的朝向一律用依 frame 算的 helper（{@link ChamberGameTestBuilder#advancedPower}、
  * {@link ChamberGameTestBuilder#advancedController(TestContext, ChamberFrame)}，P2 審查 M-5）。外裝甲、夾層、門前通道的格與 7×7×7 外殼的裝飾表都由 test 自己的手寫規則推得
  * （{@link ChamberGameTestBuilder#advancedZone}、{@link M5GameTestSupport#alloyTarget}），不讀 production 的 {@code ChamberTierGeometry}、{@code ShellTargets}。每案一個 batch，
@@ -65,7 +67,7 @@ public final class M10ChamberGameTests implements FabricGameTest {
 
     /**
      * V07：以基岩外裝甲蓋一座高階艙（NORTH），供電登記的那一次刷新：登記成 ADVANCED；外裝甲 553 格全部是合金預設狀態（deco=0、facing=north），記一則 INFO「寫入 553 格」，
-     * 再刷新不再寫；夾層與門前通道除了供電的紅石塊之外逐格不變；本體外殼照 M9 的裝飾表轉好。輝光的封包等於以 11×11×11 外框範圍（手算模板相對 x、z 2..12、y 0..10）取樣的位置。
+     * 再刷新不再寫；夾層與門前通道除了供電的紅石塊之外逐格不變；本體外殼照 M9 的裝飾表轉好。輝光的封包等於以 11×11×11 外框範圍（手算模板相對 x、z 2..12、y 1..11）取樣的位置。
      * 防的風險：外觀回歸（外裝甲沒轉、夾層被改、本體外殼轉換被影響、輝光仍在本體外側）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m10_advanced_bedrock_armor_converts", tickLimit = 100)
@@ -94,7 +96,7 @@ public final class M10ChamberGameTests implements FabricGameTest {
                 context.assertTrue(infos.size() == 1 && infos.getFirst().contains("寫入 553 格"), "M10_ARMOR_INFO：轉換記一則 INFO（寫入 553 格）：" + infos);
                 ChamberControllerBlock.refreshState(world, frame.controllerPos());
                 context.assertTrue(infos(capture, ARMOR_INFO, uuid).size() == 1, "M10_ARMOR_INFO_REPEATED：已轉好的外裝甲再刷新不寫、不記");
-                assertGlow(context, world, frame, box(context, new BlockPos(2, 0, 2), new BlockPos(12, 10, 12)), "高階艙");
+                assertGlow(context, world, frame, box(context, new BlockPos(2, 1, 2), new BlockPos(12, 11, 12)), "高階艙");
             } finally {
                 context.setBlockState(ChamberGameTestBuilder.ADVANCED_POWER, Blocks.AIR);
             }
@@ -212,7 +214,7 @@ public final class M10ChamberGameTests implements FabricGameTest {
 
     /**
      * V07（spec 3.1、3.2）：高階艙的外裝甲缺一格（角 local (−2,−2,−2) 挖成空氣）時，供電登記之後登記成 STANDARD，其餘 552 格基岩都不轉，也沒有外裝甲轉換的 INFO；
-     * 本體外殼照 M9 轉好；輝光的封包等於以本體 7×7×7（手算模板相對 x、z 4..10、y 2..8）取樣的位置。防的風險：誤判結構、外觀錯（不完整的外裝甲被當成高階艙）。
+     * 本體外殼照 M9 轉好；輝光的封包等於以本體 7×7×7（手算模板相對 x、z 4..10、y 3..9）取樣的位置。防的風險：誤判結構、外觀錯（不完整的外裝甲被當成高階艙）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m10_missing_armor_cell_stays_standard", tickLimit = 100)
     public void m10_missing_armor_cell_stays_standard(TestContext context) {
@@ -234,7 +236,7 @@ public final class M10ChamberGameTests implements FabricGameTest {
                 context.assertTrue(infos(capture, ARMOR_INFO, uuid).isEmpty(), "M10_INCOMPLETE_ARMOR_INFO：沒有外裝甲轉換");
                 var shell = M5GameTestSupport.shellMismatches(world, frame);
                 context.assertTrue(shell.isEmpty(), "M10_BODY_SHELL：本體外殼照 M9 的裝飾表轉好：" + shell);
-                assertGlow(context, world, frame, box(context, new BlockPos(4, 2, 4), new BlockPos(10, 8, 10)), "外裝甲缺格");
+                assertGlow(context, world, frame, box(context, new BlockPos(4, 3, 4), new BlockPos(10, 9, 10)), "外裝甲缺格");
             } finally {
                 context.setBlockState(ChamberGameTestBuilder.ADVANCED_POWER, Blocks.AIR);
             }
@@ -465,6 +467,103 @@ public final class M10ChamberGameTests implements FabricGameTest {
         });
     }
 
+    // ---------------------------------------------------------------- P3a：天然基岩層（使用者 2026-12-15「照建議修，連 M9 內壁一起」）
+
+    /**
+     * P3a（M9 內壁）：以基岩蓋的 7×7×7 艙（NORTH）往下移一格（{@link ChamberGameTestBuilder#buildWithShellAt}，錨點＋(0,−1,0)），地板 local y=0 落在模板 y 0。前提：地板 49 格的
+     * y 都 ≤ {@code bottomY+4}（主世界最底下 5 層）、其餘 143 格外殼的 y 都在它上面，192 格外殼都是基岩。供電登記之後：登記成 STANDARD；地板 49 格逐格仍是基岩；其餘 143 格逐格等於
+     * M9 的裝飾表；外殼轉換的 INFO 一則「寫入 143 格」；再刷新不寫、不記（跳過的基岩不算寫入）。模板的擺放高度改變時前提失敗，不會在沒測到的情況下通過。
+     * 防的風險：挖穿世界屏障（地板轉成合金之後，「OFF 且已核對」時生存玩家挖得動，挖穿主世界最底層）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m10_bottom_bedrock_layer_keeps_standard_floor", tickLimit = 100)
+    public void m10_bottom_bedrock_layer_keeps_standard_floor(TestContext context) {
+        var bedrock = Blocks.BEDROCK.getDefaultState();
+        var frame = ChamberGameTestBuilder.buildWithShellAt(context, false, Direction.NORTH, bedrock, new BlockPos(0, -1, 0));
+        var world = context.getWorld();
+        int layerTop = world.getBottomY() + 4;
+        // 地板（local y=0）與其餘外殼格；其餘外殼的預期狀態是 M9 的裝飾表（test 自己的手寫規則）。
+        var floor = new ArrayList<BlockPos>();
+        var walls = new HashMap<BlockPos, BlockState>();
+        for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) {
+            if (!M5GameTestSupport.shellCell(x, y, z)) continue;
+            var pos = ChamberGameTestBuilder.advancedPos(frame, x, y, z);
+            if (y == 0) floor.add(pos);
+            else walls.put(pos, M5GameTestSupport.alloyTarget(frame.outwardFacing(), x, y, z));
+        }
+        context.waitAndRun(2, () -> {
+            try (var capture = new LogCapture("quantumchamber")) {
+                context.assertTrue(floor.size() == 49 && walls.size() == 143, "前提：地板 49 格、其餘外殼 143 格：" + floor.size() + "、" + walls.size());
+                context.assertTrue(floor.stream().allMatch(pos -> pos.getY() <= layerTop) && walls.keySet().stream().allMatch(pos -> pos.getY() > layerTop),
+                        "M10_P3A_PRECONDITION：地板在天然基岩層（y ≤ bottomY+4 = " + layerTop + "）、其餘外殼在它上面：地板 y=" + floor.getFirst().getY());
+                context.assertTrue(M5GameTestSupport.bedrockShellCells(world, frame) == M5GameTestSupport.SHELL_CELLS, "前提：192 格外殼都是基岩");
+                setPower(world, frame, true);
+                var uuid = ChamberGameTestBuilder.advancedController(context, frame).chamberUuid();
+                context.assertTrue(uuid != null, "供電之後登記");
+                context.assertEquals(tier(world, uuid), ChamberTier.STANDARD, "M10_TIER：沒有外裝甲的艙登記成 STANDARD");
+                context.assertTrue(count(world, floor, bedrock) == 49, "M10_BOTTOM_FLOOR_CONVERTED：天然基岩層的地板 49 格仍是基岩：" + mismatches(world, floor, bedrock));
+                var wrongWalls = changed(world, walls);
+                context.assertTrue(wrongWalls.isEmpty(), "M10_SHELL_NOT_CONVERTED：其餘 143 格外殼逐格等於裝飾表：" + wrongWalls);
+                var shellInfos = infos(capture, SHELL_INFO, uuid);
+                context.assertTrue(shellInfos.size() == 1 && shellInfos.getFirst().contains("寫入 143 格"), "M10_SHELL_INFO：外殼轉換記一則 INFO（寫入 143 格）：" + shellInfos);
+                ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                context.assertTrue(count(world, floor, bedrock) == 49 && infos(capture, SHELL_INFO, uuid).size() == 1,
+                        "M10_BOTTOM_FLOOR_REPEATED：再刷新地板仍是基岩、不寫、不記：" + mismatches(world, floor, bedrock) + " " + infos(capture, SHELL_INFO, uuid));
+            } finally {
+                setPower(world, frame, false);
+            }
+            context.complete();
+        });
+    }
+
+    /**
+     * P3a（M10 外裝甲）：以基岩外裝甲蓋的高階艙（NORTH）用 P3a 以前的錨點（{@link ChamberGameTestBuilder#buildAdvancedAt}，7×7×7 的錨點＋(0,1,0)），外框底面 local y=−2 落在模板
+     * y 0。前提：底面 121 格的 y 都 ≤ {@code bottomY+4}、其餘 432 格外裝甲的 y 都在它上面，553 格都是基岩。供電登記之後：登記成 ADVANCED；底面 121 格逐格仍是基岩；其餘 432 格
+     * 逐格是合金預設狀態；外裝甲轉換的 INFO 一則「寫入 432 格」；本體外殼照 M9 的裝飾表轉好。斷電到 OFF 再通電（重新判定，外裝甲是基岩與合金混合）：仍是 ADVANCED（判定接受
+     * 基岩），底面仍是基岩、不再記 INFO。模板的擺放高度改變時前提失敗。防的風險：挖穿世界屏障（同上，外裝甲底面）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m10_bottom_bedrock_layer_keeps_advanced_armor_floor", tickLimit = 100)
+    public void m10_bottom_bedrock_layer_keeps_advanced_armor_floor(TestContext context) {
+        var bedrock = Blocks.BEDROCK.getDefaultState();
+        var alloy = ModBlocks.ADAPTIVE_ALLOY.getDefaultState();
+        var frame = ChamberGameTestBuilder.buildAdvancedAt(context, false, Direction.NORTH, bedrock, new BlockPos(0, 1, 0));
+        var world = context.getWorld();
+        int layerTop = world.getBottomY() + 4;
+        var armor = ChamberGameTestBuilder.advancedCells(frame, AdvancedZone.ARMOR);
+        var bottom = new ArrayList<BlockPos>();
+        for (int x = -2; x <= 8; x++) for (int z = -2; z <= 8; z++) bottom.add(ChamberGameTestBuilder.advancedPos(frame, x, -2, z));
+        var rest = armor.stream().filter(pos -> !bottom.contains(pos)).toList();
+        context.waitAndRun(2, () -> {
+            try (var capture = new LogCapture("quantumchamber")) {
+                context.assertTrue(armor.size() == 553 && bottom.size() == 121 && armor.containsAll(bottom) && rest.size() == 432,
+                        "前提：外裝甲 553 格＝底面 121 格＋其餘 432 格：" + armor.size() + "、" + bottom.size() + "、" + rest.size());
+                context.assertTrue(bottom.stream().allMatch(pos -> pos.getY() <= layerTop) && rest.stream().allMatch(pos -> pos.getY() > layerTop),
+                        "M10_P3A_PRECONDITION：外裝甲底面在天然基岩層（y ≤ bottomY+4 = " + layerTop + "）、其餘外裝甲在它上面：底面 y=" + bottom.getFirst().getY());
+                context.assertTrue(count(world, armor, bedrock) == 553, "前提：外裝甲 553 格都是基岩");
+                setPower(world, frame, true);
+                var uuid = ChamberGameTestBuilder.advancedController(context, frame).chamberUuid();
+                context.assertTrue(uuid != null, "供電之後登記");
+                context.assertEquals(tier(world, uuid), ChamberTier.ADVANCED, "M10_TIER：外裝甲完整的艙登記成 ADVANCED");
+                context.assertTrue(count(world, bottom, bedrock) == 121, "M10_BOTTOM_ARMOR_CONVERTED：天然基岩層的外裝甲底面 121 格仍是基岩：" + mismatches(world, bottom, bedrock));
+                context.assertTrue(count(world, rest, alloy) == 432, "M10_ARMOR_NOT_CONVERTED：其餘 432 格外裝甲是合金預設狀態：" + mismatches(world, rest, alloy));
+                var infos = infos(capture, ARMOR_INFO, uuid);
+                context.assertTrue(infos.size() == 1 && infos.getFirst().contains("寫入 432 格"), "M10_ARMOR_INFO：外裝甲轉換記一則 INFO（寫入 432 格）：" + infos);
+                var shell = M5GameTestSupport.shellMismatches(world, frame);
+                context.assertTrue(shell.isEmpty(), "M10_BODY_SHELL：本體外殼照 M9 的裝飾表轉好：" + shell);
+                // 斷電到 OFF 再通電：重新判定，外裝甲是基岩與合金混合。
+                setPower(world, frame, false);
+                context.assertTrue(record(world, uuid).powerState() == ChamberPowerState.OFF, "前提：斷電協調到 OFF");
+                setPower(world, frame, true);
+                context.assertEquals(tier(world, uuid), ChamberTier.ADVANCED, "M10_TIER_REJUDGED：底面維持基岩的外裝甲重新判定仍是 ADVANCED");
+                context.assertTrue(count(world, bottom, bedrock) == 121 && count(world, rest, alloy) == 432 && infos(capture, ARMOR_INFO, uuid).size() == 1,
+                        "M10_BOTTOM_ARMOR_REPEATED：重新判定之後底面仍是基岩、其餘仍是合金、不再記 INFO：" + mismatches(world, bottom, bedrock) + " "
+                                + mismatches(world, rest, alloy) + " " + infos(capture, ARMOR_INFO, uuid));
+            } finally {
+                setPower(world, frame, false);
+            }
+            context.complete();
+        });
+    }
+
     // ---------------------------------------------------------------- 共用
 
     /**
@@ -576,8 +675,8 @@ public final class M10ChamberGameTests implements FabricGameTest {
     }
 
     /**
-     * 供電或斷電：在高階艙的供電位置（夾層，local (3,7,0)）放上或拿掉紅石塊（鄰格更新同步協調），再直接刷新一次（剛放下的 Controller 還在等載入同步時鄰格更新會略過；
-     * 多的這一次不是「轉成通電」，不會再判定等級）。
+     * 供電或斷電：在 Controller 正上方（local (3,7,0)；高階艙的這一格在夾層裡，P3a 的 7×7×7 案例也用它）放上或拿掉紅石塊（鄰格更新同步協調），再直接刷新一次
+     * （剛放下的 Controller 還在等載入同步時鄰格更新會略過；多的這一次不是「轉成通電」，不會再判定等級）。
      */
     private static void setPower(ServerWorld world, ChamberFrame frame, boolean on) {
         world.setBlockState(ChamberGameTestBuilder.advancedPower(frame), (on ? Blocks.REDSTONE_BLOCK : Blocks.AIR).getDefaultState());
