@@ -64,8 +64,8 @@
 - **M10 高階艙體**（11×11×11 三層同心：本體 7×7×7、夾層、外裝甲；與 7×7×7 並存）：使用者 2026-12-15 開工。範圍是評估報告的四題加上 spec 層級的七題，都選建議項。
   - 先讀 note `docs/implementation-notes/2026-12-15-m10-advanced-chamber.md`：最新、範圍裁示原文、寫 spec 的輸入。
   - 評估報告 `docs/superpowers/specs/2026-12-15-9x9x9-evaluation.md` 的事實與 `檔案:行號` 是起草 spec 的起點。
-  - spec 草稿 v0.2 `docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md` 已經過兩席審查與窄審。
-  - 下一步：交使用者確認第 16 節（登記檔形狀）與是否採用；採用後寫 plan，從 P1 開始。
+  - spec v1.0 `docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md` 已採用（2026-12-15）。登記檔只在高階艙帶 `Tier`。
+  - 下一步：寫 plan `docs/superpowers/plans/2026-12-15-m10-advanced-chamber.md`，一席審查後從 P1 開始。
   - 已同意的存檔 schema 變更只有兩處：登記檔 v3 加 `Tier`、ledger 高階紀錄加尺寸鍵。其他仍是紅線。
   - Linux dedicated server 支援排在 M10 之後再問。
 - **9×9×9 唯讀評估**已完成：報告 `0640fa9`、裁示 `664fd60`。note `docs/implementation-notes/2026-12-15-9x9x9-evaluation.md` 有測試分層合併的 Step0、範圍裁示、報告裁示與交回紀錄。
