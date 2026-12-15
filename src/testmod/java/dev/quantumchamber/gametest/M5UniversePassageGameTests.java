@@ -1635,8 +1635,9 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                 int since = M9PrepareWaitSupport.legacySince(server, sid);
                 whenTicks(context, entered + 1, 900, M9PrepareWaitSupport.polling(log, server, () -> M5GameTestSupport.controller(universe, frame) != placed), rewritten ->
                         // 測試分層整理 S1：預載範圍的實體實際讀完才放開保留（保留只擋 checkpoint 的判斷），放開的當下原因就成立；不假設放開之後到下一個時點之前讀完
-                        // （同一個寫法的 M7 一般門列在 CI 49046105241 因此失敗）。
-                        whenTicks(context, rewritten + 1, 600, M9PrepareWaitSupport.polling(log, server, () -> M5GameTestSupport.entityStorageLoaded(universe, frame)), loaded -> {
+                        // （同一個寫法的 M7 一般門列在 CI 49046105241 因此失敗）。上限 500：有界等待的總長度 resolved（最多 65）＋41＋901＋501＋401＋401＋21＝2331，
+                        // 小於 tickLimit 2400。
+                        whenTicks(context, rewritten + 1, 500,M9PrepareWaitSupport.polling(log, server, () -> M5GameTestSupport.entityStorageLoaded(universe, frame)), loaded -> {
                     int established = server.getTicks();
                     int first = since + 200 * Math.max(1, (established - since + 199) / 200);
                     hold.release();

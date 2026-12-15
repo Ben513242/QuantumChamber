@@ -57,4 +57,5 @@ M9 note「最新：M9 整合與工作樹退役」交代由下一個工作開工�
 - PASSAGE_READY：新增 `M5GameTestSupport.generatePreload`（預載範圍同步產生並以 test ticket 留住）與 `M5UniverseSupport.passageToUniverse`，只用在緊接著等 400 tick PASSAGE_READY 的 13 處（Passage 12、Projection 的 `m9_column_passage_and_projection` 1）；400 上限不變。
 - M9 unstable：M7 `m7_home_m9_general_wait_unstable_windows` 與 M5 `m5_universe_m9_wait_unstable` 改成預載範圍的實體實際讀完（`M5GameTestSupport.entityStorageLoaded`，由 Projection 的 private 移來共用）才放開保留；判定與 tickLimit 不變。M5 那一案還沒在 CI 失敗過，寫法相同所以一併改（controller 決定）。
 - 驗證（Tier 1）：`gradlew test` 1,480 案、0 失敗、2 略過；M5 run 104／104（6.1 分；本機預載等待 92 次，中位數 0、最大 63 tick）；M7 PrepareWait 段 `M7_VERIFIED PASS`（10 案，3 分）。push CI 見下一筆紀錄。
-- 遺留：本機重現不了 CI 的慢，偶發是否消除以之後的 CI 為準。
+- 一席審查：三個修法正確、沒有改到遊戲行為或讓判定失去檢出力。修正 1 點：M5 那一案新增的等待上限 600 使有界等待的最壞總和（約 2431）超過 tickLimit 2400（違反驗證 README 的 M5 規則），改為 500（約 2331），只重新編譯。
+- 遺留：本機重現不了 CI 的慢，偶發是否消除以之後的 CI 為準。M7 那一案的最壞總和在修改前就約 3002、修改後約 3602，超過 tickLimit 3000（不放寬，紅線）；實際路徑遠低於最壞值，但實體讀回若在 CI 上超過 600 tick，會以「預載範圍的實體一直沒有從磁碟讀回」失敗，觀察之後的重型 CI。
