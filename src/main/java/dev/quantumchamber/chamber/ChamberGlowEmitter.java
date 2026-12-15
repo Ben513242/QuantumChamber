@@ -37,7 +37,8 @@ public final class ChamberGlowEmitter {
         if (origin == null || !origin.chamberUuid().equals(controller.chamberUuid())
                 || origin.facing() != block.get(ChamberControllerBlock.FACING)
                 || origin.powerState() != ChamberPowerState.POWERED) return;
-        var bounds = ChamberGeometry.bounds(new ChamberFrame(origin.anchorPos(), origin.facing()));
+        // M10 P2（spec 4.2、plan P-4）：依即時等級取外框範圍；高階艙的輝光在 11×11×11 的四個角柱外側。
+        var bounds = ChamberTierGeometry.bounds(new ChamberFrame(origin.anchorPos(), origin.facing()), ChamberLiveTier.of(origin.chamberUuid()));
         for (int x = bounds.getMinX() >> 4; x <= bounds.getMaxX() >> 4; x++) {
             for (int z = bounds.getMinZ() >> 4; z <= bounds.getMaxZ() >> 4; z++) {
                 if (world.getChunkManager().getWorldChunk(x, z) == null) return;

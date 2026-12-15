@@ -9,9 +9,10 @@
 - 依據：
   - 評估報告 `docs/superpowers/specs/2026-12-15-9x9x9-evaluation.md`；
   - 9×9×9 note 的「報告裁示」節：開 M10、11×11×11 三層同心、投影只帶外裝甲、同意兩處存檔 schema 變更。
-- spec v1.0 已採用（16:1x）：`docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md`。使用者選了登記檔「只有高階艙才帶」，以及「照 v0.2 採用，寫 plan 並開始 P1」，原文在下方「spec 裁示」節。還沒有改 `src/`。
+- spec v1.0 已採用（16:1x）：`docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md`。使用者選了登記檔「只有高階艙才帶」，以及「照 v0.2 採用，寫 plan 並開始 P1」，原文在下方「spec 裁示」節。
 - plan 已定稿：`docs/superpowers/plans/2026-12-15-m10-advanced-chamber.md`，經一席審查（C0／I7／M8），全數處理。
-- 下一步：派實作者做 P1（幾何與外裝甲判定，只加新類別與 JUnit），完成後一席審查，再 commit。
+- 進度：P1（`06f26ad`）、P2 已完成，見「交回紀錄」。P2 是第一段（不改存檔）的可停點。
+- 下一步：P3（登記檔 v3 `Tier`、原艙保護、`findAt` 改擁有格、重疊判 7），屬高風險，兩席審查。
 - `EnterWorktree` 對這個工作樹也會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。
 
 ## 範圍裁示
@@ -153,3 +154,17 @@ controller 讀法：第 2 題授權寫 plan、一席審查後開始 P1。之後�
 - 遺留：
   - M3（`armorCells` 每次重算）在 P2 處理；
   - M4（tier 7 對照的是 `onShell` 的複本）在 P5 加對照測試。
+
+**P2 即時等級、外裝甲轉換與輝光（2026-12-15 17:0x）**
+- 改動：
+  - 新增 `ChamberLiveTier`（記憶體、停服清空）、`ArmorConversion`；
+  - `ChamberPowerCoordinator` 在外殼轉換之前判定即時等級，在之後做外裝甲轉換（沿用外殼轉換的條件）；
+  - 輝光改用 `ChamberTierGeometry.bounds`，層數依高度計算；`armorCells` 改成預先算好（P1 M3）；
+  - testmod builder 新增高階 overload（7×7×7 的部分沒改），以及 `M10ChamberGameTests` 5 案。
+- 驗證：Tier 1 `gradlew test` tests=1493、failures 0、errors 0、skipped 2；GameTest default 204 案 0 失敗，root `gate-m10-p2-33212d6623d14e41aac5e9f06a87b451`。審查後只改了一句 javadoc，沒有重跑。
+- 審查：一席 C0／I0／M6。controller 抽查了即時等級的位置（:150-154）與 `shellConverts` 旗標（:167）。M-2 補了 javadoc（observer 案例只涵蓋形狀更新），M-4（不提前結束）照 spec 3.2 接受。
+- 遺留：
+  - M-1：鄰艙本體與本艙只隔 1 格時，外裝甲轉換會改寫鄰艙的外殼，只影響外觀。P3 的重疊檢查會消除這個情況。
+  - M-3：外裝甲轉換條件裡的 `!shellConverts[0]` 沒有負向案例，在 P3 改寫這段條件時補上。
+  - M-5：builder 的 `ADVANCED_POWER` 與 `ADVANCED_CONTROLLER` 只適用 NORTH，P3 或 P5 要用其他朝向時改成依 frame 計算。
+  - M-6：停在 P2 時，轉好的合金外裝甲在通電時也挖得下（保護在 P3）。

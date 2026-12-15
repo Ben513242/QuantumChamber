@@ -80,4 +80,68 @@ public final class ChamberGameTestBuilder {
     public static ChamberControllerBlockEntity controller(TestContext context) {
         return (ChamberControllerBlockEntity) context.getWorld().getBlockEntity(context.getAbsolutePos(CONTROLLER));
     }
+
+    // ---------------------------------------------------------------- M10 高階艙（11×11×11；plan P-3）
+    // 錨點＝7×7×7 的錨點＋(0,1,0)（NORTH 是 (7,8,4)）。四個朝向的外框範圍（local −2..8）都是模板相對 x、z 2..12、y 0..10，落在 m1_empty（16×12×16）內。
+    // 高階 fixture 一律用下面的常數與 advancedController，不混用 7 的 CONTROLLER／controller(context)：(7,7,4) 在高階艙是門格。
+    // 外裝甲、夾層、門前通道由 test 自己以 local 座標的手寫規則推得（advancedZone），不讀 production 的 ChamberTierGeometry。
+
+    /** 高階艙（NORTH）的 Controller（模板相對座標）。 */
+    public static final BlockPos ADVANCED_CONTROLLER = new BlockPos(7, 8, 4);
+    /** 高階艙（NORTH）的供電位置：Controller 上方 local (3,7,0)，在夾層裡。其他朝向也是 Controller 正上方一格。 */
+    public static final BlockPos ADVANCED_POWER = new BlockPos(7, 9, 4);
+
+    /** 高階艙 local 座標（−2..8）所屬的區（spec 1.1）。 */
+    public enum AdvancedZone { BODY, INTERLAYER, ARMOR, PASSAGE }
+
+    /**
+     * 高階艙 local (x, y, z) 的區：到本體 local 0..6 的 Chebyshev 距離 0 是本體、1 是夾層、2 是外裝甲；正面 z=−1、−2 而且 x、y 在 0..6 的是門前通道。
+     * 超出 −2..8 時丟 IllegalArgumentException。
+     */
+    public static AdvancedZone advancedZone(int x, int y, int z) {
+        int distance = Math.max(gapToBody(x), Math.max(gapToBody(y), gapToBody(z)));
+        if (distance > 2) throw new IllegalArgumentException("不在高階艙的外框範圍內：(" + x + "," + y + "," + z + ")");
+        if (distance == 0) return AdvancedZone.BODY;
+        if (z < 0 && x >= 0 && x <= 6 && y >= 0 && y <= 6) return AdvancedZone.PASSAGE;
+        return distance == 1 ? AdvancedZone.INTERLAYER : AdvancedZone.ARMOR;
+    }
+
+    private static int gapToBody(int value) {
+        return value < 0 ? -value : Math.max(0, value - 6);
+    }
+
+    /** {@code frame} 這座艙 local (x, y, z) 的世界座標（不限 0..6；與 {@link #build} 的換算相同：x 沿外向逆時針、y 向上、z 向艙內，Controller 在 (3,6,0)）。 */
+    public static BlockPos advancedPos(ChamberFrame frame, int x, int y, int z) {
+        var facing = frame.outwardFacing();
+        return frame.controllerPos().offset(facing.rotateYCounterclockwise(), x - 3).add(0, y - 6, 0).offset(facing.getOpposite(), z);
+    }
+
+    /** {@code frame} 這座高階艙某一區的全部格（世界座標；x、y、z 由小到大）。 */
+    public static java.util.List<BlockPos> advancedCells(ChamberFrame frame, AdvancedZone zone) {
+        var cells = new java.util.ArrayList<BlockPos>();
+        for (int x = -2; x <= 8; x++) for (int y = -2; y <= 8; y++) for (int z = -2; z <= 8; z++)
+            if (advancedZone(x, y, z) == zone) cells.add(advancedPos(frame, x, y, z));
+        return java.util.List.copyOf(cells);
+    }
+
+    /**
+     * M10 P2（plan P-3、V07）：蓋一座高階艙並標記 M1 foundation（同 {@link #build}）。本體同 {@link #build}（外殼是一般合金、門開關依 {@code open}），錨點是 7×7×7 的錨點＋(0,1,0)；
+     * 外裝甲 553 格以 {@code armor} 蓋（V07 用基岩），夾層與門前通道是空氣（要放紅石或其他方塊的測試另外寫）。
+     */
+    public static ChamberFrame buildAdvanced(TestContext context, boolean open, Direction facing, BlockState armor) {
+        var frame = build(context, open, facing, false, true, new BlockPos(0, 1, 0), ModBlocks.ADAPTIVE_ALLOY.getDefaultState());
+        ChamberProtectionService.get().authorizedMutation(() -> {
+            for (int x = -2; x <= 8; x++) for (int y = -2; y <= 8; y++) for (int z = -2; z <= 8; z++) {
+                var zone = advancedZone(x, y, z);
+                if (zone == AdvancedZone.BODY) continue;
+                context.getWorld().setBlockState(advancedPos(frame, x, y, z), zone == AdvancedZone.ARMOR ? armor : Blocks.AIR.getDefaultState(), 3);
+            }
+        });
+        return frame;
+    }
+
+    /** 高階艙（NORTH，{@link #ADVANCED_CONTROLLER}）的 Controller block entity。 */
+    public static ChamberControllerBlockEntity advancedController(TestContext context) {
+        return (ChamberControllerBlockEntity) context.getWorld().getBlockEntity(context.getAbsolutePos(ADVANCED_CONTROLLER));
+    }
 }

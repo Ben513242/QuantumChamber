@@ -34,6 +34,7 @@
       "dev.quantumchamber.gametest.M6RaceGameTests",
       "dev.quantumchamber.gametest.M6GateCanaryGameTests",
       "dev.quantumchamber.gametest.M1ChamberGameTests",
+      "dev.quantumchamber.gametest.M10ChamberGameTests",
       "dev.quantumchamber.gametest.ChamberNoForceGameTests",
       "dev.quantumchamber.gametest.M2CorridorGameTests",
       "dev.quantumchamber.gametest.M3UniverseLifecycleGameTests",

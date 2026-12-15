@@ -1,7 +1,11 @@
 package dev.quantumchamber.chamber;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import net.minecraft.util.math.BlockBox;
 import net.minecraft.util.math.BlockPos;
@@ -22,6 +26,8 @@ import net.minecraft.util.math.Direction;
  */
 public final class ChamberTierGeometry {
     private static final int BODY_MAX = ChamberGeometry.OUTER_SIZE - 1;
+    /** 外裝甲、夾層、門前通道的 local 座標，類別初始化時算好（P1 審查 M-3）；每次呼叫只做 local→世界的映射。迭代順序：x、y、z 由小到大。 */
+    private static final Map<Region, List<BlockPos>> LOCAL_CELLS = localCells();
 
     private ChamberTierGeometry() {
     }
@@ -79,16 +85,27 @@ public final class ChamberTierGeometry {
     }
 
     private static Set<BlockPos> cells(ChamberFrame frame, Region region) {
+        List<BlockPos> locals = LOCAL_CELLS.get(region);
+        Set<BlockPos> positions = new LinkedHashSet<>(locals.size() * 2);
+        for (BlockPos local : locals) positions.add(ChamberSpaceCoordinates.block(frame, local.getX(), local.getY(), local.getZ()));
+        return Collections.unmodifiableSet(positions);
+    }
+
+    /** 掃一次外框範圍（local −2..8），把外裝甲、夾層、門前通道三區的 local 座標依序記下（本體與範圍外不記）。 */
+    private static Map<Region, List<BlockPos>> localCells() {
         int margin = margin(ChamberTier.ADVANCED);
-        Set<BlockPos> positions = new LinkedHashSet<>();
+        Map<Region, List<BlockPos>> cells = new EnumMap<>(Region.class);
+        for (Region region : List.of(Region.ARMOR, Region.INTERLAYER, Region.FRONT_PASSAGE)) cells.put(region, new ArrayList<>());
         for (int x = -margin; x <= BODY_MAX + margin; x++) {
             for (int y = -margin; y <= BODY_MAX + margin; y++) {
                 for (int z = -margin; z <= BODY_MAX + margin; z++) {
-                    if (regionOf(x, y, z) == region) positions.add(ChamberSpaceCoordinates.block(frame, x, y, z));
+                    List<BlockPos> list = cells.get(regionOf(x, y, z));
+                    if (list != null) list.add(new BlockPos(x, y, z));
                 }
             }
         }
-        return Collections.unmodifiableSet(positions);
+        cells.replaceAll((region, list) -> List.copyOf(list));
+        return Collections.unmodifiableMap(cells);
     }
 
     private static Region regionOf(ChamberFrame frame, BlockPos pos) {
