@@ -130,7 +130,7 @@ public final class ChamberPowerCoordinator {
         boolean loaded = boundsLoaded(world, frame);
         // M10 P3（spec 3.3、[D-2]）：登記等級在身分核對之後、外殼轉換與 reconcile 之前判定。第一次登記併進登記本身（ChamberTierJudgment.register，以 11 或 7 登記）；
         // 已登記的在紀錄不是 POWERED 而且這次有電時判定（ChamberTierJudgment.refresh）。外裝甲轉換只看這次的判定結果（tier.convertsArmor）。
-        var probe = tierProbe(world, frame);
+        var probe = tierFacts(world, frame);
         ChamberTierJudgment.Outcome tier;
         if (existing == null) {
             if (!powered || !loaded || !new ChamberDetector().validate(new WorldChamberBlockView(world), frame).valid()) {
@@ -254,11 +254,11 @@ public final class ChamberPowerCoordinator {
     }
 
     /**
-     * M10 P3（spec 3.1、3.3）：登記等級判定讀世界的接線（{@link ChamberTierJudgment.Probe}）。外框範圍（11×11×11）的 chunk 只查詢、不載入；外裝甲 553 格以
+     * M10 P3（spec 3.1、3.3）：登記等級判定讀世界的接線（{@link ChamberTierJudgment.WorldFacts}）。外框範圍（11×11×11）的 chunk 只查詢、不載入；外裝甲 553 格以
      * {@link ArmorJudgment#judge} 讀；本體以 {@code validate} 判定。只在判定時機成立時才被呼叫（{@link ChamberTierJudgment}），平常的刷新不多讀。
      */
-    private static ChamberTierJudgment.Probe tierProbe(ServerWorld world, ChamberFrame frame) {
-        return new ChamberTierJudgment.Probe() {
+    private static ChamberTierJudgment.WorldFacts tierFacts(ServerWorld world, ChamberFrame frame) {
+        return new ChamberTierJudgment.WorldFacts() {
             @Override public boolean advancedBoundsLoaded() { return boundsLoaded(world, ChamberTierGeometry.bounds(frame, ChamberTier.ADVANCED)); }
             @Override public ArmorJudgment armor() { return ArmorJudgment.judge(world::getBlockState, frame); }
             @Override public boolean bodyValid() { return new ChamberDetector().validate(new WorldChamberBlockView(world), frame).valid(); }

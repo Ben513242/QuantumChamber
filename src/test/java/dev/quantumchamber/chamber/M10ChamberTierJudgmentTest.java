@@ -13,7 +13,7 @@ import net.minecraft.world.World;
 import org.junit.jupiter.api.Test;
 
 /**
- * M10 V04（JUnit 部分）與 V05（spec 3.3、5.1～5.4）：登記等級的時機與結果、{@code setTier} 的索引與保護、重疊。讀世界的部分以注入的 {@link ChamberTierJudgment.Probe}
+ * M10 V04（JUnit 部分）與 V05（spec 3.3、5.1～5.4）：登記等級的時機與結果、{@code setTier} 的索引與保護、重疊。讀世界的部分以注入的 {@link ChamberTierJudgment.WorldFacts}
  * 取代（「外框範圍沒載入」在 GameTest 構造不出來，plan 審查 I-2）。座標都以 NORTH 的 Controller 排在同一條 x 軸上：Controller 在 x＝c 的艙，本體是 x c−3..c+3、
  * 夾層到 c±4、外裝甲到 c±5（手算；格的歸屬另由 {@link AdvancedChamberLayout} 的手寫規則產生）。
  * 防的風險：等級錯（時機不對、沒載入就降級、撞到鄰艙仍判 11）、壞檔（逐欄重建時等級被重設）、保護殘留或沒跟上、投影互相覆寫（外框範圍重疊）。
@@ -26,7 +26,7 @@ class M10ChamberTierJudgmentTest {
     @Test
     void firstRegistrationIsAdvancedWhenArmorIsCompleteAndBodyValid() {
         var registry = new ChamberRegistry();
-        var probe = new Probe();
+        var probe = new WorldFacts();
 
         var registration = register(registry, ORIGIN, probe);
 
@@ -46,7 +46,7 @@ class M10ChamberTierJudgmentTest {
     @Test
     void firstRegistrationWithUnloadedOuterBoundsIsStandardWithoutReadingArmor() {
         var registry = new ChamberRegistry();
-        var probe = new Probe();
+        var probe = new WorldFacts();
         probe.loaded = false;
 
         var registration = register(registry, ORIGIN, probe);
@@ -59,7 +59,7 @@ class M10ChamberTierJudgmentTest {
 
     @Test
     void firstRegistrationWithIncompleteArmorOrInvalidBodyIsStandard() {
-        var incomplete = new Probe();
+        var incomplete = new WorldFacts();
         incomplete.complete = false;
         var registry = new ChamberRegistry();
         var registration = register(registry, ORIGIN, incomplete);
@@ -67,7 +67,7 @@ class M10ChamberTierJudgmentTest {
         assertTrue(registration.outcome().judged() && !registration.outcome().convertsArmor(), "有判定（7），不轉外裝甲");
         assertEquals(0, incomplete.bodyReads, "外裝甲不成立就不再讀本體");
 
-        var invalid = new Probe();
+        var invalid = new WorldFacts();
         invalid.valid = false;
         var other = new ChamberRegistry();
         UUID invalidBody = register(other, ORIGIN, invalid).result().chamberUuid();
@@ -85,7 +85,7 @@ class M10ChamberTierJudgmentTest {
         assertEquals(neighbor, registry.findAt(DimensionRole.OVERWORLD, world(ORIGIN, -2, 3, 3)).orElseThrow().chamberUuid(),
                 "前提：鄰艙的外殼在本艙外裝甲的位置（local (−2,3,3)，x＝5）");
 
-        var registration = register(registry, ORIGIN, new Probe());
+        var registration = register(registry, ORIGIN, new WorldFacts());
 
         assertEquals(ChamberRegistrationResult.Status.CREATED, registration.result().status(), "高階艙不會因 11 重疊而不能用");
         assertEquals(ChamberTier.STANDARD, registry.records().get(registration.result().chamberUuid()).tier(), "11 撞到鄰艙：改用 7 登記");
@@ -94,7 +94,7 @@ class M10ChamberTierJudgmentTest {
 
         var blocked = new ChamberRegistry();
         UUID body = blocked.registerOrigin(World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, frameAt(6)).chamberUuid();
-        var overlap = register(blocked, ORIGIN, new Probe());
+        var overlap = register(blocked, ORIGIN, new WorldFacts());
         assertEquals(ChamberRegistrationResult.Status.OVERLAP, overlap.result().status(), "7 也撞到時照現行回 OVERLAP");
         assertEquals(body, overlap.result().chamberUuid());
         assertEquals(1, blocked.records().size(), "OVERLAP 不寫任何東西");
@@ -106,7 +106,7 @@ class M10ChamberTierJudgmentTest {
     void poweredRecordIsNotRejudgedEvenIfArmorIsNowComplete() {
         var registry = new ChamberRegistry();
         UUID uuid = standard(registry, ORIGIN, ChamberPowerState.POWERED);
-        var probe = new Probe();
+        var probe = new WorldFacts();
 
         var outcome = ChamberTierJudgment.refresh(registry, uuid, true, probe);
 
@@ -121,7 +121,7 @@ class M10ChamberTierJudgmentTest {
         for (ChamberPowerState recorded : ChamberPowerState.values()) {
             var registry = new ChamberRegistry();
             UUID uuid = standard(registry, ORIGIN, recorded);
-            var probe = new Probe();
+            var probe = new WorldFacts();
             assertFalse(ChamberTierJudgment.refresh(registry, uuid, false, probe).judged(), recorded + "：這次沒電不判定");
             assertEquals(0, probe.reads());
         }
@@ -133,7 +133,7 @@ class M10ChamberTierJudgmentTest {
             var registry = new ChamberRegistry();
             UUID uuid = standard(registry, ORIGIN, recorded);
 
-            var outcome = ChamberTierJudgment.refresh(registry, uuid, true, new Probe());
+            var outcome = ChamberTierJudgment.refresh(registry, uuid, true, new WorldFacts());
 
             assertTrue(outcome.judged() && outcome.tier() == ChamberTier.ADVANCED && outcome.convertsArmor(), recorded + " 接上電：判定、升成 11");
             assertEquals(ChamberTier.ADVANCED, registry.records().get(uuid).tier());
@@ -147,7 +147,7 @@ class M10ChamberTierJudgmentTest {
     void offThenPoweredDowngradesWhenArmorIsBroken() {
         var registry = new ChamberRegistry();
         UUID uuid = advanced(registry, ORIGIN, ChamberPowerState.OFF);
-        var broken = new Probe();
+        var broken = new WorldFacts();
         broken.complete = false;
 
         var outcome = ChamberTierJudgment.refresh(registry, uuid, true, broken);
@@ -162,7 +162,7 @@ class M10ChamberTierJudgmentTest {
         for (ChamberTier registered : ChamberTier.values()) {
             var registry = new ChamberRegistry();
             UUID uuid = registered == ChamberTier.ADVANCED ? advanced(registry, ORIGIN, ChamberPowerState.OFF) : standard(registry, ORIGIN, ChamberPowerState.OFF);
-            var probe = new Probe();
+            var probe = new WorldFacts();
             probe.loaded = false;
             probe.complete = registered == ChamberTier.STANDARD;
 
@@ -182,11 +182,11 @@ class M10ChamberTierJudgmentTest {
         UUID uuid = advanced(registry, ORIGIN, ChamberPowerState.OFF);
         state.setDirty(false);
 
-        var same = ChamberTierJudgment.refresh(registry, uuid, true, new Probe());
+        var same = ChamberTierJudgment.refresh(registry, uuid, true, new WorldFacts());
 
         assertTrue(same.judged() && same.tier() == ChamberTier.ADVANCED);
         assertFalse(state.isDirty(), "值和紀錄相同時不做事、不 markDirty");
-        var broken = new Probe();
+        var broken = new WorldFacts();
         broken.complete = false;
         ChamberTierJudgment.refresh(registry, uuid, true, broken);
         assertTrue(state.isDirty(), "等級改變時 markDirty");
@@ -221,7 +221,7 @@ class M10ChamberTierJudgmentTest {
         BlockPos shell = world(ORIGIN, 0, 3, 3);
 
         assertTrue(mayMutate(protection, farArmor), "前提：tier 7 不擁有外裝甲");
-        assertTrue(ChamberTierJudgment.refresh(registry, uuid, true, new Probe()).tier() == ChamberTier.ADVANCED, "前提：升成 11");
+        assertTrue(ChamberTierJudgment.refresh(registry, uuid, true, new WorldFacts()).tier() == ChamberTier.ADVANCED, "前提：升成 11");
         registry.setPowerState(uuid, ChamberPowerState.POWERED);
         assertFalse(mayMutate(protection, armor), "升成 11 之後外裝甲受保護");
         assertFalse(mayMutate(protection, farArmor), "升成 11 之後，本體 chunk 以外的外裝甲也受保護");
@@ -231,7 +231,7 @@ class M10ChamberTierJudgmentTest {
         assertEquals(ChamberRegistrationResult.Status.OVERLAP, blocked.status(), "鄰艙蓋不進 11 的外框範圍");
 
         registry.setPowerState(uuid, ChamberPowerState.OFF);
-        var broken = new Probe();
+        var broken = new WorldFacts();
         broken.complete = false;
         assertTrue(ChamberTierJudgment.refresh(registry, uuid, true, broken).tier() == ChamberTier.STANDARD, "前提：降成 7");
         registry.setPowerState(uuid, ChamberPowerState.POWERED);
@@ -242,7 +242,7 @@ class M10ChamberTierJudgmentTest {
         assertEquals(ChamberRegistrationResult.Status.CREATED, neighbor.status(), "鄰艙可以在讓出的外框範圍內登記");
 
         registry.setPowerState(uuid, ChamberPowerState.OFF);
-        var again = ChamberTierJudgment.refresh(registry, uuid, true, new Probe());
+        var again = ChamberTierJudgment.refresh(registry, uuid, true, new WorldFacts());
         assertTrue(again.judged() && again.tier() == ChamberTier.STANDARD && !again.convertsArmor(), "外裝甲補回之後再通電，但 11 撞到鄰艙：判 7、不轉");
         assertEquals(ChamberTier.STANDARD, registry.records().get(uuid).tier());
     }
@@ -271,16 +271,16 @@ class M10ChamberTierJudgmentTest {
     @Test
     void touchingAdvancedOuterBoundsMayBothBeAdvanced() {
         var registry = new ChamberRegistry();
-        var first = register(registry, ORIGIN, new Probe());
-        var touching = register(registry, frameAt(11), new Probe());
+        var first = register(registry, ORIGIN, new WorldFacts());
+        var touching = register(registry, frameAt(11), new WorldFacts());
 
         assertEquals(ChamberRegistrationResult.Status.CREATED, touching.result().status());
         assertEquals(ChamberTier.ADVANCED, registry.records().get(first.result().chamberUuid()).tier());
         assertEquals(ChamberTier.ADVANCED, registry.records().get(touching.result().chamberUuid()).tier(), "外框範圍相接（x＝5 與 x＝6）：兩座都是 11");
 
         var closer = new ChamberRegistry();
-        register(closer, ORIGIN, new Probe());
-        var shared = register(closer, frameAt(10), new Probe());
+        register(closer, ORIGIN, new WorldFacts());
+        var shared = register(closer, frameAt(10), new WorldFacts());
         assertEquals(ChamberRegistrationResult.Status.CREATED, shared.result().status());
         assertEquals(ChamberTier.STANDARD, closer.records().get(shared.result().chamberUuid()).tier(), "外框範圍重疊 1 層（x＝5）：後登記的那座是 7");
     }
@@ -292,7 +292,7 @@ class M10ChamberTierJudgmentTest {
         return new ChamberFrame(new BlockPos(x, 70, 0), Direction.NORTH);
     }
 
-    private static ChamberTierJudgment.Registration register(ChamberRegistry registry, ChamberFrame frame, Probe probe) {
+    private static ChamberTierJudgment.Registration register(ChamberRegistry registry, ChamberFrame frame, WorldFacts probe) {
         return ChamberTierJudgment.register(registry, World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, frame, probe);
     }
 
@@ -313,7 +313,7 @@ class M10ChamberTierJudgmentTest {
     }
 
     /** 注入的世界事實：預設是外框範圍已載入、外裝甲成立而且有基岩、本體有效；記下每一項被讀了幾次。 */
-    private static final class Probe implements ChamberTierJudgment.Probe {
+    private static final class WorldFacts implements ChamberTierJudgment.WorldFacts {
         boolean loaded = true;
         boolean complete = true;
         boolean valid = true;

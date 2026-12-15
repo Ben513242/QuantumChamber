@@ -8,7 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * M10 登記等級的判定（spec 3.3、plan P3）：讀世界的部分經注入的 {@link Probe}（production 由 {@code ChamberPowerCoordinator.refreshNow} 以世界接線，JUnit 注入），
+ * M10 登記等級的判定（spec 3.3、plan P3）：讀世界的部分經注入的 {@link WorldFacts}（production 由 {@code ChamberPowerCoordinator.refreshNow} 以世界接線，JUnit 注入），
  * 這裡只決定「要不要判、判成什麼、寫進登記」，比照 {@code ChamberPowerCoordinator.convertsOriginShell} 抽出來單獨測。
  * <ul>
  * <li><b>時機</b>：第一次登記（{@link #register}），以及紀錄不是 POWERED（OFF、UNKNOWN、RETURNING）而且這次刷新有電（{@link #refresh}）。POWERED 期間不再判定。
@@ -26,7 +26,7 @@ final class ChamberTierJudgment {
     }
 
     /** 判定要讀的世界事實。呼叫順序固定：先 {@link #advancedBoundsLoaded}，成立才 {@link #armor}，外裝甲成立才 {@link #bodyValid}。 */
-    interface Probe {
+    interface WorldFacts {
         /** 外框範圍（11×11×11）涵蓋的 chunk 都已載入（只查詢、不載入）。 */
         boolean advancedBoundsLoaded();
 
@@ -76,7 +76,7 @@ final class ChamberTierJudgment {
      * 第一次登記（spec 3.3 第一點；呼叫端已確認有電、本體 bounds 已載入、本體 {@code validate} 有效）。外框範圍已載入而且外裝甲成立時，先以 11 登記；撞到其他已登記艙
      * 就改用 7 登記（不讓高階艙因 11 重疊而不能用，[D-4]）。其他情況直接以 7 登記。7 也撞到時回 OVERLAP（現行行為）。
      */
-    static Registration register(ChamberRegistry registry, Identifier worldKey, DimensionRole role, ChamberFrame frame, Probe probe) {
+    static Registration register(ChamberRegistry registry, Identifier worldKey, DimensionRole role, ChamberFrame frame, WorldFacts probe) {
         Objects.requireNonNull(registry, "registry");
         Objects.requireNonNull(probe, "probe");
         Verdict verdict = judge(probe);
@@ -93,7 +93,7 @@ final class ChamberTierJudgment {
      * 已登記原艙（spec 3.3 第二點）：時機不成立（{@link #due}）、沒有紀錄或已拆除時不讀世界、不改登記；外框範圍沒載入時維持原等級。判成 11 但新外框範圍撞到其他
      * 已登記艙時改判 7。
      */
-    static Outcome refresh(ChamberRegistry registry, UUID chamber, boolean powered, Probe probe) {
+    static Outcome refresh(ChamberRegistry registry, UUID chamber, boolean powered, WorldFacts probe) {
         Objects.requireNonNull(registry, "registry");
         Objects.requireNonNull(chamber, "chamber");
         Objects.requireNonNull(probe, "probe");
@@ -113,7 +113,7 @@ final class ChamberTierJudgment {
     }
 
     /** 不看重疊的判定：外框範圍沒載入時 {@code tier} 是 null（不判定）；外裝甲成立而且本體有效時 ADVANCED；否則 STANDARD。 */
-    private static Verdict judge(Probe probe) {
+    private static Verdict judge(WorldFacts probe) {
         if (!probe.advancedBoundsLoaded()) return new Verdict(null, false);
         ArmorJudgment armor = Objects.requireNonNull(probe.armor(), "armor");
         boolean advanced = armor.complete() && probe.bodyValid();
