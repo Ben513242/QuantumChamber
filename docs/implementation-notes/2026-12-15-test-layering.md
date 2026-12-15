@@ -65,3 +65,18 @@ M9 note「最新：M9 整合與工作樹退役」交代由下一個工作開工�
 - 保留：release／sources JAR 不含測試碼（`-VerifyOnly -Artifacts`）、Main-only 開服（`m6-ci-main-only.ps1 -Ci`，自己核收據）、legacy／M6 精確集合、`verifySourceRemap`、新鮮世界與輸出路徑守門。default 與 M5 由精確集合改為下限（刪測試時同步調低）。
 - 驗證：子代理本機照 CI 方式跑 `m6-ci-gametest.ps1` exit 0（legacy 1、M6 35，沒有跑 `:test`），`-VerifyOnly -Artifacts` exit 0，`ci-results-check.ps1` 正例過、6 個改壞負例都 exit 1，YAML 與 PowerShell parse 通過；controller 親核新腳本與 `windows-native`。push CI 見下一筆紀錄。估計 `windows-native` 38 → 約 32 分（M6 step 約 8.5 → 2.5 分）。
 - 遺留：`run-all.ps1` 已不能跑（S3 刪）；驗證 README 仍提到已刪的工具（S4）；`Assert-M6OutputFresh`、`Assert-M6Runtime` 只剩 `m7-ci-gametest.ps1` 以 AST 取用（S2b）。
+
+### CI 讀回（S1、S2a）
+- `e3ef99f`（S1）push CI 49435964608：Windows `windows-native` success（43.4 分，runner 偏慢）；Ubuntu `build` failure 不採計；重型 job 依條件略過。
+- `18e635b`（S1 審查修正＋S2a）push CI 49438902563：Windows `windows-native` success（32.6 分）；`ci-results-check.ps1` 在 CI 上 default 199／199、normal 13／13、legacy 1／1、M5 104／104、M6 35／35、JUnit 1,480 案（通過 1,478、略過 2）；JAR 掃描兩個 JAR PASS、Main-only `M6_MAIN_RUN PASS`。Ubuntu `build` failure 不採計。
+
+### S2b（四個重型 job：`m7-validation`、`m6-native`、`m7-home-native`、aggregate）
+- 改動：`m7-ci-gametest.ps1` 492 → 128 行、`m6-universe-probe.ps1` 812 → 492、`m7-home-probe.ps1`（T4 檔，使用者 2026-12-15 同意）1,371 → 1,028（執行路徑不動）、`m4-recovery-probe.ps1` 262 → 189、`m7-inventory.json` schema 5 → 6（拿掉 JUnit 清單；段名與各段精確集合保留）、`build.yml` 798 → 741；拿掉各 SelfTest（M7 段每段約 41、M6 482、M7 原生 826／926、M4 6 例）、hash 與收據重驗、日誌鑑識、M7 Main 段的 183 個 JUnit 重跑與重複的 JAR 掃描、M7 原生分片的 runner 環境 step。
+- 保留：M7 每段 XML 恰為本段集合、0 失敗、段之間互斥；最後一步核 14 段加 Scale 都有 PASS（原本沒核 Scale）；全新世界與輸出根；M6 原生 9 鏈 27 phase 都 PASS；M7 原生每片的列都 PASS、彙總恰 86 列 172 phase；M4 的 25 phase 與 readback-fault 判定。
+- 驗證：子代理本機照 CI 方式跑 M7 SealRelease（13 案）、Main（36 案，只跑 `runGameTestM7`）、Scale（15 案）的執行與確認都 exit 0；以 main CI 49058026246 的真 summary 跑瘦身後的 M6（9 鏈 27 phase）與 M7 原生（10 份、86 列 172 phase）核對都 PASS；各種改壞的複本都 exit 1；PowerShell parse、AST 取用的函式名稱、YAML 都通過，`timeout-minutes` 沒有變。重型 CI 見下一筆紀錄。估計 `m7-validation` 64.6 → 約 60 分、`m6-native` 21.3 → 約 14 分。
+- controller 決定：Scale 段實際上和 `windows-native` 的 JUnit 重複，但拿掉等於改由較寬的上限管這組測試（放寬時限，紅線），照留；M7 Main 段的 JAR 角色檢查（恰一個 sources JAR 等）拿掉，`verifySourceRemap` 與 `-Artifacts` 已涵蓋；`m7-home-probe.ps1` 執行路徑裡的 phase log 鑑識照留（使用者同意的範圍是 SelfTest 與收據負控）。
+- 遺留：每個 M7 段都帶 `--rerun-tasks` 重新編譯，可再省幾分鐘（超出本次範圍）；`src/test` 兩處註解提到已不存在的 m7-ci-gametest 宣告限制（無害）。
+
+## 待使用者裁示（結案時一起問）
+- M7 Scale 段（15 案）與 `windows-native` 的 JUnit 重複：拿掉要改由 `windows-native` 建置步驟的上限管（屬放寬時限）。
+- `m7-home-probe.ps1`（T4 檔）執行路徑裡的 phase log 鑑識是否也拿掉（M6 同類的已拿掉）。

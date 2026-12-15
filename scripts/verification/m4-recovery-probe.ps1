@@ -12,9 +12,9 @@
 #   -IdleSeconds        JVM 無新 log 的上限；預設 90，與 M5 共用同一個 idle 契約
 #   -PhaseMinutes       phase 總上限；預設 8，保留原本的 8 分鐘
 #   -GradleCodePage     launcher stdout/stderr 的明確編碼；預設目前文化的 OEM code page（zh-TW 為 950）
-#   -SelfTest           只跑 readback-fault 當次日誌的合成跨日正例與負控（M9 Step0b），不啟動 Gradle
 # phase receipt 位置由 testmod M4CandidateRecoveryProbe 固定為 <repo>/.superpowers/sdd/2026-09-21-m4-candidate-doors/recovery-<nonce>/<phase>，不受 -EvidenceRoot 影響。
-param([switch]$SelfTest, [switch]$ChainOnly, [switch]$NativeFailureOnly,[string[]]$Only = @(), [string]$EvidenceRoot = '', [string]$Gradle = '', [int]$IdleSeconds = 90, [int]$PhaseMinutes = 8, [int]$GradleCodePage = [Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
+# 測試分層整理 S2b：拿掉 -SelfTest（readback-fault 當次日誌的合成跨日正例與負控）與彙整前的 receipt hash 重核；判定以 exit code 與「25 phase 都跑到」為準。
+param([switch]$ChainOnly, [switch]$NativeFailureOnly,[string[]]$Only = @(), [string]$EvidenceRoot = '', [string]$Gradle = '', [int]$IdleSeconds = 90, [int]$PhaseMinutes = 8, [int]$GradleCodePage = [Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
 # whole-branch fix1：-Only 可只跑指定 chain／scenario（RED 用）；未指定時跑全部 25 phases。
 $ErrorActionPreference = 'Stop'
 $taskProject = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -83,7 +83,7 @@ function Read-M4PhaseRuntimeLog([string]$PhaseEvidence,[string]$LogRoot,[AllowEm
         return Read-GateRuntimeLog -Evidence $PhaseEvidence
     } catch {throw "M4_PENDING_RUNTIME_LOG：$($_.Exception.Message)"}
 }
-# readback-fault 當次日誌的判定（原本直接對 latest.log 做，M9 Step0b 抽出成函式，SelfTest 與正式路徑共用；條件不變）。回傳首次 exact 拒寫的 stack。
+# readback-fault 當次日誌的判定（原本直接對 latest.log 做，M9 Step0b 抽出成函式；條件不變）。回傳首次 exact 拒寫的 stack。
 function Assert-M4PendingLog([string]$Log) {
     $exact=[regex]::Match($Log,'(?s)java.lang.IllegalStateException: 候選選擇 checked 提交失敗.*?(?=\r?\n\[)')
     if(-not $exact.Success -or $exact.Value -notmatch 'CandidateDoorInteraction.failSession' -or $exact.Value -notmatch 'JOURNAL_PENDING_EXACT_ATTEMPT_RESTART_REQUIRED'){throw 'M4_PENDING_STACK：首次exact拒寫不符'}
@@ -137,78 +137,6 @@ function Complete-M4Pending($State,[string]$Nonce,[AllowEmptyCollection()][objec
     $taskResults.Add([pscustomobject]$identity);$java.Dispose();Write-Output "EXPECTED_PENDING_RESTART_REQUIRED readback-fault root=$root"
 }
 
-# M9 Step0b 的跨日正例與負控：合成 log 放在暫存目錄、結束即刪，不碰任何原件；與正式路徑走同一條 Read-M4PhaseRuntimeLog／Assert-M4PendingLog。
-# 內容為 [byte[]] 時原樣寫入（模擬損壞的輪替檔）。
-function Write-M4SyntheticLog([string]$Path,$Content) {
-    if($Content -is [byte[]]){[IO.File]::WriteAllBytes($Path,$Content);return}
-    $bytes=[Text.UTF8Encoding]::new($false).GetBytes([string]$Content)
-    if($Path.EndsWith('.gz',[StringComparison]::Ordinal)){
-        $output=[IO.File]::Create($Path);$gzip=[IO.Compression.GZipStream]::new($output,[IO.Compression.CompressionMode]::Compress)
-        try {$gzip.Write($bytes,0,$bytes.Length)} finally {$gzip.Dispose();$output.Dispose()}
-    } else {[IO.File]::WriteAllBytes($Path,$bytes)}
-}
-# 一個合成 phase：Before 是 phase 啟動前 logs/ 的檔（名稱→內容），After 是結束時的檔。After 與 Before 同名同內容的檔不重寫（未變檔），
-# Before 有、After 沒有的檔刪除（被輪替走）。回傳 runtime-log.json。
-function Invoke-M4SyntheticPhaseLog([string]$Base,[string]$Name,[Collections.IDictionary]$Before,[Collections.IDictionary]$After) {
-    $logs=Join-Path $Base "$Name/logs";$evidence=Join-Path $Base "$Name/phase"
-    New-Item -ItemType Directory -Path $logs | Out-Null;New-Item -ItemType Directory -Path $evidence | Out-Null
-    foreach($key in $Before.Keys){Write-M4SyntheticLog (Join-Path $logs $key) $Before[$key]}
-    $snapshot=@(Get-GateLogSnapshot $logs);$start=[DateTimeOffset]::UtcNow
-    foreach($key in @($Before.Keys)){if(-not $After.Contains($key)){Remove-Item -LiteralPath (Join-Path $logs $key)}}
-    foreach($key in $After.Keys){if(-not ($Before.Contains($key) -and $Before[$key] -ceq $After[$key])){Write-M4SyntheticLog (Join-Path $logs $key) $After[$key]}}
-    $log=Read-M4PhaseRuntimeLog $evidence $logs $snapshot ([ordered]@{start=$start.ToString('o');end=[DateTimeOffset]::UtcNow.ToString('o');runtimeLogMode='minecraft';status='EXIT_ZERO';phase='readback-fault';synthetic=$true})
-    Assert-M4PendingLog $log | Out-Null
-    return Get-Content -LiteralPath (Join-Path $evidence 'runtime-log.json') -Raw | ConvertFrom-Json -DateKind String
-}
-# 跨日正例（exact stack 與第一則 ERROR 在午夜前的輪替檔、停寫 ERROR 在 latest.log；必須 PASS 且選到輪替檔）、只讀 latest.log 的前提，以及四個負控。
-function Invoke-M4RuntimeLogSelfTest {
-    $base=Join-Path ([IO.Path]::GetTempPath()) ('m4-pending-logtest-'+[guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Path $base | Out-Null
-    $results=@()
-    try {
-        $stack="[23:59:40] [Server thread/WARN] (quantumchamber) 合成：候選選擇失敗`njava.lang.IllegalStateException: 候選選擇 checked 提交失敗：JOURNAL_PENDING_EXACT_ATTEMPT_RESTART_REQUIRED`n`tat dev.quantumchamber.door.CandidateDoorInteraction.failSession(CandidateDoorInteraction.java:1)`n"
-        $corridor="[23:59:45] [Server thread/ERROR] (quantumchamber) 走廊保留租約等待安全返還：合成`n"
-        $nativeSave="[00:00:05] [Server thread/ERROR] (quantumchamber) 原生存檔（autosave、/save-all 或停服）的 journal 寫出失敗：合成；需要重啟伺服器才能收斂`n[00:00:06] [Server thread/INFO] (Minecraft) Stopping server`n"
-        # prior：前一次的 latest（同樣有 exact stack 與第一則 ERROR），開服時輪替成 2026-11-30-1.log.gz；若被誤選，負控會變成 PASS 而被抓到。
-        $prior=$stack.Replace('[23:59:40]','[23:57:40]')+$corridor.Replace('[23:59:45]','[23:57:45]')
-        $dayOne=$stack+$corridor
-        $before=[ordered]@{'latest.log'=$prior}
-        $reason='';$log=$null;try{$log=Invoke-M4SyntheticPhaseLog $base 'cross-day' $before ([ordered]@{'2026-11-30-1.log.gz'=$prior;'2026-11-30-2.log.gz'=$dayOne;'latest.log'=$nativeSave})}catch{$reason=$_.Exception.Message}
-        if($reason){throw "M4_PENDING_SELFTEST_MISSED：runtime-log-cross-day 跨日正例被拒（$reason）"}
-        $selected=@(@($log.pieces) | Where-Object {$_.selected} | ForEach-Object {$_.name});$rotated=@(@($log.pieces) | Where-Object {$_.name -ceq '2026-11-30-1.log.gz'})
-        if(($selected -join ',') -cne '2026-11-30-2.log.gz,latest.log' -or $rotated.Count -ne 1 -or $rotated[0].selected -or $rotated[0].reason -cne 'pre-run-content-rotated'){throw "M4_PENDING_SELFTEST_MISSED：runtime-log-cross-day 選取不符（selected=$($selected -join ',')）"}
-        $results+=[pscustomobject]@{case='runtime-log-cross-day';expected='';status='PASS'}
-        # 前提：只讀 latest.log（M9 Step0b 之前的做法）在跨日正例必須失敗，正例才證明讀到了輪替檔。
-        $reason='';try{Assert-M4PendingLog $nativeSave | Out-Null}catch{$reason=$_.Exception.Message}
-        if($reason -cne 'M4_PENDING_STACK：首次exact拒寫不符'){throw "M4_PENDING_SELFTEST_MISSED：runtime-log-latest-only 預期 M4_PENDING_STACK，實際（$reason）"}
-        $results+=[pscustomobject]@{case='runtime-log-latest-only';expected=$reason;status='KILLED'}
-        $cases=[ordered]@{
-            # phase 開始之前的內容（前一次的 latest 在開服時輪替成的 archive）不得被採用：本 phase 自己沒有 exact stack。
-            'runtime-log-pre-phase-archive'=@('M4_PENDING_STACK：首次exact拒寫不符',$before,[ordered]@{'2026-11-30-1.log.gz'=$prior;'latest.log'=$nativeSave})
-            # 輪替檔損壞（不是 gzip）：當次日誌建不起來。
-            'runtime-log-corrupt-archive'=@('M4_PENDING_RUNTIME_LOG：',[ordered]@{},[ordered]@{'2026-11-30-1.log.gz'=[byte[]]@(1,2,3,4);'latest.log'=$nativeSave})
-            # 真的缺 exact stack：串接後仍拒絕。
-            'runtime-log-stack-missing'=@('M4_PENDING_STACK：首次exact拒寫不符',[ordered]@{},[ordered]@{'2026-11-30-1.log.gz'=$corridor;'latest.log'=$nativeSave})
-            # 午夜前的輪替檔多一則 ERROR：只看 latest.log 時這一段完全看不到（變弱），串接後必須拒絕。
-            'runtime-log-rotated-extra-error'=@('M4_PENDING_STACK：存在額外ERROR或缺少原生存檔的停寫ERROR',[ordered]@{},[ordered]@{'2026-11-30-1.log.gz'=$dayOne+"[23:59:50] [Server thread/ERROR] (quantumchamber) 合成的額外錯誤`n";'latest.log'=$nativeSave})
-        }
-        foreach($case in $cases.Keys){
-            $code=$cases[$case][0];$reason='';try{Invoke-M4SyntheticPhaseLog $base $case $cases[$case][1] $cases[$case][2] | Out-Null}catch{$reason=$_.Exception.Message}
-            # 以「：」結尾的預期只比前綴（錯因後面接原例外訊息），其餘要整句相同。
-            $matched=if($code.EndsWith('：',[StringComparison]::Ordinal)){$reason.StartsWith($code,[StringComparison]::Ordinal)}else{$reason -ceq $code}
-            if(-not $matched){throw "M4_PENDING_SELFTEST_MISSED：$case 預期 $code，實際（$reason）"}
-            $results+=[pscustomobject]@{case=$case;expected=$code;status='KILLED'}
-        }
-    } finally {Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue}
-    return $results
-}
-if ($SelfTest) {
-    $selfTestResults=@(Invoke-M4RuntimeLogSelfTest)
-    foreach($row in $selfTestResults){Write-Output "M4_PENDING_SELFTEST $($row.status) $($row.case) $($row.expected)"}
-    Write-Output "M4_PENDING_SELFTEST_DONE PASS cases=$($selfTestResults.Count) negatives=$(@($selfTestResults | Where-Object status -ceq 'KILLED').Count)"
-    return
-}
-
 function Want([string]$Name) { return $Only.Count -eq 0 -or $Name -in $Only }
 if (-not $NativeFailureOnly -and (Want 'chain')) {
 $chain = New-OwnedRoot -Context $probeContext -Suffix 'chain'
@@ -255,7 +183,6 @@ if($Only.Count -eq 0 -and -not $ChainOnly -and -not $NativeFailureOnly) {
     if(($observed -join ',') -cne ($expected -join ',') -or $taskResults.Count -ne 25){throw 'M4_RECOVERY_SCOPE：全25phase順序不符'}
 }
 if(@($taskResults|ForEach-Object {"$($_.javaPid)@$($_.javaStartTimeUtc)"}|Sort-Object -Unique).Count -ne $taskResults.Count -or @($taskResults|ForEach-Object startupNonce|Sort-Object -Unique).Count -ne $taskResults.Count){throw 'M4_RECOVERY_IDENTITY：每phase必須獨立JVM/nonce'}
-foreach($phase in $taskResults){if((Get-FileHash -LiteralPath $phase.receipt).Hash -cne $phase.receiptSha256){throw 'M4_RECOVERY_HASH：receipt已變更'}}
 $summaryPath = Join-Path $EvidenceRoot "recovery-run-$taskRunId.json"
 if (Test-Path -LiteralPath $summaryPath) { throw "recovery 彙整已存在，禁止覆寫：$summaryPath" }
 [ordered]@{status='PASS'; runId=$taskRunId; only=@($Only); phaseCount=$taskResults.Count; phases=@($taskResults)} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $summaryPath -Encoding UTF8

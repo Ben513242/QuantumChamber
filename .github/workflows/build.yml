@@ -40,31 +40,26 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - name: 編譯 M7 驗證與正式封裝
+      # 測試分層整理 S2b：Main 段不再跑 M7 JUnit 與兩個 JAR（同一個 SHA 的 windows-native 已跑全套 JUnit 並掃描 JAR），這裡只預先編譯。
+      - name: 編譯 M7 驗證
         shell: pwsh
         run: |
           $gradle = if ($IsWindows) { './gradlew.bat' } else { './gradlew' }
-          & $gradle classes testmodClasses testClasses remapJar remapSourcesJar --console=plain
+          & $gradle classes testmodClasses testClasses --console=plain
           if ($LASTEXITCODE -ne 0) { throw 'M7_BUILD_FAILED' }
       - name: 執行 M7 獨立 GameTest
         # 拆段 fix1（審查 M1）：step 時限比照走廊段與規模段，執行 20 分（Windows 另有 Invoke-Gradle 的 600 秒、idle 90 秒）。
         timeout-minutes: 20
         shell: pwsh
         run: |
-          # 使用者 2026-11-25 裁示「拆成兩段」：Main 段＝m7-inventory.json gametestSegments.Main 的 GameTest＋非規模 JUnit＋兩 JAR。
+          # 使用者 2026-11-25 裁示「拆成兩段」：Main 段＝m7-inventory.json gametestSegments.Main 的 GameTest。
           & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Main -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-own
+      # 測試分層整理 S2b：各段的「確認」step 只重核該段留下的 XML 複本恰為清單的本段集合、失敗 0（拿掉 SelfTest、hash 清單與日誌鑑識）；段名清單的核對在最後一個 step。
       - name: 確認 M7 精確集合與隔離
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # 拆段 fix1（審查 I1）：CI 只執行下面寫死的 Main、Corridor、Select、Passage、HomeDoor、Entry、EntryTrip、ExploreSelect、ExploreDoor、ExploreTrip、ExploreEntry、PrepareWait、PrepareTimeout 與 SealRelease 十四段（T5-4 加 Select，使用者 2026-11-25「加第三段（建議）」；
-          # T6-1 加 Passage，使用者 2026-11-29「加第 5 段 Passage（建議）」；T6-4 加 HomeDoor，使用者 2026-11-30「T6-4 起新案放第 6 段（建議）」；T7-1 加 Entry 與 EntryTrip，
-          # 使用者 2026-12-01「拆成兩段（建議）」；M8 T7 加 ExploreSelect、T9 加 ExploreDoor、T10 加 ExploreTrip，使用者 2026-12-07「加三段（建議）」；M9 T8 加 ExploreEntry、T9 加 PrepareWait、T11 加 PrepareTimeout、T13 加 SealRelease，使用者第 32 題選項 1）。m7-inventory.json gametestSegments 的段名依清單順序以逗號串接，必須恰為 Main,Corridor,Select,Passage,HomeDoor,Entry,EntryTrip,ExploreSelect,ExploreDoor,ExploreTrip,ExploreEntry,PrepareWait,PrepareTimeout,SealRelease
-          # （區分大小寫）；加段、改名或改順序時，要同時改這裡並新增該段的執行、驗證、上傳 step，否則以 M7_CI_SEGMENT_SET 失敗。
-          $m7CiSegments=@((Get-Content -LiteralPath ./scripts/verification/m7-inventory.json -Raw | ConvertFrom-Json).gametestSegments.PSObject.Properties.Name) -join ','
-          if ($m7CiSegments -cne 'Main,Corridor,Select,Passage,HomeDoor,Entry,EntryTrip,ExploreSelect,ExploreDoor,ExploreTrip,ExploreEntry,PrepareWait,PrepareTimeout,SealRelease') { throw "M7_CI_SEGMENT_SET：m7-inventory.json gametestSegments=[$m7CiSegments]，CI 只執行 Main,Corridor,Select,Passage,HomeDoor,Entry,EntryTrip,ExploreSelect,ExploreDoor,ExploreTrip,ExploreEntry,PrepareWait,PrepareTimeout,SealRelease" }
-          # m7_home：同一份不可覆寫原XML/JUnit/log/JAR，不借另一root。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Main -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-own
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Main -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-own
       - name: 執行 M7 走廊段 GameTest
         # 使用者 2026-11-25 裁示「拆成兩段」：gametestSegments.Corridor 的 GameTest 獨立一段，自己的 Gradle 呼叫與 root；前一段失敗時照跑（!cancelled()），互不連坐。
         # step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒、idle 90 秒）。
@@ -78,8 +73,7 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # m7_home／Corridor：同一份不可覆寫的原 XML/log，不借另一 root。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Corridor -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-corridor
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Corridor -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-corridor
       - name: 執行 M7 選門段 GameTest
         # T5-4（使用者 2026-11-25「加第三段（建議）」）：gametestSegments.Select 的 GameTest 獨立一段，自己的 Gradle 呼叫與 root；前一段失敗時照跑（!cancelled()），互不連坐。
         # step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒、idle 90 秒）。
@@ -93,8 +87,7 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # m7_home／Select：同一份不可覆寫的原 XML/log，不借另一 root。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Select -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-select
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Select -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-select
       - name: 執行 M7 Passage 段 GameTest
         # T6-1（使用者 2026-11-29「加第 5 段 Passage（建議）」）：gametestSegments.Passage 的 GameTest 獨立一段，自己的 Gradle 呼叫與 root；前一段失敗時照跑（!cancelled()），互不連坐。
         # 使用者 2026-11-29「Ubuntu 跳過 Passage 段（建議）」：Passage 的案例全是 _windows，只在 Windows 執行；Ubuntu 由最後一個 step 以 M7_SEGMENT_PLATFORM_SKIP 具名略過。
@@ -109,8 +102,7 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # m7_home／Passage：同一份不可覆寫的原 XML/log，不借另一 root。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Passage -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-passage
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Passage -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-passage
       - name: 執行 M7 HomeDoor 段 GameTest
         # T6-4（使用者 2026-11-30「T6-4 起新案放第 6 段（建議）」；段名 HomeDoor 是 controller 的決定）：gametestSegments.HomeDoor 的 GameTest 獨立一段，自己的 Gradle 呼叫與 root；
         # 前一段失敗時照跑（!cancelled()），互不連坐。案例全是 _windows，比照 Passage 只在 Windows 執行；Ubuntu 由最後一個 step 以 M7_SEGMENT_PLATFORM_SKIP 具名略過。
@@ -125,8 +117,7 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # m7_home／HomeDoor：同一份不可覆寫的原 XML/log，不借另一 root。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment HomeDoor -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-homedoor
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment HomeDoor -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-homedoor
       - name: 執行 M7 Entry 段 GameTest
         # T7-1（使用者 2026-12-01「拆成兩段（建議）」；段名 Entry 與類別 M7HomeEntryGameTests 依 T7 設計稿 9.1）：gametestSegments.Entry 的 GameTest 獨立一段，自己的 Gradle 呼叫與
         # root；前一段失敗時照跑（!cancelled()），互不連坐。案例全是 _windows，比照 HomeDoor 只在 Windows 執行；Ubuntu 由最後一個 step 以 M7_SEGMENT_PLATFORM_SKIP 具名略過。
@@ -141,8 +132,7 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # m7_home／Entry：同一份不可覆寫的原 XML/log，不借另一 root。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Entry -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-entry
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Entry -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-entry
       - name: 執行 M7 EntryTrip 段 GameTest
         # T7-1（同上；類別 M7HomeEntryTripGameTests 是 controller 定案）：gametestSegments.EntryTrip 的端到端長案獨立一段，自己的 Gradle 呼叫與 root；前一段失敗時照跑。
         # 案例全是 _windows，只在 Windows 執行；Ubuntu 由最後一個 step 具名略過。step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒、idle 90 秒）。
@@ -156,8 +146,7 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # m7_home／EntryTrip：同一份不可覆寫的原 XML/log，不借另一 root。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment EntryTrip -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-entrytrip
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment EntryTrip -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-entrytrip
       - name: 執行 M7 ExploreSelect 段 GameTest
         # M8 T7（使用者 2026-12-07「加三段（建議）」）：gametestSegments.ExploreSelect（投影走廊的候選與選門，M7ExploreCorridorGameTests）獨立一段，自己的 Gradle 呼叫與 root；前一段失敗時照跑。
         # 案例全是 _windows，只在 Windows 執行；Ubuntu 由最後一個 step 具名略過。step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒、idle 90 秒）。
@@ -171,8 +160,7 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # m7_home／ExploreSelect：同一份不可覆寫的原 XML/log，不借另一 root。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment ExploreSelect -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-exploreselect
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment ExploreSelect -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-exploreselect
       - name: 執行 M7 ExploreDoor 段 GameTest
         # M8 T9（使用者 2026-12-07「加三段（建議）」）：gametestSegments.ExploreDoor（一般門列的當站門與收尾，M7ExploreDoorGameTests）獨立一段，自己的 Gradle 呼叫與 root；前一段失敗時照跑。
         # 案例全是 _windows，只在 Windows 執行；Ubuntu 由最後一個 step 具名略過。step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒、idle 90 秒）。
@@ -186,8 +174,7 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # m7_home／ExploreDoor：同一份不可覆寫的原 XML/log，不借另一 root。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment ExploreDoor -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-exploredoor
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment ExploreDoor -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-exploredoor
       - name: 執行 M7 ExploreTrip 段 GameTest
         # M8 T10（使用者 2026-12-07「加三段（建議）」）：gametestSegments.ExploreTrip（從投影艙前往另一個宇宙的完整旅程，M7ExploreTripGameTests）獨立一段，自己的 Gradle 呼叫與 root；前一段失敗時照跑。
         # 案例全是 _windows，只在 Windows 執行；Ubuntu 由最後一個 step 具名略過。step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒、idle 90 秒）。
@@ -201,8 +188,7 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # m7_home／ExploreTrip：同一份不可覆寫的原 XML/log，不借另一 root。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment ExploreTrip -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-exploretrip
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment ExploreTrip -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-exploretrip
       - name: 執行 M7 ExploreEntry 段 GameTest
         # M9 T8（使用者第 32 題選項 1）：gametestSegments.ExploreEntry（從投影艙出發、Dead Chamber 與出發被拒的提示，M7ExploreDepartureGameTests）由 Entry 移出、獨立一段，自己的 Gradle 呼叫與 root；
         # 前一段失敗時照跑。案例全是 _windows，只在 Windows 執行；Ubuntu 由最後一個 step 具名略過。step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒、idle 90 秒）。
@@ -216,8 +202,7 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # m7_home／ExploreEntry：同一份不可覆寫的原 XML/log，不借另一 root。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment ExploreEntry -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-exploreentry
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment ExploreEntry -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-exploreentry
       - name: 執行 M7 PrepareWait 段 GameTest
         # M9 T9（使用者第 32 題選項 1）：gametestSegments.PrepareWait（一般門列與 HOME 列準備的等待提示，M7PrepareWaitGameTests）由 Passage 移出、獨立一段，自己的 Gradle 呼叫與 root；
         # 前一段失敗時照跑。案例全是 _windows，只在 Windows 執行；Ubuntu 由最後一個 step 具名略過。step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒、idle 90 秒）。
@@ -231,8 +216,7 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # m7_home／PrepareWait：同一份不可覆寫的原 XML/log，不借另一 root。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment PrepareWait -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-preparewait
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment PrepareWait -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-preparewait
       - name: 執行 M7 PrepareTimeout 段 GameTest
         # M9 T11（使用者第 32 題選項 1）：gametestSegments.PrepareTimeout（一般門列準備的 5 分鐘逾時，M7PrepareTimeoutGameTests）由 PrepareWait 移出、獨立一段，自己的 Gradle 呼叫與 root；
         # 前一段失敗時照跑。案例全是 _windows，只在 Windows 執行；Ubuntu 由最後一個 step 具名略過。step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒、idle 90 秒）。
@@ -246,8 +230,7 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # m7_home／PrepareTimeout：同一份不可覆寫的原 XML/log，不借另一 root。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment PrepareTimeout -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-preparetimeout
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment PrepareTimeout -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-preparetimeout
       - name: 執行 M7 SealRelease 段 GameTest
         # M9 T13（使用者第 32 題選項 1）：gametestSegments.SealRelease（永久封存的解除、原地重建，以及接管之後的門權威與開服提醒，M7SealReleaseGameTests）由 Corridor 移出、獨立一段，
         # 自己的 Gradle 呼叫與 root；前一段失敗時照跑。這一段含 portable 案例，兩個平台都跑（不限 Windows）。step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒、idle 90 秒）。
@@ -261,8 +244,7 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # m7_home／SealRelease：同一份不可覆寫的原 XML/log，不借另一 root。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment SealRelease -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-sealrelease
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment SealRelease -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-sealrelease
       - name: 執行 M7 規模測試
         # T5 Step 0（T4 B2b-5 審查 M2）：前面的 Main 段失敗時規模段照跑（!cancelled()），兩段互不連坐；step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒）。
         if: ${{ !cancelled() }}
@@ -276,29 +258,31 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # m7_scale：同一份不可覆寫的原 JUnit XML，不借另一 root。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Scale -VerifyOnly -SelfTest -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-scale
+          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Scale -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-scale
       - name: 確認 M7 各 GameTest 段都已執行
-        # T5-5 Step 0（T5-4 品質 M-12、拆段 fix1 複審新 M1）：最後一個 !cancelled() step。Main 執行 step 失敗時「確認 M7 精確集合與隔離」依預設不執行，它開頭的段名守門也跟著略過；
-        # 這裡不論前面成敗都再核一次段名，並依 m7-inventory.json gametestSegments 逐段以 -VerifyOnly 重驗該段的 root（Main 是 .superpowers/m7-own，其他段是 .superpowers/m7-<段名小寫>）。
-        # root 缺席或沒有 summary.json 以 M7_CI_SEGMENT_FINAL_PROOF 失敗：刪掉某段的 step，或加段時連段名守門一起改卻忘了加 step，CI 都會失敗。
-        # T6-1（使用者 2026-11-29「Ubuntu 跳過 Passage 段（建議）」）：root 缺席時先以 m7-ci-gametest.ps1 -PlatformSkipOnly 判定；只有 Ubuntu、而且本平台沒有該段類別的案例時，
-        # 印出它的 M7_SEGMENT_PLATFORM_SKIP 具名紀錄並略過該段；Windows 或該段在本平台有案例時照舊以 M7_CI_SEGMENT_FINAL_PROOF 失敗。
+        # 最後一個 !cancelled() step，不論前面成敗都核：m7-inventory.json gametestSegments 的段名依清單順序恰為下面寫死的 14 段（區分大小寫；加段、改名或改順序時，
+        # 要同時改這裡並新增該段的執行、確認、上傳 step，否則以 M7_CI_SEGMENT_SET 失敗），而且 14 段與 Scale 都留下執行通過才寫的 summary.json
+        # （Main 的 root 是 .superpowers/m7-own，其他是 .superpowers/m7-<段名小寫>）。防的是刪掉某段的 step、或加段時漏加 step，該段沒跑到卻是綠燈。
+        # T6-1（使用者 2026-11-29「Ubuntu 跳過 Passage 段（建議）」）：沒有 summary.json 時先以 m7-ci-gametest.ps1 -PlatformSkipOnly 判定；只有 Ubuntu、而且本平台沒有該段類別的案例時，
+        # 印出它的 M7_SEGMENT_PLATFORM_SKIP 具名紀錄並略過該段；Windows 或該段在本平台有案例時以 M7_CI_SEGMENT_FINAL_PROOF 失敗。
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         shell: pwsh
         run: |
           $m7CiSegments=@((Get-Content -LiteralPath ./scripts/verification/m7-inventory.json -Raw | ConvertFrom-Json).gametestSegments.PSObject.Properties.Name)
           if (($m7CiSegments -join ',') -cne 'Main,Corridor,Select,Passage,HomeDoor,Entry,EntryTrip,ExploreSelect,ExploreDoor,ExploreTrip,ExploreEntry,PrepareWait,PrepareTimeout,SealRelease') { throw "M7_CI_SEGMENT_SET：m7-inventory.json gametestSegments=[$($m7CiSegments -join ',')]，CI 只執行 Main,Corridor,Select,Passage,HomeDoor,Entry,EntryTrip,ExploreSelect,ExploreDoor,ExploreTrip,ExploreEntry,PrepareWait,PrepareTimeout,SealRelease" }
-          foreach ($m7CiSegment in $m7CiSegments) {
+          foreach ($m7CiSegment in @($m7CiSegments) + 'Scale') {
             $m7CiRoot = if ($m7CiSegment -ceq 'Main') { '.superpowers/m7-own' } else { '.superpowers/m7-' + $m7CiSegment.ToLowerInvariant() }
-            if (-not (Test-Path -LiteralPath $m7CiRoot -PathType Container)) {
-              $m7CiSkip = @(& ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment $m7CiSegment -PlatformSkipOnly -ExpectedHead $env:GITHUB_SHA | Where-Object { "$_" -clike 'M7_SEGMENT_PLATFORM_SKIP *' })
-              if ($m7CiSkip.Count -eq 1) { "$($m7CiSkip[0])"; continue }
-              throw "M7_CI_SEGMENT_FINAL_PROOF：$m7CiSegment root 缺席（$m7CiRoot）"
+            $m7CiSummary = Join-Path $m7CiRoot 'summary.json'
+            if (-not (Test-Path -LiteralPath $m7CiSummary -PathType Leaf)) {
+              if ($m7CiSegment -cne 'Scale') {
+                $m7CiSkip = @(& ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment $m7CiSegment -PlatformSkipOnly -ExpectedHead $env:GITHUB_SHA | Where-Object { "$_" -clike 'M7_SEGMENT_PLATFORM_SKIP *' })
+                if ($m7CiSkip.Count -eq 1) { "$($m7CiSkip[0])"; continue }
+              }
+              throw "M7_CI_SEGMENT_FINAL_PROOF：$m7CiSegment 沒有 summary.json（$m7CiSummary；該段沒有執行或沒有通過）"
             }
-            if (-not (Test-Path -LiteralPath (Join-Path $m7CiRoot 'summary.json') -PathType Leaf)) { throw "M7_CI_SEGMENT_FINAL_PROOF：$m7CiSegment root 沒有 summary.json（$m7CiRoot；該段的執行 step 沒有通過）" }
-            & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment $m7CiSegment -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot $m7CiRoot
+            if ((Get-Content -LiteralPath $m7CiSummary -Raw | ConvertFrom-Json).status -cne 'PASS') { throw "M7_CI_SEGMENT_FINAL_PROOF：$m7CiSegment 的 summary.json 不是 PASS（$m7CiSummary）" }
+            "M7_CI_SEGMENT_DONE $m7CiSegment"
           }
       - name: 上傳 M7 定向證據
         if: always()
@@ -452,11 +436,12 @@ jobs:
           if ($summaries.Count -ne 1) { throw 'M6_NATIVE_CI_SUMMARY_NOT_UNIQUE' }
           New-Item -ItemType Directory -Path build -Force | Out-Null
           Copy-Item -LiteralPath $summaries[0].FullName -Destination build/m6-native-summary.json
-      - name: 確認 Windows M6 原生鏈精確收據
+      # 測試分層整理 S2b：只核「9 條鏈、27 個 phase 都跑到、都 PASS」（防選擇或 manifest 寫錯、鏈沒跑到卻是綠燈）；拿掉 SelfTest 的 482 個負控與 receipt 重驗。
+      - name: 確認 Windows M6 原生鏈都跑到
         timeout-minutes: 15
         shell: pwsh
         run: |
-          & ./scripts/verification/m6-universe-probe.ps1 -VerifySummary build/m6-native-summary.json -ExpectedHead $env:GITHUB_SHA -SelfTest
+          & ./scripts/verification/m6-universe-probe.ps1 -VerifySummary build/m6-native-summary.json -ExpectedHead $env:GITHUB_SHA
       - name: 上傳 Windows M6 原生跨 JVM 證據
         if: always()
         timeout-minutes: 10
@@ -522,18 +507,6 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6
-      - name: 記錄 Windows M7 原生分片 runner 環境
-        timeout-minutes: 2
-        shell: pwsh
-        run: |
-          # summary 內記的是絕對路徑，彙總 job 要在同一個 workspace 路徑讀原件；記下本片的 workspace 與 runner image，供彙總比對（T4 B2b-4，B2b3-M3）。
-          if (-not $env:GITHUB_WORKSPACE) { throw 'M7_HOME_CI_RUNNER_WORKSPACE：沒有 GITHUB_WORKSPACE' }
-          $record = "build/m7-home-native/$env:M7_HOME_SHARD.runner.json"
-          if (Test-Path -LiteralPath $record) { throw "M7_HOME_CI_STALE_RUNNER：$record" }
-          New-Item -ItemType Directory -Path build/m7-home-native -Force | Out-Null
-          $runner = [ordered]@{ shard = $env:M7_HOME_SHARD; workspace = [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE); imageOS = "$env:ImageOS"; imageVersion = "$env:ImageVersion" }
-          $runner | ConvertTo-Json | Set-Content -LiteralPath $record -Encoding utf8
-          "M7_HOME_CI_RUNNER shard=$($runner.shard) workspace=$($runner.workspace) imageOS=$($runner.imageOS) imageVersion=$($runner.imageVersion)"
       - name: 執行 Windows M7 原生跨 JVM 分片
         timeout-minutes: 60
         shell: pwsh
@@ -556,13 +529,14 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: |
-          # 單份驗證對分片也是 exit 0，所以另外要求輸出恰為本片選擇的 M7_HOME_VERIFIED_SHARD PASS（不能只看 exit code）。
+          # 每片自己的列都跑到、都 PASS：每個選擇值恰一份 summary，列恰為該選擇應有的列、每列 crash 與 reopen 都 PASS（測試分層整理 S2b：拿掉 SelfTest 的 826 個負控與 receipt 重驗）。
+          # 單份核對對分片也是 exit 0，所以另外要求輸出恰為本片選擇的 M7_HOME_VERIFIED_SHARD PASS（不能只看 exit code）。
           $values = @($env:M7_HOME_VALUES.Split(','))
           $summaries = @(Get-Content -LiteralPath "build/m7-home-native/$env:M7_HOME_SHARD.txt" | Where-Object { $_ })
           if ($summaries.Count -ne $values.Count) { throw "M7_HOME_CI_SUMMARY_COUNT：$($summaries.Count)／$($values.Count)" }
           for ($i = 0; $i -lt $values.Count; $i++) {
             $scope = if ($env:M7_HOME_SELECTOR -ceq 'DoorState') { "doorState:$($values[$i])" } else { "family:$($values[$i])" }
-            & ./scripts/verification/m7-home-probe.ps1 -VerifySummary $summaries[$i] -ExpectedHead $env:GITHUB_SHA -SelfTest | Tee-Object -Variable verifyOutput
+            & ./scripts/verification/m7-home-probe.ps1 -VerifySummary $summaries[$i] -ExpectedHead $env:GITHUB_SHA | Tee-Object -Variable verifyOutput
             $shard = @($verifyOutput | Where-Object { "$_" -cmatch ('^M7_HOME_VERIFIED_SHARD PASS .* selection=' + [regex]::Escape($scope) + ' HEAD=' + [regex]::Escape($env:GITHUB_SHA) + '（') })
             if ($shard.Count -ne 1) { throw "M7_HOME_CI_NOT_SHARD：$scope $($summaries[$i])" }
           }
@@ -576,7 +550,6 @@ jobs:
           include-hidden-files: true
           path: |
             build/m7-home-native/*.txt
-            build/m7-home-native/*.runner.json
             .superpowers/verification/m7-home-run-*.json
             .superpowers/verification/m7-home-*/**
             run/m7-home-*/preservation.json
@@ -584,7 +557,7 @@ jobs:
             run/m7-home-*/world/data/**
           if-no-files-found: error
 
-  # 彙總：下載六片的 summary 與原件（同一個 Windows workspace 路徑，summary 內的絕對路徑才對得上），-VerifyAggregate 必須是 doorState 組合的 T4 完整 PASS。
+  # 彙總：下載六片的 artifact，以其中的 summary 跑 -VerifyAggregate，必須是 doorState 組合的 T4 完整 PASS（測試分層整理 S2b 起只讀 summary、不讀 receipt 原件）。
   m7-home-native-aggregate:
     needs: m7-home-native
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.run_heavy_probes)
@@ -603,45 +576,15 @@ jobs:
         timeout-minutes: 15
         shell: pwsh
         run: |
-          # 六片的清單恰為 corridor、ordinary、passable、restart-receipt、sealed、transfer，合計 10 份 summary（M8 T14 起 restart-receipt 片有 restart、receipt、entry、explore-trip 四份；T7-4 起到 M8 T14 之前是 restart、receipt、entry 三份；
-          # M8 T13 起 corridor 片有 corridor、explore 兩份）；
-          # summary 引用的原件都必須已下載到同一路徑。
-          # T4 B2b-4（B2b3-M3）：先比對各片記下的 workspace 絕對路徑與 runner image（M7_HOME_CI_AGGREGATE_WORKSPACE／IMAGE），再做原本的檢查；
-          # 任何錯誤都先把完整內容附加到上傳的 log，再原樣丟出（判定不變）。
+          # 六片的 summary 合計 10 份（restart-receipt 片有 restart、receipt、entry、explore-trip 四份，corridor 片有 corridor、explore 兩份，其他各一份），
+          # 列的聯集恰為 m7-inventory.json windows.native 的 86 列、互不重疊、172 個 phase 都 PASS（-VerifyAggregate）。防的是分片的選擇寫錯或漏一片，列沒跑到卻是綠燈。
           $log = 'build/m7-home-native-aggregate.log'
           New-Item -ItemType Directory -Path build -Force | Out-Null
-          "M7_HOME_CI_AGGREGATE_START HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath $log -Encoding utf8
-          try {
-            $here = [ordered]@{ workspace = [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE); imageOS = "$env:ImageOS"; imageVersion = "$env:ImageVersion" }
-            "M7_HOME_CI_AGGREGATE_RUNNER workspace=$($here.workspace) imageOS=$($here.imageOS) imageVersion=$($here.imageVersion)" | Tee-Object -FilePath $log -Append
-            $lists = @(Get-ChildItem -LiteralPath build/m7-home-native -File -Filter '*.txt' | Sort-Object Name)
-            if (($lists.Name -join ',') -cne 'corridor.txt,ordinary.txt,passable.txt,restart-receipt.txt,sealed.txt,transfer.txt') { throw "M7_HOME_CI_AGGREGATE_LISTS：$($lists.Name -join ',')" }
-            foreach ($list in $lists) {
-              $record = Join-Path $list.DirectoryName ($list.BaseName + '.runner.json')
-              if (-not (Test-Path -LiteralPath $record -PathType Leaf)) { throw "M7_HOME_CI_AGGREGATE_RUNNER：缺 $($list.BaseName) 的 runner 記錄：$record" }
-              $shard = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
-              "M7_HOME_CI_SHARD_RUNNER shard=$($shard.shard) workspace=$($shard.workspace) imageOS=$($shard.imageOS) imageVersion=$($shard.imageVersion)" | Tee-Object -FilePath $log -Append
-              $where = "shard=$($list.BaseName)（workspace=$($shard.workspace) imageOS=$($shard.imageOS) imageVersion=$($shard.imageVersion)）；彙總（workspace=$($here.workspace) imageOS=$($here.imageOS) imageVersion=$($here.imageVersion)）"
-              if ($shard.shard -cne $list.BaseName) { throw "M7_HOME_CI_AGGREGATE_RUNNER：runner 記錄的 shard 不符：$where" }
-              if ($shard.workspace -ne $here.workspace) { throw "M7_HOME_CI_AGGREGATE_WORKSPACE：分片與彙總的 workspace 絕對路徑不同，summary 內的絕對路徑對不上：$where" }
-              if ($shard.imageOS -cne $here.imageOS) { throw "M7_HOME_CI_AGGREGATE_IMAGE：分片與彙總的 runner image 不同：$where" }
-              if ($shard.imageVersion -cne $here.imageVersion) { "M7_HOME_CI_AGGREGATE_IMAGE_VERSION_DIFFERS $where（同一個 image 的版本不同，不影響路徑，只記錄）" | Tee-Object -FilePath $log -Append }
-            }
-            $summaries = @($lists | ForEach-Object { Get-Content -LiteralPath $_.FullName } | Where-Object { $_ })
-            if ($summaries.Count -ne 10) { throw "M7_HOME_CI_AGGREGATE_INPUT：$($summaries.Count)" }
-            foreach ($path in $summaries) {
-              if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "M7_HOME_CI_AGGREGATE_MISSING：$path" }
-              foreach ($row in @((Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).rows)) {
-                foreach ($file in @($row.preservation) + @($row.phases | ForEach-Object receipt)) { if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "M7_HOME_CI_AGGREGATE_MISSING：$file" } }
-              }
-            }
-            & ./scripts/verification/m7-home-probe.ps1 -VerifyAggregate ($summaries -join ',') -ExpectedHead $env:GITHUB_SHA -SelfTest | Tee-Object -FilePath $log -Append | Tee-Object -Variable aggregateOutput
-            $complete = @($aggregateOutput | Where-Object { "$_" -cmatch ('^M7_HOME_AGGREGATE_COMPLETE PASS combination=doorState summaries=10 rows=86 phases=172 .* HEAD=' + [regex]::Escape($env:GITHUB_SHA) + '（') })
-            if ($complete.Count -ne 1) { throw 'M7_HOME_CI_AGGREGATE_NOT_COMPLETE' }
-          } catch {
-            @("M7_HOME_CI_AGGREGATE_FAIL $($_.Exception.Message)", '--- error record ---', ($_ | Out-String).TrimEnd(), '--- exception ---', $_.Exception.ToString(), '--- script stack ---', "$($_.ScriptStackTrace)") | Add-Content -LiteralPath $log -Encoding utf8
-            throw
-          }
+          $summaries = @(Get-ChildItem -LiteralPath .superpowers/verification -File -Filter 'm7-home-run-*.json' | ForEach-Object FullName)
+          "M7_HOME_CI_AGGREGATE_START HEAD=$env:GITHUB_SHA summaries=$($summaries.Count)" | Set-Content -LiteralPath $log -Encoding utf8
+          & ./scripts/verification/m7-home-probe.ps1 -VerifyAggregate ($summaries -join ',') -ExpectedHead $env:GITHUB_SHA | Tee-Object -FilePath $log -Append | Tee-Object -Variable aggregateOutput
+          $complete = @($aggregateOutput | Where-Object { "$_" -cmatch ('^M7_HOME_AGGREGATE_COMPLETE PASS combination=doorState summaries=10 rows=86 phases=172 HEAD=' + [regex]::Escape($env:GITHUB_SHA) + '（') })
+          if ($complete.Count -ne 1) { throw 'M7_HOME_CI_AGGREGATE_NOT_COMPLETE' }
       - name: 上傳 Windows M7 原生彙總結果
         if: always()
         timeout-minutes: 5

@@ -3,7 +3,7 @@
 #   JUnit 不在這裡跑：同一個 job 前面的 build 已跑過全套，結果以那一步的 build/test-results 為準（ci-results-check.ps1 核對）。
 # -VerifyOnly：只核對給的輸入。-GameTestXml：M6 精確集合、失敗 0（gates.ps1 -Mode M6GameTest 用，可帶 -Batch）；
 #   -Artifacts：release 與 sources 兩個 JAR 不得含 testmod、gametest、fault mixin、probe 類別（ModPresenceProbe 是合法 main class）。
-# 五個 Assert-M6* 函式的名稱與內容要留著：m6-ci-main-only.ps1 以 AST 取用前兩個，m7-ci-gametest.ps1 取用全部五個；Assert-M6OutputFresh 與 Assert-M6Runtime 本檔已不呼叫。
+# 前三個 Assert-M6* 函式的名稱與內容要留著：m6-ci-main-only.ps1 以 AST 取用 Assert-M6DirectoryPath、Assert-M6FreshWorld，m7-ci-gametest.ps1 取用這兩個與 Assert-M6OutputFresh（本檔不呼叫）。
 param([switch]$VerifyOnly, [string]$GameTestXml='', [string]$OutputRoot='', [string]$SourceRoot='', [string]$Batch='', [string[]]$Artifacts=@())
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -77,18 +77,6 @@ function Assert-M6Artifact([string]$Path){
     try{Inspect-Zip $zip ''; $count=$zip.Entries.Count}finally{$zip.Dispose()}
     if($hits.Count){throw "M6_TESTMOD_LEAK：$Path entries=[$($hits -join ',')]"}
     return [ordered]@{path=$Path;entries=$count;sha256=(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash;testmodHits=0}
-}
-function Assert-M6Runtime([string]$Log,[string]$Root){
-    $text=Get-Content -LiteralPath $Log -Raw
-    $boundaries=@(Get-ChildItem -LiteralPath $Root -Filter 'm4-boundary-*.json' -File -ErrorAction SilentlyContinue)
-    if($boundaries.Count -or $text.Contains('M5_UNIVERSE_SUITE_END')){throw 'M6_SCOPE_MISMATCH：M6 runtime 出現 M4／M5 observer'}
-    $lines=@($text -split '\r?\n' | Where-Object {$_.Contains('GameTest tick 節流 結束：')})
-    if($lines.Count -ne 1){throw 'M6_PACE_MISMATCH：結束 pace 必須恰一行'}
-    $m=[regex]::Match($lines[0],'ticks=(?<ticks>\d+) waited=(?<waited>\d+) waitedMs=(?<waitedMs>\d+) elapsedMs=(?<elapsedMs>\d+) tps=(?<tps>\d+(?:[.]\d+)?) minTickMs=(?<minTickMs>\d+)\s*$')
-    if(-not $m.Success){throw 'M6_PACE_MISMATCH：pace 格式不符'}
-    $pace=[ordered]@{ticks=[long]$m.Groups['ticks'].Value;waited=[long]$m.Groups['waited'].Value;tps=[double]::Parse($m.Groups['tps'].Value,[Globalization.CultureInfo]::InvariantCulture);minTickMs=[int]$m.Groups['minTickMs'].Value}
-    if($pace.waited -le 0 -or $pace.tps -gt 100.0 -or $pace.minTickMs -ne 10){throw 'M6_PACE_MISMATCH：必須 waited>0、tps<=100.0、minTickMs=10'}
-    return $pace
 }
 if($VerifyOnly){
     # 什麼都沒核對卻 exit 0，等於測試沒跑到卻是綠燈。

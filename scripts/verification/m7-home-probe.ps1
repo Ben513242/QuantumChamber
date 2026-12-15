@@ -8,23 +8,22 @@
 # 從投影艙出發的一般門旅程的跨 JVM 狀態窗口；設計見 M8 SDD t13/design.md）。M8 T14 起另有 explore-trip 族 8 列（M7ExploreTripPhases：B→C 的三個移動存檔窗口、一般門列的
 # CLOSE 縫隙與 V11 的正式 A→B→C→A；設計見 M8 SDD t14/design.md），合計 86 列（M8 T13 起到 M8 T14 之前是 78 列）。
 # 每列一個全新 owned root（永久保留），兩個 phase 各一個獨立 JVM：crash 在預定點 halt(77)，reopen 以新 JVM 重開、正常停服 exit 0。沿 probe-common.ps1 的 owned phase 機制
-# （PID＋啟動時間身分、逾時停止、log 收集）與 m6-universe-probe.ps1 的 readonly summary＋VerifySummary＋SelfTest 做法。
+# （PID＋啟動時間身分、逾時停止、log 收集）與 m6-universe-probe.ps1 的 readonly summary＋VerifySummary 做法。
 # 參數：
 #   -Only <列名,...>     只跑指定列（manifest 順序）；-DoorState ordinary|sealed|passable 只跑 close 矩陣該門態的 13 列（B2 CI 分片）；
 #   -Family close|restart|receipt|corridor|transfer|entry|explore|explore-trip 只跑該族的列（close＝39 列、corridor＝10 列、transfer＝7 列、entry＝1 列、explore＝13 列、
 #                        explore-trip＝8 列）。三個 -DoorState 分片與 restart、receipt、corridor、transfer、entry、explore、explore-trip 七族的聯集恰為全部列、互不重疊。
-#   -VerifySummary <檔>  唯讀重驗已存 summary（逐列、逐 phase、逐退出碼與 receipt hash／內容）；-SelfTest 另跑負控（不改原件）。只有選擇 all、恰為 windows.native 全部 86 列（M8 T14 起；M8 T13 起到 M8 T14 之前是 78 列；T7-4 起到 M8 T13 之前是 65 列）、
-#                        treeClean=true 的那一份才輸出 M7_HOME_VERIFIED_COMPLETE PASS（T4 完整 PASS）；其他（-Only、-DoorState、-Family）只輸出 M7_HOME_VERIFIED_SHARD PASS
-#                        （分片 PASS）。-RequireComplete 時分片以 M7_HOME_NOT_COMPLETE 失敗。treeClean 不是 true 的 summary 一律以 M7_HOME_SAVED_TREE_DIRTY 拒絕。
-#   -VerifyAggregate <檔,...>  唯讀彙總多份分片 summary（T4 B2b-2）：成員全部 treeClean、同一個 HEAD、各自通過單份驗證，列的聯集恰為 windows.native、沒有重疊；
+#   -VerifySummary <檔>  唯讀核對已存 summary：PASS、同一個 HEAD、列恰為該選擇應有的列、每列的 crash 與 reopen 兩個 phase 都 PASS。只有選擇 all、恰為 windows.native
+#                        全部 86 列的那一份才輸出 M7_HOME_VERIFIED_COMPLETE PASS（T4 完整 PASS）；其他（-Only、-DoorState、-Family）只輸出 M7_HOME_VERIFIED_SHARD PASS
+#                        （分片 PASS）。-RequireComplete 時分片以 M7_HOME_NOT_COMPLETE 失敗。
+#   -VerifyAggregate <檔,...>  唯讀彙總多份分片 summary（T4 B2b-2）：成員同一個 HEAD、各自通過單份核對，列的聯集恰為 windows.native、沒有重疊；
 #                        合法組合只有「三個 -DoorState 分片＋restart＋receipt＋corridor＋transfer＋entry＋explore＋explore-trip」與「close＋restart＋receipt＋corridor＋transfer＋entry＋explore＋explore-trip」。PASS 輸出 M7_HOME_AGGREGATE_COMPLETE PASS（T4 完整 PASS）。
-#                        -SelfTest 另跑彙總負控與每一份成員的單份負控。
-#   SelfTest 預算（使用者 2026-11-19 11:5x 裁示「上限改 1000 個＋時限 120 秒」）：每一次 -VerifySummary -SelfTest 或 -VerifyAggregate -SelfTest 呼叫各自最多
-#                        1000 個負控、SelfTest 計時 120 秒；超過個數以 M7_HOME_SELFTEST_BUDGET、超過時限以 M7_HOME_SELFTEST_TIME 失敗，不抽樣、不略過負控。
+#   測試分層整理 S2b（使用者 2026-12-15 同意只改本檔）：拿掉 -SelfTest（單份 826、彙總 926 個負控與跨日 log 的合成負控）、預算、treeClean 與 JVM 重用的重核，
+#                        以及核對時對 receipt hash 與內容的重驗。各 phase 的 receipt 判定照舊在執行當下逐一做（Assert-M7PhaseReceipt）。
 #   -ExpectedHead <sha>  summary 的 HEAD；未給時用目前 HEAD
 # phase receipt 位置由 testmod M7HomeProbe 固定為 <repo>/.superpowers/verification/m7-home-<nonce>/<phase>/（halt.json 或 final.json）。
 param([string[]]$Only=@(),[ValidateSet('','ordinary','sealed','passable')][string]$DoorState='',[ValidateSet('','close','restart','receipt','corridor','transfer','entry','explore','explore-trip')][string]$Family='',
-      [string]$VerifySummary='',[string[]]$VerifyAggregate=@(),[switch]$RequireComplete,[string]$ExpectedHead='',[switch]$SelfTest,
+      [string]$VerifySummary='',[string[]]$VerifyAggregate=@(),[switch]$RequireComplete,[string]$ExpectedHead='',
       [string]$EvidenceRoot='',[string]$Gradle='',
       [int]$IdleSeconds=90,[int]$PhaseMinutes=5,[int]$BlockMinutes=240,
       [int]$GradleCodePage=[Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
@@ -32,7 +31,6 @@ $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $Only=@($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $VerifyAggregate=@($VerifyAggregate | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-if($SelfTest -and -not $VerifySummary -and -not $VerifyAggregate.Count){throw 'M7_HOME_VERIFY_SCOPE：SelfTest 僅供唯讀 VerifySummary／VerifyAggregate'}
 if($RequireComplete -and -not $VerifySummary){throw 'M7_HOME_VERIFY_SCOPE：RequireComplete 僅供 VerifySummary（VerifyAggregate 本身就要求完整）'}
 if($VerifySummary -and $VerifyAggregate.Count){throw 'M7_HOME_VERIFY_SCOPE：VerifySummary 與 VerifyAggregate 只能擇一'}
 if(($VerifySummary -or $VerifyAggregate.Count) -and ($Only.Count -or $DoorState -or $Family)){throw 'M7_HOME_VERIFY_SCOPE：唯讀驗證不得混入 runtime 選擇'}
@@ -837,34 +835,11 @@ function Assert-M7PhaseReceipt($receipt,$spec,[string]$Phase,$crash,[string]$Non
     else{if($close){Assert-M7Reopen $receipt $spec $crash $Nonce $StartupNonce}else{Assert-M7ExtraReopen $receipt $spec $crash $Nonce $StartupNonce}}
 }
 function Read-M7Receipt([string]$Path) { return Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -DateKind String }
-# 已存 summary 的一列：phase 名稱、退出碼、JVM 身分、receipt hash 與內容逐一重驗（full 與 SelfTest 共用）。
-function Assert-M7SavedRow($summary,[int]$Index,$receiptOverrides=@{}) {
-    $rowEntry=@($summary.rows)[$Index];$spec=Get-M7Spec $rowEntry.row
-    if($rowEntry.door -cne $spec.door -or $rowEntry.cut -cne $spec.cut -or $rowEntry.group -cne (Get-M7Group $spec)){throw "M7_HOME_SAVED_ROW：$($rowEntry.row)"}
-    $phases=@($rowEntry.phases)
-    if($phases.Count -ne 2 -or $phases[0].phase -cne 'crash' -or $phases[1].phase -cne 'reopen'){throw "M7_HOME_SAVED_PHASES：$($rowEntry.row)"}
-    if((Get-FileHash -LiteralPath $rowEntry.preservation).Hash -cne $rowEntry.preservationSha256){throw "M7_HOME_SAVED_PRESERVATION_HASH：$($rowEntry.row)"}
-    $preserve=Read-M7Receipt $rowEntry.preservation
-    if($preserve.root -cne $rowEntry.root -or $preserve.strategy -cne 'NEW_OWNED_ROOT' -or $preserve.existingWorldsMoved -ne 0 -or $preserve.retainedRoot -ne $true -or $preserve.lockReleased -ne $true){throw "M7_HOME_SAVED_PRESERVATION：$($rowEntry.row)"}
-    $receipts=@()
-    for($p=0;$p -lt 2;$p++){
-        $phase=$phases[$p];$key="$Index/$($phase.phase)"
-        if((Get-FileHash -LiteralPath $phase.receipt).Hash -cne $phase.receiptSha256){throw "M7_HOME_SAVED_RECEIPT_HASH：$($rowEntry.row)/$($phase.phase)"}
-        $receipt=if($receiptOverrides.ContainsKey($key)){$receiptOverrides[$key]}else{Read-M7Receipt $phase.receipt}
-        if($phase.row -cne $rowEntry.row -or $phase.nonce -cne $rowEntry.nonce -or $phase.root -cne $rowEntry.root -or $phase.lockReleased -ne $true -or $receipt.pid -ne $phase.javaPid -or $receipt.root -cne $rowEntry.root){throw "M7_HOME_SAVED_IDENTITY：$($rowEntry.row)/$($phase.phase)"}
-        if([Math]::Abs(([DateTimeOffset]::Parse($receipt.startTimeUtc)-[DateTimeOffset]::Parse($phase.javaStartTimeUtc)).TotalSeconds) -gt 1){throw "M7_HOME_SAVED_JVM_START：$($rowEntry.row)/$($phase.phase)"}
-        $crashPhase=$phase.phase -ceq 'crash'
-        $receiptName=if($crashPhase){'halt.json'}else{'final.json'}
-        if([IO.Path]::GetFileName($phase.receipt) -cne $receiptName -or $phase.normalStop -eq $crashPhase -or $phase.javaExitCode -ne $(if($crashPhase){77}else{0}) -or ($crashPhase -and $phase.gradleExitCode -eq 0) -or (-not $crashPhase -and $phase.gradleExitCode -ne 0)){throw "M7_HOME_SAVED_EXIT：$($rowEntry.row)/$($phase.phase)"}
-        Assert-M7PhaseReceipt $receipt $spec $phase.phase $(if($crashPhase){$null}else{$receipts[0]}) $rowEntry.nonce $phase.startupNonce
-        $receipts+=,$receipt
-    }
-    if("$($phases[0].javaPid)@$($phases[0].javaStartTimeUtc)" -ceq "$($phases[1].javaPid)@$($phases[1].javaStartTimeUtc)" -or $phases[0].startupNonce -ceq $phases[1].startupNonce){throw "M7_HOME_SAVED_JVM_REUSED：$($rowEntry.row)"}
-}
-function Assert-M7SavedGlobal($summary) {
+# 已存 summary 的核對（-VerifySummary 與 -VerifyAggregate 的每一份成員共用）：PASS、同一個 HEAD、列恰為該選擇應有的列（manifest 順序）、
+# 每列恰有 crash 與 reopen 兩個 PASS 的 phase。防的是選擇寫錯或中途漏列、列沒跑到卻是綠燈。
+# 各 phase 的 receipt 判定在執行當下已逐一做完（Invoke-M7Phase → Assert-M7PhaseReceipt），這裡不重驗 receipt 的 hash 或內容（測試分層整理 S2b）。
+function Assert-M7SavedSummary($summary) {
     if($summary.status -cne 'PASS' -or $summary.schema -ne 1 -or $summary.head -cne $head -or (@($summary.rowTable) -join ',') -cne ($manifest.row -join ',')){throw 'M7_HOME_SAVED_SUMMARY'}
-    # T4 B2b-2（B1-M4）：帶著未提交改動跑出的 PASS 不能歸到該 HEAD。
-    if($summary.treeClean -ne $true){throw 'M7_HOME_SAVED_TREE_DIRTY：summary 不是在乾淨工作樹跑出（treeClean 不是 true）'}
     $expected=@(switch -CaseSensitive ($summary.selection.mode){
         'all' {@($manifest.row)}
         'doorState' {if($summary.selection.doorState -cnotin $doors){throw 'M7_HOME_SAVED_SELECTION'};@($manifest | Where-Object {$_.family -ceq 'close' -and $_.door -ceq $summary.selection.doorState} | ForEach-Object row)}
@@ -875,22 +850,20 @@ function Assert-M7SavedGlobal($summary) {
     if($expected.Count -eq 0 -or (@($summary.selectedRows) -join ',') -cne ($expected -join ',')){throw 'M7_HOME_SAVED_SELECTION'}
     $rows=@($summary.rows)
     if($rows.Count -ne $expected.Count -or (@($rows | ForEach-Object row) -join ',') -cne ($expected -join ',') -or $summary.rowCount -ne $expected.Count -or $summary.phaseCount -ne 2*$expected.Count){throw 'M7_HOME_SAVED_ROWS'}
-    $allPhases=@($rows | ForEach-Object {@($_.phases)})
-    if(@($allPhases | ForEach-Object {"$($_.javaPid)@$($_.javaStartTimeUtc)"} | Sort-Object -Unique).Count -ne $allPhases.Count -or @($allPhases | ForEach-Object startupNonce | Sort-Object -Unique).Count -ne $allPhases.Count -or @($rows | ForEach-Object root | Sort-Object -Unique).Count -ne $rows.Count){throw 'M7_HOME_SAVED_OWNER_REUSED'}
+    foreach($rowEntry in $rows){
+        $phases=@($rowEntry.phases)
+        if($phases.Count -ne 2 -or $phases[0].phase -cne 'crash' -or $phases[1].phase -cne 'reopen' -or @($phases | Where-Object {$_.status -cne 'PASS' -or $_.row -cne $rowEntry.row}).Count){throw "M7_HOME_SAVED_PHASES：$($rowEntry.row)"}
+    }
 }
-function Assert-M7SavedSummary($summary) {
-    Assert-M7SavedGlobal $summary
-    for($i=0;$i -lt @($summary.rows).Count;$i++){Assert-M7SavedRow $summary $i}
-}
-# T4 B2b-2（B1-M4、B2a-M5）：單份 summary 只有「選擇 all、列恰為 windows.native 全部列、treeClean=true」才是 T4 完整 PASS；其他都只是分片 PASS。
+# T4 B2b-2（B1-M4、B2a-M5）：單份 summary 只有「選擇 all、列恰為 windows.native 全部列」才是 T4 完整 PASS；其他都只是分片 PASS。
 # 先經 Assert-M7SavedSummary 驗過內容，這裡只判範圍。
 function Test-M7Complete($summary) {
-    return $summary.selection.mode -ceq 'all' -and $summary.treeClean -eq $true -and (@(@($summary.rows) | ForEach-Object row) -join ',') -ceq (@($inventory.windows.native) -join ',')
+    return $summary.selection.mode -ceq 'all' -and (@(@($summary.rows) | ForEach-Object row) -join ',') -ceq (@($inventory.windows.native) -join ',')
 }
 function Assert-M7Complete($summary) {
     if(-not (Test-M7Complete $summary)){throw "M7_HOME_NOT_COMPLETE：selection=$($summary.selection.mode) rows=$(@($summary.rows).Count)／$(@($inventory.windows.native).Count)（分片 PASS 不是 T4 完整 PASS；分片請以 -VerifyAggregate 彙總）"}
 }
-# 多份分片的彙總：只接受 -DoorState 與 -Family 分片；成員全部 treeClean、同一個 HEAD、各自通過單份驗證；列的聯集恰為 windows.native、沒有重疊。
+# 多份分片的彙總：只接受 -DoorState 與 -Family 分片；成員同一個 HEAD、各自通過單份核對；列的聯集恰為 windows.native、沒有重疊。
 # 在這些條件下合法組合只有兩種（下表）；最後仍明確比對，防止日後加了新的分片種類卻漏改這裡。
 $aggregateCombinations=[ordered]@{
     doorState=@('doorState:ordinary','doorState:sealed','doorState:passable','family:restart','family:receipt','family:corridor','family:transfer','family:entry','family:explore','family:explore-trip')
@@ -909,7 +882,6 @@ function Assert-M7Aggregate($members) {
     $keys=@();$rows=@()
     for($i=0;$i -lt $members.Count;$i++){
         $s=$members[$i].summary;$name=$members[$i].path
-        if($s.treeClean -ne $true){throw "M7_HOME_AGGREGATE_TREE：第 $i 份（$name）不是乾淨工作樹跑出"}
         if($s.head -cne $head){throw "M7_HOME_AGGREGATE_HEAD：第 $i 份（$name）head=$($s.head)，預期 $head"}
         $keys+=Get-M7ShardKey $s
         try {Assert-M7SavedSummary $s | Out-Null} catch {throw "M7_HOME_AGGREGATE_MEMBER：第 $i 份（$name）：$($_.Exception.Message)"}
@@ -926,32 +898,6 @@ function Assert-M7Aggregate($members) {
     if($combination.Count -ne 1){throw "M7_HOME_AGGREGATE_COMBINATION：$sortedKeys"}
     return $combination[0]
 }
-function Copy-M7Json($value) { return $value | ConvertTo-Json -Depth 40 | ConvertFrom-Json -DateKind String }
-# SelfTest 預算（使用者 2026-11-19 11:5x 裁示）：每一次 -VerifySummary -SelfTest 或 -VerifyAggregate -SelfTest 呼叫各自最多 1000 個負控、SelfTest 計時 120 秒。
-# 開始每個負控之前核對下一個計數，做完後檢查耗時；超過就以具名錯誤停下。SelfTest 結束（含最後的原件重驗）再核一次。
-$selfTestBudget=1000
-$selfTestSeconds=120
-function Assert-M7SelfTestBudget([int]$Count,[double]$Seconds) {
-    if($Count -gt $selfTestBudget){throw "M7_HOME_SELFTEST_BUDGET：負控 $Count 個超過每次呼叫的上限 $selfTestBudget 個（不抽樣、不略過）"}
-    if($Seconds -gt $selfTestSeconds){throw "M7_HOME_SELFTEST_TIME：SelfTest 耗時 $($Seconds.ToString('0.000',[Globalization.CultureInfo]::InvariantCulture)) 秒超過每次呼叫的上限 $selfTestSeconds 秒（不抽樣、不略過）"}
-}
-function Get-M7SelfTestSeconds { if($null -eq $script:m7SelfTestClock){return 0.0}; return $script:m7SelfTestClock.Elapsed.TotalSeconds }
-# 負控必須以預期的具名錯因被拒（不是任意例外）；每個負控計一次並核預算。
-function Test-M7Rejected([scriptblock]$Check,[string]$Case,[string]$Code) {
-    Assert-M7SelfTestBudget ($script:m7Checks+1) 0
-    $reason=''
-    try {& $Check} catch {$reason=$_.Exception.Message}
-    if($reason -cnotmatch ('^'+[regex]::Escape($Code)+'(：|$)')){throw "M7_HOME_SELFTEST_MISSED：$Case 預期 $Code，實際（$reason）"}
-    $script:m7Checks++
-    Assert-M7SelfTestBudget $script:m7Checks (Get-M7SelfTestSeconds)
-}
-# 預算判定本身的負控（每次呼叫一次）：多一個負控、多 0.1 秒都要以各自的具名錯誤被拒；恰在上限時不得被拒。
-function Invoke-M7BudgetSelfTest {
-    Test-M7Rejected {Assert-M7SelfTestBudget ($selfTestBudget+1) 0} 'budget-count' 'M7_HOME_SELFTEST_BUDGET'
-    Test-M7Rejected {Assert-M7SelfTestBudget 0 ($selfTestSeconds+0.1)} 'budget-time' 'M7_HOME_SELFTEST_TIME'
-    try {Assert-M7SelfTestBudget $selfTestBudget $selfTestSeconds} catch {throw "M7_HOME_SELFTEST_MISSED：budget-boundary 恰在上限（$selfTestBudget 個、$selfTestSeconds 秒）卻被拒（$($_.Exception.Message)）"}
-}
-
 # Step 0（使用者 2026-12-01「M7 T7、T8 收斂」裁示第 6 條）：phase 跨午夜時 log4j 把 latest.log 輪替成 <日期>-<序號>.log.gz，BEGIN／END 行可能落在輪替檔。
 # 沿用 gate-evidence.ps1 的選取（Save-GateRuntimeLog／Read-GateRuntimeLog）：phase 啟動前快照 <root>/logs；結束後排除未變檔與前次內容
 # （含 reopen 開服時把 crash 的 latest 輪替成的 archive），其餘依 archive 日期、序號、最後 latest 串接，不依時間戳逐行過濾。
@@ -971,312 +917,23 @@ function Assert-M7PhaseRuntimeLog([string]$Runtime,[bool]$CrashPhase) {
     $begin=[regex]::Matches($Runtime,'M7_HOME_BEGIN row=').Count;$end=[regex]::Matches($Runtime,'M7_HOME_END row=').Count
     if($begin -ne 1 -or $end -ne $(if($CrashPhase){0}else{1})){throw "M7_HOME_RUNTIME_LOG_IDENTITY：BEGIN=$begin END=$end"}
 }
-# Step 0 的跨日正例與負控：合成 log 放在暫存目錄、結束即刪，不碰任何原件；與 runtime 走同一條 Read-M7PhaseRuntimeLog／Assert-M7PhaseRuntimeLog。
-function Write-M7SyntheticLog([string]$Path,[string]$Text) {
-    $bytes=[Text.UTF8Encoding]::new($false).GetBytes($Text)
-    if($Path.EndsWith('.gz',[StringComparison]::Ordinal)){
-        $output=[IO.File]::Create($Path);$gzip=[IO.Compression.GZipStream]::new($output,[IO.Compression.CompressionMode]::Compress)
-        try {$gzip.Write($bytes,0,$bytes.Length)} finally {$gzip.Dispose();$output.Dispose()}
-    } else {[IO.File]::WriteAllBytes($Path,$bytes)}
-}
-# 一個合成 phase：Before 是 phase 啟動前 logs/ 的檔（名稱→內容），After 是結束時的檔。After 與 Before 同名同內容的檔不重寫（未變檔），
-# Before 有、After 沒有的檔刪除（被輪替走）。回傳 runtime-log.json。
-function Invoke-M7SyntheticPhaseLog([string]$Base,[string]$Name,[Collections.IDictionary]$Before,[Collections.IDictionary]$After,[bool]$CrashPhase) {
-    $logs=Join-Path $Base "$Name/logs";$evidence=Join-Path $Base "$Name/phase"
-    New-Item -ItemType Directory -Path $logs | Out-Null;New-Item -ItemType Directory -Path $evidence | Out-Null
-    foreach($key in $Before.Keys){Write-M7SyntheticLog (Join-Path $logs $key) $Before[$key]}
-    $snapshot=@(Get-GateLogSnapshot $logs)
-    $start=[DateTimeOffset]::UtcNow
-    foreach($key in @($Before.Keys)){if(-not $After.Contains($key)){Remove-Item -LiteralPath (Join-Path $logs $key)}}
-    foreach($key in $After.Keys){if(-not ($Before.Contains($key) -and $Before[$key] -ceq $After[$key])){Write-M7SyntheticLog (Join-Path $logs $key) $After[$key]}}
-    $status=if($CrashPhase){'FAIL'}else{'EXIT_ZERO'}
-    $runtime=Read-M7PhaseRuntimeLog $evidence $logs $snapshot ([ordered]@{start=$start.ToString('o');end=[DateTimeOffset]::UtcNow.ToString('o');runtimeLogMode='minecraft';status=$status;phase=$(if($CrashPhase){'crash'}else{'reopen'});synthetic=$true})
-    Assert-M7PhaseRuntimeLog $runtime $CrashPhase
-    return Get-Content -LiteralPath (Join-Path $evidence 'runtime-log.json') -Raw | ConvertFrom-Json -DateKind String
-}
-# 每次 SelfTest 呼叫一次：跨日正例（PASS 而且選到輪替檔）＋3 個負控（計入預算）。
-function Invoke-M7RuntimeLogSelfTest {
-    $base=Join-Path ([IO.Path]::GetTempPath()) ('m7-home-logtest-'+[guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Path $base | Out-Null
-    try {
-        # crash 的 latest（含 BEGIN）在 reopen 開服時輪替成 2026-11-30-1.log.gz；reopen 在午夜前寫 BEGIN，跨午夜輪替成 2026-11-30-2.log.gz，新的 latest 寫 END。
-        $crash="[23:57:58] [Server thread/INFO] (quantumchamber-testmod) M7_HOME_BEGIN row=transfer-synthetic phase=crash`n[23:58:00] [Server thread/INFO] halt`n"
-        $dayOne="[23:59:58] [Server thread/INFO] (quantumchamber-testmod) M7_HOME_BEGIN row=transfer-synthetic phase=reopen`n"
-        $dayTwo="[00:00:02] [Server thread/INFO] (quantumchamber-testmod) M7_HOME_END row=transfer-synthetic phase=reopen`n"
-        $before=[ordered]@{'latest.log'=$crash}
-        try {$manifest=Invoke-M7SyntheticPhaseLog $base 'cross-day' $before ([ordered]@{'2026-11-30-1.log.gz'=$crash;'2026-11-30-2.log.gz'=$dayOne;'latest.log'=$dayTwo}) $false}
-        catch {throw "M7_HOME_SELFTEST_MISSED：runtime-log-cross-day 跨日正例被拒（$($_.Exception.Message)）"}
-        $selected=@(@($manifest.pieces) | Where-Object {$_.selected} | ForEach-Object {$_.name})
-        $prior=@(@($manifest.pieces) | Where-Object {$_.name -ceq '2026-11-30-1.log.gz'})
-        if(($selected -join ',') -cne '2026-11-30-2.log.gz,latest.log' -or $prior.Count -ne 1 -or $prior[0].selected -or $prior[0].reason -cne 'pre-run-content-rotated'){throw "M7_HOME_SELFTEST_MISSED：runtime-log-cross-day 選取不符（selected=$($selected -join ',')）"}
-        # 前提：只讀 latest.log（Step 0 之前的做法）在這個情境必須失敗，正例才證明讀到了輪替檔。
-        $latestOnly=$true;try{Assert-M7PhaseRuntimeLog $dayTwo $false}catch{$latestOnly=$false}
-        if($latestOnly){throw 'M7_HOME_SELFTEST_FIXTURE：跨日正例只看 latest.log 也會通過'}
-        # 負控：phase 開始之前的內容（crash 的 latest 在開服時輪替成的 archive）不得被採用；本 phase 自己沒有 BEGIN。
-        Test-M7Rejected {Invoke-M7SyntheticPhaseLog $base 'pre-phase-archive' $before ([ordered]@{'2026-11-30-1.log.gz'=$crash;'latest.log'=$dayTwo}) $false | Out-Null} 'runtime-log-pre-phase-archive' 'M7_HOME_RUNTIME_LOG_IDENTITY'
-        # 負控：phase 開始前就存在、未變的舊 archive 不得被採用。
-        Test-M7Rejected {Invoke-M7SyntheticPhaseLog $base 'unchanged-archive' ([ordered]@{'2026-11-29-1.log.gz'=$dayOne}) ([ordered]@{'2026-11-29-1.log.gz'=$dayOne;'latest.log'=$dayTwo}) $false | Out-Null} 'runtime-log-unchanged-archive' 'M7_HOME_RUNTIME_LOG_IDENTITY'
-        # 負控：跨日但輪替檔缺必要行（BEGIN）。
-        Test-M7Rejected {Invoke-M7SyntheticPhaseLog $base 'rotated-line-missing' $before ([ordered]@{'2026-11-30-1.log.gz'=$crash;'2026-11-30-2.log.gz'="[23:59:58] [Server thread/INFO] no marker`n";'latest.log'=$dayTwo}) $false | Out-Null} 'runtime-log-rotated-line-missing' 'M7_HOME_RUNTIME_LOG_IDENTITY'
-    } finally {Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue}
-}
-
-# 單份 summary 的負控（-VerifySummary 與 -VerifyAggregate 的每一份成員共用）；計數累加到 $script:m7Checks。
-function Invoke-M7SummarySelfTest($summary) {
-    # 整份 summary 的負控：列缺少、多出、改名、phase 改名、選擇與 HEAD 不符、工作樹不乾淨。
-    $global=[ordered]@{
-        'row-missing'=@('M7_HOME_SAVED_ROWS',{param($s) $s.rows=@(@($s.rows) | Select-Object -SkipLast 1)})
-        'row-extra'=@('M7_HOME_SAVED_ROWS',{param($s) $s.rows=@(@($s.rows)+@(@($s.rows)[0]))})
-        'row-renamed'=@('M7_HOME_SAVED_ROWS',{param($s) @($s.rows)[0].row=@($s.rows)[0].row+'-renamed'})
-        'row-swapped'=@('M7_HOME_SAVED_ROWS',{param($s) if(@($s.rows).Count -ge 2){$first=@($s.rows)[0].row;@($s.rows)[0].row=@($s.rows)[1].row;@($s.rows)[1].row=$first}else{@($s.rows)[0].row='close-ordinary-renamed'}})
-        'phase-renamed'=@('M7_HOME_SAVED_PHASES',{param($s) @(@($s.rows)[0].phases)[0].phase='restart'})
-        'selection-mismatch'=@('M7_HOME_SAVED_SELECTION',{param($s) $s.selection=[pscustomobject]@{mode='doorState';doorState=$(if(@($s.rows)[0].door -ceq 'ordinary'){'sealed'}else{'ordinary'});family='';only=@()}})
-        'head-mismatch'=@('M7_HOME_SAVED_SUMMARY',{param($s) $s.head='0'*40})
-        'tree-dirty'=@('M7_HOME_SAVED_TREE_DIRTY',{param($s) $s.treeClean=$false})
-    }
-    foreach($case in $global.Keys){$bad=Copy-M7Json $summary;& $global[$case][1] $bad;Test-M7Rejected {Assert-M7SavedSummary $bad} $case $global[$case][0]}
-    # 分片冒充完整（T4 B2b-2）：把分片的選擇改成 all 會被選擇核對拒絕；分片本身不能通過完整性判定。
-    if(-not (Test-M7Complete $summary)){
-        $bad=Copy-M7Json $summary;$bad.selection=[pscustomobject]@{mode='all';doorState='';family='';only=@()}
-        Test-M7Rejected {Assert-M7SavedSummary $bad;Assert-M7Complete $bad} 'shard-claims-complete' 'M7_HOME_SAVED_SELECTION'
-        Test-M7Rejected {Assert-M7Complete $summary} 'shard-not-complete' 'M7_HOME_NOT_COMPLETE'
-    }
-    # 逐列：兩個 phase 的退出碼、receipt hash 與 receipt 內容（cut、事件序列、狀態）；只重驗該列，原件不改。
-    $exploreTripEndSeen=$false # M8 T14：explore-trip 族的 end-kind 負控只做一次。
-    $exploreEndSeen=@{} # M8 T13：explore 族的 end-kind 負控每種終局只做一次（設計稿 6.2）。
-    for($i=0;$i -lt @($summary.rows).Count;$i++){
-        foreach($p in 0,1){
-            $bad=Copy-M7Json $summary;@(@($bad.rows)[$i].phases)[$p].javaExitCode=$(if($p -eq 0){0}else{77})
-            Test-M7Rejected {Assert-M7SavedGlobal $bad;Assert-M7SavedRow $bad $i} "exit-$i-$p" 'M7_HOME_SAVED_EXIT'
-            $bad=Copy-M7Json $summary;@(@($bad.rows)[$i].phases)[$p].receiptSha256='0'*64
-            Test-M7Rejected {Assert-M7SavedGlobal $bad;Assert-M7SavedRow $bad $i} "hash-$i-$p" 'M7_HOME_SAVED_RECEIPT_HASH'
-        }
-        $crashReceipt=Read-M7Receipt @(@($summary.rows)[$i].phases)[0].receipt
-        $reopenReceipt=Read-M7Receipt @(@($summary.rows)[$i].phases)[1].receipt
-        $bad=Copy-M7Json $crashReceipt;$bad.cut=$(if($bad.cut -ceq 'before-close'){'after-close'}else{'before-close'})
-        Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/crash"=$bad}} "crash-cut-$i" 'M7_HOME_RECEIPT_IDENTITY'
-        $bad=Copy-M7Json $crashReceipt;$bad.events=@(@($bad.events)+@([pscustomobject]@{event='extra-event';serverTick=0;gameTime=0;detail='NONE'}))
-        Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/crash"=$bad}} "crash-events-$i" 'M7_HOME_CRASH_EVENTS'
-        $bad=Copy-M7Json $reopenReceipt;$bad.status='FAIL'
-        Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "reopen-status-$i" 'M7_HOME_REOPEN_FAILED'
-        $bad=Copy-M7Json $reopenReceipt;$bad.events=@(@($bad.events)+@([pscustomobject]@{event='before-door';serverTick=0;gameTime=0;detail='OPEN/NONE'}))
-        Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "reopen-events-$i" 'M7_HOME_REOPEN_EVENTS'
-        # T4B 的 B 收尾票判定（T4B 審查 M-5；T5 Step 0）：restart／receipt 族才記這兩欄，close 矩陣的 phase 表不記；corridor 族另有自己的負控（T5-5，見下）。
-        $spec=Get-M7Spec @($summary.rows)[$i].row
-        if($spec.family -cin @('restart','receipt')){
-            # M7_HOME_REOPEN_B_TICKET：第一個收尾事件一律不持票（B 無人無票列的 before-close 也還沒有票），改成持票就要被拒。
-            # reopen 沒有事件的列（receipt-player-closed）沒有可改的事件。
-            if(@($reopenReceipt.events).Count){
-                $bad=Copy-M7Json $reopenReceipt;$first=@($bad.events)[0];$first.entryTicket=-not [bool]$first.entryTicket
-                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "reopen-b-ticket-first-$i" 'M7_HOME_REOPEN_B_TICKET'
-            }
-            if($spec.row -ceq 'restart-close-unloaded-b'){
-                # B 無人無票列：CLOSE 凍結之後的收尾事件必須持票、B 沒有玩家；改成沒有票或 B 有玩家都要被拒。
-                foreach($variant in 'released','player'){
-                    $bad=Copy-M7Json $reopenReceipt;$held=@(@($bad.events) | Where-Object {$_.event -cnotin @('before-close','after-close')})
-                    if(-not $held.Count){throw "M7_HOME_SELFTEST_FIXTURE：$($spec.row) 沒有 CLOSE 凍結之後的收尾事件，B 收尾票的負控無從改起"}
-                    if($variant -ceq 'released'){$held[0].entryTicket=$false}else{$held[0].bPlayers=1}
-                    Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "reopen-b-ticket-$variant-$i" 'M7_HOME_REOPEN_B_TICKET'
-                }
-                # crash 當下（READY、B 收尾票還沒有）不得持票。
-                $bad=Copy-M7Json $crashReceipt;$bad.atHalt.entryTicketLease=$true
-                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/crash"=$bad}} "crash-entry-ticket-lease-$i" 'M7_HOME_CRASH_STATE'
-            }
-            # entryTicketLease：收尾之後不得仍持 B 收尾票。
-            $bad=Copy-M7Json $reopenReceipt;$bad.end.entryTicketLease=$true
-            Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "reopen-entry-ticket-lease-$i" 'M7_HOME_REOPEN_END'
-        }
-        if($spec.family -ceq 'corridor'){
-            # T5-5（設計稿 7.7、N-4）：終局的 B 來源票（第 9 列持票、其他列釋放）、B 由正式 B 來源票載入、參與者從未出現在 A。
-            $bad=Copy-M7Json $reopenReceipt;$bad.end.homeSourceTicket=-not [bool]$bad.end.homeSourceTicket
-            Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "corridor-end-source-ticket-$i" 'M7_HOME_CORRIDOR_END'
-            $bad=Copy-M7Json $reopenReceipt;$bad.observed.bLoadedByFormalTicket=$false
-            Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "corridor-b-formal-ticket-$i" 'M7_HOME_CORRIDOR_B_TICKET'
-            $bad=Copy-M7Json $reopenReceipt;@($bad.trace)[0].world='minecraft:overworld'
-            Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "corridor-never-a-$i" 'M7_HOME_CORRIDOR_NEVER_A'
-            if($spec.cut -ceq 'measured-stopped'){
-                # 第 10 列的 close 事件：B 來源票已在 DORMANT 那個 tick 釋放、B 由在場玩家保持（不取 B 收尾票）；任一 close 事件改成持票都要被拒。
-                foreach($flag in 'homeSourceTicket','entryTicket'){
-                    $bad=Copy-M7Json $reopenReceipt;$close=@(@($bad.events) | Where-Object {$_.event -cnotin @($cpHead,$cpReturn)})
-                    if(-not $close.Count){throw "M7_HOME_SELFTEST_FIXTURE：$($spec.row) 沒有 close 事件，負控無從改起"}
-                    $close[0].$flag=$true
-                    Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "corridor-close-$flag-$i" 'M7_HOME_CORRIDOR_B_TICKET'
-                }
-            }
-        }
-        if($spec.family -ceq 'transfer'){
-            # T6-7a（T6 設計稿 9.4，族負控 P＝35）：每列 4 個——終局 A 準備票翻轉、crash 當下 Crossed 竄改、reopen 登入世界 A／B 翻轉、reopen homePassageTicks＝0。
-            $bad=Copy-M7Json $reopenReceipt;$bad.end.rootTicket=-not [bool]$bad.end.rootTicket
-            Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-end-root-ticket-$i" 'M7_HOME_TRANSFER_END'
-            $bad=Copy-M7Json $crashReceipt;$bad.atHalt.flushed.crossed=@($(if(@($bad.atHalt.flushed.crossed).Count){}else{$bad.setup.participant}))
-            Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/crash"=$bad}} "transfer-crash-crossed-$i" 'M7_HOME_TRANSFER_CRASH_STATE'
-            $bad=Copy-M7Json $reopenReceipt;$bad.loginPose.world=$(if($bad.loginPose.world -ceq 'minecraft:overworld'){$crashReceipt.setup.entryWorld}else{'minecraft:overworld'})
-            Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-login-world-$i" 'M7_HOME_TRANSFER_LOGIN'
-            $bad=Copy-M7Json $reopenReceipt;$bad.passage.ticks=0
-            Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-passage-idle-$i" 'M7_HOME_TRANSFER_PASSAGE_IDLE'
-            # 列專屬 7 個：第 2 列 halt 時已存 playerdata；第 3 列 reopen 補傳事件；第 4、5 列 reopen 出現 READY；第 5 列 expiredAtStart=false；第 6 列 opened 早於重取；第 7 列觸發後出現 COLLAPSING。
-            if($spec.cut -ceq 'crossed-before-player-save'){
-                $bad=Copy-M7Json $crashReceipt;$bad.atHalt.playerData.world='minecraft:overworld'
-                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/crash"=$bad}} "transfer-player-saved-at-halt-$i" 'M7_HOME_TRANSFER_CRASH_STATE'
-            }
-            if($spec.cut -ceq 'move-and-save'){
-                $bad=Copy-M7Json $reopenReceipt;$bad.events=@(@($bad.events)+@([pscustomobject]@{event='move-before-crossed';serverTick=0;gameTime=0;detail='PASSAGE_READY'}))
-                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-replayed-$i" 'M7_HOME_TRANSFER_REPLAY'
-            }
-            if($spec.cut -cin @('ready-unreadable-early','ready-unreadable-late')){
-                $bad=Copy-M7Json $reopenReceipt;$bad.reopened=$true
-                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-reopened-$i" 'M7_HOME_TRANSFER_REOPENED'
-            }
-            if($spec.cut -ceq 'ready-unreadable-late'){
-                $bad=Copy-M7Json $reopenReceipt;$bad.start.expiredAtStart=$false
-                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-expiry-$i" 'M7_HOME_TRANSFER_EXPIRY'
-            }
-            if($spec.cut -ceq 'late-full-prepare'){
-                $bad=Copy-M7Json $reopenReceipt;$bad.ready.opened=[string]([long]$bad.ready.reacquiredGameTime-1)
-                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-opened-before-reacquire-$i" 'M7_HOME_TRANSFER_TIMING'
-            }
-            if($spec.cut -ceq 'b-reentry-after-enable'){
-                $bad=Copy-M7Json $reopenReceipt;$bad.window.collapsingSeen=$true
-                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "transfer-revived-$i" 'M7_HOME_TRANSFER_REVIVED'
-            }
-        }
-        if($spec.family -ceq 'entry'){
-            # T7-4（族負控 P_e＝14）：crash 4 個（B 門、P2 不在 B、收尾原因、A 旅程的 SID 與回程相同）、reopen 10 個（磁碟 latch、attach、enableEntryAll 的次序、窗口評估與 tick 數、
-            # 新 SID、登入世界、開服前提、A 艙體、收據）。
-            $crashCases=[ordered]@{
-                'entry-crash-b-door'=@('M7_HOME_ENTRY_CRASH_STATE',{param($r) $r.atHalt.bDoor='OPEN/NONE'})
-                'entry-crash-p2-left-b'=@('M7_HOME_ENTRY_CRASH_STATE',{param($r) $r.atHalt.p2InB=$false})
-                'entry-crash-close-reason'=@('M7_HOME_ENTRY_CRASH_STATE',{param($r) $r.atHalt.receipt.close.reason='ALL_CROSSED'})
-                'entry-crash-a-trip'=@('M7_HOME_ENTRY_A_TRIP',{param($r) $r.setup.aSid=$r.setup.sid})
-            }
-            foreach($case in $crashCases.Keys){$bad=Copy-M7Json $crashReceipt;& $crashCases[$case][1] $bad;Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/crash"=$bad}} "$case-$i" $crashCases[$case][0]}
-            $reopenCases=[ordered]@{
-                'entry-latch-not-on-disk'=@('M7_HOME_ENTRY_LATCH',{param($r) $r.startFiles.bLatchOnDisk='false'})
-                'entry-evaluated-before-attach'=@('M7_HOME_ENTRY_ATTACH',{param($r) $r.order.firstEvaluation.attached=$false})
-                'entry-enabled-after-evaluation'=@('M7_HOME_ENTRY_ENABLE_ORDER',{param($r) $r.order.entryAllEnabled.sequence=[int]$r.order.firstEvaluation.sequence+1})
-                'entry-window-evaluations'=@('M7_HOME_ENTRY_WINDOW',{param($r) $r.window.evaluations=2})
-                'entry-window-ticks'=@('M7_HOME_ENTRY_WINDOW',{param($r) $r.window.ticks=99})
-                'entry-reclose-old-sid'=@('M7_HOME_ENTRY_RECLOSE',{param($r) $r.reclose.newSid=$crashReceipt.setup.sid})
-                'entry-login-world'=@('M7_HOME_ENTRY_LOGIN',{param($r) @($r.loginPoses)[0].world=$crashReceipt.setup.entryWorld})
-                'entry-start-door-open'=@('M7_HOME_ENTRY_PRECONDITION',{param($r) $r.start.bDoor='OPEN/NONE'})
-                'entry-a-changed'=@('M7_HOME_ENTRY_A_CHANGED',{param($r) $r.start.aSnapshotSha256='0'*64})
-                'entry-receipt-files'=@('M7_HOME_ENTRY_RECEIPT',{param($r) $r.end.receipts=@()})
-            }
-            foreach($case in $reopenCases.Keys){$bad=Copy-M7Json $reopenReceipt;& $reopenCases[$case][1] $bad;Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "$case-$i" $reopenCases[$case][0]}
-        }
-        if($spec.family -ceq 'explore-trip'){
-            # M8 T14（設計稿 t14 第 4 節，族負控 P_t＝9）：終局只有 REMOVED 一種，第一列做 1 個；每列 1 個列專屬。變數不用 case 這個名字（T13 S12：會被 Test-M7Rejected 的同名參數遮住）。
-            if(-not $exploreTripEndSeen){
-                $exploreTripEndSeen=$true
-                $bad=Copy-M7Json $reopenReceipt;$bad.end.kind='COLLAPSING';$override=@{"$i/reopen"=$bad}
-                Test-M7Rejected {Assert-M7SavedRow $summary $i $override} "explore-trip-end-kind" 'M7_HOME_EXPLORE_TRIP_END'
-            }
-            $tripSpecific=[ordered]@{
-                'move-before-crossed'=@('crash','M7_HOME_EXPLORE_TRIP_CRASH',{param($r) $r.atHalt.playerDataWorld='C'})
-                'crossed-before-save'=@('reopen','M7_HOME_EXPLORE_TRIP_REOPEN',{param($r) $r.loginWorld='C'})
-                'move-and-save'=@('reopen','M7_HOME_EXPLORE_TRIP_REOPEN',{param($r) $r.end.playerWorld='B'})
-                'close-before-close'=@('crash','M7_HOME_EXPLORE_TRIP_CRASH',{param($r) $r.atHalt.bLatched=$true})
-                'close-after-door'=@('crash','M7_HOME_EXPLORE_TRIP_CRASH',{param($r) $r.atHalt.bDoor='CLOSED/NONE'})
-                'close-after-publish'=@('reopen','M7_HOME_EXPLORE_TRIP_REOPEN',{param($r) $r.end.receipt.close.reason='RESTART_CLOSED'})
-                'close-after-remove'=@('reopen','M7_HOME_EXPLORE_TRIP_REOPEN',{param($r) $r.end.bLatched=$false})
-                'continuous-trip'=@('reopen','M7_HOME_EXPLORE_TRIP_REOPEN',{param($r) $r.end.receipt.recordVersion=3})
-            }
-            $negative=$tripSpecific[$spec.cut];$source=if($negative[0] -ceq 'crash'){$crashReceipt}else{$reopenReceipt}
-            $bad=Copy-M7Json $source;& $negative[2] $bad;$override=@{"$i/$($negative[0])"=$bad}
-            Test-M7Rejected {Assert-M7SavedRow $summary $i $override} "explore-trip-$($spec.cut)-$i" $negative[1]
-        }
-        if($spec.family -ceq 'explore'){
-            # M8 T13（設計稿 6.2，族負控 P_x＝17）：每種終局各 1 個（這份 summary 第一個該種終局的列；reopen 的 end.kind 換成別的種類，M7_HOME_EXPLORE_END），
-            # 列專屬 13 個（每列 1 個，改的都是該列獨有的見證）。
-            if(-not $exploreEndSeen.ContainsKey($spec.end)){
-                $exploreEndSeen[$spec.end]=$true
-                $bad=Copy-M7Json $reopenReceipt;$bad.end.kind=$(if($bad.end.kind -ceq 'REMOVED'){'COLLAPSING'}else{'REMOVED'})
-                Test-M7Rejected {Assert-M7SavedRow $summary $i @{"$i/reopen"=$bad}} "explore-end-kind-$($spec.end)" 'M7_HOME_EXPLORE_END'
-            }
-            $specific=[ordered]@{
-                'select-moved'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.disk.state='SUPERPOSITION'})
-                'select-moved-saved'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.restartRequired=$false})
-                'home-select-pending'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.disk.recordVersion=3})
-                'selected-returning'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.flushed.returned=2})
-                'selected-dormant'=@('reopen','M7_HOME_EXPLORE_REOPEN',{param($r) $r.window.commitsWhileOutside=1})
-                'source-after-door'=@('reopen','M7_HOME_EXPLORE_REOPEN',{param($r) $r.window.bPoweredAtRedo=$true})
-                'after-materialize'=@('reopen','M7_HOME_EXPLORE_REOPEN',{param($r) $r.resolve.discoveryEntries=2})
-                'before-complete'=@('reopen','M7_HOME_EXPLORE_REOPEN',{param($r) $r.start.projection='COMPLETE'})
-                'ready-restart'=@('reopen','M7_HOME_EXPLORE_REOPEN',{param($r) $r.end.receipt.recordVersion=2})
-                'ready-unreadable'=@('reopen','M7_HOME_EXPLORE_REOPEN',{param($r) $r.reopened=$true})
-                'dead-root-selected'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.rootRecord='PRESENT'})
-                'unreadable-invalid'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.flushed.opened='0'})
-                'old-unselected'=@('crash','M7_HOME_EXPLORE_CRASH',{param($r) $r.atHalt.disk.recordVersion=3})
-            }
-            # 變數不可叫 $case：Test-M7Rejected 的參數 $Case 會在 scriptblock 裡遮住它（PowerShell 變數不分大小寫、動態範圍；階段二 S12 實測），所以 override 先在這裡算好。
-            $negative=$specific[$spec.cut];$source=if($negative[0] -ceq 'crash'){$crashReceipt}else{$reopenReceipt}
-            $bad=Copy-M7Json $source;& $negative[2] $bad;$override=@{"$i/$($negative[0])"=$bad}
-            Test-M7Rejected {Assert-M7SavedRow $summary $i $override} "explore-$($spec.cut)-$i" $negative[1]
-        }
-    }
-    # 負控不改原件：結束再完整重驗一次。
-    Assert-M7SavedSummary $summary
-}
-# 彙總的負控（T4 B2b-2）：缺片、重疊、不同 HEAD、treeClean=false、分片冒充完整（成員自稱 all）、only 成員、只給一份、列從一片搬到另一片（聯集不變但成員不符）。
-function Invoke-M7AggregateSelfTest($members) {
-    $cases=[ordered]@{
-        'aggregate-missing'=@('M7_HOME_AGGREGATE_UNION',{param($m) @($m | Select-Object -SkipLast 1)})
-        'aggregate-duplicate'=@('M7_HOME_AGGREGATE_OVERLAP',{param($m) @($m)+@($m[0])})
-        'aggregate-head'=@('M7_HOME_AGGREGATE_HEAD',{param($m) $m[-1].summary.head='0'*40;$m})
-        'aggregate-tree-dirty'=@('M7_HOME_AGGREGATE_TREE',{param($m) $m[-1].summary.treeClean=$false;$m})
-        'aggregate-shard-claims-complete'=@('M7_HOME_AGGREGATE_SHARD',{param($m) $m[0].summary.selection.mode='all';$m})
-        'aggregate-only-member'=@('M7_HOME_AGGREGATE_SHARD',{param($m) $m[0].summary.selection.mode='only';$m})
-        'aggregate-single'=@('M7_HOME_AGGREGATE_INPUT',{param($m) @($m[0])})
-        'aggregate-row-moved'=@('M7_HOME_AGGREGATE_MEMBER',{param($m) $moved=@($m[0].summary.rows)[-1];$m[0].summary.rows=@(@($m[0].summary.rows) | Select-Object -SkipLast 1);$m[1].summary.rows=@(@($m[1].summary.rows)+@($moved));$m})
-    }
-    foreach($case in $cases.Keys){
-        $copy=@(@($members) | ForEach-Object {[pscustomobject]@{path=$_.path;summary=(Copy-M7Json $_.summary)}})
-        $bad=@(& $cases[$case][1] $copy)
-        Test-M7Rejected {Assert-M7Aggregate $bad | Out-Null} $case $cases[$case][0]
-    }
-}
-
 $head=(git -c "safe.directory=$project" -C $project rev-parse HEAD).Trim()
 if($ExpectedHead){$head=$ExpectedHead}
-$script:m7Checks=0
-$script:m7SelfTestClock=$null
-# SelfTest 的計時從第一個負控之前開始，到最後的原件重驗之後結束；結束時再核一次預算（個數與時限），輸出行記實際的負控數與秒數。
-function Complete-M7SelfTest {
-    $script:m7SelfTestClock.Stop()
-    Assert-M7SelfTestBudget $script:m7Checks (Get-M7SelfTestSeconds)
-}
-function Format-M7SelfTestSeconds { return [Math]::Round((Get-M7SelfTestSeconds),1).ToString([Globalization.CultureInfo]::InvariantCulture) }
 if($VerifyAggregate.Count) {
     $members=@(foreach($path in $VerifyAggregate){[pscustomobject]@{path=$path;summary=(Read-M7Receipt $path)}})
     $combination=Assert-M7Aggregate $members
-    if($SelfTest) {
-        $script:m7SelfTestClock=[Diagnostics.Stopwatch]::StartNew()
-        Invoke-M7BudgetSelfTest
-        Invoke-M7RuntimeLogSelfTest
-        Invoke-M7AggregateSelfTest $members
-        foreach($member in $members){Invoke-M7SummarySelfTest $member.summary}
-        # 負控不改原件：結束再完整重驗一次彙總。
-        $null=Assert-M7Aggregate $members
-        Complete-M7SelfTest
-    }
     $rowTotal=@($members | ForEach-Object {@($_.summary.rows)}).Count
-    Write-Output "M7_HOME_AGGREGATE_COMPLETE PASS combination=$combination summaries=$($members.Count) rows=$rowTotal phases=$(2*$rowTotal) negativeChecks=$($script:m7Checks) selfTestSeconds=$(Format-M7SelfTestSeconds) HEAD=$head（T4 完整 PASS：分片彙總）"
+    $phaseTotal=@($members | ForEach-Object {@($_.summary.rows)} | ForEach-Object {@($_.phases)}).Count
+    Write-Output "M7_HOME_AGGREGATE_COMPLETE PASS combination=$combination summaries=$($members.Count) rows=$rowTotal phases=$phaseTotal HEAD=$head（T4 完整 PASS：分片彙總）"
     return
 }
 if($VerifySummary) {
     $summary=Read-M7Receipt $VerifySummary
     Assert-M7SavedSummary $summary
     if($RequireComplete){Assert-M7Complete $summary}
-    if($SelfTest) {
-        $script:m7SelfTestClock=[Diagnostics.Stopwatch]::StartNew()
-        Invoke-M7BudgetSelfTest
-        Invoke-M7RuntimeLogSelfTest
-        Invoke-M7SummarySelfTest $summary
-        Complete-M7SelfTest
-    }
     $scope=$(switch -CaseSensitive ($summary.selection.mode){'doorState'{"doorState:$($summary.selection.doorState)"};'family'{"family:$($summary.selection.family)"};default{$summary.selection.mode}})
-    if(Test-M7Complete $summary){Write-Output "M7_HOME_VERIFIED_COMPLETE PASS rows=$(@($summary.rows).Count) phases=$($summary.phaseCount) negativeChecks=$($script:m7Checks) selfTestSeconds=$(Format-M7SelfTestSeconds) selection=$scope HEAD=$head（T4 完整 PASS）"}
-    else{Write-Output "M7_HOME_VERIFIED_SHARD PASS rows=$(@($summary.rows).Count)／$(@($inventory.windows.native).Count) phases=$($summary.phaseCount) negativeChecks=$($script:m7Checks) selfTestSeconds=$(Format-M7SelfTestSeconds) selection=$scope HEAD=$head（分片 PASS，不是 T4 完整 PASS；完整請用 -VerifyAggregate 彙總）"}
+    if(Test-M7Complete $summary){Write-Output "M7_HOME_VERIFIED_COMPLETE PASS rows=$(@($summary.rows).Count) phases=$($summary.phaseCount) selection=$scope HEAD=$head（T4 完整 PASS）"}
+    else{Write-Output "M7_HOME_VERIFIED_SHARD PASS rows=$(@($summary.rows).Count)／$(@($inventory.windows.native).Count) phases=$($summary.phaseCount) selection=$scope HEAD=$head（分片 PASS，不是 T4 完整 PASS；完整請用 -VerifyAggregate 彙總）"}
     return
 }
 

@@ -21,7 +21,7 @@ param(
     [string]$TestClass='',
     [string]$Batch='',
     [string]$M7Nonce='',
-    # M7Runtime／M7ScaleRuntime 的 JUnit class（T4 B2b-5）：由 m7-ci-gametest.ps1 依 m7-inventory.json 該段的 exact 集合傳入。
+    # M7ScaleRuntime 的 JUnit class（T4 B2b-5）：由 m7-ci-gametest.ps1 依 m7-inventory.json scale 集合傳入（測試分層整理 S2b 起 M7Runtime 不跑 JUnit）。
     [string[]]$M7Tests=@(),
     # M7 GameTest 段（使用者 2026-11-25 裁示「拆成兩段」）：m7-inventory.json gametestSegments 的段名。M7Runtime 必填（轉成 -Pm7GameSegment）；
     # M7GameTest 不給時依清單順序逐段執行，給了只跑該段。
@@ -595,11 +595,12 @@ try {
         'M7ScaleTest' { & (Join-Path $PSScriptRoot 'm7-ci-gametest.ps1') -Platform $(if($IsWindows){'Windows'}else{'Ubuntu'}) -Segment Scale -Gradle $Gradle -OutputRoot (Join-Path $gate 'm7-scale'); if($LASTEXITCODE -ne 0){throw 'M7_SCALE_GATE_FAILED'} }
         'M7Runtime' {
             if($M7Nonce -cnotmatch '^[0-9a-f]{32}$'){throw 'M7_NONCE'}
-            # 段名是否在清單由 m7-ci-gametest.ps1 與 JVM 內的 M4LegacyGameTestFilterMixin 核對；Main 另跑 JUnit 與兩個 JAR，其他段只跑 GameTest。
+            # 段名是否在清單由 m7-ci-gametest.ps1 與 JVM 內的 M4LegacyGameTestFilterMixin 核對。每段只跑自己的 GameTest
+            # （測試分層整理 S2b：Main 段不再另跑 M7 JUnit 與兩個 JAR，同一個 SHA 的 windows-native 已跑全套 JUnit 並掃描 JAR）。
             if($M7Segment -cnotmatch '^[A-Z][A-Za-z0-9]*$' -or $M7Segment -ceq 'Scale'){throw 'M7_SEGMENT：M7Runtime 需要 GameTest 段名（-M7Segment）'}
-            if($M7Segment -cne 'Main' -and @($M7Tests).Count){throw 'M7_TEST_FILTER：只有 Main 段執行 JUnit'}
+            if(@($M7Tests).Count){throw 'M7_TEST_FILTER：M7Runtime 不執行 JUnit'}
             $runtime=Join-Path $repo "run/gametest-m7-$M7Nonce";Check-Path $runtime|Out-Null;if(Test-Path $runtime){throw 'M7_FRESH_ROOT_REQUIRED'}
-            try{$m7Properties=@("-Pm7GameNonce=$M7Nonce","-Pm7Head=$((git -c "safe.directory=$repo" -C $repo rev-parse HEAD).Trim())","-Pm7GameSegment=$M7Segment",'--rerun-tasks');$tasks=if($M7Segment -ceq 'Main'){@('test')+@(M7-TestFilter)+@('runGameTestM7','remapJar','remapSourcesJar')+$m7Properties}else{@('runGameTestM7')+$m7Properties};$exit=@(Invoke-Gradle $tasks (Join-Path $gate 'execution') $runtime '' 600)[-1];if($exit -ne 0){throw "M7_RUNTIME_EXIT $exit"}}
+            try{$tasks=@('runGameTestM7',"-Pm7GameNonce=$M7Nonce","-Pm7Head=$((git -c "safe.directory=$repo" -C $repo rev-parse HEAD).Trim())","-Pm7GameSegment=$M7Segment",'--rerun-tasks');$exit=@(Invoke-Gradle $tasks (Join-Path $gate 'execution') $runtime '' 600)[-1];if($exit -ne 0){throw "M7_RUNTIME_EXIT $exit"}}
             finally{Copy-Build (Join-Path $gate 'result-build')}
         }
         # 只跑 JUnit（不啟動 Minecraft），沿用 Invoke-Gradle 的 M6 deadline：總時限 600 秒、idle 90 秒。
