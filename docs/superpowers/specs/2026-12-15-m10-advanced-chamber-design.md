@@ -1,7 +1,7 @@
 # M10 高階艙體（11×11×11 三層同心）：設計
 
 - 日期：2026-12-15。分支 `codex/m10-advanced-chamber`（工作樹 `.worktrees/m10-advanced-chamber`），程式與 main `799e169` 相同。
-- 狀態：**v1.1**（v1.0 於 2026-12-15 16:1x 採用；v1.1 加入使用者追加的天然基岩層裁示，見下方）。v1.0 的兩題使用者都選建議項，原文在 M10 note「spec 裁示」節：
+- 狀態：**v1.1**（v1.0 於 2026-12-15 16:1x 採用；v1.1 加入使用者追加的天然基岩層裁示，見下方）。文末第 18 節有兩條勘誤（E-1、E-2，使用者 23:2x 同意）。v1.0 的兩題使用者都選建議項，原文在 M10 note「spec 裁示」節：
   - 第 16 節選「只有高階艙才帶」；
   - spec 選「照 v0.2 採用，寫 plan 並開始 P1」。
   
@@ -567,3 +567,10 @@ W10（m5 舊存檔→現版）：存檔格式有改，第二段結束時在本�
     - 7×7×7 艙的地板、高階艙外裝甲的底面落在底下 5 層時，那些格維持基岩，其他格照常轉換，高階艙仍判成 11；
     - 兩案都先斷言前提：那些格確實在 `bottomY+4` 以下。
 - **切片**：P3a（plan），一席審查。
+
+## 18. 勘誤（2026-12-15 23:2x，使用者同意）
+
+正文不動，以下兩點取代正文的對應字句。使用者裁示原文在 M10 note 的「勘誤與人工 smoke 裁示」節。
+
+- **E-1**（第 13 節「M5 §6.5」那一條，與 7.2 的寫入規則）：第 13 節「既有 entry 的尺寸和本次請求不同時以 entry 為準，不算 `AUTHORITY_CORRUPT`」只適用於「請求 PENDING」：既有 PENDING 或 COMPLETE 時，照舊回傳既有的那一筆。「請求 COMPLETE、既有 PENDING 而尺寸不同」照 7.2 回 CORRUPT。實作（`CollapseAuthorities.writeProjection`）與 V08 的測試本來就照這個讀法；正常流程走不到這個分支，因為 production 的 COMPLETE 都由 entry 的 `withStatus` 產生。
+- **E-2**（10.1 V11 第一點的層別）：「record 已移除時用 7」從原艙出發走不到。M5 的閘門要求原艙登記紀錄存在，否則不會進 PREPARE（`CollapseService.java:1105-1109` 一帶）。所以這一點改在 M7 ExploreTrip 段驗：`M7ExploreTripGameTests.m7_home_m10_removed_root_trip_windows`，情境是從投影艙出發、出發後原艙紀錄消失。規則本身另由 JUnit `M10ProjectionTierTest` 涵蓋。斷言內容不變，只是層別由〔M5〕改為〔M7 ExploreTrip〕。
