@@ -4,7 +4,9 @@
 
 - **目標**：照 binding spec v1.0（[`2026-12-15-m10-advanced-chamber-design.md`](../specs/2026-12-15-m10-advanced-chamber-design.md)）做出與 7×7×7 並存的 11×11×11 高階艙體。
 - **基線**：Minecraft 1.21、Yarn 1.21+build.9、Fabric Loader 0.17.2、Fabric API 0.102.0+1.21、Loom 1.7.4、Java 21、Gradle 8.8、PowerShell 7。
-- **與 spec 的關係**：本計畫和 spec 衝突時以 spec 為準。本計畫的決定（第 2 節）只補 spec 沒定的實作細節，不改玩法、不縮小驗收。
+- **與 spec 的關係**：本計畫和 spec 衝突時以 spec 為準。本計畫的決定（第 2 節）只補 spec 沒定的實作細節，不改玩法、不縮小驗收。明列的偏離只有一項：
+  - spec 3.1 寫外裝甲判定的輸入是 `ChamberBlockView`。但 `ChamberBlockView` 分不出基岩與合金，做不到 3.1 要求的「有沒有基岩」，所以改讀 `BlockState`（P1 節，審查 I-1）。
+  - 分類規則仍是 `WorldChamberBlockView.cellOf`，判定結果和 spec 相同。這是技術細節，不涉及玩法或存檔，不另問使用者（controller 的決定）。
 - **狀態**：定稿。初稿經一席審查（C0／I7／M8），controller 讀碼核實後全數處理，處置見各節標的審查項。之後開始 P1。
 
 ## 0. 讀法

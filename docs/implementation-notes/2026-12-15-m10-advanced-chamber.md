@@ -144,4 +144,12 @@ controller 讀法：第 2 題授權寫 plan、一席審查後開始 P1。之後�
 - controller 讀碼更正了兩處：
   - D-7 原本以「T4 位元組比對」當理由，但那個比對是同一次執行的前後比較，不能當理由；
   - V14 的 `EntryStatus` 值是 `VALID`。
-- 沒有跑任何測試，只改文件。待使用者裁示：spec 第 16 節（登記檔形狀），以及是否採用。
+- 沒有跑任何測試，只改文件。待使用者裁示：spec 第 16 節（登記檔形狀），以及是否採用。（16:1x 已裁示，見「spec 裁示」節。）
+
+**P1 幾何與外裝甲判定（2026-12-15 16:3x）**
+- 改動：新增 `ChamberTier`、`ChamberTierGeometry`、`ArmorJudgment`（讀 `BlockState`，見 plan 明列的偏離），以及 JUnit `ChamberTierGeometryTest`、`ArmorJudgmentTest` 與測試用的 `AdvancedChamberLayout`（手寫預期值）。沒有改既有檔。
+- 驗證：Tier 1 `gradlew test` exit 0，tests=1490、failures 0、errors 0、skipped 2（平台略過），基線 1480。
+- 審查：一席 C0／I0／M5。controller 修了 M1（一半斷言永遠為真）、M2（加反向案例，守住「不成立時也回報基岩」）、M5（反例加門板、英文註解改中文），之後重跑 Tier 1 全綠。
+- 遺留：
+  - M3（`armorCells` 每次重算）在 P2 處理；
+  - M4（tier 7 對照的是 `onShell` 的複本）在 P5 加對照測試。
