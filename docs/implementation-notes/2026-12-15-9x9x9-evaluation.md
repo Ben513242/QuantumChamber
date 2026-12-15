@@ -9,7 +9,7 @@
   - 尺寸 11×11×11 三層同心；
   - 投影只帶外裝甲；
   - 同意兩處存檔 schema 變更。
-- 下一步：寫 M10 spec 之前，先以 AskUserQuestion 問報告第 7 節第 5～11 題裡需要使用者決定的玩法題。之後從本分支的最新 commit 開 M10 工作樹，寫 spec。
+- 本評估已結束。15:1x 問了 spec 層級的七題（原文在 M10 note），之後從本分支 `664fd60` 開出 M10 工作樹 `.worktrees/m10-advanced-chamber`。接手請讀 `docs/implementation-notes/2026-12-15-m10-advanced-chamber.md`。
 - `EnterWorktree` 對這個工作樹會拒絕：主 checkout 的擁有者是 CodexSandboxOffline，git 回報 dubious ownership。不要繞過，用絕對路徑在工作樹裡工作即可。
 
 ## Step0：測試分層整理的合併與工作樹退役（2026-12-15）

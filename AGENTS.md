@@ -13,7 +13,7 @@
 
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
-- 9×9×9 評估工作樹：`.worktrees/9x9x9-eval`，分支 `codex/9x9x9-eval`（從 main `799e169` 開出，2026-12-15）。`EnterWorktree` 會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。測試分層整理工作樹 `.worktrees/test-layering` 已在 2026-12-15 合併 `main` 之後退役，分支 `codex/test-layering` 在本機與 origin 保留。M9 工作樹 `.worktrees/m9-chamber-polish` 已在 2026-12-13 退役，分支 `codex/m9-chamber-polish` 在本機與 origin 保留。實際狀態以 `git worktree list` 與檔案系統為準。`.worktrees/m6-w10-m5-producer`（W10 producer，本機跑 W10 時用到）保留不動。
+- M10 工作樹：`.worktrees/m10-advanced-chamber`，分支 `codex/m10-advanced-chamber`（從 `codex/9x9x9-eval` 的 `664fd60` 開出，2026-12-15）。9×9×9 評估工作樹 `.worktrees/9x9x9-eval`（分支 `codex/9x9x9-eval`，`664fd60`）保留，刪除要另問。`EnterWorktree` 會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。測試分層整理工作樹 `.worktrees/test-layering` 已在 2026-12-15 合併 `main` 之後退役，分支 `codex/test-layering` 在本機與 origin 保留。M9 工作樹 `.worktrees/m9-chamber-polish` 已在 2026-12-13 退役，分支 `codex/m9-chamber-polish` 在本機與 origin 保留。實際狀態以 `git worktree list` 與檔案系統為準。`.worktrees/m6-w10-m5-producer`（W10 producer，本機跑 W10 時用到）保留不動。
 - 不用 `reset --hard`、`checkout --`、`clean`、`add -A`、不帶參數的 `stash`、`amend`；逐檔 stage。`main` 只用 `--ff-only`。不 force push、不刪遠端 ref、不建 PR、不建 `LICENSE`。
 - 正常 push 有持續授權（使用者 2026-10-24）。push 與手動觸發 CI 避開本機 06:45～08:00。
 - 每個 milestone 合併 `main` 並打 tag 之後，才開下一個 worktree 與分支。文件不得提前寫「已合併」「已 push」「人工驗收已通過」；實際狀態以 git、遠端 ref 與 tag 為準。
@@ -61,16 +61,13 @@
 - 四項（加上追加題）都只用這一次，不外推為其他 main 前進、tag、工作樹退役或刪除的授權（controller 的讀法，比照 M7、M8）。
 
 ## 目前接手入口
-- **9×9×9 正式結構唯讀評估**（使用者 2026-12-15 兩題，都選建議項）：做唯讀評估報告，以「與 7×7×7 並存的高階艙體」為主，另附一段「全面取代」的比較；不改 `src/`。看完報告要不要開 milestone、玩法規則與存檔 schema，都要另問使用者。
-  - 先讀 note `docs/implementation-notes/2026-12-15-9x9x9-evaluation.md`：最上方「最新（接手入口）」、Step0、裁示原文、交回紀錄。
-  - 報告 `docs/superpowers/specs/2026-12-15-9x9x9-evaluation.md` 已完成並經一席審查。
-  - 使用者 2026-12-15 四題都選建議項，原文在 note「報告裁示」節：
-    - 現在開 M10「高階艙體」，排在 Linux 之前；
-    - 尺寸 11×11×11 三層同心；
-    - 投影只帶外裝甲；
-    - 同意登記檔 v3 加 `Tier`、ledger 高階紀錄加尺寸鍵。
-  - 下一步：先問 spec 層級的玩法題（報告第 7 節第 5～11 題），再從本分支的最新 commit 開 M10 工作樹，寫 spec。
-  - Linux dedicated server 支援排在這之後再問。
+- **M10 高階艙體**（11×11×11 三層同心：本體 7×7×7、夾層、外裝甲；與 7×7×7 並存）：使用者 2026-12-15 開工。範圍是評估報告的四題加上 spec 層級的七題，都選建議項。
+  - 先讀 note `docs/implementation-notes/2026-12-15-m10-advanced-chamber.md`：最新、範圍裁示原文、寫 spec 的輸入。
+  - 評估報告 `docs/superpowers/specs/2026-12-15-9x9x9-evaluation.md` 的事實與 `檔案:行號` 是起草 spec 的起點。
+  - 下一步：起草 spec `docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md`，審查後交使用者確認，再寫 plan。
+  - 已同意的存檔 schema 變更只有兩處：登記檔 v3 加 `Tier`、ledger 高階紀錄加尺寸鍵。其他仍是紅線。
+  - Linux dedicated server 支援排在 M10 之後再問。
+- **9×9×9 唯讀評估**已完成：報告 `0640fa9`、裁示 `664fd60`。note `docs/implementation-notes/2026-12-15-9x9x9-evaluation.md` 有測試分層合併的 Step0、範圍裁示、報告裁示與交回紀錄。
 - **測試分層整理**（使用者 2026-12-11、2026-12-14；裁示八題 2026-12-14～15）已結案。S0～S5 的結案紀錄在 `docs/implementation-notes/2026-12-15-test-layering.md`，設計在 `docs/superpowers/specs/2026-12-15-test-layering-design.md`；上方「驗證分級」已是新規則。依第 8 題，重型 CI 49463284978 的 Windows job 全綠之後，`main` 以 `--ff-only` 從 `4a4cbfc` 前進到 `799e169`（沒打 tag），工作樹已退役。讀回與退役紀錄在 9×9×9 note 的 Step0。
 - **M9**（等待與提示、原地重建、外觀、合金外殼與生存取得）已完成並整合：annotated tag `m9` peeled `cbfa710`；main 依使用者 2026-12-13 的裁示再以 `--ff-only` 前進到整合狀態文件 `4a4cbfc`。M9 工作樹已刪除（分支保留）。刪除結果與 main、tag 的 CI 讀回記在測試分層 note 的 Step0 節。M9 細節見 M9 note 最上方「最新：M9 整合與工作樹退役」節。
-- 本任務開工時 `main`＝`799e169`（之後以 git 為準）；tag `m9` 的 peeled 是 `cbfa710`，tag `m8` 的 peeled 是 `197a132`。主 checkout 的 `docs/MC量子盒子構造9×9×9 雙層裝甲＋紅石夾層.jpeg` 已是追蹤檔。
+- M10 開工時 `main`＝`799e169`（之後以 git 為準）；tag `m9` 的 peeled 是 `cbfa710`，tag `m8` 的 peeled 是 `197a132`。主 checkout 的 `docs/MC量子盒子構造9×9×9 雙層裝甲＋紅石夾層.jpeg` 已是追蹤檔。
