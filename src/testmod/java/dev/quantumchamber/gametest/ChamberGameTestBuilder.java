@@ -144,4 +144,16 @@ public final class ChamberGameTestBuilder {
     public static ChamberControllerBlockEntity advancedController(TestContext context) {
         return (ChamberControllerBlockEntity) context.getWorld().getBlockEntity(context.getAbsolutePos(ADVANCED_CONTROLLER));
     }
+
+    /**
+     * M10 P3（P2 審查 M-5）：任何朝向的高階艙的供電位置（世界座標）：Controller 正上方，local (3,7,0)，在夾層裡。NORTH 以外的朝向不要用 {@link #ADVANCED_POWER}。
+     */
+    public static BlockPos advancedPower(ChamberFrame frame) {
+        return advancedPos(frame, 3, 7, 0);
+    }
+
+    /** M10 P3（P2 審查 M-5）：任何朝向的高階艙的 Controller block entity（依 {@code frame} 的位置讀）。NORTH 以外的朝向不要用 {@link #advancedController(TestContext)}。 */
+    public static ChamberControllerBlockEntity advancedController(TestContext context, ChamberFrame frame) {
+        return (ChamberControllerBlockEntity) context.getWorld().getBlockEntity(frame.controllerPos());
+    }
 }

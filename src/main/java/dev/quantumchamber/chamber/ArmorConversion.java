@@ -15,7 +15,8 @@ import net.minecraft.util.math.BlockPos;
  *     不會因此觸發（同 M9 外殼轉換）。</li>
  * <li>不寫合金的 {@code DECO}、不經 {@code ShellTargets}，{@code M9AppearanceWriteGuardTest} 的「外殼轉換恰一處寫入」不受影響（spec 4.1、[D-5]）。</li>
  * </ul>
- * 誰在什麼條件下轉換見 {@code ChamberPowerCoordinator.refreshNow}（內壁轉換的全部條件、即時等級 ADVANCED、這次的外裝甲判定成立而且有基岩、外框範圍已載入）。
+ * 誰在什麼條件下轉換見 {@code ChamberPowerCoordinator.refreshNow}（內壁轉換的全部條件，而且這次刷新的登記等級判定得到 ADVANCED、判定時外裝甲裡有基岩；
+ * {@code ChamberTierJudgment.Outcome.convertsArmor}）。
  */
 public final class ArmorConversion {
     private ArmorConversion() {

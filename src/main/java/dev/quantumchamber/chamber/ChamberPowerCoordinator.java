@@ -27,8 +27,8 @@ public final class ChamberPowerCoordinator {
     private static final java.util.Map<EntryFailureKey, String> ENTRY_FAILURES = new java.util.HashMap<>();
     /**
      * M9 T4、T5：外觀維護寫入失敗的 WARN 去重（這座 Controller 的哪一種寫入 → 最近一次的例外類別名）；成功一次就移除。種類：原艙分支的「門板拼圖」「外殼轉換」，兩個分支的「燈號」，
-     * 投影分支的「投影的外觀維護」（條件判斷）、「投影的門板拼圖」「投影的外殼轉換」（M9 T6 Step 0，T5 品質席 Q-M2、Q-M8）；M10 P2 加上原艙分支的「即時等級」（判定）與
-     * 「外裝甲轉換」。key 不持有世界物件（同 {@link #ENTRY_FAILURES}），
+     * 投影分支的「投影的外觀維護」（條件判斷）、「投影的門板拼圖」「投影的外殼轉換」（M9 T6 Step 0，T5 品質席 Q-M2、Q-M8）；M10 加上原艙分支的「外裝甲轉換」
+     * （P2 的「即時等級」在 P3 移除：登記等級的判定寫登記檔，不當成外觀）。key 不持有世界物件（同 {@link #ENTRY_FAILURES}），
      * 只在 server thread 使用。
      */
     private static final java.util.Map<AppearanceFailureKey, String> APPEARANCE_FAILURES = new java.util.HashMap<>();
@@ -128,30 +128,32 @@ public final class ChamberPowerCoordinator {
         }
         // 停電返還不依賴 shell 完整；只有新註冊及資格掃描需要整個 bounds 已載入。
         boolean loaded = boundsLoaded(world, frame);
+        // M10 P3（spec 3.3、[D-2]）：登記等級在身分核對之後、外殼轉換與 reconcile 之前判定。第一次登記併進登記本身（ChamberTierJudgment.register，以 11 或 7 登記）；
+        // 已登記的在紀錄不是 POWERED 而且這次有電時判定（ChamberTierJudgment.refresh）。外裝甲轉換只看這次的判定結果（tier.convertsArmor）。
+        var probe = tierProbe(world, frame);
+        ChamberTierJudgment.Outcome tier;
         if (existing == null) {
             if (!powered || !loaded || !new ChamberDetector().validate(new WorldChamberBlockView(world), frame).valid()) {
                 settle(world, controller, ChamberState.INVALID);
                 return;
             }
-            var registration = registry.registerOrigin(world.getRegistryKey().getValue(), role.get(), frame);
-            if (registration.status() != ChamberRegistrationResult.Status.CREATED) {
+            var registration = ChamberTierJudgment.register(registry, world.getRegistryKey().getValue(), role.get(), frame, probe);
+            if (registration.result().status() != ChamberRegistrationResult.Status.CREATED) {
                 settle(world, controller, ChamberState.INVALID);
                 return;
             }
-            controller.setChamberUuid(registration.chamberUuid());
+            controller.setChamberUuid(registration.result().chamberUuid());
             controller.markDirty();
-            registry.setPowerState(registration.chamberUuid(), ChamberPowerState.POWERED);
+            registry.setPowerState(registration.result().chamberUuid(), ChamberPowerState.POWERED);
+            tier = registration.outcome();
+        } else {
+            tier = ChamberTierJudgment.refresh(registry, existing.chamberUuid(), powered, probe);
         }
         // M9 spec 5.2 第 2(a) 點：已登記（含本次剛登記）、bounds 已載入、結構有效的原艙補寫門板位置（只改 panel，不影響門的開關與量子膜）。
         appearance(world, controllerPos, "門板拼圖", () -> {
             if (loaded && new ChamberDetector().validate(new WorldChamberBlockView(world), frame).valid()) DoorPanels.assemble(world, frame);
         });
         var gateway = ChamberSessions.gateway();
-        // M10 P2（spec 3.2、plan P-4；第一段專用，P3 改讀登記等級並移除）：即時等級，在外殼轉換之前每次刷新判定一次（advancedArmor），只放記憶體（ChamberLiveTier）。
-        // 判定讀外裝甲時順便記下有沒有基岩，給下面的外裝甲轉換用（spec 4.1，不另外掃）。不做重疊檢查（plan P-4a）。判定丟出時只記 WARN，這次當成 STANDARD。
-        ArmorJudgment[] armor = {null};
-        appearance(world, controllerPos, "即時等級", () -> armor[0] = advancedArmor(world, frame));
-        ChamberLiveTier.set(controller.chamberUuid(), armor[0] != null ? ChamberTier.ADVANCED : ChamberTier.STANDARD);
         // 外殼轉換的條件 (1)～(4) 這次都成立（外裝甲轉換沿用同一個判斷，spec 4.1）。
         boolean[] shellConverts = {false};
         // M9 spec 6.1.5（[D-33]、[D-35]）：外殼轉換。身分核對與新登記之後、reconcile 之前，所以新登記的艙在登記的同一次刷新轉好、解除永久封存的那一次刷新就轉（reconcile 以
@@ -168,12 +170,11 @@ public final class ChamberPowerCoordinator {
             int written = ShellTargets.convert(world, frame);
             if (written > 0) LOGGER.info("艙體 {} 的外殼轉成自適應合金：寫入 {} 格（world={} pos={}）", chamber, written, world.getRegistryKey().getValue(), controllerPos);
         });
-        // M10 P2（spec 4.1）：外裝甲轉換。條件：上面外殼轉換的條件都成立、即時等級是 ADVANCED、這次的外裝甲判定成立而且有基岩（判定成立時外框範圍已載入）。
-        // 外殼轉換丟出時照樣轉（各自一次 appearance、各自的 WARN 去重 key）；寫入丟出只記 WARN，下一次刷新再轉（判定接受基岩，不轉也能用）。
+        // M10 P2、P3（spec 4.1）：外裝甲轉換。條件：上面外殼轉換的條件都成立，而且這次刷新的登記等級判定（spec 3.3）得到 11、判定時外裝甲裡有基岩（判成 11 時外框範圍
+        // 已載入、外裝甲成立）。不看登記紀錄本身，所以 OFF 期間過期的 11 不會觸發；判成 11 那次外殼轉換的條件不成立（例如紀錄是 UNKNOWN、RETURNING，或 presence 不是
+        // NONE）時這次不轉，等下一次轉成通電判定時再轉（只影響外觀）。外殼轉換丟出時照樣轉（各自一次 appearance、各自的 WARN 去重 key）；寫入丟出只記 WARN。
         appearance(world, controllerPos, "外裝甲轉換", () -> {
-            var judged = armor[0];
-            if (!shellConverts[0] || judged == null || !judged.complete() || !judged.containsBedrock()
-                    || ChamberLiveTier.of(controller.chamberUuid()) != ChamberTier.ADVANCED) return;
+            if (!shellConverts[0] || !tier.convertsArmor()) return;
             int written = ArmorConversion.convert(world, frame);
             if (written > 0) LOGGER.info("艙體 {} 的外裝甲轉成自適應合金：寫入 {} 格（world={} pos={}）", controller.chamberUuid(), written,
                     world.getRegistryKey().getValue(), controllerPos);
@@ -253,14 +254,15 @@ public final class ChamberPowerCoordinator {
     }
 
     /**
-     * M10 P2（spec 3.1、3.2）：高階艙的即時判定。外框範圍（11×11×11）涵蓋的 chunk 都已載入、外裝甲 553 格成立、本體 {@code validate} 有效時，回傳這次的外裝甲判定（等級
-     * ADVANCED）；否則回 null（等級 STANDARD；外框範圍沒載入時不讀外裝甲）。先判外裝甲，不成立就不再讀本體。
+     * M10 P3（spec 3.1、3.3）：登記等級判定讀世界的接線（{@link ChamberTierJudgment.Probe}）。外框範圍（11×11×11）的 chunk 只查詢、不載入；外裝甲 553 格以
+     * {@link ArmorJudgment#judge} 讀；本體以 {@code validate} 判定。只在判定時機成立時才被呼叫（{@link ChamberTierJudgment}），平常的刷新不多讀。
      */
-    private static ArmorJudgment advancedArmor(ServerWorld world, ChamberFrame frame) {
-        if (!boundsLoaded(world, ChamberTierGeometry.bounds(frame, ChamberTier.ADVANCED))) return null;
-        var armor = ArmorJudgment.judge(world::getBlockState, frame);
-        if (!armor.complete() || !new ChamberDetector().validate(new WorldChamberBlockView(world), frame).valid()) return null;
-        return armor;
+    private static ChamberTierJudgment.Probe tierProbe(ServerWorld world, ChamberFrame frame) {
+        return new ChamberTierJudgment.Probe() {
+            @Override public boolean advancedBoundsLoaded() { return boundsLoaded(world, ChamberTierGeometry.bounds(frame, ChamberTier.ADVANCED)); }
+            @Override public ArmorJudgment armor() { return ArmorJudgment.judge(world::getBlockState, frame); }
+            @Override public boolean bodyValid() { return new ChamberDetector().validate(new WorldChamberBlockView(world), frame).valid(); }
+        };
     }
 
     /**

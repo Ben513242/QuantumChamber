@@ -11,8 +11,8 @@
   - 9×9×9 note 的「報告裁示」節：開 M10、11×11×11 三層同心、投影只帶外裝甲、同意兩處存檔 schema 變更。
 - spec v1.0 已採用（16:1x）：`docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md`。使用者選了登記檔「只有高階艙才帶」，以及「照 v0.2 採用，寫 plan 並開始 P1」，原文在下方「spec 裁示」節。
 - plan 已定稿：`docs/superpowers/plans/2026-12-15-m10-advanced-chamber.md`，經一席審查（C0／I7／M8），全數處理。
-- 進度：P1（`06f26ad`）、P2 已完成，見「交回紀錄」。P2 是第一段（不改存檔）的可停點。
-- 下一步：P3（登記檔 v3 `Tier`、原艙保護、`findAt` 改擁有格、重疊判 7），屬高風險，兩席審查。
+- 進度：P1（`06f26ad`）、P2（`0530c31`）、P3 已完成，見「交回紀錄」。P2 是第一段（不改存檔）的可停點。
+- 下一步：P3a 天然基岩層，見「天然基岩層裁示」節，一席審查。之後是 P4（ledger schema 3），屬高風險，兩席審查。
 - `EnterWorktree` 對這個工作樹也會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。
 
 ## 範圍裁示
@@ -86,6 +86,27 @@ spec 草稿 v0.2 push（`4e0344e`）之後，controller 以 AskUserQuestion 一�
      - 「我想改某些決定」——「在備註寫要改哪一點，我改 spec 後再送審。」
 
 controller 讀法：第 2 題授權寫 plan、一席審查後開始 P1。之後各片照 plan 與 AGENTS「驗證分級」推進；紅線照舊要先問。合併 main、打 tag、刪工作樹都不在這次授權內。
+
+### 天然基岩層裁示（2026-12-15 17:3x）
+
+P2 push（`0530c31`）之後，背景安全審查指出：外殼與外裝甲的轉換會把世界生成的基岩也轉成合金，而「OFF 且已核對」時生存玩家挖得動合金。controller 讀碼確認可行：`ChamberDetector` 只看外殼格，`SurvivalMining.permits` 在 OFF 時允許挖合金。controller 在回報文字裡提出的建議原文如下（不是 AskUserQuestion）：
+- 「兩種轉換都跳過基岩層的高度，也就是各維度最底下 5 層，加上地獄頂 y=123～127。這些格子維持基岩，外觀上不會變成合金，但艙照樣成立、照樣能用。」
+- 「要照建議修（併進 M10，連 M9 的內壁一起修），還是當作已知限制保留，回我一句就好。」
+
+使用者回覆原文：「照建議修，連 M9 內壁一起」
+
+controller 讀法（不是使用者裁示）：
+- 範圍：
+  - M9 的內壁轉換（`ShellTargets.convert`）與 M10 的外裝甲轉換（`ArmorConversion`）都跳過兩種格：所在世界最底下 5 層（`bottomY`～`bottomY+4`，每個維度都算），以及地獄維度的 y=123～127。
+  - 這些格維持基岩。`validate` 與外裝甲判定都不變，基岩照樣算數。
+- 不做：
+  - 已經轉成合金的格不轉回去，因為分不出原本是不是天然基岩。
+  - 終界的出口傳送門、折躍門、黑曜石柱頂的基岩不在建議範圍內，列為已知限制。
+  - 投影在平行宇宙，生存玩家挖不動（`SurvivalMining` 定義第 3 點），所以投影不改。
+- 做法：等 P3 commit 之後另開一片「P3a 基岩層」，一席審查。
+  - P2 的高階 GameTest fixture 外裝甲底面在 y=−60，正好落在主世界底下 5 層（P2 的 GameTest log：Controller 在 y=−52，Controller 的 local y 是 6，外裝甲底面的 local y 是 −2）。所以高階錨點改成「7 的錨點＋(0,2,0)」，外框範圍變成 y 1..11，仍塞得進 `m1_empty`（這是 plan P-3 的技術調整）。
+  - 另外加一個專門的案例，固定「底層基岩不轉」。
+- 這次授權只用在這件事，不外推到其他玩法規則。
 
 ## 寫 spec 的輸入（controller 整理，spec 起草時再逐條讀碼確認）
 
@@ -168,3 +189,26 @@ controller 讀法：第 2 題授權寫 plan、一席審查後開始 P1。之後�
   - M-3：外裝甲轉換條件裡的 `!shellConverts[0]` 沒有負向案例，在 P3 改寫這段條件時補上。
   - M-5：builder 的 `ADVANCED_POWER` 與 `ADVANCED_CONTROLLER` 只適用 NORTH，P3 或 P5 要用其他朝向時改成依 frame 計算。
   - M-6：停在 P2 時，轉好的合金外裝甲在通電時也挖得下（保護在 P3）。
+- push CI：`0530c31` 的 run 49504692059，`windows-native` success。
+
+**P3 登記等級、schema 3、原艙保護（2026-12-15 18:1x）**
+- 改動：
+  - `ChamberRecord.tier`，9、8 參數建構子保留；
+  - `ChamberRegistry`：帶 tier 的 `registerOrigin`、`setTier`；重疊用各自的外框範圍；`findAt` 改成擁有格；
+  - 新增 `ChamberTierJudgment`：純函式，`Probe` 用注入的；
+  - `ChamberRegistryState` 改 schema 3；輝光改讀登記等級；刪除 `ChamberLiveTier`；
+  - 測試：JUnit `M10RegistrySchemaTest`、`M10ChamberTierJudgmentTest`，GameTest 新增 3 案。
+- 驗證：
+  - 實作者跑的 Tier 1：JUnit 1511；default 207 案（root `gate-m10-p3b-9649920662a04e3d80b9701d8208f9d3`）；M5 104 案（`gate-m10-p3-m5-37a39bc5017d4c7f948cb5f4099d4bb5`）；M7 `Main` 36 案（`m7-m10-p3-main-c14ea78db1e1403381674b9b827a3a97`）；全部 0 失敗。
+  - 審查修正後 controller 重跑 JUnit 1511，0 失敗。修正後的 default GameTest 交給 push CI。
+- 審查：規格席 C0／I1／M3，技術席 C0／I0／M5。
+  - 已修：
+    - 規格席 I-1：JUnit 補上本體 chunk 以外的外裝甲格，驗擁有格與保護；
+    - 兩席的 M-1：降級被既有的重疊擋下時記 WARN；
+    - 技術席 M-3：`setTier` 先建好新紀錄，再動索引；
+    - 規格席 M-2：改正 GameTest 的註解。
+  - P2 的遺留 M-1、M-3、M-5 都在這片處理了。
+- 遺留與已知行為：
+  - 紀錄是 RETURNING、而且有電時（例如 BUSY 或返還一直失敗），每次刷新都重判。這是 spec 3.3 的字面，但和 3.4「通電中補外裝甲仍是 7」的白話說明不同：旅程中補齊外裝甲，會在 20 tick 內升成 11。
+  - 登記檔本來就重疊時（手改或損壞），降級會被擋下，紀錄留在 11、記 WARN。
+  - 沒有測試的部分：`setTier` 漏了移除只會留下無害的殘影；從門前通道 (3,6,−1) 斷電；RETURNING 接上電的 GameTest。

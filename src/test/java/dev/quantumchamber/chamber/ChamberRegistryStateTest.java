@@ -124,7 +124,8 @@ class ChamberRegistryStateTest {
     @Test
     void unknownSchemaFailsClosedWithoutAllowingAnEmptyStateToOverwriteIt() {
         NbtCompound unknown = new NbtCompound();
-        unknown.putInt("SchemaVersion", 3);
+        // M10 plan P-7：3 已是支援的版本（spec 7.1），改用 4 當不認得的版本，意圖不變。
+        unknown.putInt("SchemaVersion", 4);
 
         ChamberRegistryState state = ChamberRegistryState.fromNbt(unknown);
 

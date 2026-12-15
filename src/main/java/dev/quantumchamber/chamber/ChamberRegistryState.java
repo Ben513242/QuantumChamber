@@ -25,7 +25,12 @@ import net.minecraft.world.World;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Persistent M1 registry of origin chamber anchors. */
+/**
+ * Persistent M1 registry of origin chamber anchors.
+ * <p>M10 spec 7.1（使用者第 16 節選項 A）：版本由內容決定。任何一筆紀錄是高階艙（tier 11）就寫 v3，而且只有 tier 11 的紀錄帶 {@code Tier}（int，值只能是 11）；
+ * 否則寫 v2，位元組和 M10 之前相同。讀入接受 v1、v2、v3：v3 沒有 {@code Tier} 的紀錄是 7、{@code Tier} 不是 int 或不是 11 就拒讀、整份至少要有一筆 {@code Tier}；
+ * v1、v2 出現 {@code Tier} 就拒讀。拒讀的登記檔進 loadError、拒絕覆寫，開服由 {@link #requireHealthy} 擋下。
+ */
 public final class ChamberRegistryState extends PersistentState {
     public static final String STATE_ID = "quantumchamber_chambers";
     public static final PersistentState.Type<ChamberRegistryState> TYPE = new PersistentState.Type<>(
@@ -33,7 +38,11 @@ public final class ChamberRegistryState extends PersistentState {
             ChamberRegistryState::fromNbt,
             DataFixTypes.LEVEL);
 
+    /** 沒有高階艙時寫的版本（M10 之前的現行版本）。 */
     private static final int SCHEMA_VERSION = 2;
+    /** 至少一筆高階艙時寫的版本（M10 spec 7.1）。 */
+    private static final int ADVANCED_SCHEMA_VERSION = 3;
+    private static final String TIER = "Tier";
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
 
     private final ChamberRegistry registry;
@@ -91,7 +100,7 @@ public final class ChamberRegistryState extends PersistentState {
             return failed("Chamber registry SchemaVersion is missing or has the wrong NBT type");
         }
         int schemaVersion = nbt.getInt("SchemaVersion");
-        if (schemaVersion != 1 && schemaVersion != SCHEMA_VERSION) {
+        if (schemaVersion != 1 && schemaVersion != SCHEMA_VERSION && schemaVersion != ADVANCED_SCHEMA_VERSION) {
             return failed("Unsupported chamber registry schema version: " + schemaVersion);
         }
         if (!nbt.contains("Records", NbtElement.LIST_TYPE)) {
@@ -108,6 +117,7 @@ public final class ChamberRegistryState extends PersistentState {
                 throw new IllegalArgumentException("Records must contain compounds");
             }
             Set<UUID> chamberUuids = new HashSet<>();
+            boolean advanced = false;
             for (int index = 0; index < records.size(); index++) {
                 if (records.get(index).getType() != NbtElement.COMPOUND_TYPE) {
                     throw new IllegalArgumentException("Records entry " + index + " is not a compound");
@@ -119,7 +129,12 @@ public final class ChamberRegistryState extends PersistentState {
                 if (record.instanceKind() != ChamberInstanceKind.ORIGIN) {
                     throw new IllegalArgumentException("M1 registry cannot load non-origin chamber records");
                 }
+                advanced |= record.tier() == ChamberTier.ADVANCED;
                 state.registry.putLoaded(record);
+            }
+            // M10 spec 7.1：v3 只在有高階艙時寫，整份沒有任何 Tier 表示版本與內容不符。
+            if (schemaVersion == ADVANCED_SCHEMA_VERSION && !advanced) {
+                throw new IllegalArgumentException("Schema v3 must contain at least one record with Tier");
             }
             return state;
         } catch (RuntimeException exception) {
@@ -131,9 +146,11 @@ public final class ChamberRegistryState extends PersistentState {
         if (loadError != null) {
             throw new IllegalStateException("Refusing to overwrite unreadable chamber registry: " + loadError);
         }
-        nbt.putInt("SchemaVersion", SCHEMA_VERSION);
+        var all = registry.records().values();
+        boolean advanced = all.stream().anyMatch(record -> record.tier() == ChamberTier.ADVANCED);
+        nbt.putInt("SchemaVersion", advanced ? ADVANCED_SCHEMA_VERSION : SCHEMA_VERSION);
         NbtList records = new NbtList();
-        for (ChamberRecord record : registry.records().values()) {
+        for (ChamberRecord record : all) {
             records.add(encodeRecord(record));
         }
         nbt.put("Records", records);
@@ -162,6 +179,8 @@ public final class ChamberRegistryState extends PersistentState {
         nbt.putBoolean("Enabled", record.enabled());
         nbt.putBoolean("Destroyed", record.destroyed());
         nbt.putString("PowerState", record.powerState().name());
+        // M10 spec 7.1：只有高階艙帶 Tier（int 11）；tier 7 的紀錄和 M10 之前逐位元相同。
+        if (record.tier() == ChamberTier.ADVANCED) nbt.putInt(TIER, ChamberTier.ADVANCED.size());
         return nbt;
     }
 
@@ -200,9 +219,20 @@ public final class ChamberRegistryState extends PersistentState {
         boolean enabled = requiredBoolean(nbt, "Enabled");
         boolean destroyed = requiredBoolean(nbt, "Destroyed");
         ChamberPowerState powerState = ChamberPowerState.UNKNOWN;
-        if (schemaVersion == 2) {
+        if (schemaVersion >= SCHEMA_VERSION) {
             requireType(nbt, "PowerState", NbtElement.STRING_TYPE);
             powerState = parseEnum(ChamberPowerState.class, nbt.getString("PowerState"), "PowerState");
+        }
+        ChamberTier tier = ChamberTier.STANDARD;
+        if (nbt.contains(TIER)) {
+            if (schemaVersion < ADVANCED_SCHEMA_VERSION) {
+                throw new IllegalArgumentException("Tier is not allowed before schema v3");
+            }
+            requireType(nbt, TIER, NbtElement.INT_TYPE);
+            if (nbt.getInt(TIER) != ChamberTier.ADVANCED.size()) {
+                throw new IllegalArgumentException("Tier must be " + ChamberTier.ADVANCED.size());
+            }
+            tier = ChamberTier.ADVANCED;
         }
         return new ChamberRecord(
                 nbt.getUuid("ChamberUuid"),
@@ -213,7 +243,8 @@ public final class ChamberRegistryState extends PersistentState {
                 instanceKind,
                 enabled,
                 destroyed,
-                powerState);
+                powerState,
+                tier);
     }
 
     private static void requireType(NbtCompound nbt, String key, byte type) {

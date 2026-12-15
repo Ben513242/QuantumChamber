@@ -24,28 +24,35 @@ public final class ChamberRegistry {
         this.changed = Objects.requireNonNull(changed, "changed");
     }
 
+    /** 以等級 7 登記（M10 之前的版本；M7 T4 testmod 經 {@code ChamberActivationService.attemptArm} 走這裡）。 */
     public ChamberRegistrationResult registerOrigin(Identifier worldKey, DimensionRole role, ChamberFrame frame) {
+        return registerOrigin(worldKey, role, frame, ChamberTier.STANDARD);
+    }
+
+    /**
+     * M10（spec 5.2、5.3）：以 {@code tier} 登記。同一顆 Controller（世界、role、位置、朝向相同）已有紀錄時回 EXISTING，不改等級；{@code tier} 的外框範圍和任何已登記艙的
+     * 外框範圍（各自依自己的等級）相交時回 OVERLAP，不寫任何東西。「11 撞到就改用 7」的退回不在這裡，見 {@code ChamberTierJudgment.register}。
+     */
+    public ChamberRegistrationResult registerOrigin(Identifier worldKey, DimensionRole role, ChamberFrame frame, ChamberTier tier) {
         Objects.requireNonNull(worldKey, "worldKey");
         Objects.requireNonNull(role, "role");
         Objects.requireNonNull(frame, "frame");
+        Objects.requireNonNull(tier, "tier");
 
         Optional<ChamberRecord> existing = findOrigin(worldKey, role, frame);
         if (existing.isPresent()) {
             return new ChamberRegistrationResult(ChamberRegistrationResult.Status.EXISTING, existing.get().chamberUuid());
         }
 
-        BlockBox candidateBounds = ChamberGeometry.bounds(frame);
-        for (UUID candidateUuid : projectionIndex.candidates(role, candidateBounds)) {
-            ChamberRecord candidate = records.get(candidateUuid);
-            if (candidate != null && intersects(candidateBounds, bounds(candidate))) {
-                return new ChamberRegistrationResult(ChamberRegistrationResult.Status.OVERLAP, candidateUuid);
-            }
+        Optional<UUID> overlapping = overlapping(role, ChamberTierGeometry.bounds(frame, tier), null);
+        if (overlapping.isPresent()) {
+            return new ChamberRegistrationResult(ChamberRegistrationResult.Status.OVERLAP, overlapping.get());
         }
 
         UUID chamberUuid = UUID.randomUUID();
         ChamberRecord record = new ChamberRecord(
                 chamberUuid, worldKey, role, frame.controllerPos(), frame.outwardFacing(),
-                ChamberInstanceKind.ORIGIN, true, false);
+                ChamberInstanceKind.ORIGIN, true, false, ChamberPowerState.UNKNOWN, tier);
         putLoaded(record);
         changed.run();
         return new ChamberRegistrationResult(ChamberRegistrationResult.Status.CREATED, chamberUuid);
@@ -64,10 +71,15 @@ public final class ChamberRegistry {
                 .findFirst();
     }
 
+    /**
+     * 擁有 {@code pos} 的原艙（M10 spec 5.4、[D-8]）：空間索引以外框範圍找候選，再以 {@link ChamberTierGeometry#owns} 判斷。tier 7 的擁有格就是本體（結果和 M10 之前相同）；
+     * tier 11 是本體加外裝甲，夾層與門前通道不算。保護（{@code ChamberProtectionService.mayMutate}）、生存挖掘、維護互動都經這裡，所以語意一致。
+     */
     public Optional<ChamberRecord> findAt(DimensionRole role, BlockPos pos) {
         for (UUID chamberUuid : projectionIndex.candidates(role, pos)) {
             ChamberRecord record = records.get(chamberUuid);
-            if (record != null && contains(bounds(record), pos)) {
+            if (record != null && contains(bounds(record), pos)
+                    && ChamberTierGeometry.owns(frame(record), record.tier(), pos)) {
                 return Optional.of(record);
             }
         }
@@ -91,7 +103,7 @@ public final class ChamberRegistry {
         if (enabled && !roots.permitsEnable(this, chamberUuid)) return false;
         records.put(chamberUuid, new ChamberRecord(
                 current.chamberUuid(), current.originWorldKey(), current.originDimensionRole(), current.anchorPos(),
-                current.facing(), current.instanceKind(), enabled, current.destroyed(), current.powerState()));
+                current.facing(), current.instanceKind(), enabled, current.destroyed(), current.powerState(), current.tier()));
         changed.run();
         return enabled || roots.onRootEvent(this, current, ChamberCollapsePort.RootEvent.DISABLED);
     }
@@ -105,7 +117,39 @@ public final class ChamberRegistry {
         }
         records.put(chamberUuid, new ChamberRecord(
                 current.chamberUuid(), current.originWorldKey(), current.originDimensionRole(), current.anchorPos(),
-                current.facing(), current.instanceKind(), current.enabled(), current.destroyed(), state));
+                current.facing(), current.instanceKind(), current.enabled(), current.destroyed(), state, current.tier()));
+        changed.run();
+        return true;
+    }
+
+    /**
+     * M10 spec 3.3「寫入」：把這座艙的登記等級改成 {@code tier}。值和紀錄相同時不做事、不 markDirty；不同時依序：
+     * <ol>
+     * <li>以新外框範圍做重疊檢查（排除自己），撞到其他已登記艙時不改、回 false；</li>
+     * <li>以舊外框範圍從空間索引移除；</li>
+     * <li>寫入新紀錄（其他欄位不變）；</li>
+     * <li>以新外框範圍加入索引；</li>
+     * <li>{@code changed.run()}。</li>
+     * </ol>
+     * 空間索引以外框範圍加入，所以必須先移除、再加入；保護與 {@link #findAt} 跟著新等級。
+     *
+     * @return 紀錄的等級現在是 {@code tier}（原本就是，或這次改成）；沒有這筆紀錄或新外框範圍撞到其他已登記艙時回 false（紀錄不變）
+     */
+    boolean setTier(UUID chamberUuid, ChamberTier tier) {
+        Objects.requireNonNull(chamberUuid, "chamberUuid");
+        Objects.requireNonNull(tier, "tier");
+        ChamberRecord current = records.get(chamberUuid);
+        if (current == null) return false;
+        if (current.tier() == tier) return true;
+        BlockBox next = ChamberTierGeometry.bounds(frame(current), tier);
+        if (overlapping(current.originDimensionRole(), next, chamberUuid).isPresent()) return false;
+        // 技術席 M-3：新紀錄先建好，移除與加入之間只剩 map 操作，不會因中途丟出讓這座艙從索引消失（失去保護、鄰艙可蓋進來）。
+        ChamberRecord updated = new ChamberRecord(
+                current.chamberUuid(), current.originWorldKey(), current.originDimensionRole(), current.anchorPos(),
+                current.facing(), current.instanceKind(), current.enabled(), current.destroyed(), current.powerState(), tier);
+        projectionIndex.remove(current.originDimensionRole(), chamberUuid, bounds(current));
+        records.put(chamberUuid, updated);
+        projectionIndex.add(current.originDimensionRole(), chamberUuid, next);
         changed.run();
         return true;
     }
@@ -128,8 +172,26 @@ public final class ChamberRegistry {
         return true;
     }
 
+    /**
+     * 和 {@code box} 相交的已登記艙（同一 role、各自依自己等級的外框範圍；{@code self} 不算，可以是 null）。M10 spec 5.3：雙方都用自己的外框範圍，所以 7×7×7 不能
+     * 蓋進高階艙的夾層，兩座高階艙的夾層也不能共用（[D-4]）。
+     */
+    private Optional<UUID> overlapping(DimensionRole role, BlockBox box, UUID self) {
+        for (UUID candidateUuid : projectionIndex.candidates(role, box)) {
+            if (candidateUuid.equals(self)) continue;
+            ChamberRecord candidate = records.get(candidateUuid);
+            if (candidate != null && intersects(box, bounds(candidate))) return Optional.of(candidateUuid);
+        }
+        return Optional.empty();
+    }
+
+    /** 這筆紀錄的外框範圍（M10：依等級；tier 7 等於 {@link ChamberGeometry#bounds}）。空間索引、重疊與 {@link #findAt} 的候選都用它。 */
     private static BlockBox bounds(ChamberRecord record) {
-        return ChamberGeometry.bounds(new ChamberFrame(record.anchorPos(), record.facing()));
+        return ChamberTierGeometry.bounds(frame(record), record.tier());
+    }
+
+    private static ChamberFrame frame(ChamberRecord record) {
+        return new ChamberFrame(record.anchorPos(), record.facing());
     }
 
     private static boolean intersects(BlockBox first, BlockBox second) {
