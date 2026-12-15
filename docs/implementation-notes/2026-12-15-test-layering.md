@@ -59,3 +59,9 @@ M9 note「最新：M9 整合與工作樹退役」交代由下一個工作開工�
 - 驗證（Tier 1）：`gradlew test` 1,480 案、0 失敗、2 略過；M5 run 104／104（6.1 分；本機預載等待 92 次，中位數 0、最大 63 tick）；M7 PrepareWait 段 `M7_VERIFIED PASS`（10 案，3 分）。push CI 見下一筆紀錄。
 - 一席審查：三個修法正確、沒有改到遊戲行為或讓判定失去檢出力。修正 1 點：M5 那一案新增的等待上限 600 使有界等待的最壞總和（約 2431）超過 tickLimit 2400（違反驗證 README 的 M5 規則），改為 500（約 2331），只重新編譯。
 - 遺留：本機重現不了 CI 的慢，偶發是否消除以之後的 CI 為準。M7 那一案的最壞總和在修改前就約 3002、修改後約 3602，超過 tickLimit 3000（不放寬，紅線）；實際路徑遠低於最壞值，但實體讀回若在 CI 上超過 600 tick，會以「預載範圍的實體一直沒有從磁碟讀回」失敗，觀察之後的重型 CI。
+
+### S2a（開發分支路徑：`windows-native` 與 Ubuntu `build`）
+- 改動：`build.yml` 1,456 → 約 790 行（拿掉 Windows 386 行、Ubuntu 250 行的內嵌驗證、日誌空目錄守門與 Main-only 收據重核）；`m6-ci-gametest.ps1` 464 → 128 行（拿掉 SelfTest、收據、HEAD 與 log 鑑識、第二次 JUnit）；新增 `ci-results-check.ps1`（各 run 通過數不少於下限、0 失敗、同一案例不跨 run；JUnit 看通過數 1,478，防 Windows 原生 checkpoint 測試被平台條件略過卻綠燈）；刪 11 支只驗證工具本身或沒有呼叫端的腳本（2,045 行）。
+- 保留：release／sources JAR 不含測試碼（`-VerifyOnly -Artifacts`）、Main-only 開服（`m6-ci-main-only.ps1 -Ci`，自己核收據）、legacy／M6 精確集合、`verifySourceRemap`、新鮮世界與輸出路徑守門。default 與 M5 由精確集合改為下限（刪測試時同步調低）。
+- 驗證：子代理本機照 CI 方式跑 `m6-ci-gametest.ps1` exit 0（legacy 1、M6 35，沒有跑 `:test`），`-VerifyOnly -Artifacts` exit 0，`ci-results-check.ps1` 正例過、6 個改壞負例都 exit 1，YAML 與 PowerShell parse 通過；controller 親核新腳本與 `windows-native`。push CI 見下一筆紀錄。估計 `windows-native` 38 → 約 32 分（M6 step 約 8.5 → 2.5 分）。
+- 遺留：`run-all.ps1` 已不能跑（S3 刪）；驗證 README 仍提到已刪的工具（S4）；`Assert-M6OutputFresh`、`Assert-M6Runtime` 只剩 `m7-ci-gametest.ps1` 以 AST 取用（S2b）。

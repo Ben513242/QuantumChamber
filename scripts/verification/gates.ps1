@@ -382,7 +382,7 @@ function Batch-Scope([string]$batch) { if($batch.StartsWith('m7_home',[StringCom
 # testmod 原始碼宣告的全部 GameTest：XML testcase 名稱（class 小寫＋'.'＋方法名稱）、batchId（沒寫時是原版預設 defaultBatch）與所屬 run。
 # 先去掉註解行（去掉前導空白後以 //、/*、* 開頭的行，含 Javadoc 內的 {@code @GameTest}），再掃描；每個檔的 @GameTest 數必須等於可解析的
 # 宣告數，不一致代表宣告格式漂移（例如 @GameTest 與方法之間多了 annotation），直接失敗。
-# 「哪些 test 屬於哪個 run」另有兩份實作在 .github/workflows/build.yml 的兩個檢查 step；三處的註解排除、嚴格／寬鬆掃描與前綴規則必須同步（README）。
+# 測試分層整理 S2a 起 build.yml 不再自己掃描宣告（CI 改以 ci-results-check.ps1 核對各 run 的案數下限），這裡是唯一的實作。
 function Declared-GameTests([string]$SourceRoot=(Join-Path $repo 'src/testmod/java')) {
     $cases=@()
     foreach($file in Get-ChildItem -LiteralPath $SourceRoot -Recurse -File -Filter '*.java' | Sort-Object FullName) {
@@ -506,7 +506,7 @@ function Fresh-Game([bool]$full,[string]$scope) {
         } elseif($scope -ceq 'm6') {
             if($server.Count -ne 1){throw 'M6 run 必須恰有一個 server JVM'}
             if(-not $server[0].commandLine.Contains('-Dquantumchamber.gametest.m6Only=true') -or $server[0].commandLine -match '-Dquantumchamber[.]gametest[.](m5Only|legacyOnly)=true'){throw 'M6_SCOPE_MISMATCH：server JVM scope flags 不符'}
-            & (Join-Path $PSScriptRoot 'm6-ci-gametest.ps1') -Platform Windows -VerifyOnly -GameTestXml (Join-Path $gate "result-build/$report") -RuntimeLog (Join-Path $gate 'execution/runtime-full.log') -RuntimeRoot $run -OutputRoot $gate -Batch $Batch
+            & (Join-Path $PSScriptRoot 'm6-ci-gametest.ps1') -VerifyOnly -GameTestXml (Join-Path $gate "result-build/$report") -OutputRoot $gate -Batch $Batch
             $m6Scope=Get-Content -LiteralPath (Join-Path $gate 'scope.json') -Raw | ConvertFrom-Json
             if($m6Scope.status -ne 'PASS'){throw 'M6_SCOPE_MISMATCH：M6 scope 非 PASS'}
         } else {
