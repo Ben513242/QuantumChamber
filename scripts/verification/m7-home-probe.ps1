@@ -37,8 +37,8 @@ if(($VerifySummary -or $VerifyAggregate.Count) -and ($Only.Count -or $DoorState 
 if(@(@(($Only.Count -gt 0),[bool]$DoorState,[bool]$Family) | Where-Object {$_}).Count -gt 1){throw 'M7_HOME_SELECTION_MIXED：-Only、-DoorState、-Family 只能指定一個'}
 $project=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 . (Join-Path $PSScriptRoot 'probe-common.ps1')
-# Step 0（使用者 2026-12-01 收斂裁示第 6 條）：phase 的 server log 沿用 gate-evidence.ps1 的輪替檔選取（見 Read-M7PhaseRuntimeLog）。
-. (Join-Path $PSScriptRoot 'gate-evidence.ps1')
+# 測試分層整理 S5（使用者 2026-12-15 第 7 題「拿掉（建議）」）：拿掉 phase server log 的複製、跨午夜輪替檔的串接與 BEGIN／END 核對（原本經 gate-evidence.ps1）；
+# phase 的判定是 receipt 與退出碼。Copy-OwnedLogs 的診斷複本照留。
 
 # 固定矩陣：三門態 × 十三 cut（逐字沿 plan Task 4），之後是 B2a 的其餘鏈。Java 的 rowTable（M7HomeClosurePhases.rows）與 inventory 的 windows.native 必須與它逐項相同。
 $doors=@('ordinary','sealed','passable')
@@ -898,25 +898,6 @@ function Assert-M7Aggregate($members) {
     if($combination.Count -ne 1){throw "M7_HOME_AGGREGATE_COMBINATION：$sortedKeys"}
     return $combination[0]
 }
-# Step 0（使用者 2026-12-01「M7 T7、T8 收斂」裁示第 6 條）：phase 跨午夜時 log4j 把 latest.log 輪替成 <日期>-<序號>.log.gz，BEGIN／END 行可能落在輪替檔。
-# 沿用 gate-evidence.ps1 的選取（Save-GateRuntimeLog／Read-GateRuntimeLog）：phase 啟動前快照 <root>/logs；結束後排除未變檔與前次內容
-# （含 reopen 開服時把 crash 的 latest 輪替成的 archive），其餘依 archive 日期、序號、最後 latest 串接，不依時間戳逐行過濾。
-# 只把 latest.log 與 <日期>-<序號>.log.gz 複製到 <phase>/runtime-logs（debug log 不複製）；manifest 與串接結果在 <phase>/runtime-log.json、runtime-full.log。
-# identity.status 照 gates.ps1 的定義（兩個退出碼都是 0 才是 EXIT_ZERO）：crash phase 的預期 halt 記為 FAIL、不要求非空，改由 Assert-M7PhaseRuntimeLog 的 BEGIN 恰一行把關。
-function Read-M7PhaseRuntimeLog([string]$PhaseEvidence,[string]$LogRoot,[AllowEmptyCollection()][object[]]$Before,[Collections.IDictionary]$Identity) {
-    try {
-        $copy=Join-Path $PhaseEvidence 'runtime-logs';New-Item -ItemType Directory -Path $copy | Out-Null
-        foreach($file in @(Get-ChildItem -LiteralPath $LogRoot -File -ErrorAction SilentlyContinue)){
-            if($file.Name -ceq 'latest.log' -or $file.Name -cmatch '^\d{4}-\d{2}-\d{2}-\d+\.log\.gz$'){Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $copy $file.Name)}
-        }
-        Save-GateRuntimeLog -Evidence $PhaseEvidence -Before $Before -Identity $Identity
-        return Read-GateRuntimeLog -Evidence $PhaseEvidence
-    } catch {throw "M7_HOME_RUNTIME_LOG_READ：$($_.Exception.Message)"}
-}
-function Assert-M7PhaseRuntimeLog([string]$Runtime,[bool]$CrashPhase) {
-    $begin=[regex]::Matches($Runtime,'M7_HOME_BEGIN row=').Count;$end=[regex]::Matches($Runtime,'M7_HOME_END row=').Count
-    if($begin -ne 1 -or $end -ne $(if($CrashPhase){0}else{1})){throw "M7_HOME_RUNTIME_LOG_IDENTITY：BEGIN=$begin END=$end"}
-}
 $head=(git -c "safe.directory=$project" -C $project rev-parse HEAD).Trim()
 if($ExpectedHead){$head=$ExpectedHead}
 if($VerifyAggregate.Count) {
@@ -968,8 +949,6 @@ $failure=$null
 # 一個 phase：owned JVM、退出碼與 receipt、JVM 身分、world/session.lock、log 收集；回傳 summary 的 phase 列。
 function Invoke-M7Phase($owned,$spec,[string]$Phase,$crashReceipt) {
     $phaseStart=[DateTimeOffset]::UtcNow
-    # Step 0：phase 啟動前快照 <root>/logs（Read-M7PhaseRuntimeLog 據此排除前次內容）。
-    $logBefore=@(Get-GateLogSnapshot (Join-Path $owned.root 'logs'))
     $state=Invoke-OwnedPhase -Context $context -Nonce $owned.nonce -Phase $Phase -Root $owned.root
     $crashPhase=$Phase -ceq 'crash'
     $finalPath=Join-Path $state.PhaseEvidence 'final.json';$haltPath=Join-Path $state.PhaseEvidence 'halt.json'
@@ -995,9 +974,6 @@ function Invoke-M7Phase($owned,$spec,[string]$Phase,$crashReceipt) {
     $lock=[IO.File]::Open((Join-Path $owned.root 'world/session.lock'),[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None);$lock.Dispose()
     $logs=Copy-OwnedLogs -State $state
     foreach($key in @('classload','latest')){if(-not $logs[$key].copied){throw "M7_HOME_RUNTIME_LOG_MISSING：$key"}}
-    $exitZero=$state.Launcher.ExitCode -eq 0 -and $state.JavaProcess.ExitCode -eq 0
-    $runtime=Read-M7PhaseRuntimeLog $state.PhaseEvidence (Join-Path $owned.root 'logs') $logBefore ([ordered]@{start=$phaseStart.ToString('o');end=[DateTimeOffset]::UtcNow.ToString('o');runtimeLogMode='minecraft';status=$(if($exitZero){'EXIT_ZERO'}else{'FAIL'});phase=$Phase;gradleExitCode=$state.Launcher.ExitCode;javaExitCode=$state.JavaProcess.ExitCode})
-    Assert-M7PhaseRuntimeLog $runtime $crashPhase
     $seconds=[Math]::Round(([DateTimeOffset]::UtcNow-$phaseStart).TotalSeconds,1)
     $row=[ordered]@{m7ProbeSchema=1;status='PASS';row=$spec.row;phase=$Phase;nonce=$owned.nonce;startupNonce=$state.StartupNonce;root=$owned.root;javaPid=$state.JavaId;javaStartTimeUtc=$state.JavaStart.ToString('o');gradleExitCode=$state.Launcher.ExitCode;javaExitCode=$state.JavaProcess.ExitCode;normalStop=(-not $crashPhase);lockReleased=$true;receipt=$receiptPath;receiptSha256=(Get-FileHash -LiteralPath $receiptPath).Hash;seconds=$seconds;auxiliaryLogs=$logs}
     $row | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $state.PhaseEvidence 'launcher.json') -Encoding utf8

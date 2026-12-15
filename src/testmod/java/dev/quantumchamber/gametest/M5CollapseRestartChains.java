@@ -40,10 +40,16 @@ abstract class M5CollapseRestartChains {
     /** w8：PREPARE 等多少 tick（RESOLVE 之後閘門第一次以位準評估就該成立；超過時由具名斷言判 FAIL，不是 stepBounded）。 */
     static final int PREPARE_WAIT_TICKS = 10;
     /**
-     * H7：參與者 JOIN 在艙內之後，最多等多少 tick 觸發（原艙附近在 JOIN 之後幾個 tick 才由玩家的 ticket 載入；超過時由具名斷言判 FAIL，不是 stepBounded：修正之前的
-     * RED 失敗在目標斷言）。
+     * H7：原艙附近載入之後，最多等多少 tick 觸發（超過時由具名斷言判 FAIL，不是 stepBounded：修正之前的 RED 失敗在目標斷言）。測試分層整理 S5（使用者 2026-12-15 第 5 題）
+     * 起由載入的那個 tick 起算（{@link #afterTheLoad}）；之前由 JOIN 起算，連載入本身也要在這 20 個 tick 內完成。
      */
     static final int LATE_TRIGGER_TICKS = 20;
+    /**
+     * H7：原艙附近最多等多少 tick 載入（{@link #afterTheLoad}；超過時以具名斷言判 FAIL）。測試分層整理 S5（使用者 2026-12-15 第 5 題）新增：載入是玩家或來源 ticket 觸發的
+     * 非同步 chunk 讀取，完成的時間跟著牆鐘，不跟著 tick。伺服器落後時會連續補跑 tick，CI 49449811898 的 {@code unreadablelate-restart} 從 JOIN 起 20 個 tick 只用了約
+     * 330 毫秒，原艙附近還沒載入就到期。
+     */
+    static final int LATE_LOAD_WAIT_TICKS = 200;
     /**
      * W8：開服之後第一次觀察的提交最多等幾個 tick（{@link Await#FIRST_OBSERVATION}；F6-2d-2 Step 0，F6-2d-1 quality nit：原本是 {@code committedOnTheFirstObservation} 的行內
      * 常數 3）。
@@ -70,10 +76,16 @@ abstract class M5CollapseRestartChains {
         EDGE(10, Position.UNCHECKED),
         /** W8：原艙在開服時已載入，開服之後的第一次觀察就觸發。 */
         FIRST_OBSERVATION(FIRST_OBSERVATION_TICKS, Position.NOT_MOVED_SINCE_THE_JOIN),
-        /** H7：JOIN 時原艙附近還沒有載入，載入之後才觸發；另記下原艙附近載入完成的 tick（{@code chamberLoadedAtPhaseTick}）。 */
+        /**
+         * H7：JOIN 時原艙附近還沒有載入，載入之後才觸發；另記下原艙附近載入完成的 tick（{@code chamberLoadedAtPhaseTick}）。測試分層整理 S5 起經 {@link #afterTheLoad}：
+         * {@code waitTicks} 由載入的 tick 起算，載入之前另等最多 {@link #LATE_LOAD_WAIT_TICKS}。
+         */
         AFTER_THE_LOAD(LATE_TRIGGER_TICKS, Position.NOT_MOVED_SINCE_THE_JOIN);
 
-        /** 最多等幾個 tick（也是 step 的上限）：到第 {@code waitTicks} 個 tick 仍沒有發生時，由具名斷言判 FAIL。 */
+        /**
+         * 最多等幾個 tick（{@link #AFTER_THE_LOAD} 以外也是 step 的上限）：到第 {@code waitTicks} 個 tick 仍沒有發生時，由具名斷言判 FAIL。{@link #AFTER_THE_LOAD} 由原艙附近
+         * 載入的 tick 起算（{@link #afterTheLoad}）。
+         */
         final int waitTicks;
         /** 等完之後要不要另斷言參與者的位置：{@link #EDGE} 不斷言，其餘斷言 JOIN 之後沒有移動。 */
         final Position position;
@@ -353,7 +365,8 @@ abstract class M5CollapseRestartChains {
     /**
      * 通用的 await step（F6-2d-2 B1，A 段 quality 給 B 段的建議：{@link #committedWithoutReentry} 與 {@link #retried} 原本各寫一份同樣的等法）：step {@code stepName} 每個 tick 問
      * {@code happened}；還沒有發生、而且還在等待的時間內就再等，否則斷言 {@code assertion}：已發生、{@code outcome} 成立，而且 {@link Await#position} 是
-     * {@link Position#NOT_MOVED_SINCE_THE_JOIN} 時參與者 JOIN 之後沒有移動（{@link Position#UNCHECKED}：不斷言位置）。上限只有 {@link Await#waitTicks}（也是 step 的上限）。
+     * {@link Position#NOT_MOVED_SINCE_THE_JOIN} 時參與者 JOIN 之後沒有移動（{@link Position#UNCHECKED}：不斷言位置）。上限只有 {@link Await#waitTicks}（也是 step 的上限；測試分層整理 S5 起
+     * {@link Await#AFTER_THE_LOAD} 改經 {@link #afterTheLoad}，載入之前另等最多 {@link #LATE_LOAD_WAIT_TICKS}，waitTicks 由載入的 tick 起算）。
      * {@link Await#AFTER_THE_LOAD} 每個 tick 另記下原艙附近載入完成的 tick（{@code chamberLoadedAtPhaseTick}）；{@code proofKey} 不是 null 時記下斷言的 tick。判斷、斷言、等待的
      * tick 數與記下的 proof 都與合併之前相同。
      * <p>F6-2d-2 B2a（B1 quality Minor 2）：委派給通用的 {@link M5CollapsePassage#awaiting}（上限與「到時沒有發生」都是 {@link Await#waitTicks}，與之前的 {@code keepWaiting}
@@ -364,13 +377,41 @@ abstract class M5CollapseRestartChains {
      */
     Step untilTriggered(String stepName, String assertion, Await await, M5CollapseRun.CheckedCondition happened, Outcome outcome, String proofKey) {
         // F6-2e-1（F6-2e Step 0 quality nit）：happened 與 M5CollapsePassage.awaiting 同型別（原本是 BooleanSupplier，這裡再以 getAsBoolean 轉交）。
-        return M5CollapsePassage.awaiting(stepName, await.waitTicks, tick -> {
+        M5CollapsePassage.Watching eachTick = tick -> {
             if (await == Await.AFTER_THE_LOAD && chamberLoaded()) run.recordFirstProof("chamberLoadedAtPhaseTick", run.ticks());
-        }, happened, (tick, now) -> {
+        };
+        M5CollapsePassage.Settled settled = (tick, now) -> {
             var verdict = outcome.at(tick);
             boolean checked = await.position == Position.NOT_MOVED_SINCE_THE_JOIN, notMoved = !checked || notMovedSinceTheJoin();
             run.expect(assertion, now && verdict.holds() && notMoved, () -> verdict.detail() + (checked ? " 沒有移動=" + notMoved : ""));
             if (proofKey != null) run.recordProof(proofKey, run.ticks());
+        };
+        // 測試分層整理 S5：AFTER_THE_LOAD 先等原艙附近載入，再由載入的 tick 起算 waitTicks（afterTheLoad）。
+        return await == Await.AFTER_THE_LOAD ? afterTheLoad(stepName, "chamberLoadedAfterTheJoin", eachTick, happened, settled)
+                : M5CollapsePassage.awaiting(stepName, await.waitTicks, eachTick, happened, settled);
+    }
+
+    /**
+     * H7 的 late chain 的等待 step（測試分層整理 S5，使用者 2026-12-15 第 5 題）：step {@code name} 每個 tick 先呼叫 {@code eachTick}，再問 {@code happened}；已發生就以
+     * {@code settled} 判定、完成。還沒有發生時分兩段等：原艙附近還沒載入時最多等到 step 的第 {@link #LATE_LOAD_WAIT_TICKS} 個 tick，到時仍沒有載入就以具名斷言
+     * {@code loadAssertion} 判 FAIL；載入之後最多再等 {@link #LATE_TRIGGER_TICKS} 個 tick（含載入的那個 tick），到時仍沒有發生就由 {@code settled} 的具名斷言判 FAIL。
+     * H7 修正之前的錯（觸發在載入之前被消耗，載入之後也不再觸發）仍在載入之後第 {@link #LATE_TRIGGER_TICKS} 個 tick 失敗。傳給 {@code settled} 的 {@code tick} 仍由這個
+     * step 的第 1 個 tick 起算。step 的上限是兩段相加，最晚在第 {@code LATE_LOAD_WAIT_TICKS + LATE_TRIGGER_TICKS - 1} 個 tick 完成，不會 stepBounded。
+     */
+    Step afterTheLoad(String name, String loadAssertion, M5CollapsePassage.Watching eachTick, M5CollapseRun.CheckedCondition happened,
+            M5CollapsePassage.Settled settled) {
+        int[] loadedAt = {0};
+        return M5CollapsePassage.counting(name, LATE_LOAD_WAIT_TICKS + LATE_TRIGGER_TICKS, tick -> {
+            eachTick.tick(tick);
+            if (loadedAt[0] == 0 && chamberLoaded()) loadedAt[0] = tick;
+            boolean now = happened.holds();
+            if (!now && loadedAt[0] == 0) {
+                if (tick < LATE_LOAD_WAIT_TICKS) return false;
+                run.expect(loadAssertion, false, () -> "step 的第 " + tick + " 個 tick，原艙附近仍沒有載入（上限 " + LATE_LOAD_WAIT_TICKS + " 個 tick）");
+            }
+            if (!now && tick - loadedAt[0] + 1 < LATE_TRIGGER_TICKS) return false;
+            settled.at(tick, now);
+            return true;
         });
     }
 

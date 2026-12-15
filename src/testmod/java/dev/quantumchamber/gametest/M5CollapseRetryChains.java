@@ -270,7 +270,7 @@ final class M5CollapseRetryChains extends M5CollapseRestartChains {
 
     /**
      * H7 的 {@code w8late} 的 restart（crash 同 {@link #w8Crash}）：開服時不預先載入原艙附近（{@link ChamberAtStart#UNLOADED}）→ 原艙附近卸載（{@code chamberUnloaded}）→
-     * 參與者 JOIN 在艙內，這時原艙附近還沒有載入 → 參與者<b>不離開再進入</b>，在 {@link #LATE_TRIGGER_TICKS} 個 tick 內提交 COLLAPSING（{@code committedWithoutReentry}，spec
+     * 參與者 JOIN 在艙內，這時原艙附近還沒有載入 → 參與者<b>不離開再進入</b>，原艙附近載入之後 {@link #LATE_TRIGGER_TICKS} 個 tick 內提交 COLLAPSING（{@code committedWithoutReentry}，spec
      * v5.9 §7.1：來源艙還沒載入時這次觸發不消耗）→ RESOLVE → PREPARE → PASSAGE_READY → 跨越 → (b) 終局（spec §12 的四件事由 {@link M5CollapsePassage} 斷言）。修正之前，JOIN
      * 的觸發在來源艙還沒載入時被消耗，要離開再進入才續行（F6-2d-1 的 {@code obs-w8-late-join}）。
      */
@@ -283,7 +283,7 @@ final class M5CollapseRetryChains extends M5CollapseRestartChains {
 
     /**
      * H7 的 {@code unreadablelate} 的 restart（crash 是 {@link #unreadableLateCrash}）：開服時（窗口表的斷言同 {@link #unreadableRestart}）不預先載入原艙附近
-     * （{@link ChamberAtStart#UNLOADED}）→ 原艙附近卸載 → 參與者 JOIN 在艙內，這時原艙附近還沒有載入 → 參與者<b>不離開再進入</b>，在 {@link #LATE_TRIGGER_TICKS} 個 tick 內
+     * （{@link ChamberAtStart#UNLOADED}）→ 原艙附近卸載 → 參與者 JOIN 在艙內，這時原艙附近還沒有載入 → 參與者<b>不離開再進入</b>，原艙附近載入之後 {@link #LATE_TRIGGER_TICKS} 個 tick 內
      * 由 SEALED(AUTHORITY_UNREADABLE) 重試一次（{@code retriedWithoutReentry}，spec §11.2：開服之後的第一次觸發，來源艙還沒載入時不消耗）→ RESOLVE 追加 discovery →
      * PASSAGE_READY → 跨越 → (b) 終局。
      */
@@ -310,14 +310,15 @@ final class M5CollapseRetryChains extends M5CollapseRestartChains {
     /**
      * H7 的 {@code waitinglate} 的 restart（spec v5.9 §7.3：開服之後的第一次評估遇到來源艙還沒載入時，不算評估過）：開服時是 COLLAPSING（目的地的權威都已確認），原艙附近
      * 沒有載入（{@code chamberNotLoadedAtStart}；來源 ticket 是 attach 剛加的）。第一個 tick 之前參與者 JOIN（艙外，crash 前存的位置）並移到艙內
-     * （{@code insideBeforeTheFirstTick}）；RESOLVE 在第一個 tick 重新確認，閘門在下一個 tick 第一次評估，這時來源 ticket 的 chunk 通常還在載入。參與者<b>不離開再進入</b>，在
-     * {@link #LATE_TRIGGER_TICKS} 個 tick 內進入 PREPARE（{@code preparedWithoutReentry}）→ PASSAGE_READY → 跨越 → (b) 終局。修正之前，第一次評估在來源艙還沒載入時就算評估過
+     * （{@code insideBeforeTheFirstTick}）；RESOLVE 在第一個 tick 重新確認，閘門在下一個 tick 第一次評估，這時來源 ticket 的 chunk 通常還在載入。參與者<b>不離開再進入</b>，
+     * 原艙附近載入之後 {@link #LATE_TRIGGER_TICKS} 個 tick 內進入 PREPARE（{@code preparedWithoutReentry}；測試分層整理 S5 起經 {@link #afterTheLoad}）→ PASSAGE_READY → 跨越 → (b) 終局。修正之前，第一次評估在來源艙還沒載入時就算評估過
      * （記下在艙內的人），要離開再進入才進 PREPARE（H7 的觀察 {@code obs-waiting-2}）。來源艙載入得比閘門第一次評估早時，這條 chain 驗不到落空（GREEN 仍成立），所以
      * 另記下 RESOLVE 完成、原艙附近載入完成與進入 PREPARE 的 tick。
      */
     Phase waitingLateRestart(String crashPhase) {
         var id = CrashWindow.DISCOVERY_APPENDED;
-        var steps = new ArrayList<Step>(List.of(M5CollapsePassage.awaiting("prepared", LATE_TRIGGER_TICKS, tick -> recordTheLoadAndTheResolve(), () -> prepares() > 0,
+        // 測試分層整理 S5：先等原艙附近載入（afterTheLoad），再由載入的 tick 起算 LATE_TRIGGER_TICKS。
+        var steps = new ArrayList<Step>(List.of(afterTheLoad("prepared", "chamberLoadedAfterTheStart", tick -> recordTheLoadAndTheResolve(), () -> prepares() > 0,
                 this::preparedWithoutReentry)));
         steps.addAll(passage.steps(M5CollapseWindows.of(id).prepared()));
         return restartPhase(crashPhase, id, ChamberAtStart.AS_SAVED, steps, this::joinInsideBeforeTheFirstEvaluation);
@@ -339,12 +340,14 @@ final class M5CollapseRetryChains extends M5CollapseRestartChains {
     }
 
     /**
-     * {@code waitinglate} 的 step {@code prepared}（{@code tick} 是這個 step 的第幾個 tick，由 1 起）：參與者沒有移動，在 {@link #LATE_TRIGGER_TICKS} 個 tick 內進入 PREPARE
+     * {@code waitinglate} 的 step {@code prepared}（{@code tick} 是這個 step 的第幾個 tick，由 1 起）：參與者沒有移動，原艙附近載入之後 {@link #LATE_TRIGGER_TICKS} 個 tick 內進入 PREPARE
      * （「進入 PREPARE（閘門成立）」的 INFO 一則）；之後仍沒有就由這個具名斷言判 FAIL。另記下 RESOLVE 完成、原艙附近載入完成與進入 PREPARE 的 tick（閘門第一次評估在 RESOLVE
      * 完成的下一個 tick）。F6-2d-2 B1（A 段 quality Minor 4）：step 的上限由 {@code LATE_TRIGGER_TICKS + 5} 改為等於等待的上限（第 {@code LATE_TRIGGER_TICKS} 個 tick 一定完成，
      * 多出的 5 tick 到不了）；參數名比照 {@link M5CollapsePassage.Watching} 改為 {@code tick}（A 段 quality nit）。F6-2d-2 B2a（B1 quality Minor 2）：改用通用的
      * {@link M5CollapsePassage#awaiting}（等待時間 {@link #LATE_TRIGGER_TICKS} 與通過條件相同）。F6-2e Step 0（F6-2d-2 B2 quality Minor 5）：每個 tick 記下的 tick 改由
      * {@code awaiting} 的 {@code eachTick}（{@link #recordTheLoadAndTheResolve}），{@code happened} 只問「已進入 PREPARE」；順序與之前相同（先記 proof 再查詢）。
+     * 測試分層整理 S5（使用者 2026-12-15 第 5 題）：改經 {@link #afterTheLoad}，上面「step 的上限等於 {@code LATE_TRIGGER_TICKS}」與「經 {@code awaiting}」是之前的寫法；
+     * 現在載入之前另等最多 {@link #LATE_LOAD_WAIT_TICKS}，{@code LATE_TRIGGER_TICKS} 由原艙附近載入的 tick 起算。
      */
     private void preparedWithoutReentry(int tick, boolean happened) {
         var prepares = prepares();

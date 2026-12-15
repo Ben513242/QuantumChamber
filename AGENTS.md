@@ -13,7 +13,7 @@
 
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
-- 測試分層整理工作樹：`.worktrees/test-layering`，分支 `codex/test-layering`（從 main `4a4cbfc` 開出）。M9 工作樹 `.worktrees/m9-chamber-polish` 已在 2026-12-13 退役，分支 `codex/m9-chamber-polish` 在本機與 origin 保留。實際狀態以 `git worktree list` 與檔案系統為準。`.worktrees/m6-w10-m5-producer`（W10 producer，本機跑 W10 時用到）保留不動。
+- 測試分層整理工作樹：`.worktrees/test-layering`，分支 `codex/test-layering`（從 main `4a4cbfc` 開出）；依使用者 2026-12-15 第 8 題在合併 `main` 之後退役，分支保留。M9 工作樹 `.worktrees/m9-chamber-polish` 已在 2026-12-13 退役，分支 `codex/m9-chamber-polish` 在本機與 origin 保留。實際狀態以 `git worktree list` 與檔案系統為準。`.worktrees/m6-w10-m5-producer`（W10 producer，本機跑 W10 時用到）保留不動。
 - 不用 `reset --hard`、`checkout --`、`clean`、`add -A`、不帶參數的 `stash`、`amend`；逐檔 stage。`main` 只用 `--ff-only`。不 force push、不刪遠端 ref、不建 PR、不建 `LICENSE`。
 - 正常 push 有持續授權（使用者 2026-10-24）。push 與手動觸發 CI 避開本機 06:45～08:00。
 - 每個 milestone 合併 `main` 並打 tag 之後，才開下一個 worktree 與分支。文件不得提前寫「已合併」「已 push」「人工驗收已通過」；實際狀態以 git、遠端 ref 與 tag 為準。
@@ -61,11 +61,11 @@
 - 四項（加上追加題）都只用這一次，不外推為其他 main 前進、tag、工作樹退役或刪除的授權（controller 的讀法，比照 M7、M8）。
 
 ## 目前接手入口
-- **測試分層整理**（使用者 2026-12-11、2026-12-14；範圍四題 2026-12-14～15 已裁示）：工作樹 `.worktrees/test-layering`、分支 `codex/test-layering`（從 main `4a4cbfc` 開出）。切片 S0～S4：S0 文件、S1 修三個偶發、S2 拆證據鏈與去重複、S3 三條跨重啟鏈進 CI 並讓 Tier 3 退場、S4 本檔與驗證 README 收尾。上方「驗證分級」已是新規則。實際進度以 note 的各片結案與 git 為準。
-- 未結：S3 的重型 CI 49449811898 的 `cross-restart-native` 紅燈。M5 鏈的 `unreadablelate-restart` 用 20 個 tick 等原艙載入，在 CI 上偶發不夠；root cause 與修法提案在 note「CI 讀回（S3）」。修法屬放寬測試時限，待使用者裁示。note「待使用者裁示」節另有 M7 Scale 段、`m7-home-probe.ps1` 的 log 鑑識、合併 `main` 與 tag。
+- **測試分層整理**（使用者 2026-12-11、2026-12-14；裁示八題 2026-12-14～15）：工作樹 `.worktrees/test-layering`、分支 `codex/test-layering`（從 main `4a4cbfc` 開出）。切片 S0～S5 都已結案：S0 文件、S1 修三個偶發、S2 拆證據鏈與去重複、S3 三條跨重啟鏈進 CI 並讓 Tier 3 退場、S4 本檔與驗證 README 收尾、S5 處理 S3 重型 CI 暴露的 late chain 偶發並拿掉 M7 規模段與 `m7-home-probe.ps1` 的 log 鑑識（第 5～7 題）。上方「驗證分級」已是新規則。
+- 合併（第 8 題「全綠後 ff 合併，不打 tag（建議）」）：S5 這筆的手動重型 CI Windows 各 job 都綠，才以 `--ff-only` 把 `main` 前進到這筆並 push、讀回；之後照 M9 的程序退役 `.worktrees/test-layering`（分支保留）。實際狀態以 git、遠端 ref 與檔案系統為準；重型 CI 讀回、合併與退役的結果由下一個任務開工時的文件記錄。
 - 先讀：
   - 設計 `docs/superpowers/specs/2026-12-15-test-layering-design.md`；
-  - note `docs/implementation-notes/2026-12-15-test-layering.md`（範圍裁示原文、M9 收尾的 Step0 紀錄、各片結案、CI 讀回、待裁示）。
-- 之後：評估 9×9×9 正式結構（使用者 2026-12-14），開工前和使用者確認範圍。
+  - note `docs/implementation-notes/2026-12-15-test-layering.md`（範圍裁示原文、M9 收尾的 Step0 紀錄、各片結案、CI 讀回）。
+- 之後：評估 9×9×9 正式結構（使用者 2026-12-14），開工前和使用者確認範圍；另開新的 worktree 與分支。
 - **M9**（等待與提示、原地重建、外觀、合金外殼與生存取得）已完成並整合：annotated tag `m9` peeled `cbfa710`；main 依使用者 2026-12-13 的裁示再以 `--ff-only` 前進到整合狀態文件 `4a4cbfc`。M9 工作樹已刪除（分支保留）。刪除結果與 main、tag 的 CI 讀回記在測試分層 note 的 Step0 節。M9 細節見 M9 note 最上方「最新：M9 整合與工作樹退役」節。
-- `main`＝`4a4cbfc`；tag `m9` 的 peeled 是 `cbfa710`，tag `m8` 的 peeled 是 `197a132`。主 checkout 的 `docs/MC量子盒子構造9×9×9 雙層裝甲＋紅石夾層.jpeg` 已是追蹤檔。
+- 本任務開工時 `main`＝`4a4cbfc`（之後以 git 為準）；tag `m9` 的 peeled 是 `cbfa710`，tag `m8` 的 peeled 是 `197a132`。主 checkout 的 `docs/MC量子盒子構造9×9×9 雙層裝甲＋紅石夾層.jpeg` 已是追蹤檔。

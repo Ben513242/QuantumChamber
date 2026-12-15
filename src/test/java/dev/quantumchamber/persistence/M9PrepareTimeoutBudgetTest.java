@@ -27,7 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * M9 T2（spec 7.2 的預算、D-5；V03）：{@code PREPARE_TIMEOUT} 加進共用的 {@code CloseReason} 之後，峰值列舉依版本與目的地加入或略過它。
- * M7 列（含 HOME 列）走不到它；一般門 UNIVERSE 列恰多一個 COLLAPSING＋PREPARE_TIMEOUT 的形狀；SOURCE 列沒有。耗時沿用 M8 V19 的上限，由 Scale 段的
+ * M7 列（含 HOME 列）走不到它；一般門 UNIVERSE 列恰多一個 COLLAPSING＋PREPARE_TIMEOUT 的形狀；SOURCE 列沒有。耗時沿用 M8 V19 的上限，由
  * {@code M7ExploreBudgetScaleTest.growthComputationUnderHundredMillis} 守（controller 的 D4），這裡不另計時。
  * <p>結案的正式提交要回程終局 owner 的 {@code HomeClosure.CloseMint}，JUnit 拿不到（{@link M7ExploreBudgetScaleTest#reservedStepsCommitAtLimit} 的說明），所以
  * {@link #timeoutCloseFitsReserveNearLimit} 以用量比較加上頂格的 store 寫出與收據發佈驗「寫得進」；正式提交由 T11 的 GameTest 驗（controller 的 D5）。

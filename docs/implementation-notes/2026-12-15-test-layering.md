@@ -32,6 +32,23 @@
 
 controller 的讀法：四題只適用本任務。第 2 題同意的「新增 CI 段」只限 M3、M4 恢復、M5 塌縮那一個 job；第 1 題的「修不了的移到不擋合併的 job」同意的是建立隔離 job 的做法，真的要建時仍先報告。放寬測試時限仍要另問。
 
+### 第 5～8 題：S4 之後一起問的四題（2026-12-15 12:3x）
+使用者在無人職守期間說「做完 S3、S4 再一起問我」。controller 以 AskUserQuestion 一次問四題，使用者都選建議項。照錄如下。
+- 第 5 題（late chain）。題目：「S3 重型 CI 的 cross-restart-native 紅燈了。M5 的 unreadablelate 只給 20 個 tick 等原艙的 chunk 載入。CI 伺服器補跑 tick 時，20 個 tick 只有約 330 毫秒，載入還沒完成就判失敗；產品行為沒錯。w8late、waitinglate 用的是同一種等法。這個偶發要怎麼處理？」
+  - 所選「照提案改等法（建議）」：「三條 late chain 改成兩段：先等原艙載入（上限 200 tick，等不到就以具名斷言失敗），載入後再要求 20 tick 內觸發。抓錯能力不變：H7 修正前的錯是載入後也永遠不觸發，改了仍會在載入後第 20 tick 失敗。只改 testmod：本機先跑這三條，再 dispatch 一次重型 CI 確認全綠。因為拉長了等環境的時限，所以問你。」
+  - 未選「隔離成不擋合併的 job」：「三條 late chain 的測試不改，從 cross-restart-native 移到另一個失敗不擋合併的 job。這等於新增一個 CI 段；偶發還在，只是不擋合併。」
+- 第 6 題（Scale 段）。題目：「m7-validation 的 Scale 段（15 個 JUnit 規模測試，CI 上執行 4.5 分）和 windows-native 每次 push 都跑的全套 JUnit 重複。拿掉之後，這 15 個測試仍會在每次 push 跑，但不再受 Scale 段自己的 600 秒總時限與 90 秒 idle 約束，改由 windows-native 建置步驟的上限管（屬放寬時限）。要拿掉嗎？」
+  - 所選「拿掉 Scale 段（建議）」：「m7-validation 是 main CI 的關鍵路徑（約 77 分），拿掉可少約 4.5 分。同時刪掉 build.yml 的 3 個 Scale step 與 m7-inventory.json 的 scale 清單。這 15 個測試仍在每次 push 的 windows-native 裡跑。」
+  - 未選「照留」：「不改。測試重複跑一次，但保留 Scale 段獨立的 600 秒時限。」
+- 第 7 題（`m7-home-probe.ps1` 的 log 鑑識）。題目：「m7-home-probe.ps1（T4 保護檔）在每個 phase 結束後，會複製並串接 server log（含跨午夜的輪替檔），再核對 BEGIN 恰一行、END 恰一行（crash phase 是 0 行）。phase 過不過，已經由 testmod 寫的 receipt 和退出碼判定，這段等於第二條證據鏈；M6 同類的檢查已在 S2b 拿掉。要拿掉這段嗎？」
+  - 所選「拿掉（建議）」：「只刪 log 的複製、串接、BEGIN／END 核對，以及它對 gate-evidence.ps1 的依賴。receipt、退出碼和 86 列 172 phase 的彙總核對都不動。改完用一次重型 CI 驗證。」
+  - 未選「照留」：「T4 檔維持 S2b 之後的樣子。」
+- 第 8 題（合併 main）。題目：「測試分層整理要不要合併到 main？目前 main 是 4a4cbfc，分支 codex/test-layering 在 fe7564b。」
+  - 所選「全綠後 ff 合併，不打 tag（建議）」：「第 1～3 題的改動做完後 dispatch 重型 CI。Windows 各 job 都綠，才用 --ff-only 把 main 前進到分支最新一筆，push 後讀回。這不是功能 milestone，不打 tag。合併後照 M9 的程序退役 test-layering 工作樹（分支保留），再開始評估 9×9×9。」
+  - 未選「全綠後合併並打 tag」：「同上，另外在最新一筆建 annotated tag（名稱另議）。」
+  - 未選「先不合併」：「分支留著。9×9×9 評估另外從 main 開。」
+- controller 的讀法：選項裡的「第 1～3 題」指本次的第 5～7 題。四項都只用這一次。退役工作樹只限 `.worktrees/test-layering`；W10 producer 工作樹不動。9×9×9 評估開工前仍先和使用者確認範圍。
+
 ## Step0：M9 收尾的待記事項（2026-12-15）
 
 M9 note「最新：M9 整合與工作樹退役」交代由下一個工作開工時記錄的事項：
@@ -99,8 +116,19 @@ M9 note「最新：M9 整合與工作樹退役」交代由下一個工作開工�
 - 驗證：`compileTestJava compileTestmodJava` 通過（只改註解）。已刪工具的名稱在文件裡仍有出現，但都在標為歷史的段落。
 - 遺留：S3 的 CI 紅燈見上一節。
 
-## 待使用者裁示（結案時一起問）
-- S3 重型 CI 的 late chain 偶發（上方「CI 讀回（S3）」）：照提案修改（拉長等原艙載入的上限），或把三條 late chain 移到不擋合併的隔離 job。
-- M7 Scale 段（15 案）與 `windows-native` 的 JUnit 重複：拿掉要改由 `windows-native` 建置步驟的上限管（屬放寬時限）。
-- `m7-home-probe.ps1`（T4 檔）執行路徑裡的 phase log 鑑識是否也拿掉（M6 同類的已拿掉）。
-- 合併 `main`（`--ff-only`）與 tag：建議在 late chain 修好、重型 CI 全綠之後才合併。
+### S5（S3 重型 CI 的後續；使用者第 5～7 題）
+- late chain：`M5CollapseRestartChains` 新增 `afterTheLoad`。它先等原艙附近載入（最多 `LATE_LOAD_WAIT_TICKS` 200 tick），`LATE_TRIGGER_TICKS` 20 改由載入的 tick 起算。`Await.AFTER_THE_LOAD`（`w8late`、`unreadablelate`）與 `waitinglate` 的 `prepared` 都改用它。一直沒有載入時，以 `chamberLoadedAfterTheJoin`／`chamberLoadedAfterTheStart` 失敗；原艙在第 1 個 tick 就已載入時，判定與原本相同。
+- Scale 段：`m7-ci-gametest.ps1` 只剩 GameTest 段（inventory 升為 schema 7，拿掉 `scale`）；`gates.ps1` 拿掉 `M7ScaleTest`、`M7ScaleRuntime` 與 `-M7Tests`；`build.yml` 拿掉兩個 Scale step、最後核對裡的 Scale 與它的 artifact。
+- `m7-home-probe.ps1`（T4 檔）：拿掉 phase 當次日誌的複製、串接與 BEGIN／END 核對，以及對 `gate-evidence.ps1` 的依賴；`Copy-OwnedLogs` 的診斷複本與缺檔判定照留。
+- 文件：AGENTS 的工作樹那一行與「目前接手入口」改寫成合併前的狀態；驗證 README 標出 S5 的改動與成為歷史的段落；兩個 JUnit 檔的註解同步更新。
+- 驗證（Tier 1）：
+  - `gradlew test` 1,480 案、0 失敗、2 略過。
+  - M5 `-Only w8late,unreadablelate,waitinglate` 6 個 phase 都 PASS；restart 時原艙在 tick 4／4／1 載入，觸發在 tick 4／4／2。
+  - M7 SealRelease 段的執行與 `-VerifyOnly` 都是 `M7_VERIFIED PASS`（13 案）；`-Segment Scale` 以 `M7_SEGMENT_UNKNOWN` 拒絕。
+  - `m7-home-probe.ps1 -Family transfer` 7 列 14 個 phase PASS，`-VerifySummary` 分片 PASS。
+  - 本機重現不了 CI 的慢，偶發是否消除以重型 CI 為準。
+- 一席審查：程式碼沒有缺陷。`afterTheLoad` 的邊界也核過：最晚在第 219 個 tick 完成，不會 stepBounded；H7 修正前的錯仍會失敗在原本的具名斷言。審查另指出 5 處文件或註解和程式碼不一致，都已改正。
+- 遺留：重型 CI 讀回、合併 `main` 與工作樹退役的做法見 AGENTS「目前接手入口」，結果由下一個任務記錄。
+
+## 結案時一起問的四題（已裁示）
+S4 之後一起問的四題（late chain 修法、M7 Scale 段、`m7-home-probe.ps1` 的 log 鑑識、合併 `main` 與 tag），使用者 2026-12-15 都選了建議項。原文見上方「第 5～8 題」，前三題的改動在 S5。

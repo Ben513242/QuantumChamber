@@ -245,24 +245,11 @@ jobs:
         shell: pwsh
         run: |
           & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment SealRelease -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-sealrelease
-      - name: 執行 M7 規模測試
-        # T5 Step 0（T4 B2b-5 審查 M2）：前面的 Main 段失敗時規模段照跑（!cancelled()），兩段互不連坐；step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒）。
-        if: ${{ !cancelled() }}
-        timeout-minutes: 20
-        shell: pwsh
-        run: |
-          # T4 B2b-5（使用者 2026-11-18 裁示）：M7HomeHistoryScaleTest 獨立一段，自己的 Gradle 呼叫與 root；Windows 經 Invoke-Gradle 總時限 600 秒、idle 90 秒。
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Scale -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-scale
-      - name: 確認 M7 規模測試精確集合
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: |
-          & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Scale -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-scale
       - name: 確認 M7 各 GameTest 段都已執行
         # 最後一個 !cancelled() step，不論前面成敗都核：m7-inventory.json gametestSegments 的段名依清單順序恰為下面寫死的 14 段（區分大小寫；加段、改名或改順序時，
-        # 要同時改這裡並新增該段的執行、確認、上傳 step，否則以 M7_CI_SEGMENT_SET 失敗），而且 14 段與 Scale 都留下執行通過才寫的 summary.json
+        # 要同時改這裡並新增該段的執行、確認、上傳 step，否則以 M7_CI_SEGMENT_SET 失敗），而且 14 段都留下執行通過才寫的 summary.json
         # （Main 的 root 是 .superpowers/m7-own，其他是 .superpowers/m7-<段名小寫>）。防的是刪掉某段的 step、或加段時漏加 step，該段沒跑到卻是綠燈。
+        # 規模段（M7HomeHistoryScaleTest、M7ExploreBudgetScaleTest）在測試分層整理 S5 拿掉（使用者 2026-12-15 第 6 題）：同一個 SHA 的 windows-native 全套 JUnit 已跑。
         # T6-1（使用者 2026-11-29「Ubuntu 跳過 Passage 段（建議）」）：沒有 summary.json 時先以 m7-ci-gametest.ps1 -PlatformSkipOnly 判定；只有 Ubuntu、而且本平台沒有該段類別的案例時，
         # 印出它的 M7_SEGMENT_PLATFORM_SKIP 具名紀錄並略過該段；Windows 或該段在本平台有案例時以 M7_CI_SEGMENT_FINAL_PROOF 失敗。
         if: ${{ !cancelled() }}
@@ -271,14 +258,12 @@ jobs:
         run: |
           $m7CiSegments=@((Get-Content -LiteralPath ./scripts/verification/m7-inventory.json -Raw | ConvertFrom-Json).gametestSegments.PSObject.Properties.Name)
           if (($m7CiSegments -join ',') -cne 'Main,Corridor,Select,Passage,HomeDoor,Entry,EntryTrip,ExploreSelect,ExploreDoor,ExploreTrip,ExploreEntry,PrepareWait,PrepareTimeout,SealRelease') { throw "M7_CI_SEGMENT_SET：m7-inventory.json gametestSegments=[$($m7CiSegments -join ',')]，CI 只執行 Main,Corridor,Select,Passage,HomeDoor,Entry,EntryTrip,ExploreSelect,ExploreDoor,ExploreTrip,ExploreEntry,PrepareWait,PrepareTimeout,SealRelease" }
-          foreach ($m7CiSegment in @($m7CiSegments) + 'Scale') {
+          foreach ($m7CiSegment in @($m7CiSegments)) {
             $m7CiRoot = if ($m7CiSegment -ceq 'Main') { '.superpowers/m7-own' } else { '.superpowers/m7-' + $m7CiSegment.ToLowerInvariant() }
             $m7CiSummary = Join-Path $m7CiRoot 'summary.json'
             if (-not (Test-Path -LiteralPath $m7CiSummary -PathType Leaf)) {
-              if ($m7CiSegment -cne 'Scale') {
-                $m7CiSkip = @(& ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment $m7CiSegment -PlatformSkipOnly -ExpectedHead $env:GITHUB_SHA | Where-Object { "$_" -clike 'M7_SEGMENT_PLATFORM_SKIP *' })
-                if ($m7CiSkip.Count -eq 1) { "$($m7CiSkip[0])"; continue }
-              }
+              $m7CiSkip = @(& ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment $m7CiSegment -PlatformSkipOnly -ExpectedHead $env:GITHUB_SHA | Where-Object { "$_" -clike 'M7_SEGMENT_PLATFORM_SKIP *' })
+              if ($m7CiSkip.Count -eq 1) { "$($m7CiSkip[0])"; continue }
               throw "M7_CI_SEGMENT_FINAL_PROOF：$m7CiSegment 沒有 summary.json（$m7CiSummary；該段沒有執行或沒有通過）"
             }
             if ((Get-Content -LiteralPath $m7CiSummary -Raw | ConvertFrom-Json).status -cne 'PASS') { throw "M7_CI_SEGMENT_FINAL_PROOF：$m7CiSegment 的 summary.json 不是 PASS（$m7CiSummary）" }
@@ -407,14 +392,6 @@ jobs:
           include-hidden-files: true
           path: |
             .superpowers/m7-sealrelease/**
-      - name: 上傳 M7 規模測試證據
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: m7-scale-${{ matrix.platform }}
-          include-hidden-files: true
-          path: |
-            .superpowers/m7-scale/**
 
   m6-native:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.run_heavy_probes)
