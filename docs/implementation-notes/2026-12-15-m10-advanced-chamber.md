@@ -9,10 +9,12 @@
 - 依據：
   - 評估報告 `docs/superpowers/specs/2026-12-15-9x9x9-evaluation.md`；
   - 9×9×9 note 的「報告裁示」節：開 M10、11×11×11 三層同心、投影只帶外裝甲、同意兩處存檔 schema 變更。
-- 本筆只有本 note 與 `AGENTS.md` 入口，還沒有 spec，也沒有改 `src/`。
-- 下一步：依下方「範圍裁示」與「寫 spec 的輸入」起草 `docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md`。
-  - spec 經審查後交使用者確認，之後才寫 plan、開始實作。
-  - spec 若出現裁示沒涵蓋的玩法規則或存檔欄位，先問使用者。
+- spec 草稿 v0.2 已完成：`docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md`，經兩席審查加一輪窄審，經過見文末「交回紀錄」。還沒有改 `src/`。
+- 下一步：把 spec 交給使用者確認，問兩件事：
+  - 第 16 節的艙登記檔形狀；
+  - 是否照 v0.2 採用（含第 15 節 controller 的決定）。
+  
+  採用之後才寫 plan、開始 P1。
 - `EnterWorktree` 對這個工作樹也會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。
 
 ## 範圍裁示
@@ -120,4 +122,12 @@ controller 依第 1 題所選說明「寫之前先問 spec 層級的玩法題」
 
 ## 交回紀錄
 
-（之後每個 Task 或交接在這裡記：日期、改動摘要、跑了哪個 Tier、已知遺留，各 10 行以內。）
+**spec 草稿（2026-12-15 15:2x～16:0x）**
+- 事實蒐集：三個唯讀子代理，分別查原艙端、投影的寫入、ledger 與恢復、投影的到達、衝突與索引。controller 抽查了關鍵行：登記檔版本與 `PowerState` 讀取、`findAt`、ledger 常數、`DestinationPreparer` 流程、保護索引，以及 T4 的 `registryBytesFromCrash`。
+- 審查：
+  - v0.1 兩席審查：規格席 C0／I6／M8，技術席 C0／I4／M7。
+  - v0.2 窄審：10 項 Important 都修好，另找到 N-I1（等級判定漏了 RETURNING 轉通電，`ChamberPowerCoordinator.java:365-386`）與 5 項 Minor，已修。
+- controller 讀碼更正了兩處：
+  - D-7 原本以「T4 位元組比對」當理由，但那個比對是同一次執行的前後比較，不能當理由；
+  - V14 的 `EntryStatus` 值是 `VALID`。
+- 沒有跑任何測試，只改文件。待使用者裁示：spec 第 16 節（登記檔形狀），以及是否採用。
