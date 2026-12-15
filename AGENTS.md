@@ -18,12 +18,14 @@
 - 正常 push 有持續授權（使用者 2026-10-24）。push 與手動觸發 CI 避開本機 06:45～08:00。
 - 每個 milestone 合併 `main` 並打 tag 之後，才開下一個 worktree 與分支。文件不得提前寫「已合併」「已 push」「人工驗收已通過」；實際狀態以 git、遠端 ref 與 tag 為準。
 
-## 驗證分級（使用者 2026-12-11 輕量裁示；原文在 M9 note）
-- **Tier 1（一般 Task）**：本機跑 `.\gradlew.bat test`（全套 JUnit），加上受影響的 GameTest 類別或段，通過就可以 commit 與 push。不跑 `run-all.ps1`。
-- **Tier 2（分支整合）**：交給 CI，本機不重複跑。開發分支只跑 `build` 與 `windows-native`；`m7-validation`、`m6-native`、`m7-home-native` 與 aggregate 只在 `main`、tag 或手動 dispatch 時跑。
-- **Tier 3（`run-all.ps1` 完整回歸＋全套跨 JVM 探針）**：M9 在 T14 完成、進 T15 收尾合併 `main` 之前跑一次。
+## 驗證分級（使用者 2026-12-11 輕量裁示，2026-12-14～15 測試分層整理改寫；原文在 M9 note 與測試分層 note）
+- **Tier 1（一般 Task）**：本機跑 `.\gradlew.bat test`（全套 JUnit），加上受影響的 GameTest 類別或段，通過就可以 commit 與 push。
+- **Tier 2（開發分支 push）**：交給 CI，本機不重複跑。開發分支只跑 `windows-native`（Ubuntu `build` 照跑、不採計）；`ci-results-check.ps1` 核各 run 的通過數下限、0 失敗、案例不跨 run。
+- **milestone 合併 `main` 之前**：在分支上手動 dispatch 重型 CI（`m7-validation`、`m6-native`、`m7-home-native` 與 aggregate、`cross-restart-native`），Windows 各 job 綠燈就是證據。這取代原本的 Tier 3 本機完整回歸（`run-all.ps1` 已刪除，使用者 2026-12-14）。重型 job 在 `main`、tag 也會自動跑。
+- **W10（m5 舊版存檔 → 現版）**：只在存檔格式或塌縮流程有改動時，本機跑 `m5-collapse-probe.ps1 -Only w10`（綁本機 W10 producer 工作樹，不進 CI）。
+- **偶發失敗**：CI 或本機的紅燈就是失敗，不用重跑把它變成綠燈。確認是偶發之後修掉，或移到不擋合併的隔離 job（建立前先報告）。舊的重跑額度規則（AccessDenied、熔岩、CI 單一 job、變慢逾時）已退場，原文留在 `docs/archive/AGENTS-m0-m8-history.md` 與各 milestone note 當歷史。
 - **審查依風險**：一般 Task 一席審查即可結案，不做人工逐列 mutation。高風險 Task（M9 的 T10～T14：準備逾時、`HomeClosure`、原地重建接管、跨重啟）維持完整的邊界測試與兩席審查，只對可能壞檔、吞物或死鎖的核心分支做少量定向負控。
-- **不再新增**：綁死實作細節的原始碼正則守門測試；驗證腳本的 `-SelfTest`、log 輪替鑑識、hash 證據鏈或負控 fixture。既有的照留，只做必要的精確替換。測試結果以 Gradle exit code 與 JUnit／GameTest XML 為準。
+- **不新增**：綁死實作細節的原始碼正則守門測試；驗證腳本的 `-SelfTest`、log 輪替鑑識、hash 證據鏈或負控 fixture（各執行器的 SelfTest 已在 2026-12-15 拿掉）。新增測試、CI 步驟或保護機制之前，先說明它防的是哪個真實風險（壞檔、吞物、測試沒跑到卻綠燈、正式版混入測試碼、正式版開不了服）。測試結果以 Gradle 與 probe 的 exit code、JUnit／GameTest XML 為準。
 - **結案紀錄**：每個 Task 10 行以內（改動摘要、跑了哪個 Tier、已知遺留）。不另派子代理起草或審查長篇結案文件。
 - **程式碼健康**：新邏輯優先抽成獨立的小類別，不再堆進破千行的大檔（`HomePassage`、`CorridorPageManager`、`SuperpositionSessionManager`）。
 - 不假造測試結果。失敗時照實記錄、保留 root，修正後換新的 root 重跑。
@@ -44,8 +46,10 @@
 - 全套 JUnit：`.\gradlew.bat test`
 - GameTest：`pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode GameTest -Label <名稱>`（default）；M5 用 `-Mode M5GameTest`，M6 用 `-Mode M6GameTest`，M4 選門用 `-Mode M4NormalGameTest`。
 - M7 段：`pwsh -NoProfile -File scripts/verification/m7-ci-gametest.ps1 -Platform Windows -Segment <段名> -ExpectedHead (git rev-parse HEAD) -OutputRoot <root>`；段名見 `scripts/verification/m7-inventory.json` 的 `gametestSegments`。
-- 手動跑重型 CI：`gh workflow run build.yml --ref codex/test-layering -f run_heavy_probes=true`
-- Tier 3：`pwsh -NoProfile -File scripts/verification/run-all.ps1`（約 2.5 小時；以 `END ALL exit=0 HEAD=<sha>` 判定），之後跑 `scripts/verification/m8-accept-check.ps1`。W10 producer 的身分核對與重建見 `scripts/verification/README.md`。
+- 本機只核部分 CI 結果：`pwsh -NoProfile -File scripts/verification/ci-results-check.ps1 -Only m5,junit`（項目：default、normal、legacy、m5、m6、junit）。刪測試時同步調低腳本裡的下限。
+- 手動跑重型 CI：`gh workflow run build.yml --ref <分支> -f run_heavy_probes=true`
+- 跨重啟鏈（CI 的 `cross-restart-native` 照這個順序）：`gates.ps1 -Mode M3`、`m4-recovery-probe.ps1`、`m5-collapse-probe.ps1 -Only <W10 以外的 chain 與 takeover>`，之後 `cross-restart-check.ps1 -EvidenceRoot <root>`。新增 M5 chain 時同時改 `build.yml` 的 `-Only` 清單與 `cross-restart-check.ps1` 的預期清單。
+- W10：`pwsh -NoProfile -File scripts/verification/m5-collapse-probe.ps1 -Only w10`；W10 producer 的身分核對與重建見 `scripts/verification/README.md`。
 
 ## M9 整合與工作樹退役專屬裁示（2026-12-13）
 使用者以 AskUserQuestion 四題分別作答，再加一題追加題，都選建議項（題目與選項由 controller 撰寫）。下列是所選選項說明的原文；題目與未選選項的原文見 M9 note「範圍裁示」第十八次的「裁示原文」小節（SDD 的原文檔隨工作樹刪除）。
@@ -57,11 +61,11 @@
 - 四項（加上追加題）都只用這一次，不外推為其他 main 前進、tag、工作樹退役或刪除的授權（controller 的讀法，比照 M7、M8）。
 
 ## 目前接手入口
-- **測試分層整理**（使用者 2026-12-11、2026-12-14；範圍四題 2026-12-14～15 已裁示）進行中：工作樹 `.worktrees/test-layering`、分支 `codex/test-layering`（從 main `4a4cbfc` 開出）。切片 S0～S4：S0 文件、S1 修三個偶發、S2 拆證據鏈與去重複、S3 三條跨重啟鏈進 CI 並讓 Tier 3 退場、S4 AGENTS 與驗證 README 收尾。實際進度以 note 的各片結案與 git 為準。
+- **測試分層整理**（使用者 2026-12-11、2026-12-14；範圍四題 2026-12-14～15 已裁示）：工作樹 `.worktrees/test-layering`、分支 `codex/test-layering`（從 main `4a4cbfc` 開出）。切片 S0～S4：S0 文件、S1 修三個偶發、S2 拆證據鏈與去重複、S3 三條跨重啟鏈進 CI 並讓 Tier 3 退場、S4 本檔與驗證 README 收尾。上方「驗證分級」已是新規則。實際進度以 note 的各片結案與 git 為準。
+- 未結：S3 的重型 CI 49449811898 的 `cross-restart-native` 紅燈。M5 鏈的 `unreadablelate-restart` 用 20 個 tick 等原艙載入，在 CI 上偶發不夠；root cause 與修法提案在 note「CI 讀回（S3）」。修法屬放寬測試時限，待使用者裁示。note「待使用者裁示」節另有 M7 Scale 段、`m7-home-probe.ps1` 的 log 鑑識、合併 `main` 與 tag。
 - 先讀：
   - 設計 `docs/superpowers/specs/2026-12-15-test-layering-design.md`；
-  - note `docs/implementation-notes/2026-12-15-test-layering.md`（範圍裁示原文、M9 收尾的 Step0 紀錄、各片結案）。
-- 本任務期間的分層規則以設計為準：重跑額度規則（AccessDenied、熔岩、單一 job、變慢逾時）已退場，紅燈就是失敗，確認偶發後修掉或隔離；上方「驗證分級」的 Tier 3（`run-all.ps1`）從 S2 起不再維護、不再執行，S3 刪除，S4 改寫本檔。
+  - note `docs/implementation-notes/2026-12-15-test-layering.md`（範圍裁示原文、M9 收尾的 Step0 紀錄、各片結案、CI 讀回、待裁示）。
 - 之後：評估 9×9×9 正式結構（使用者 2026-12-14），開工前和使用者確認範圍。
 - **M9**（等待與提示、原地重建、外觀、合金外殼與生存取得）已完成並整合：annotated tag `m9` peeled `cbfa710`；main 依使用者 2026-12-13 的裁示再以 `--ff-only` 前進到整合狀態文件 `4a4cbfc`。M9 工作樹已刪除（分支保留）。刪除結果與 main、tag 的 CI 讀回記在測試分層 note 的 Step0 節。M9 細節見 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 - `main`＝`4a4cbfc`；tag `m9` 的 peeled 是 `cbfa710`，tag `m8` 的 peeled 是 `197a132`。主 checkout 的 `docs/MC量子盒子構造9×9×9 雙層裝甲＋紅石夾層.jpeg` 已是追蹤檔。

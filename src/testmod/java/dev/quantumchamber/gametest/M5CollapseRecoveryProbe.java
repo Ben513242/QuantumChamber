@@ -35,8 +35,8 @@ import net.fabricmc.api.ModInitializer;
  *     繼承 {@link M5CollapseRestartChains}，crash phase 另寫，restart 用 {@link M5CollapseDormantChains#restart}）。</li>
  * </ul>
  * phase 以 {@link #PHASES} 表示：名稱 → {@link PhaseFactory}（設定 {@code M5CollapseRun.Configuration} 與 factory 的型別都在 runner，F6-2c Step 0：runner 不依賴 entrypoint）。新增 phase 要同時改三份表：這裡的 {@link #phases}、{@code m5-collapse-probe.ps1} 的 chain 表
- * （{@code $chains}：同名的 phase、預期的結束與 halt 的窗口），以及 {@code run-all.ps1} 的 {@code $expectedCollapse}（{@code scripts/verification/README.md}
- * 「M5 collapse probe」）。receipt 記下這張表的全部 phase 名稱（{@code phaseTable}）與這個 phase 的結束（{@code ending}），{@code m5-collapse-probe.ps1} 逐一與
+ * （{@code $chains}：同名的 phase、預期的結束與 halt 的窗口），以及 {@code cross-restart-check.ps1} 的預期清單；新 chain 另要加進 {@code build.yml}
+ * 的 {@code cross-restart-native} 的 {@code -Only} 清單（測試分層整理 S3 起；原本的 {@code run-all.ps1} 已刪除，見 {@code scripts/verification/README.md}「M5 collapse probe」）。receipt 記下這張表的全部 phase 名稱（{@code phaseTable}）與這個 phase 的結束（{@code ending}），{@code m5-collapse-probe.ps1} 逐一與
  * {@code $chains} 比對，任何一邊多出或少了 phase、或結束不同都判 FAIL。
  */
 public final class M5CollapseRecoveryProbe implements ModInitializer {

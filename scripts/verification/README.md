@@ -1,46 +1,50 @@
 # M1–M6 驗證 harness
 
+## 目前的分層與入口（測試分層整理，2026-12-15 起）
+
+- Tier 1（每片）：`.\gradlew.bat test`，加受影響的 GameTest（`gates.ps1 -Mode GameTest|M5GameTest|M6GameTest|M4NormalGameTest`；M7 段用 `m7-ci-gametest.ps1 -Segment <段名>`）。判定看 Gradle exit code 與 JUnit／GameTest XML。
+- Tier 2（開發分支 push）：CI 只跑 `windows-native`（Ubuntu `build` 照跑、不採計）。各 run 是否真的跑到由 `ci-results-check.ps1` 核：通過數不少於下限、0 失敗、同一案例不跨 run；本機只跑了部分 run 時用 `-Only`（例如 `-Only default,m5`）只核那幾項。
+- milestone 合併 `main` 之前（取代 Tier 3）：在分支上 dispatch 重型 CI，`gh workflow run build.yml --ref <分支> -f run_heavy_probes=true`。含 `m7-validation`、`m6-native`、`m7-home-native`＋aggregate 與 `cross-restart-native`（M3、M4 恢復、M5 塌縮＋M9 takeover，不含 W10）；`cross-restart-check.ps1` 核三條鏈都跑到、失敗 0。
+- W10（m5 舊版存檔 → 現版）只在存檔格式或塌縮流程有改動時本機跑：`pwsh -NoProfile -File scripts/verification/m5-collapse-probe.ps1 -Only w10`（先照「W10 每輪固定 m5 producer → 現版 consumer」核 producer 身分與 UTF-8 console）。
+- 新增或刪除 M5 collapse chain 時，同時改 `build.yml` `cross-restart-native` 的 `-Only` 清單與 `cross-restart-check.ps1` 的預期清單，漏改時 CI 紅燈。
+- 2026-12-15 已刪除：`run-all.ps1`、`m8-accept-check.ps1`、`ci-rule-check.ps1`、`m6-focused.ps1`、`m6-harness-safety-check.ps1`、`m6-deadline-check.ps1`、`m6-refresh-seal-check.ps1`、`gradle-task-guard-check.ps1`、`source-remap-check.ps1`、`source-remap-init-check.ps1`、`m2-cohort-failure-*`；各腳本的 `-SelfTest`、收據 hash 重驗與日誌鑑識也已拿掉（M4 `readback-fault` 與 `m7-home-probe.ps1` 的當次日誌判定保留）。下文仍提到它們或 Tier 3、完整回歸的段落，沒有另外改寫的都是歷史紀錄，不是現行做法。
+
 ## M6 Task8B2-G 定向
 
 `Minecraft121TemplateAccessGateTest` 驗固定 1.21 manager/template 的 shared wrap、identity 關聯、retire/no-upgrade/nested 與 100ms lease 拒絕；`Minecraft121SettingsContextsTest` 驗同server、epoch、inflight/失敗與 stop 的 lease 失效。這些是 JUnit 單元及離線原生方法證據，正式 server reload/worker 與設定快照成功路徑仍依後續 gate。
 
 ```powershell
-pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite JUnit -TestClass dev.quantumchamber.universe.Minecraft121TemplateAccessGateTest -Label m6-settings-gate
-pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite JUnit -TestClass dev.quantumchamber.universe.Minecraft121SettingsContextsTest -Label m6-settings-contexts
+pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6JUnit -TestClass dev.quantumchamber.universe.Minecraft121TemplateAccessGateTest -Label m6-settings-gate
+pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6JUnit -TestClass dev.quantumchamber.universe.Minecraft121SettingsContextsTest -Label m6-settings-contexts
 ```
 
 ## M6 定向與 CI 入口
 
 目前提供五個互斥 scope：default（其餘）、normal（`m4_normal_*`）、legacy（`m4_legacy_runtime`）、M5（`m5_universe*`）、M6（`m6_universe*`）。XML 依完整 `classname|name` 集合比對，拒絕缺漏、重複、跨 scope、錯 template、failure／error／skipped。同一 batch 可以有多個 testcase；M6 canary 的 `m6_universe_gate` 目前有兩個。
 
-Task 8C-2 加入 `m6_universe_settings_context` 的單一自然開服案例後，M6 Full 精確集合由 9 案增為 10 案；實際清單仍以當次 `scope.json` 的 `expectedCases` 與 XML 逐案核對。`m6-refresh-seal-check.ps1 -Scope Full` 要求 10 案及固定十個 S1a 事件，少一案或任何 failure／error／skipped 均拒絕。
+Task 8C-2 加入 `m6_universe_settings_context` 的單一自然開服案例後，M6 Full 精確集合由 9 案增為 10 案；實際清單仍以當次 `scope.json` 的 `expectedCases` 與 XML 逐案核對。
 
 ```powershell
 pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6Compile -Label task-compile
-pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite GameTest -Batch m6_universe_gate -Label g0-green
-pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite JUnit -TestClass dev.quantumchamber.persistence.PlayerCheckpointStoreTest -Label checkpoint-focused
-pwsh -NoProfile -File scripts/verification/run-all.ps1
+pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6GameTest -Batch m6_universe_gate -Label g0-green
+pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6JUnit -TestClass dev.quantumchamber.persistence.PlayerCheckpointStoreTest -Label checkpoint-focused
 ```
 
-`M6Compile` 只編譯 main/client/test/testmod，不代替 GREEN。M6Compile／M6JUnit／M6GameTest 每 phase 初始上限 180 秒、idle 90 秒；沿用 runner 的 stdin stop 與 finally 復原流程，沒有外層強停。新 M6 mode 保留首次 deadline 原因，即使 grace 內自然 exit0 仍 FAIL；`m6-deadline-check.ps1` 用真 Invoke-Gradle、受控短 deadline 與自然 exit0 假Gradle檢查 total／idle／正常與舊mode，以及退出／仍存活時恢復輸出邊界和取證延遲控制，不啟動 Minecraft。Windows SelfTest 序列執行，Ubuntu 明列此 process-harness 不支援，與 M6 native chains 分開。`M6JUnit` 選定 class 時核 exact suite、case 非空且不得 skipped；未指定 class 時執行全部 JUnit。`m6-focused` 每次先跑受控 scope／JAR／pace 反例，再跑 Move-Fresh 與 owned-root 回歸；受控空目錄殘留必被存在性斷言拒絕。正式 Move-Fresh 行為不變，所有 root 保留。`-Suite Probe -Chain <chain>` 在 Task 7 正式 runner 出現前以 `M6_PROBE_UNAVAILABLE` 拒絕。
+`M6Compile` 只編譯 main/client/test/testmod，不代替 GREEN。M6Compile／M6JUnit／M6GameTest 每 phase 初始上限 180 秒、idle 90 秒；沿用 runner 的 stdin stop 與 finally 復原流程，沒有外層強停。新 M6 mode 保留首次 deadline 原因，即使 grace 內自然 exit0 仍 FAIL。`M6JUnit` 選定 class 時核 exact suite、case 非空且不得 skipped；未指定 class 時執行全部 JUnit。正式 Move-Fresh 行為不變，所有 root 保留。
 
-新 M6 CI 可寫路徑會直接檢查目標與每層祖先的項目，拒絕 reparse（含斷鏈）與非目錄；世界只能不存在或為實體空目錄，其他 I/O 無法確認時拒絕。輸出 root 在首次建檔前必須被 gitignore，非 ignored 反例必須保持不存在。CI 的自測矩陣依實際平台使用 Junction／SymbolicLink。
+新 M6 CI 可寫路徑會直接檢查目標與每層祖先的項目，拒絕 reparse（含斷鏈）與非目錄；世界只能不存在或為實體空目錄，其他 I/O 無法確認時拒絕。輸出 root 在首次建檔前必須被 gitignore，非 ignored 反例必須保持不存在。
 
-M6 GameTest 用獨立 fresh `run/gametest-m6/world`，原世界可恢復 move／逐檔 hash exact restore。server 必帶唯一 `m6Only`、`minTickMillis=10`，不得註冊 M4 boundary 或 M5 suite-end observer；完整當次日誌的 pace 結束列恰一行，`waited>0`、`tps<=100.0`。full 同時核五 scope 與同 HEAD 的 M6 summary，並保留既有 release／sources、main-only 三層與 M3 固定 owner oracle。
+M6 GameTest 用獨立 fresh `run/gametest-m6/world`，原世界可恢復 move／逐檔 hash exact restore。server 必帶唯一 `m6Only`（gate 核 server JVM 的 scope flags）、`minTickMillis=10`，不註冊 M4 boundary 或 M5 suite-end observer；gate 經 `m6-ci-gametest.ps1 -VerifyOnly -GameTestXml` 核 XML 的精確集合與 0 失敗。（測試分層整理 S2a 之前另以當次日誌核 pace 結束列恰一行、`waited>0`、`tps<=100.0` 與 observer 不出現，並寫 M6 summary；這些日誌鑑識已拿掉。）
 
-CI 使用該 checkout wrapper／Gradle 8.8／Java 21，經 `m6-ci-gametest.ps1 -Platform Windows|Ubuntu` 執行 JUnit、legacy、M6，再核對其實跑 run 的 exact 集合、pace 與內外 JAR 隔離。兩平台 M6 step 初始 15 分鐘、oracle 5 分鐘，原 job 上限 90 分鐘。Windows 原生 checkpoint／owned-process native chains 在 Ubuntu 不支援，`-CheckUnsupportedNative` 只在實際 Ubuntu 保存 `UNSUPPORTED` receipt；Windows 誤用或平台偽裝會被拒絕。
+CI 使用該 checkout wrapper／Gradle 8.8／Java 21，經 `m6-ci-gametest.ps1`（不帶參數）在全新世界跑 legacy 與 M6 GameTest，核兩份 XML 是本次寫出、恰為原始碼宣告的集合、沒有 failure／error／skipped。JUnit 只在同一個 job 的建置步驟跑一次，由 `ci-results-check.ps1` 核通過數（測試分層整理 S2a 起；之前這裡會再跑一次 JUnit，另有 own／終局收據、日誌鑑識與 `-SelfTest`）。Windows `windows-native` 的這個 step 上限 15 分鐘、job 90 分鐘；Ubuntu `build` 也跑這個 step，但不採計。原生 checkpoint 與 native chains 只在 Windows 跑。
 
-launched 模式先嚴核當次 M6＋legacy 的 exact 集合、XML／runtime log freshness、pace、JAR 與 HEAD，在既有 OutputRoot 寫 `m6-own-summary.json`（`scopeKind=own-scope-only`，含兩 scope 與四份輸入 hash）。此後原 default／legacy／M5 完整檢查仍執行，全部通過才寫終局 `m6-summary.json`；default／M5 缺席、錯 scope 或 skipped 時，own 收據可留，但 step／job 仍 FAIL，不能把 own PASS 當成終局通過。`VerifyOnly` 不產生 own 收據。既有 `-SelfTest` 另以隔離 synthetic fixture 核此先後與 legacy 過期拒絕，不啟 Minecraft，也不以 fixture 收據冒實際 CI 執行。
-
-Windows CI 另以 `m6-ci-main-only.ps1 -Ci` 在獨立7分鐘step執行既有Main runner／三層oracle，保存同SHA的main-ci-receipt與原件hash並always-upload；既有oracle step必需驗此receipt。local run-all經同wrapper仍只跑一次Main並保留原world可恢復move／restore，Ubuntu不加Main-only。Windows預留改8分鐘，job90與M6step15不變。
-
-`ci-rule-check.ps1` 可加 `-M6GameTestXml`、`-M6RuntimeLog`、`-M6RuntimeRoot`、`-M6Artifacts`，複製到獨立 fixture 後執行 workflow 的 M6 oracle 原文（fixture 只放 `-M6RuntimeLog` 這一個檔，輪替檔不進 fixture；跨本機午夜時檢查會變弱，是 M9 Step0b 列的已知限制 B3，見「完整回歸跨本機午夜：改讀當次日誌」）。Windows另需 `-MainReceipt`，可用 `-MainMutation missing-receipt|wrong-head|gametest|testmod|stop|restore|missing-evidence`；每個新fixture改語意後重算外hash，必須以具名原因拒絕，不啟Minecraft。這是本機規則驗證，GitHub CI 成功另以遠端 run／exact SHA 證明。M6 native job／chains 的正式啟用屬 Task 12，此 task 未提前宣稱 native M6 通過。
+Windows CI 另以 `m6-ci-main-only.ps1 -Ci` 在獨立 7 分鐘 step 執行既有 Main runner／三層 oracle，自己核同 SHA 的收據（測試分層整理 S2a 起後面的 step 不再重核）；release／sources JAR 不含測試碼由 `m6-ci-gametest.ps1 -VerifyOnly -Artifacts` 核對。Ubuntu 不跑 Main-only。
 
 ### M6 Stronghold 競態（Task 4）
 
 ```powershell
-pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite JUnit -TestClass dev.quantumchamber.universe.StrongholdGenerationConcurrencyTest -Label stronghold-junit
-pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite GameTest -Batch m6_universe_race_stronghold -Label stronghold-worlds
+pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6JUnit -TestClass dev.quantumchamber.universe.StrongholdGenerationConcurrencyTest -Label stronghold-junit
+pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6GameTest -Batch m6_universe_race_stronghold -Label stronghold-worlds
 ```
 
 JUnit 刻意共用 testmod 的 classes，BeforeAll 核 class 的實際來源、全部 fabric.mod.json、testmod mixin resources 與 Fabric mod list；testmod resources／entrypoint 不得帶入。這是有測試 classes 的 JUnit runtime，不是 main-only。JUnit 使用兩個原生生成 context，透過 collector 屏障檢查真實 count／list／weight 與完整 piece NBT；固定 seed 8128、chunk 32,32 的原版基準為 98 pieces、SHA256 `a80452213409b05c039da03127cc9864ae6f779722541e1256336131bb9bd21a`。另驗例外釋放、同 worker 重用與另一 worker 可繼續。GameTest 使用實際 Overworld／Nether 的 context，以受控測試執行緒呼叫原版整輪入口；這些執行緒不是 Minecraft worldgen executor。真正 worldgen 的 caller 與 `/place` 共用相同原生入口；另一案例在真 server thread 經 dispatcher 執行 `/place structure minecraft:stronghold`，先按原版 StructureStart 擴張後的 box 預載 chunks，再與受控 worker 交錯。
@@ -50,8 +54,8 @@ JUnit 刻意共用 testmod 的 classes，BeforeAll 核 class 的實際來源、�
 ### M6 Nether Fortress 競態（Task 5）
 
 ```powershell
-pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite JUnit -TestClass dev.quantumchamber.universe.NetherFortressGenerationConcurrencyTest -Label fortress-junit
-pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite GameTest -Batch m6_universe_race_fortress -Label fortress-worlds
+pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6JUnit -TestClass dev.quantumchamber.universe.NetherFortressGenerationConcurrencyTest -Label fortress-junit
+pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6GameTest -Batch m6_universe_race_fortress -Label fortress-worlds
 ```
 
 Fortress與Stronghold共用同一NativeHarness的原生呼叫、collector屏障、完整piece NBT、worker與清理邏輯；每種類別分別核exact原生method、fields及正式monitor class／identity／owner。Fortress的兩個per-Start清單仍引用static PieceData，屏障讀取兩組generatedCount；單序列固定seed8128、chunk32,32的原版基準為155 pieces、SHA256 `0c60781b533c2b0d82e2f36835d9174a58cc1b72a82cf5035d1cf97150b0149b`。Fortress每輪以原版9參數Structure.Context建構子初始化seed/chunkPos的ChunkRandom，不重用耗過的random。另驗受控collector例外後同／另一worker正常生成。
@@ -63,8 +67,8 @@ Fortress與Stronghold共用同一NativeHarness的原生呼叫、collector屏障�
 ### M6 End city 競態（Task 6）
 
 ```powershell
-pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite JUnit -TestClass dev.quantumchamber.universe.EndCityGenerationConcurrencyTest -Label endcity-junit
-pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite GameTest -Batch m6_universe_race_endcity -Label endcity-worlds
+pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6JUnit -TestClass dev.quantumchamber.universe.EndCityGenerationConcurrencyTest -Label endcity-junit
+pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6GameTest -Batch m6_universe_race_endcity -Label endcity-worlds
 ```
 
 End city 的正式整輪是 EndCityGenerator.addPieces(StructureTemplateManager,BlockPos,BlockRotation,List,Random) 五參數入口；Structure 私有入口完成內部清單後才送 collector，因此改在只委派的 RNG wrapper 內，於船隻旗標已 true 之後的下一個原版 RNG 呼叫暫停。共用既有 worker／release／有界 join／例外保全，保留完整 piece NBT、船數與 RNG 尾值 oracle；不複製 generator。
@@ -89,11 +93,10 @@ F6-3e 的 CI 固定明列 default run 在 M5 期間新增的 33 個案例，以�
 
 - Windows，repo 位於本機固定 NTFS 磁碟（Windows checkpoint 只接受本機固定 NTFS，`_windows` GameTest 與 checkpoint JUnit 都依賴它）。
 - PowerShell 7（`pwsh`）；`git` 在 PATH。`m4-recovery-probe.ps1` 與 `m5-collapse-probe.ps1` 另以 Windows PowerShell（`powershell.exe`）啟動 Gradle。
-- M2 cohort 故障驗證工具另外需要 PATH 上的 Python 3.8 以上版本，只使用標準函式庫；入口先執行 `python --version` 檢查，不安裝或下載套件。路徑可含空白，輸入／輸出以 UTF-8 處理。
 - Java 21。本機驗證使用 Eclipse Adoptium `C:\Program Files\Eclipse Adoptium\jdk-21.0.12.101-hotspot`（`JAVA_HOME`）。
 - Gradle 8.8：預設 `C:/Users/Ben/.gradle/wrapper/dists/gradle-8.8-bin/dl7vupf4psengwqhwktix4v1/gradle-8.8/bin/gradle.bat`，不存在時改用 repo 的 `gradlew.bat`（這條 fallback 尚未實跑；第一次執行需要網路下載 Gradle）；也可用 `-Gradle` 指定絕對路徑。兩者都不存在時直接失敗。
 - 執行期間不得有 Minecraft client／server 或其他 Java 程序使用 `run/`。harness 會檢查 live owner 與 `session.lock`，有就拒絕。
-- 磁碟空間：一次 `run-all.ps1` 約 0.85 GB。evidence 約 420 MB（`-EvidenceRoot` 下約 260 MB，testmod 固定位置約 160 MB），`run/` 新增的 owned roots 約 420 MB；harness 都不刪除。
+- 磁碟空間：各 gate 與 probe 的 evidence（`-EvidenceRoot` 與 testmod 固定位置）和 `run/` 新增的 owned roots，harness 都不刪除。（歷史參考：退場的 `run-all.ps1` 一次約 0.85 GB。）
 
 ## 檔案
 
@@ -103,45 +106,19 @@ F6-3e 的 CI 固定明列 default run 在 M5 期間新增的 33 個案例，以�
 | `gate-evidence.ps1` | 共用唯讀身分、當次完整日誌與失敗 XML 取證；載入只定義函式，不啟動程序或操作世界 |
 | `main-oracle.ps1` | 讀 `-Mode Main` 的 gate root：Fabric mod list、runtime classpath／argfiles／DLI、exact server PID class-load 三層都不得有 testmod／clientProbe；另核對 world keys、正常停止與 exact restore |
 | `probe-common.ps1` | M4/M5 共用 owned-phase 程序生命週期、具名 Context/State 與診斷；`New-OwnedRoot` 建檔前以 `Assert-OwnedRunAncestor` 驗 canonical Project、run 與全部祖先非 reparse，root 必須直接位於 run 內；dot-source 本身沒有啟動或世界副作用 |
-| `m6-harness-safety-check.ps1` | `-Case owned-root -Label <唯一標籤>`：呼叫真實 `New-OwnedRoot`，驗既存／缺少實體 run 可用，junction、非 canonical／相對 Project 與越界 root 輸入以 `OWNED_ROOT_ANCESTOR_UNSAFE` 拒絕且不建設定檔。`-Case move-fresh` 以 AST 載入正式 `Move-Fresh`／`Restore-Root` 及相依函式，定向注入 fresh 建立與備份復原 I/O 故障；驗原世界逐檔 hash／lock、原例外、雙重失敗原因與部分 fresh 現場保存，並驗正常／原目錄不存在的語意。fixture／receipt 分別留在 M6 SDD task-01／task-02 唯一 nonce 目錄，不碰使用者 run、不啟動 Gradle |
-| `m4-recovery-probe.ps1` | M4 retained recovery 跨 JVM probe，25 phases（24 正常停止＋1 預期 pending 停寫），每個 phase 一個 JVM。`-SelfTest` 只跑 `readback-fault` 當次日誌判定的合成跨日正例與負控，不啟動 Gradle（M9 Step0b，見「完整回歸跨本機午夜：改讀當次日誌」） |
-| `m5-collapse-probe.ps1` | M5 塌縮的跨 JVM crash／restart probe（spec §12 的 crash 窗口），每個 phase 一個 JVM；見「M5 collapse probe」 |
-| `ci-rule-check.ps1` | 從 `.github/workflows/build.yml` 逐字抽出 step 的 `run: \|`，在 fixture 複本上以 pwsh 執行；fixture 同時放 default 與 M5 兩份 GameTest XML。可加 XML／原始碼 mutation 證明規則會失敗 |
+| `m4-recovery-probe.ps1` | M4 retained recovery 跨 JVM probe，25 phases（24 正常停止＋1 預期 pending 停寫），每個 phase 一個 JVM；CI 的 `cross-restart-native` 跑全部 25 phase |
+| `m5-collapse-probe.ps1` | M5 塌縮的跨 JVM crash／restart probe（spec §12 的 crash 窗口），每個 phase 一個 JVM；CI 的 `cross-restart-native` 以 `-Only` 跑 W10 以外的全部 chain 與 M9 `takeover`。見「M5 collapse probe」 |
+| `ci-results-check.ps1` | `windows-native` 最後一步（測試分層整理 S2a）：各 GameTest XML 與 JUnit 的通過數不少於下限、0 失敗、同一個 GameTest 案例不出現在兩個 run 的 XML；防 filter 或 scope 寫錯、測試沒跑到卻是綠燈。下限寫在腳本裡，刪測試時同步調低。`-Only` 只核列出的項目（本機只跑了部分 run 時用） |
+| `cross-restart-check.ps1` | `cross-restart-native` 最後一步（測試分層整理 S3）：`-EvidenceRoot` 下 M3 九份 receipt PASS、M4 恰 25 phase 正常停止、M5 phase 依序恰為 W10 以外的 67 列且 M9 takeover 恰 2 列，並核 probe 的 phase 表去掉 W10 之後等於這份清單；不重驗 receipt hash 或 JVM 身分 |
 | `runtime.init.gradle` | 所有 gate 的 Gradle 呼叫都以 `-I` 載入：run* 接 stdin、寫 `classload-<pid>.log` |
 | `probe.init.gradle` | M3 gate 另外載入：把 `-Ptask9.*` 轉成 probe 的 system property |
-| `run-all.ps1` | 依序跑 Full、Legacy、M5 GameTest、Main＋oracle、M3、M4 recovery、M5 collapse probe、CI 綠燈規則（Windows／Ubuntu 兩個 step），最後以唯讀 summary 核對 |
-| `m8-accept-check.ps1` | 完整回歸之後的交付檢查：只讀 run root 的 `console.log`，核對 `END ALL`、`SUMMARY` 與 M7 原生驗證行；任何一項不符就 exit 1（見「完整回歸的交付檢查」） |
-| `m2-cohort-failure-fixture.ps1` | CI-W1 的 M2 south cohort 故障驗證入口：暫時套用 testmod adapter，呼叫既有 `gates.ps1 -Mode GameTest`；只有 source 仍是本輪 mutation 時才在 `finally` 還原，外部編輯保留並判 FAIL。另可只準備變體、只分析已保存 gate root，或對 disposable 檔執行 source guard 自測 |
-| `m2-cohort-failure-adapter.ps1` | 產生七種互斥故障／等待情境的暫時 Java bytes；不自行修改 source 或執行 Gradle |
-| `m2-cohort-failure-oracle.py` | 讀原 XML、execution、manifest 選定的 log、world/source restore，分別記錄原 GameTest verdict 與具名等待／收尾的獨立判讀 |
 | `SourceRemapOracle.java` | `verifySourceRemap` 的靜態欄位身分檢查：讀 sources／release JAR，要求 `ChamberControllerBlock.CODEC` 的宣告、引用與發布 Fieldref 同屬本類；不載入 JAR 內 class |
-| `source-remap-check.ps1` | 本機定向執行 `verifySourceRemap`，每輪保留獨立 `build/verification/source-remap/` log；正式 `check`／`build` 也會自動執行此檢查 |
 
-CI-S1 的 sources remap 使用 Yarn `1.21+build.9:v2` 加上 `mappings/quantumchamber-codec-identity.tiny`；Yarn layer 保留原 unpick 定義，`mappingsConstants` 精確接回原 Yarn constants。定向檢查：`pwsh -NoProfile -File scripts/verification/source-remap-check.ps1 -Label <label>`。不加 override 時檢查本輪產生的 JAR；`-SourcesJar`／`-ReleaseJar` 僅供舊 artifact 負控，須搭配 `-Expected FAIL -ExpectedFailureCode SOURCE_REMAP_FIELD_REFERENCE_MISMATCH` 或 `SOURCE_REMAP_ENTRY_MISSING_OR_DUPLICATE`，且只有指定 oracle 錯誤才算有效負控。取證預設存於 ignored `.superpowers/source-remap/`，避開後續 `clean`。正式 `build` 經 `check` 執行此 oracle。
-
-F7 Step 0 的定向 harness 驗證入口：`pwsh -NoProfile -File scripts/verification/gradle-task-guard-check.ps1 -Label <label>` 直接載入 `gates.ps1` 的 `Invoke-Gradle`，在檔案操作前攔截，核對 bare／限定 `run` task 的拒絕與 `test` 放行；`pwsh -NoProfile -File scripts/verification/source-remap-init-check.ps1 -Label <label>` 在本工作樹的 ignored fixture 以 Gradle stub 執行來源 wrapper，核對缺目錄初始化、既有目錄、reparse 與 EvidenceRoot 邊界。每輪建立新 root；此入口不啟動 Minecraft。
+CI-S1 的 sources remap 使用 Yarn `1.21+build.9:v2` 加上 `mappings/quantumchamber-codec-identity.tiny`；Yarn layer 保留原 unpick 定義，`mappingsConstants` 精確接回原 Yarn constants。正式 `build` 經 `check` 執行 `verifySourceRemap` 這個 oracle；要單獨跑用 `.\gradlew.bat verifySourceRemap`（原本的包裝腳本 `source-remap-check.ps1` 已於 2026-12-15 刪除）。
 
 ## 執行
 
-全部 gates（M5 F3c 時約 15 分鐘；F6-1 加上 M5 collapse probe 之後的實測耗時記在 M5 implementation note 的 F6-1 段；以下指令在 repo 根目錄執行，腳本本身依檔案位置找 repo root）：
-
-```powershell
-pwsh -NoProfile -File scripts/verification/run-all.ps1
-```
-
-成功時最後一行是 `END ALL exit=0 HEAD=<sha>`，倒數第二步印出 `SUMMARY ...`。任何步驟失敗都會印 `END <step> FAIL <原因>` 並停止。
-
-重導 `run-all.ps1` 的輸出時，Gradle daemon 可能繼承外層管線，外層要等 daemon 結束才返回。以本次 `console.log` 的精確 `END ALL exit=0 HEAD=<sha>` 判完成；不能因外層仍等待而重跑已成功的 runtime，也不要為此終止 daemon。取證 pipeline 不使用 `Select-Object -First` 提前截斷執行中的腳本，否則 `finally` 可能無法完成。依本次 phase／run 的 receipt、nonce 與保存 root 定位日誌，不能讀前一 phase 的 `latest.log`。
-
-`run-all.ps1` 不會因工作樹有未提交的變更而拒絕執行，只會在 `console.log` 的 `STATUS` 行列出 tracked 變更。一次 run 要能採計，需同時滿足三個條件：
-
-1. `STATUS` 行沒有 `src/`、build 檔或 `.github/` 的變更。
-2. 存在一個 commit C，本目錄每個 `.ps1`／`.gradle` 的 `HARNESS` 雜湊，都等於 C 中同一檔（`git show C:<path>`）的 SHA-256。
-3. C 與 run 的 `HEAD` 之間，沒有 `src/`、build 檔或 `.github/` 的差異。
-
-`HARNESS` 是工作樹 bytes 的雜湊。CRLF checkout 時，它不會等於 blob 內容的雜湊，這時改成兩步核對：先確認目前檔案的 SHA-256 仍等於 `HARNESS`，再確認 `git hash-object <path>` 等於 `git rev-parse C:<path>`。
-
-個別執行：
+什麼時機跑哪一層見檔首「目前的分層與入口」。個別執行（在 repo 根目錄；腳本本身依檔案位置找 repo root）：
 
 ```powershell
 $v = 'scripts/verification'
@@ -152,41 +129,12 @@ $v = 'scripts/verification'
 & "$v/main-oracle.ps1" -Gate <Main 的 GATE_ROOT>
 & "$v/gates.ps1" -Mode M3 -Label m3                # -Only universe 或 -Only transfer 只跑一條
 & "$v/m4-recovery-probe.ps1"                       # -Only chain,low 只跑指定 chain／scenario
-& "$v/m4-recovery-probe.ps1" -SelfTest             # 只跑 readback-fault 當次日誌的合成跨日正例與負控，不啟動 Gradle（M9 Step0b）
-& "$v/m5-collapse-probe.ps1"                       # -Only w2,w3 只跑指定 chain
-& "$v/ci-rule-check.ps1" -Label win-green -Workflow .github/workflows/build.yml `
-    -Step '確認 Windows 原生案例確實執行' -GameTestXml <Full gate>/result-build/gametest-results.xml `
-    -M5GameTestXml <M5GameTest gate>/result-build/gametest-m5-results.xml `
-    -JUnitDir <Full gate>/result-build/test-results/test -SourceRoot src/testmod/java
+& "$v/m5-collapse-probe.ps1" -Only w2,w3           # 只跑指定 chain；不帶 -Only 會連 W10 一起跑（要先備好 producer，見「W10 每輪固定 m5 producer → 現版 consumer」）
+& "$v/ci-results-check.ps1" -Only default,m5       # 核 build/ 下最近一次的結果：通過數不少於下限、0 失敗、案例不跨 run
+& "$v/cross-restart-check.ps1" -EvidenceRoot <root>  # 照 build.yml cross-restart-native 的 run: 原文跑完三條鏈之後（同一個 EvidenceRoot、M5 帶 W10 以外的 -Only）
 ```
 
-`ci-rule-check.ps1` 不因規則 FAIL 而 throw，判定看 `<root>/result.json` 的 `verdict`。要證明規則會擋下缺漏或宣告漂移，加 `-Mutation drop|skip|fail -MutationTarget <XML testcase name>`（`-MutationXml m5` 改對 M5 XML）或 `-SourceMutation interpose-annotation -SourceTarget <方法名稱>`，預期 `verdict=FAIL`。`-SourceMutation rename-windows` 把方法與它的 testcase 一起改名為 `<名稱>_windows`，用來驗證 `_windows` 規則的納入與排除（M5 的 `_windows` 案例：Windows step 要求出現在 M5 XML 並實際通過，Ubuntu step 不要求）。`-Mode GameTest`／`Windows`、`-Only` 與 mutation 模式在 2026-10-01 沒有單獨實跑；M5 F3c 實跑過的 mutation 記在 M5 implementation note 的 F3c 段。
-
-## M2 cohort 的 CI-W1 故障驗證
-
-在 repo 根目錄執行；`-Label` 只用英數與連字號。此入口固定使用既有的完整 default GameTest suite，不修改 `gates.ps1`；`-Only` 只屬於 M3，不能篩選 GameTest 案例。證據預設在被 gitignore 的 `.superpowers/verification/m2-cohort-failure/`；正式執行每次建立全新 fixture 與 gate root，原失敗 root 不重跑也不改寫。若另給 `-EvidenceRoot`，必須是本 worktree 內被忽略的路徑。
-
-```powershell
-pwsh -NoProfile -File scripts/verification/m2-cohort-failure-fixture.ps1 -Scenario partial-exception -Label ciw1-partial
-pwsh -NoProfile -File scripts/verification/m2-cohort-failure-fixture.ps1 -Scenario slow-new60 -Label ciw1-slow -PrepareOnly
-pwsh -NoProfile -File scripts/verification/m2-cohort-failure-fixture.ps1 -Scenario partial-exception -SourceGuardSelfTest
-pwsh -NoProfile -File scripts/verification/m2-cohort-failure-fixture.ps1 -Scenario slow-old10 -OracleOnly `
-    -GateRoot '<先前的 gate root>' -FixtureRoot '<先前的 fixture root>' `
-    -OracleOutput '<同 worktree 忽略目錄內的新檔名>.json'
-```
-
-正式執行前確認沒有其他 runtime owner。入口核 Java source 與 HEAD 的 Git blob 一致，先備份原 bytes／SHA-256；adapter 只注入 testmod 的具名 south cohort，未命中的等待仍用原 predicate。正式 `gates.ps1 -Mode GameTest` 管理 fresh world 與逐檔 hash 還原；入口以同一個限制其他寫入的檔案 handle 比對與套用 source bytes，`finally` 僅在現值仍為本輪 mutation 時寫回原 bytes。若現值已是原 bytes，不再寫入；若檔案被外部改動、消失、成為 reparse path 或不可安全讀寫，保留現狀與見證，判 FAIL 並保留原 gate 錯。`-SourceGuardSelfTest` 僅用被忽略根的 disposable 檔案測試實際 guard 函式，不啟 Minecraft 或改正式 Java。fixture 的 `setup.json` 與 `verification-sources/` 保存本次三個腳本及本 README 的 bytes／SHA，後續文件更新不會使舊 root 的來源 pin 失效。含空白的路徑作為參數傳入即可；腳本以字面路徑操作，不用手動跳脫空白。
-
-| `-Scenario` | 預期獨立判讀 |
-| --- | --- |
-| `partial-exception` | 真 partial/chunk 未就緒時受控丟出原錯；原 GameTest FAIL 前正式返還、關閉 owned 連線，下一 batch 的舊 SID 仍乾淨 |
-| `timeout-false` | 測試 predicate 強制 false，證明具名等待有限失敗與收尾；不代表 production target 一直未就緒 |
-| `slow-old10`／`slow-new60` | 同一具名 stage3 真 pending 時讓 server callback 一次暫停約 25 秒，恢復時仍逐字跑原 predicate；舊 10 秒應有限 FAIL 並清理，新 60 秒應待真 ready 後 PASS。這是受控排程停頓，不是原 Windows CI 時序的精確重現 |
-| `request-fault` | 正式返還請求受控拋錯，獨立 witness 確認後仍安全關閉；原錯與 suppressed 請求錯保留 |
-| `witness-fault` | 純 witness 持續故障至單一絕對上限；保留原錯、suppressed 與尚未關閉的連線證據，獨立判讀只確認有界失敗，不冒稱清理完成 |
-| `late-crosswall` | 純查詢跨過原 wall deadline，後續不再請求或排程；正式返還 witness 成立後晚關閉，保留原 FAIL 與超時 suppressed，不誤記為期限內完成 |
-
-`partial-exception` 等故障案例的**原** GameTest 應是 FAIL：入口只有在原 `execution.json` exit 1、唯一受控案例失敗、`gate.json` 明確記 `GameTest gate exit=1`、捕捉的 gateError 同樣精確，且獨立 oracle `PASS` 時才正常結束。`slow-new60` 則要求原 exit 0、XML 全綠、`gate.json` PASS 且沒有 gateError；scope／boundary 等正式 gate 後段錯誤不能被 cohort oracle 掩蓋。`-OracleOnly` 的 oracle FAIL 會使入口以非零結束，但不修改原 `execution.json`、XML 或 gate verdict。以 `ORIGINAL_GATE_EXIT`、`ORACLE_VERDICT` 分開判讀；細節在 fixture `oracle.json`、`restore.json`、`gate-control.json`、`gate-root.json`，gate 原件在其 `GATE_ROOT`。`-OracleOnly` 僅讀既有原 root 並寫新的報告，不啟動 Minecraft 或改 Java source。這份 fixture 驗證的是**已入場後七段 cohort 移動**的失敗收尾，不涵蓋最前段 `activeReady` 普通等待、其他 M2 caller 或正常 `trustedTeardown` 路徑。
+依本次 phase／run 的 receipt、nonce 與保存 root 定位日誌，不能讀前一 phase 的 `latest.log`。取證 pipeline 不使用 `Select-Object -First` 提前截斷執行中的腳本，否則 `finally` 可能無法完成。
 
 ## 新增 M5 GameTest
 
@@ -273,9 +221,9 @@ M5 的 GameTest 分在兩個 run：`M5CollapseGameTests`（default run，只用 
    - `complete(context, <預期的 catalog 增量>)`：當下就判定。未通過時保留 baseline、不寫增量行，所以可以放在 `context.addInstantFinalTask(() -> complete(context, n))` 裡逐 tick 重試；但只能在最後一步之後註冊（例如在最後一個 `waitAndRun` 的 callback 裡呼叫）。在 test 開頭就註冊的話，runner 從那個 tick 起每個 tick 都嘗試，catalog 增量一達標就 complete，之後排定的檢查不會執行，等於誤判 PASS。判定丟出非 GameTestException 的例外（例如 catalog 不健康）時，complete 把它轉成 GameTestException、之後一直丟同一個，並以原版的 `TimedTaskRunner.fail` 讓 test 確定失敗：在 runner 裡時下一個 tick 失敗，直接呼叫或在 callback 裡時同一個 tick 失敗，不必等 tickLimit，也不會讓 server 崩潰。runner 工作裡自己寫的其他程式碼，也不要丟出非 GameTestException 的例外（原版的 runner 只攔 GameTestException）。
 6. 注入失敗的 test，要等 catalog 與四個 M5 權威都收斂之後才完成（衛生規則），否則之後的 NEW 配置會一直等待。權威寫出失敗之後的退避從 200 tick 起跳（`CollapseBackoff.INITIAL_TICKS`，之後加倍），所以這類 test 的 `maxTicks` 要超過 200，`@GameTest(tickLimit = …)` 也要跟著加大（預設 100）。
 7. tick 上限：`maxTicks` 要小於 test 的 `tickLimit` 減去呼叫時的 tick。超過 `tickLimit` 的那一個 tick，原版一律判 test 失敗：即使同一個 tick 剛收斂、已寫了 PASS 的增量行也一樣；還沒收斂時以「等待…」的訊息失敗，不會留下 `status=FAIL` 的增量行。
-8. 用 `gates.ps1 -Mode M5GameTest`（或 `run-all.ps1`）跑。直接執行 `gradle runGameTestM5` 時，`run/gametest-m5/world` 必須是 fresh 的：gate 從 0 筆開始串接增量，固定 UUID 的 fixture 在舊世界中也會撞到既有紀錄。
+8. 用 `gates.ps1 -Mode M5GameTest` 跑。直接執行 `gradle runGameTestM5` 時，`run/gametest-m5/world` 必須是 fresh 的：gate 從 0 筆開始串接增量，固定 UUID 的 fixture 在舊世界中也會撞到既有紀錄。
 
-「哪些 test 屬於哪個 run」有三份實作：`gates.ps1` 的 `Batch-Scope`／`Declared-GameTests`，以及 `.github/workflows/build.yml` 的兩個檢查 step（「確認 Windows 原生案例確實執行」「確認非 Windows 跨平台案例確實執行」）。CI step 只能是 workflow 內的 `run: |` 原文（`ci-rule-check.ps1` 逐字抽出執行），沒辦法共用腳本，所以三處必須同步：都掃描 `src/testmod/java` 下全部 `*.java`；掃描前先去掉註解行（去掉前導空白後以 `//`、`/*`、`*` 開頭的行，含 Javadoc 內的 `{@code @GameTest}`）；嚴格掃描是 `@GameTest(...)` 緊接 `public void <名稱>(TestContext`；前綴規則是 `m4_legacy_runtime` 屬 legacy run、前綴 `m5_universe` 屬 M5 run、其餘屬 default run（與 testmod 的 `M4LegacyGameTestFilterMixin` 相同）。改其中一處時，三處與 filter 一起改，並以 `ci-rule-check.ps1` 與 M5 gate 重跑。
+「哪些 test 屬於哪個 run」在本機由 `gates.ps1` 的 `Batch-Scope`／`Declared-GameTests` 判定，與 testmod 的 `M4LegacyGameTestFilterMixin` 必須同步：都掃描 `src/testmod/java` 下全部 `*.java`；掃描前先去掉註解行（去掉前導空白後以 `//`、`/*`、`*` 開頭的行，含 Javadoc 內的 `{@code @GameTest}`）；嚴格掃描是 `@GameTest(...)` 緊接 `public void <名稱>(TestContext`；前綴規則是 `m4_legacy_runtime` 屬 legacy run、前綴 `m5_universe` 屬 M5 run、其餘屬 default run。改其中一處時兩處一起改，並以 M5 gate 重跑。CI 不再內嵌宣告掃描（測試分層整理 S2a 起由 `ci-results-check.ps1` 核各 run 的通過數下限、0 失敗、案例不跨 run；原本 `build.yml` 的兩個檢查 step 與 `ci-rule-check.ps1` 已刪除）。
 
 ## M5 collapse probe
 
@@ -311,9 +259,9 @@ M5 的 GameTest 分在兩個 run：`M5CollapseGameTests`（default run，只用 
 - chain 表的每個 phase 標記預期的結束：
   - `stop`：Gradle exit 0、JVM exit code 0、`final.json` 的 status 為 `PASS`（另有 `stoppingSeen`、`stoppedSeen`、`stopRequested`），沒有 `halt.json`。
   - `halt`：JVM 在 crash 窗口寫出 `halt.json`（CREATE_NEW＋force）之後以 `Runtime.halt(77)` 結束，不經正常停止、不存檔，等同 crash。腳本要求：Gradle 非 0、JVM exit code 77（找到 JVM 時先取得 process handle，結束之後以它讀 exit code）、Gradle 輸出有 `finished with non-zero exit value 77`、`halt.json` 的 status 為 `HALT` 而且窗口相符、沒有 `final.json`。窗口沒有到達或斷言失敗時，probe 正常停止並寫 FAIL 的 `final.json`，腳本判 FAIL。
-  - halt 必須乾淨（F6-2a）：crash 點的第一次 hit（`hit` 1）、crash 點沒有記下失敗（`crashPointFailure` 為 `none`）、`failures` 是空的，而且停服還沒有開始（F6-2c Step 0）。任何一項不成立時 probe 不當成 crash：status `HALT_REFUSED`（`refused` 列出原因；停服之後是 `stoppingSeen`）、exit 78。腳本、`run-all.ps1` 與 restart 讀回 halt receipt 時（`crashReceiptClean`）也都核對前三項。另外，`SERVER_STOPPING` 一開始（早於 production 的 listener）probe 就移除自己安裝的全部 hook，不經請求停服的停服（例如 crash report 的路徑）也不會再觸發 crash 點。
+  - halt 必須乾淨（F6-2a）：crash 點的第一次 hit（`hit` 1）、crash 點沒有記下失敗（`crashPointFailure` 為 `none`）、`failures` 是空的，而且停服還沒有開始（F6-2c Step 0）。任何一項不成立時 probe 不當成 crash：status `HALT_REFUSED`（`refused` 列出原因；停服之後是 `stoppingSeen`）、exit 78。腳本與 restart 讀回 halt receipt 時（`crashReceiptClean`）也都核對前三項。另外，`SERVER_STOPPING` 一開始（早於 production 的 listener）probe 就移除自己安裝的全部 hook，不經請求停服的停服（例如 crash report 的路徑）也不會再觸發 crash 點。
 - 兩種結束都核對：receipt 的 PID、StartTime、startupNonce 與實際的 JVM 相符、標示 testmod runtime；JVM 已結束；`world/session.lock` 可以獨占開啟。同一條 chain 的每個 phase，PID@StartTime 與 startupNonce 都不同。
-- 三份表的一致性（F6-2a）：receipt 的 `ending` 必須等於 chain 表的預期結束；receipt 的 `phaseTable`（probe 的整張 phase 表）必須與 `$chains` 的全部 phase 依序相同，任何一邊多出或少了 phase 都判 FAIL。第三份表是 `run-all.ps1` 的 `$expectedCollapse`；run-all 會逐份 receipt 再核對 `phaseTable`，必須等於已核名稱／順序／ending／window 的本次 phases。
+- 三份表的一致性（F6-2a）：receipt 的 `ending` 必須等於 chain 表的預期結束；receipt 的 `phaseTable`（probe 的整張 phase 表）必須與 `$chains` 的全部 phase 依序相同，任何一邊多出或少了 phase 都判 FAIL。第三份表是 `cross-restart-check.ps1` 的 `$expectedM5`（W10 以外的 67 列；測試分層整理 S3 由退場的 `run-all.ps1` 的 `$expectedCollapse` 移來）：CI 的 `cross-restart-native` 跑完之後，它核 phases 依序恰為這份清單（名稱、ending、window），並核 receipt 的 `phaseTable` 去掉 W10 之後等於它。
 - 失敗訊息：主要 exit／receipt 檢查的錯誤訊息附上 `final.json`／`halt.json` 的 status 與 failures（halt 另有 hit、crashPointFailure、refused）；halt 的 phase 先看 `final.json`，所以「窗口沒有到達、斷言失敗而正常停止」直接看得到原因。
 - 共用程序管理（F6-3d-2）：`m4-recovery-probe.ps1`、`m5-collapse-probe.ps1` dot-source 小型 `probe-common.ps1`；每個 caller 明確傳入 Context/State，仍各自保留 phase 表、receipt oracle、world/session.lock 檢查。M4 改為以已持有的 handle 判斷退出，不會把仍可列舉的已退出程序物件誤判為 live JVM。
 - 逾時：兩個 wrapper 都使用 `-IdleSeconds`（預設 90）及 `-PhaseMinutes`（預設 8）；M4 的總上限維持原本 8 分鐘，新增 idle 預設與 M5 一致。找到 JVM 後，latest.log／stdout／stderr 任一長度變動都重設 idle；total 從 launcher 啟動時計算。逾時仍判 FAIL、保留 root，不可同 root 重跑。
@@ -439,13 +387,13 @@ restart phase 讀回 crash phase 的 `halt.json` 與 `receipt.nbt`（crash 前�
    - 斷言用 `run.expect(名稱, 條件, 細節)`：失敗訊息以名稱開頭，RED 依名稱判定是否失敗在目標斷言。條件本身會讀磁碟（可能丟出）時用 lambda 版本 `run.expect(名稱, () -> ..., 細節)`，讀取失敗也算這個斷言失敗。
 4. 多名參與者（W7 起）：`fixture.buildOrigin(n)` 建立並連線 n 位參與者（移到艙外）。收據（`dormantNewReceipt`、`existingReceiptForTheUniverse`）以清單順序建立 cohort，restart 由收據讀回清單（`receiptIdentity` 比對清單順序）；選門者不依清單順序，由收據的 selection（`CandidateSelection.Selected.selectedBy`）推導（`fixture.selectorId()`、`fixture.selector()`；選門之前還沒有收據，W1 由 chain 自己決定誰去選門）。參與者的子集以 `M5CollapseFixture.Who` 表示（`EVERYONE`、`NOBODY`、`SELECTOR`、`OTHERS`，在 step 執行時才決定）：`passage.ready`／`passage.cross`、`fixture.arm(who)`（W1 與 W7 的 LOW→HIGH 供電與 Buff）、`fixture.joinInTheUniverse(who)`（JOIN 在 U，`joinedInTheUniverse`）與 `fixture.joinInTheSourceWorld(who, Inside.INSIDE／OUTSIDE)`（JOIN 在來源世界的艙內或艙外；全員是 `fixture.joinAllInTheSourceWorld(Inside…)`。F6-2d Step 0 由 `joinAll(inUniverse, boolean)`、`join(who, inUniverse, boolean)` 拆開，換位置不能編譯；F6-2d-1 由 `joinInTheSource`／`joinAll` 改名，與 `End.inTheSourceWorld`、斷言 `joinedInTheSourceWorld` 一致；同一個 step 裡先後呼叫就是同一個 tick JOIN）、`fixture.moveInside(who)`（F6-2c fix round 1）、`AtRestart.withCrossedAtHalt`、`End.placed` 都接受它。要從子集取一位時用 `fixture.first(who)`／`fixture.inListOrder(who)`（依清單順序；`Who` 的 Set 的迭代順序未定義）。要讓選門者不是清單的第一位時，以 `fixture.dormantNewReceiptSelectedByTheSecond()` 建立收據（`w7`）。門口的 local x 依清單順序錯開（3.5、1.5、5.5，最多三人；第一位與拆段之前相同）。`moveInside`／`moveOutside`、`players()`、每個 tick 的位置斷言仍對清單裡的每一位。`w7` 與 `trr` 用兩人，其餘的 chain 都只用一人。
 5. 在 probe 內安裝 fault：`run.install(slot, value)` 把既有的故障注入裝進 `M5TestHooks` 的 Slot（例如 `run.install(M5TestHooks.JOURNAL_PUT_FAULT, new M5TestHooks.JournalPutFault(run.server(), sid, SessionState.COLLAPSING, 1))`、`MATERIALIZE_FAULT`、`CHECKED_READ_FAULT`、`PROJECTION_WRITE_FAULT`、`NATIVE_MOVE_FAULT`、`FLUSH_PROBE`（`M5GameTestSupport.FlushFault`）；建構子與 `M5GameTestSupport.install*` 相同，只是沒有 `TestContext`）。crash 點也經它安裝；probe 請求停服之前依安裝的相反順序全部移除（halt 時 JVM 直接結束），停服一開始也再移除一次（F6-2c Step 0）。所以停服期間要保留的 hook 不得經 `run.install`，要由 chain 自己以 `Slot.install` 安裝、在 `SERVER_STOPPED` 之後移除（例如 `unload` 的卸載工作 witness，F6-2c 補上說明）。注意 mixin 的順序（F6-2a 實驗，`f6/f62a/`）：`ProjectionWriteFaultMixin` 與 `ProjectionWriterCrashWindowMixin` 都掛在 `ProjectionWriter.write` 的 RETURN，前者在 `quantumchamber-test.mixins.json` 排在前面；fault 把結果換掉（`setReturnValue`，即取消）的那一次，`PROJECTION_REPAIRED` 的 crash 窗口 hook **不會被呼叫**（實測：沒有 fault 時呼叫 1 次，fault 生效的那一次 0 次，fault 用完之後又是 1 次）。所以「投影寫入失敗之後」的窗口不能用 `PROJECTION_REPAIRED` 觀察，要選之後的程式點（例如 SEALED 的提交）。`MaterializeFaultMixin` 掛在 `Minecraft121DynamicDimensionBackend.materialize` 的 HEAD，那個方法上沒有 crash 窗口的 hook，不受影響。
-6. 在 `m5-collapse-probe.ps1` 的 `$chains` 加同名的 phase、預期的結束（`stop`／`halt`）與 halt 的窗口（chain 名稱就是 `-Only` 的值），並更新 `run-all.ps1` 的 `$expectedCollapse`。receipt 的 `phaseTable` 與 `$chains` 不一致時腳本判 FAIL；run-all 也逐份以 Count 與區分大小寫的逐元素比較交叉核對，不以逗號串接代替序列，不只核對 receipt 的 SHA。
+6. 在 `m5-collapse-probe.ps1` 的 `$chains` 加同名的 phase、預期的結束（`stop`／`halt`）與 halt 的窗口（chain 名稱就是 `-Only` 的值），並同時更新 `.github/workflows/build.yml` `cross-restart-native` 的 `-Only` 清單與 `cross-restart-check.ps1` 的 `$expectedM5`（漏改時 CI 的核對紅燈）。receipt 的 `phaseTable` 與 `$chains` 不一致時腳本判 FAIL。
 7. 以 `-Only <新 chain>` 跑 GREEN，並以暫時的 mutation（production，或 probe 自己的比較對象）證明 restart 會失敗在目標斷言（RED）。每次執行都建立新的 runId 與 root，失敗的 root 與 evidence 都保留。
 
 ## Evidence 位置
 
 - `-EvidenceRoot`：預設 `<repo>/.superpowers/verification/`（gitignored）。只接受 repo 內、路徑無 reparse point、且被 gitignore 的目錄，否則在建立任何東西之前就拒絕。
-- `run-all.ps1` 每次建立新的 `run-all-<GUID>/`，內含 `console.log`、`gate-<label>-<GUID>/`、`recovery-run-<runId>.json`、`collapse-run-<runId>.json`、`ci-<label>-<GUID>/` 與 `summary.json`。個別腳本直接在 `-EvidenceRoot` 下建立自己的 root。
+- 個別腳本直接在 `-EvidenceRoot` 下建立自己的 root（`gate-<label>-<GUID>/`、`recovery-run-<runId>.json`、`collapse-run-<runId>.json` 等）。CI 的 `cross-restart-native` 讓 M3、M4、M5 共用 `.superpowers/cross-restart`，`cross-restart-check.ps1` 讀這一個 root。
 - 由 testmod 固定、不受 `-EvidenceRoot` 影響的位置（`ProbeEvidenceOwner`、`M4CandidateRecoveryProbe` 只接受這個路徑）：M3 receipt 在 `.superpowers/sdd/2026-09-21-m4-candidate-doors/task-9-final-<nonce>/`、`transfer-final-<nonce>/`，M4 recovery receipt 在同目錄 `recovery-<nonce>/`；M5 collapse probe（`M5CollapseRecoveryProbe`）的 receipt 在 `.superpowers/sdd/2026-10-01-m5-collapse-passage/collapse-<nonce>/`。M5 T0（2026-10-01，`2c24d51`）已在沒有 `run/` 與 M3/M4 固定 evidence 目錄的 clean clone 實跑，確認當時的 M3/M4 目錄會自動建立。M5 collapse probe 是後來新增，這個 T0 結果不涵蓋它。M3 gate root 另存每個 phase 的 receipt 複本。
 - `run/` 內：GameTest 與 main-only 把 `run/gametest/world`、`run/gametest-legacy/world`、`run/gametest-m5/world`、`run/server` 移到 `<原路徑>.task9-backup-<GUID>-<tag>`，跑完後把 fresh 結果移進 gate root 的 `*-fresh/`，再把原檔移回並逐檔比對 hash（結果在 `<tag>-restore.json`）。M3 與 M4 recovery 每次新建 `run/m3-universe-m4-task9-<GUID>`、`run/m3-transfer-m4-task9-<GUID>`、`run/m4-recovery-<GUID>-<scenario>`，跑完保留。
 - 失敗時保留全部 root 與 receipt，修正後以新的 root 重跑，不在失敗 root 上改判。若 restore 失敗，原檔仍在 `.task9-backup-*`，先查明原因再手動移回，不要刪除。
@@ -459,15 +407,17 @@ restart phase 讀回 crash phase 的 `halt.json` 與 `receipt.nbt`（crash 前�
 $complete = Read-GateRuntimeLog -Evidence '<本次 gate>/execution'
 ```
 
-reader 會重核 pieces、順序與完整輸出 SHA；run-all 的 per-test consumer 與 summary 也實際使用此入口。比較 WARN／ERROR 時以這份完整內容為來源，不能只讀殘缺 latest。Main gate 會還原原 `run/server`，所以持久入口是 gate 的 execution 保存副本，完成後不能以已還原的 `run/server/logs` 冒充當次。
+reader 會重核 pieces、順序與完整輸出 SHA。比較 WARN／ERROR 時以這份完整內容為來源，不能只讀殘缺 latest。Main gate 會還原原 `run/server`，所以持久入口是 gate 的 execution 保存副本，完成後不能以已還原的 `run/server/logs` 冒充當次。
 
 F6-3e 起當次 manifest 為 schema 2：成功的 Minecraft invocation 至少要有一份非空當次 piece。沒有檔案、只有舊內容、當次內容為空，分別記為 `missing-log-files`、`no-current-pieces`、`empty-current-pieces`，並拒絕取證成功。純 Windows JUnit／明確的編譯 invocation，以及已失敗的 invocation，明列不適用；不適用模式不能包含任何 `run` task。reader 保留 schema 1 的歷史讀回能力。取證診斷錯誤寫入 `capture-errors.json`，原 exception 或非零 exit 優先，不由診斷錯誤取代。
 
 Invoke-Gradle 遇到 timeout／exception／非零 exit 時仍先 flush stdout／stderr，保存 `execution.json`、當次日誌與 `failure-artifacts.json`／`failure-xml/`。XML 依開始前 SHA／mtime 及能否完整解析分類為 `current-complete`、`stale`、`incomplete`；當次完整只代表取證完整，不代表失敗 run 通過。診斷或複製錯誤另記 `capture-errors.json`，不取代原 exception。停止、owner、鎖與世界還原契約不變。
 
-M5 collapse probe 維持本機 run-all，不加入 CI（既有 X2(a) 裁示）。它依賴 Windows `Win32_Process` 的 commandline／CreationDate 與 Java 21 `jstack`，69 個 phase 各啟一個 JVM，含 31 個預期 HALT；不能把單一測試的時間當成整條 chain 預算。`w12` 最後檢查到 tick620，在正常 20 TPS 約 31 秒，另加開服、worldgen、存檔與停服時間；每 phase 的 `PhaseMinutes=8`、`IdleSeconds=90` 分別限制總 wall-clock 與無進展時間，任一失敗就停止 chain。整輪正常實測時間以 note 的採計 run-all 為準；F7 再整理正式限制。歷史 `h5/sample-jstack.ps1`／`red.ps1` 保留為歷史取證，不追蹤化或修改。
+M5 collapse probe 自測試分層整理 S3（2026-12-15）起在 CI 的 Windows 重型 job `cross-restart-native` 執行 W10 以外的 chain 與 M9 takeover（原本依 X2(a) 裁示只在本機 run-all）；W10 只在本機跑（見檔首）。它依賴 Windows `Win32_Process` 的 commandline／CreationDate 與 Java 21 `jstack`，69 個 phase 各啟一個 JVM，含 31 個預期 HALT；不能把單一測試的時間當成整條 chain 預算。`w12` 最後檢查到 tick620，在正常 20 TPS 約 31 秒，另加開服、worldgen、存檔與停服時間；每 phase 的 `PhaseMinutes=8`、`IdleSeconds=90` 分別限制總 wall-clock 與無進展時間，任一失敗就停止 chain。S3 本機照 CI 方式實跑 M5＋M9 約 1,189 秒（測試分層 note 的 S3 結案）。歷史 `h5/sample-jstack.ps1`／`red.ps1` 保留為歷史取證，不追蹤化或修改。
 
 ### 完整回歸跨本機午夜：改讀當次日誌（M9 Step0b）
+
+（歷史紀錄，是 M9 Step0b 當時的狀態。測試分層整理 2026-12-15 之後：`run-all.ps1`、`ci-rule-check.ps1`、`m6-refresh-seal-check.ps1` 已刪除；`m7-ci-gametest.ps1` 拿掉了下面的 runtime log 判定與 `inputs.json` 的 hash 清單，`m6-ci-gametest.ps1` 拿掉了 `-RuntimeLog`；各腳本的 `-SelfTest` 都已拿掉。仍改讀當次日誌的是 `gates.ps1`（`gate-evidence.ps1`）、M4 `readback-fault` 與 `m7-home-probe.ps1`。）
 
 log4j 在本機午夜把 `latest.log` 輪替成 `<日期>-<序號>.log.gz`（開服時也會把前次的 latest 輪替出去）。原本有三處判定只讀單一 `latest.log`，phase 跨過午夜時，午夜前的內容落在輪替檔，會誤判失敗（實例：M7 `run-all-e544446c…` 的 HomeDoor 段 `M7_RUNTIME_MODS`）。依使用者 2026-12-10 第 16 題「改三支，取消午夜限制（建議）」與第 20 題（原文見 M9 note 的範圍裁示），`8a1929e` 改了 5 個驗證腳本，都沿用 `gate-evidence.ps1` 的 `Get-GateLogSnapshot`、`Save-GateRuntimeLog`、`Read-GateRuntimeLog`（與「M7 home probe」節的跨午夜說明同法：執行前快照 logs，排除未變檔與前次內容，再依 archive 日期、序號、最後 latest 串接）。判定條件、既有錯因字串與時限都沒有改；遊戲程式與 testmod 沒有改。盤點見 M9 SDD `step0b/inventory.md`（A 類＝會誤判失敗，B 類＝檢查變弱）。
 
@@ -502,6 +452,8 @@ log4j 在本機午夜把 `latest.log` 輪替成 `<日期>-<序號>.log.gz`（開
 
 ## 目前採計的預期結果（M5）
 
+（歷史基準：M5 當時以本機 `run-all.ps1` 採計。Tier 3 已於 2026-12-15 退場，M5 塌縮鏈除 W10 外改在 CI 的 `cross-restart-native` 執行；下表「只由本機 run-all 執行」「本機 CI 規則」兩列不再適用。）
+
 M5 最後採計的本機 `run-all.ps1` 基準為乾淨 `6b116e60c0865000b5381740146aa4c54428297e` 的 `run-all-e32343e8bd034936aee50b9b3db48a1f`，原 console 精確 `END ALL exit=0`；已驗 CI 固定 `f99ce66132dbe4b7d4aff6719ef95bdf8486eac0`／run40079019075。M5 已整合並建立 tag；原 ignored runtime 資料依指定工作樹退役裁示不另備份，摘要與 hash 見 [M5 實作紀錄](../../docs/implementation-notes/2026-10-01-m5-collapse-passage.md)。本段於 M6 接手時更正舊導覽；沒有重跑 M5，也不代表 M6 新行為已通過。
 
 | 項目 | 已採計基準 |
@@ -527,14 +479,14 @@ W12 已驗證第二次 SEALED 的退避加倍：`INITIAL_TICKS＋6 < d ≤ 2×IN
 | `gates.ps1` | `task9-gates.ps1` | `34eaecabf9d4685771d53482130c04d496bbdf3e396f6c2d6fc06055249851e8` | 路徑與參數化；gate root 改名 `gate-<Label>-<GUID>`，輸出 `GATE_ROOT=`；移除 `RedOwner` 模式（Task 9 owner 修正前的一次性 RED；現行 testmod 已接受 evidenceOwner，該 RED 的前提不再成立）；classload／m4-boundary 只複製本次觀察到的 JVM PID（整合審查 R1 指定併入本 task）；`-Mode` 必填，`-Label`／`-Only` 加輸入驗證。M5 F3c：新增 `M5GameTest` 模式；三個 GameTest run 加上 XML 新鮮度與 batch 範圍核對，M5 run 改核對逐 test 的 catalog 增量。F3c fix round 1：增量以 digest 串接、核對 suite 結束時的 catalog；宣告掃描先去掉註解行 |
 | `main-oracle.ps1` | `task9-main-oracle.ps1` | `7175c03aff38e3c600e06c75248f3a81c660b6a671bbe142c627a54e48bba96b` | 只改 repo root |
 | `m4-recovery-probe.ps1` | `run-m4-recovery-probe.ps1` | `00fca9fe186d5efac7d6df5d30dd7503c15d0d37f8a8b718977faccdb0bb0874` | 路徑與參數化；彙整 JSON 改寫到 `-EvidenceRoot`，已存在時拒絕覆寫 |
-| `ci-rule-check.ps1` | `ifix3-ci-rule-check.ps1`（取代 `ifix2-ci-rule-check.ps1`） | `279b7b9f46d729ec78bfe72de0e201c09d84a772c50d99751c6e0614f4ded808` | root 改為 `-EvidenceRoot`；輸出標記 `CI_RULE`；注入的失敗訊息改為「CI 規則檢查刻意注入的失敗」；`-Label` 加輸入驗證。M5 F3c：必填 `-M5GameTestXml`，fixture 同時寫入兩份 XML；新增 `-MutationXml` 與 `-SourceMutation rename-windows` |
 | `runtime.init.gradle` | `task9-runtime.init.gradle` | `40cccdea23acc6520e92ab03198acd2881132b54962dfca53216e4679dbe75e0` | 只加註解 |
 | `probe.init.gradle` | `task9-probe.init.gradle` | `3d14ca4f399a8cc75797b12f4d38c73b02ca149500ef024c53f212634e3c678d` | 只加註解 |
-| `run-all.ps1` | `ifix4-final-green.ps1`＋`ifix3-build-summary.ps1` §1–§8 | `dcdc2bbbd7c7461cea3712c0f4bc3e67c91d033437c6ee8f2d82464ffdd2b53d`／`63de6da09187a39a4f4b2f472daa2143bca78ff36ae98d6b0daa5b659fab7bc5` | 原本以名稱前綴在 SDD 目錄取最新建立的 root，改為在本次 run root 內要求恰一個；CI 綠燈結果改為 `verdict` 非 PASS 即失敗；summary 去掉該輪固定數量與一次性 RED/GREEN 核對，只保留通用不變式並輸出數字；核對執行前後 HEAD 相同。原 summary 另有幾項核對沒有保留：tracked 變更即失敗（改為 `STATUS` 行與上方採計規則）、workflow 必須等於 HEAD 版本、`M4CandidateDoorGameTests` 每個 `@GameTest` 都呼叫 begin、非 Windows gate 的案例白名單、`Set-StrictMode`。M5 F3c：新增 M5 GameTest 步驟；CI 規則同時讀 M5 XML；summary 加上 M5 XML、三個 run 的 batch 範圍與 M5 oracle。F3c fix round 1：CI 綠燈結果必須沒有 mutation／sourceMutation；summary 加上 suite 結束的核對。M5 F6-1：新增 M5 collapse probe 步驟；summary 加上 collapse 彙整的核對（chain、phase、預期的結束與窗口，獨立 JVM，receipt hash） |
+
+由同一批原始檔而來的 `ci-rule-check.ps1`（← `ifix3-ci-rule-check.ps1`）與 `run-all.ps1`（← `ifix4-final-green.ps1`＋`ifix3-build-summary.ps1`）已於 2026-12-15 刪除（測試分層整理），對照列一併拿掉。
 
 ## 未 tracked 的腳本
 
-下列檔案被 tracked 文件引用（含 `ifix*-gradle.ps1` 等 glob 寫法），或屬於 AGENTS 要求盤點的 `.tools/`；它們是特定一輪的一次性腳本、已被上表取代，或已不適用目前 code，所以不 tracked。原始檔留在原處；路徑相對於 `.superpowers/sdd/`（`.tools/` 除外）。
+下列檔案被 tracked 文件引用（含 `ifix*-gradle.ps1` 等 glob 寫法），或屬於 AGENTS 要求盤點的 `.tools/`；它們是特定一輪的一次性腳本、已被上表取代，或已不適用目前 code，所以不 tracked。原始檔留在原處；路徑相對於 `.superpowers/sdd/`（`.tools/` 除外）。表中提到的 `ci-rule-check.ps1`、`run-all.ps1` 也已於 2026-12-15 刪除，這些理由是當時的紀錄。
 
 | 檔案 | SHA-256 | 不 tracked 的理由 |
 | --- | --- | --- |
@@ -565,16 +517,16 @@ W12 已驗證第二次 SEALED 的退避加倍：`INITIAL_TICKS＋6 < d ≤ 2×IN
 
 ### M6 Task12：正式玩家 random NEW 與原生鏈驗證入口
 
-`m6-universe-probe.ps1 -AllEnabled` 現在宣告九條鏈、27個phase：原七鏈21phase（`native-seed-diagnostic` 2、`catalog-readback` 4、`native-seed-functional` 2、`intent-allocation` 3、`partial-overworld` 4、`same-seed-restart` 3、`same-seed-amplified-restart` 3）全部保留，新增 `profile-restart`（normal→amplified）與 `profile-amplified-restart`（amplified→normal），各 `source,new,restart` 三phase。DIAGNOSTIC2／FUNCTIONAL25；每鏈獨立fresh owned root。這是Task14候選宣告，尚非本機／CI通過紀錄。`run-all.ps1` 依實際 `native.phases` 動態計數。
+`m6-universe-probe.ps1 -AllEnabled` 現在宣告九條鏈、27個phase：原七鏈21phase（`native-seed-diagnostic` 2、`catalog-readback` 4、`native-seed-functional` 2、`intent-allocation` 3、`partial-overworld` 4、`same-seed-restart` 3、`same-seed-amplified-restart` 3）全部保留，新增 `profile-restart`（normal→amplified）與 `profile-amplified-restart`（amplified→normal），各 `source,new,restart` 三phase。DIAGNOSTIC2／FUNCTIONAL25；每鏈獨立fresh owned root。這是Task14候選宣告，尚非本機／CI通過紀錄。
 
-Task14的新session採policy3/family0，random／same-seed／toggle依固定hash等權重取餘數；既有checked policy1/2不升版。兩toggle鏈保留真玩家入口與兩端凍結權威；actual CARVERS仍固定chunk1024,1024的1440 rows，跨preset block須有差異、各側new→restart block與stored biome exact。原same-seed兩鏈仍跨側exact。toggle不要求跨preset biome／structure bbox相等，各側structure非空及重啟exact；final FEATURES完整rows/hash/差格只診斷。target native consumer exact、canonical source僅既有seed/settings/runtime identity/CARVERS coverage，不冒雙側consumer。新增兩鏈SelfTest保留原277案例並增加新負控；現完整479反例（277＋202）與末baseline皆保留。2026-11-10裁示：CI SavedSummary SelfTest步驟改900秒（15分鐘）；本機主控既有inline owned-child wrapper同步900秒、每次新nonce保存launch／來源SHA／elapsed／exit及完整結果，超時保FAIL。run-all直接呼叫本身沒有內建300或900秒guard，不新增tracked wrapper。兩次原300秒BUDGET_FAIL保原根原判；兩處效能WIP已撤回，維持cdb功能版，不再效能優化。Task R若新增native鏈先估整套SelfTest，超900先回報，不自行加時。
+Task14的新session採policy3/family0，random／same-seed／toggle依固定hash等權重取餘數；既有checked policy1/2不升版。兩toggle鏈保留真玩家入口與兩端凍結權威；actual CARVERS仍固定chunk1024,1024的1440 rows，跨preset block須有差異、各側new→restart block與stored biome exact。原same-seed兩鏈仍跨側exact。toggle不要求跨preset biome／structure bbox相等，各側structure非空及重啟exact；final FEATURES完整rows/hash/差格只診斷。target native consumer exact、canonical source僅既有seed/settings/runtime identity/CARVERS coverage，不冒雙側consumer。（當時的 `-VerifySummary -SelfTest` 負控、CI SavedSummary SelfTest 步驟的 900 秒預算與相關裁示，隨 `-SelfTest` 於 2026-12-15 拿掉；裁示原文見 M6 note「2026-11-10：900秒新裁示」節與 `docs/archive/AGENTS-m0-m8-history.md`。）
 
-新增focused命令（每次新label；正式native須clean candidate pin）：
+定向命令（每次新 label；`m6-focused.ps1` 已於 2026-12-15 刪除，改直接呼叫底層）：
 
 ```powershell
-pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite GameTest -Batch m6_universe_profile,m6_universe_profile_entry -Label t14-profile
-pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite Probe -Chain profile-restart -ExpectedMode FUNCTIONAL -Label t14-normal-toggle
-pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite Probe -Chain profile-amplified-restart -ExpectedMode FUNCTIONAL -Label t14-amplified-toggle
+pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6GameTest -Batch m6_universe_profile,m6_universe_profile_entry -Label t14-profile
+pwsh -NoProfile -File scripts/verification/m6-universe-probe.ps1 -Chain profile-restart -ExpectedMode FUNCTIONAL
+pwsh -NoProfile -File scripts/verification/m6-universe-probe.ps1 -Chain profile-amplified-restart -ExpectedMode FUNCTIONAL
 ```
 
 
@@ -586,32 +538,32 @@ pwsh -NoProfile -File scripts/verification/m6-universe-probe.ps1 -Chain partial-
 pwsh -NoProfile -File scripts/verification/m6-universe-probe.ps1 -Chain same-seed-restart -ExpectedMode FUNCTIONAL
 pwsh -NoProfile -File scripts/verification/m6-universe-probe.ps1 -Chain same-seed-amplified-restart -ExpectedMode FUNCTIONAL
 pwsh -NoProfile -File scripts/verification/m6-universe-probe.ps1 -AllEnabled
-pwsh -NoProfile -File scripts/verification/m6-universe-probe.ps1 -VerifySummary <AllEnabled-summary.json> -ExpectedHead <sha> -SelfTest
+pwsh -NoProfile -File scripts/verification/m6-universe-probe.ps1 -VerifySummary <AllEnabled-summary.json> -ExpectedHead <sha>
 ```
 
 Task13 的兩條 same-seed 鏈各以 canonical normal／amplified 為來源，執行 `source,new,restart` 三個獨立 JVM；都走真玩家、艙、槓桿與正式選門。玩家建築／修改位於 chunk128；原地形樣本仍在 chunk31..33，source phase 的來源九格、new phase 的兩側十八格須先通過 holder／raw entry 未生成前置。驗證範圍是固定配置與原始樣本區，保留 1440 格 block／biome、非空 structure、建築及雙向修改隔離、重啟 exact 收據；不外推任意玩家生成歷史。
 
-latest.log 跨午夜（M7 T7-3 Step 0；使用者 2026-12-01 M7「T7、T8 收斂」裁示第 6 條明定本檔與 `m7-home-probe.ps1` 一起改，取代 M7 T1「本檔不改」對這一處的約束）：每個 phase 的 `M6_NATIVE_BEGIN`／`M6_NATIVE_END` 改讀本 phase 的當次日誌（`Read-M6PhaseRuntimeLog`，沿用 `gate-evidence.ps1` 的選取；做法、證據檔與 `identity.status` 的定義同「M7 home probe」節的跨午夜說明），讀取失敗是 `M6_RUNTIME_LOG_READ`，行數不符仍是 `M6_RUNTIME_LOG_IDENTITY_MISMATCH`（訊息另帶 `BEGIN=… END=…`）。`-VerifySummary -SelfTest` 另跑合成 log 的跨日正例與 3 個負控（`negativeChecks` 多 3；不符時 `M6_RUNTIME_LOG_NEGATIVE_MISSED`）。
+latest.log 跨午夜（歷史）：M7 T7-3 Step 0 曾讓每個 phase 的 `M6_NATIVE_BEGIN`／`M6_NATIVE_END` 改讀本 phase 的當次日誌（`Read-M6PhaseRuntimeLog`）。測試分層整理 S2b（2026-12-15）已拿掉這個 phase log 鑑識與 `-SelfTest`；phase 的判定以執行當下的 receipt 與 exit code 為準。
 
-原生鏈僅支援 Windows。Ubuntu 使用 `m6-ci-gametest.ps1 -Platform Ubuntu -CheckUnsupportedNative` 留下具名 `UNSUPPORTED` 拒絕收據，這不是 Ubuntu 原生鏈 PASS；JUnit／GameTest 仍按各自的平台矩陣驗證。
+原生鏈僅支援 Windows；Ubuntu 不跑原生鏈，也不再留拒絕收據（`-CheckUnsupportedNative` 已於 2026-12-15 拿掉）。JUnit／GameTest 仍按各自的平台矩陣驗證。
 
 2026-11-08 本機 WIP 候選實測：base HEAD `5e9dc8fb7a2274858dc874ad517114bdf7cd014b`，`.superpowers/verification/m6-native-run-c9eb67b128a4421a87954f6b25e1ba4f.json`（SHA-256 `DAB08FAEFD918512DEDE43D2CE01CB1056969135D180BF4EA250372368F19DD4`）為 `AllEnabled` 七鏈／21 phase PASS；同摘要的 `-VerifySummary -SelfTest` 為 PASS，`negativeChecks=255`。本筆只採計本機原生鏈；GameTest、完整 `run-all`、CI 與人工驗收各自採計，歷史 FAIL 原判保留。
 
 IA 為 `intent,allocation,restart`；PO 為 `intent,catalog,partial,restart`。兩者都由真玩家、實體艙與拉桿進入正式 session／candidate batch，從該 batch 的 NEW 走正式側門選擇，沒有手工 session receipt。PO 的 `partial` 僅在正式 `ServerWorldEvents.LOAD` 同步窗口：checked EAGER、runtime MATERIALIZING、ACTIVE 空且 discovery 尚無該 U；固定一個 chunk 正式存檔、raw MCA 地形對讀與 SHA-256 manifest 完成後 halt77。超過 60 秒、窗口返回或沒有可驗的 partial storage 都是 FAIL，不能改下一 tick 重判。外層還在重啟前核原檔 hash，重啟後才驗 ACTIVE、原地形與唯一 discovery。
 
-`-VerifySummary` 只讀已保存收據，不啟動 JVM；核 exact chain／phase／mode／schema、PID/startupNonce、exit、receipt/preservation hash、跨 phase frozen identity 與 partial 重啟證據。`-SelfTest` 使用記憶體副本破壞 manifest、receipt、restore 和 hash，確認同一份 oracle 拒絕。`run-all.ps1` 與獨立 Windows `m6-native` CI job 都呼此入口；`ci-rule-check.ps1 -M6NativeSummary ... -NativeMutation mode|schema|chain|phase|receipt|restore|hash` 在 fixture 複本執行 workflow 原文，不能把本機 fixture 當遠端 CI 結果。
+`-VerifySummary` 只讀已保存的 summary，不啟動 JVM；測試分層整理 S2b 起只核鏈與 phase 都跑到、都 PASS（`-AllEnabled` 是 9 鏈 27 phase），不再重驗 receipt／preservation hash 與內容，phase 的判定在執行當下逐一做。Windows `m6-native` CI job 呼叫此入口（`-VerifySummary build/m6-native-summary.json -ExpectedHead $GITHUB_SHA`）。
 
 flat GameTest 的 `m6_universe_random` 分別驗正式 ARMING policy3／family0（Task14；歷史policy1/2案例ID保留）、未知來源 NEW 的確切拒因與安全返還，以及 resolver 的 SOURCE／EXISTING／legacy 控制組；不冒 normal source snapshot 或玩家跨 JVM 功能證據。NEW 診斷只輸出 DoorKey、bucket 與 CandidateId 再 SHA-256 fingerprint，不輸出 raw CandidateId、entropy、material 或 seed。
 
 ### M6 Task7：原生seed/settings診斷（DIAGNOSTIC，歷史範圍）
 
-正式入口為m6-focused.ps1 -Suite Probe -Chain native-seed-diagnostic -Label <label>；底層m6-universe-probe.ps1 -AllEnabled的tracked manifest在Task7當時只有此chain。每次新建run/m6-universe-<nonce>，baseline與save-reopen各一個新JVM/startupNonce；phase3分鐘、idle90秒、M6區塊60分鐘。失敗root保留，不重跑同nonce。Task7起本機run-all真跑全部已啟用鏈；Task12才新增遠端Windows native job，現有雙平台GameTest CI不代表此鏈已遠端驗證。
+當時入口為m6-focused.ps1（2026-12-15 已刪除）-Suite Probe -Chain native-seed-diagnostic -Label <label>；底層m6-universe-probe.ps1 -AllEnabled的tracked manifest在Task7當時只有此chain。每次新建run/m6-universe-<nonce>，baseline與save-reopen各一個新JVM/startupNonce；phase3分鐘、idle90秒、M6區塊60分鐘。失敗root保留，不重跑同nonce。Task7起本機run-all真跑全部已啟用鏈；Task12才新增遠端Windows native job，現有雙平台GameTest CI不代表此鏈已遠端驗證。
 
 receipt固定m6ProbeSchema=1、expectedMode=DIAGNOSTIC、chain/phase/nonce/startupNonce與exact PID/start time。兩個schema1 U以正式catalog checked提交、讀回及backend物化；重開由正式lifecycle恢復。canonical Overworld/Nether/End為控制組。每world分開保存重複getSeed、StructureLocator.seed、structureSeed/concentricRingSeed、BiomeAccess的hash seed、實際NoiseConfig固定四點finalDensity/temperature/vegetation raw double bits，以及相同設定/save seed重建控制與biome樣本。另以有界唯讀worker核相同seed/noise/biome，不把它冒稱自然chunk生成壓測。兩U只有不同UUID/allocationOrdinal；allocateOverworld的第二參數是配置序號，schema1沒有seed欄位。本task未請求或保存獨立seed，功能RED是目前不具獨立seed能力的觀察，不能證明factory忽略seed入參；Task11才以真schema2 catalog seed驗證獨立功能。
 
 randomSequences用object ==確認canonical共用owner、記實際seed與group；只消耗nonce專用quantumchamber:m6_native_diagnostic/<nonce>序列，以獨立控制序列核baseline與重啟後連續值，不碰一般loot stream。newWorldStillReadsSaveSeed/newWorldSharesCanonicalRandomSequences是舊行為觀察；newWorldHasIndependentSeed/newWorldHasIndependentRandomSequences持續為具名功能RED。-RequireIndependentSeed明示要求獨立seed，會在兩phase正常stop、JVM退出及session.lock釋放核對後回M6_FUNCTIONAL_RED；原DIAGNOSTIC receipt保留，沒有把診斷鏈改成FUNCTIONAL。Task11用另一條native-seed-functional鏈才驗新功能。
 
-所有M6 property完全缺席時testmod入口安靜關閉；部分缺失、未知chain/phase、混用mode或M4/M5/GameTest flags具名拒絕。probe-common可選ExtraProperties只接受M6的Chain/ExpectedMode完整配對；未指定時M4/M5原參數向量byte exact，m6-harness-safety-check.ps1 -Case optional-probe-properties驗證。native root完全全新，不移動既有world；preservation.json明列existingWorldsMoved=0、existingWorldsChanged=false、retainedRoot=true，不冒稱已刪除還原原本不存在的root。
+所有M6 property完全缺席時testmod入口安靜關閉；部分缺失、未知chain/phase、混用mode或M4/M5/GameTest flags具名拒絕。probe-common可選ExtraProperties只接受M6的Chain/ExpectedMode完整配對；未指定時M4/M5原參數向量byte exact（當時以 m6-harness-safety-check.ps1 -Case optional-probe-properties驗證，該腳本已於 2026-12-15 刪除）。native root完全全新，不移動既有world；preservation.json明列existingWorldsMoved=0、existingWorldsChanged=false、retainedRoot=true，不冒稱已刪除還原原本不存在的root。
 
 固定1.21注入交接：ServerWorld.getSeed()J每次讀global SaveProperties；ServerWorld constructor的275–331已同步建chunk manager，418–430又直接讀GeneratorOptions.getSeed()J，432–476建StructureLocator。ServerChunkLoadingManager constructor的193–293先由world.getSeed建立NoiseConfig與placement calculator，302之後才建worldgen executor；此時world instance尚未正式註冊，不能只在world map登記後修seed。factory傳入的BiomeAccess seed另經hashSeed；NoiseConfig與實際BiomeSource消費鏈分開。RegistryWrapper版StructurePlacementCalculator.create使用同入參保存structure/ring seed，Stream版ringSeed為0，probe逐world核實際值，不將所有seed層混稱相等。
 
@@ -619,28 +571,21 @@ Task11須處理exact server＋world key＋catalog descriptor的持續owner，以
 
 End family留Task16：ServerWorld constructor504–526同時要求key==World.END與dimensionType THE_END才建dragon fight，529–549讀global getDragonFight，saveLevel()V再寫global setDragonFight；custom End需同時處理建立條件與雙端持久owner。本task只記原版owner與canonical控制，不宣稱family隔離。worker ChunkGenerating使用own context world的noise/calculator，carve另讀world.getSeed；server-thread /place的PlaceCommand.executePlaceStructure亦同步讀getSeed/noise再createStructureStart。固定named merged 1.21 JAR SHA256=C3D5432D0538D7750B985E42788484BEE4C63BBFACD7CADD496E940C83DFCEC4；它與runtime common artifact的整JARhash不同。
 
-### run-all的CI工作目錄前置守門
-
-正常run-all與-PreflightOnly都在任何Gradle/gate/world操作前共用同一guard。21個CI label與run-all的`$ciCases`同步，從同一case table供前置檢查與正式consumer；同EvidenceRoot下cwd-map-<GUID>與run-all-<GUID>等長的兄弟目錄，真實建立每個ci-<label>-<GUID>/fixture後以原CI的ProcessStartInfo('pwsh')/GITHUB_SHA啟動exit0。所有projection與ci-cwd-preflight.json永久保留，summary不把它當CI結果。
-
-不猜通用260上限或改registry/global longpaths；Start失敗、非0或process-only子程序超過10秒都以M6_CI_CWD_UNSUPPORTED拒絕，昂貴runtime尚未開始。-PreflightOnly成功只證明當次布局可啟動，不代full。預設EvidenceRoot仍是短.superpowers/verification，SDD僅存pin metadata。m6-harness-safety-check.ps1 -Case ci-cwd-preflight的所有child一律PreflightOnly，保證guard成功或失敗都不進gates/world/遞迴。受限CiCwdProbeTestMode只准與PreflightOnly配對：RootSuccess用已驗既存的磁碟根目錄作effective cwd、StartFailure用明確未建立的唯一cwd，兩者仍是真Process.Start；receipt分列requested/effective/testMode，受控成功不當作原布局可用證明。另以None模式檢查真short layout的21 labels；若run-all的`$ciCases`再變，這兩處計數與safety oracle須同步review。缺配對只由正式純guard安全核對，不啟無停止邊界的child；150秒只是保守的process-only總等待界線，21個各至多10秒的child總和可能超過界線而FAIL，不靠timeout/kill保護world。保留Java前後觀察且不要求既有daemon永遠存活，也支援fresh checkout沒有run/。Task6原深9280失敗保留FAIL，不能用新guard或process-only控制改判。
-
 ### M6 Task8B1：設定快照與 profile metadata
 
 8B1 只驗 GenerationSettingsSnapshotTest 與 UniverseProfileRegistryTest：快照五個 exact NBT keys、512-byte 有界編碼、32-byte fingerprint、內建 preset／GenerateStructures byte 0/1、roundtrip／防禦複製，以及 profile 註冊、查詢、重複與凍結後拒絕。正式 snapshot 建立／解析需要 8B2 的 server-bound context 與 canonicalizer，8B1 的 createSnapshot／resolve 保持 fail-closed。
 
 ```powershell
 pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6Compile -Label 8b1-compile
-pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite JUnit -TestClass dev.quantumchamber.universe.GenerationSettingsSnapshotTest -Label 8b1-snapshot
-pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite JUnit -TestClass dev.quantumchamber.universe.UniverseProfileRegistryTest -Label 8b1-registry
-pwsh -NoProfile -File scripts/verification/run-all.ps1
+pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6JUnit -TestClass dev.quantumchamber.universe.GenerationSettingsSnapshotTest -Label 8b1-snapshot
+pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6JUnit -TestClass dev.quantumchamber.universe.UniverseProfileRegistryTest -Label 8b1-registry
 ```
 
 ### M6 Task 9：schema5 候選格式與 checked journal
 
 此片只驗格式、權威與手工凍結的 policy1；正式新 session 的 `SuperpositionSession.freezeCandidateContext` 仍使用 M4。M6 NEW 以 8-core 的 server-bound lease 驗來源與目標 `SHALLOW_V1` snapshot，random 目標使用 normal preset 並保留來源 `GenerateStructures`；不把此片當作已啟用獨立 seed 的世界生成。
 
-定向入口是 `m6-focused.ps1` 的完整 JUnit 類別：`CandidateResolverTest` 驗 seed 向量、碰撞修正與 lazy 路徑；`CandidateJournalCodecTest` 驗新舊形狀與版本配對；`SessionJournalSchemaFiveTest` 驗 raw NBT、首次安裝、容量、checked preflight／readback、故障後的不可變 attempt 與重新載入。乾淨候選 HEAD 各跑兩次，完畢再執行完整回歸：
+定向入口是 `gates.ps1 -Mode M6JUnit -TestClass` 的完整 JUnit 類別（當時經已刪除的 `m6-focused.ps1`）：`CandidateResolverTest` 驗 seed 向量、碰撞修正與 lazy 路徑；`CandidateJournalCodecTest` 驗新舊形狀與版本配對；`SessionJournalSchemaFiveTest` 驗 raw NBT、首次安裝、容量、checked preflight／readback、故障後的不可變 attempt 與重新載入。乾淨候選 HEAD 各跑兩次，完畢再 push 交給 CI（當時是再跑完整回歸）：
 
 ```powershell
 $qcSuites = [ordered]@{
@@ -650,11 +595,10 @@ $qcSuites = [ordered]@{
 }
 foreach ($qcRound in 1, 2) {
     foreach ($qcSuite in $qcSuites.GetEnumerator()) {
-        pwsh -NoProfile -File scripts/verification/m6-focused.ps1 -Suite JUnit -TestClass $qcSuite.Value -Label "t9-$($qcSuite.Key)-$qcRound"
+        pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6JUnit -TestClass $qcSuite.Value -Label "t9-$($qcSuite.Key)-$qcRound"
         if ($LASTEXITCODE -ne 0) { throw '保留失敗 root，查明原因後使用新 nonce。' }
     }
 }
-pwsh -NoProfile -File scripts/verification/run-all.ps1
 ```
 
 容量看 XML 的 `T9_*` 計量。4096 是每 session 的候選數量上限；16 MiB 是整份 schema5 envelope 的 `NbtSizeTracker` 解碼預算。全 NEW 測試保留 4096 筆、來源 amplified 219 bytes／目標 normal 213 bytes；此形狀實測 17,258,862，必須在寫前拒絕並維持舊權威。另以相鄰筆數驗預算內的 checked 成功與下一筆拒絕，以較小的 SOURCE／EXISTING 驗 4096／4097 計數界線。這些計量不是壓縮檔大小或 JVM 實佔記憶體；單一 fixture 的鄰近筆數也不是全服固定容量。512／513 bytes 只驗 snapshot 結構邊界，不能把未綁定 provider 當成正式可解析。合法 schema3／4 仍以兩個各含 16384 筆的 session 驗超過 16 MiB 的正式載入與 checked 讀回。
@@ -668,25 +612,25 @@ schema5 一旦可能已 atomic move、同次 readback 卻未確認，該 instanc
 
 `pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M4NormalGameTest -Label normal` 執行13個 `m4_normal_*` batch；`-Batch m4_normal_m4_select_first_wins` 可保留單案focused證據。它們使用原測試方法與真玩家／故障路徑，只驗當次新 session 的 M6 policy3/family0 回歸；舊凍結 policy1 Context 讀回不升版，不宣稱歷史 M4 schema1 活選門。
 
-`gameTestM4Normal` 以 exact `quantumchamber.gametest.m4NormalOnly=true` 在既有 testmod Redirect 選 vanilla normal holder，獨立 `run/gametest-m4-normal`／`build/gametest-m4-normal-results.xml`；default以exact `defaultNormal=true`、M5以 `m5Only=true`＋`m5Normal=true`亦使用normal，legacy、M6仍flat，scope flags互斥。新run沿用 Move-Fresh／Restore-Root、當次XML exact集合、M4 boundary及逐案收據；`run-all.ps1` 的default／legacy／normal收據分流核對。新session與來源preset須通過runtime斷言，不能以flag或名稱冒稱normal。
+`gameTestM4Normal` 以 exact `quantumchamber.gametest.m4NormalOnly=true` 在既有 testmod Redirect 選 vanilla normal holder，獨立 `run/gametest-m4-normal`／`build/gametest-m4-normal-results.xml`；default以exact `defaultNormal=true`、M5以 `m5Only=true`＋`m5Normal=true`亦使用normal，legacy、M6仍flat，scope flags互斥。新run沿用 Move-Fresh／Restore-Root、當次XML exact集合、M4 boundary及逐案收據。新session與來源preset須通過runtime斷言，不能以flag或名稱冒稱normal。
 
-Windows CI 的「Windows normal 選門回歸 GameTest」真跑新scope，「確認 Windows 原生案例確實執行」以新XML核13案exact集合，移動的requiredM4／M5-default案例按來源歸屬讀normal XML。normal XML與runtime log上傳到既有artifact。Ubuntu只驗嚴格來源宣告，不宣稱執行Windows案例。`ci-rule-check.ps1 -M4NormalGameTestXml <path>` 支援 `-MutationXml normal -Mutation drop|wrong-scope`；後者把測試搬到錯誤default XML，兩者都必須由 `M4_NORMAL_XML_MISMATCH` 拒絕。完整run-all採同表執行這兩個反例與正控制。
+Windows CI 的「Windows normal 選門回歸 GameTest」真跑新scope；「確認 Windows 各 run 的案例確實執行」（`ci-results-check.ps1`，測試分層整理 S2a 起）核 normal XML 通過數不少於 13、0 失敗、案例不出現在其他 run 的 XML。normal XML與runtime log上傳到既有artifact。Ubuntu 不採計。（原本的 13 案 exact 集合核對、`ci-rule-check.ps1` 的 normal 反例與 run-all 的同表執行，已於 2026-12-15 隨工具刪除。）
 
 
 Task12 default-normal 窄補：default、normal 專用與 M5 scope 使用 vanilla normal；legacy／M6 保持 flat。既有 TestServer Redirect 明確 `require=1`，啟動一次 `M4_TEST_PRESET` 記錄 defaultNormal／normalScope／m5Only／m5Normal、實際 flatConfig 與 DEFAULT holder generator 身分相符的 normalConfig；gate同時核JVM flags與實際config。default context另以正式provider辨識真normal、policy1/family0。M6 flat unknown NEW拒絕案例不改。
 
-兩平台CI都依本次runtime log驗default／legacy／M5／M6 marker，Windows另核normal專用scope；Ubuntu不冒執行normal13。`ci-rule-check.ps1` 對完整run依XML位置推回同runRoot唯一gate與原件，明列log SHA；受控跨root輸入須明示 `-PresetFixture`，僅驗規則。`-PresetMutation missing-marker|wrong-flag|wrong-config` 只改fixture log，必由 `M4_TEST_PRESET_MISMATCH` 拒絕。先前full的36FAIL不改判；是否全數通過以新root `END ALL` 為準。
+（本段與下兩段的 CI marker 核對、`ci-rule-check.ps1` 是歷史，2026-12-15 已隨 `build.yml` 內嵌驗證拿掉；本機 `gates.ps1` 的 `M4_TEST_PRESET` 核對仍在。）兩平台CI都依本次runtime log驗default／legacy／M5／M6 marker，Windows另核normal專用scope；Ubuntu不冒執行normal13。`ci-rule-check.ps1` 對完整run依XML位置推回同runRoot唯一gate與原件，明列log SHA；受控跨root輸入須明示 `-PresetFixture`，僅驗規則。`-PresetMutation missing-marker|wrong-flag|wrong-config` 只改fixture log，必由 `M4_TEST_PRESET_MISMATCH` 拒絕。先前full的36FAIL不改判；是否全數通過以新root `END ALL` 為準。
 
 
 Task12 M5 normal 來源窄補：同一 `gameTestM5`／fresh `run/gametest-m5` 保留60案及catalog delta/suite-end串接，只加 exact `m5Normal=true`。兩平台marker均要求m5Only/m5Normal為true、flatConfig=false/normalConfig=true；其它scope不可帶m5Normal。`ci-rule-check.ps1 -PresetMutationScope m5` 可用missing-marker、wrong-m5-only、wrong-m5-normal、wrong-config，分別驗兩旗標與真config；正式來源仍須同runRoot/唯一gate/原log manifest，非fixture外部runtime log拒絕。focused M5須在try追加onlyBatches至JAVA_TOOL_OPTIONS、finally還原，不用不支援M5的-Batch。舊84e M5 59/60 FAIL保判，不能預先稱新full已通過。
 
 Task12 CI preset marker 跨午夜核對：兩平台每個實際執行的 scope，第一個 GameTest 前確認各自 log 目錄為空；事後依當次 `latest.log` 加合法日期 gzip 逐 piece 驗嚴格／寬鬆 marker 總數恰一、六欄 exact，保留壓縮原件與 SHA。Log4j gzip 採固定單 member 解碼，壓縮輸入最多 **16 MiB**、展開輸出最多 **64 MiB**；超限、壞 header／trailer、第二 member、額外尾端、錯名或重複 marker 均具名拒絕。這是 CI 證據讀取上限，不是正式 journal 容量。原 CI run `42313448722` 及截斷 gzip 意外 PASS root 保留原判，新 pin 的兩平台 CI 與 artifact 尚待驗證。
 
-Task12 M4 recovery 現行腳本為25 phase；上表 M5 已採計24/24保留歷史原判。`readback-fault` 唯一用 `EXPECTED_PENDING_RESTART_REQUIRED` 專用 oracle 核未確認寫入後停寫與原檔不變，接續新 JVM `recover→verify`；其餘24 phase仍要求正常 `final.json PASS`。這是現行用法，不代表新 code pin 的乾淨雙focused／完整run-all或遠端CI已通過。
+Task12 M4 recovery 現行腳本為25 phase；上表 M5 已採計24/24保留歷史原判。`readback-fault` 唯一用 `EXPECTED_PENDING_RESTART_REQUIRED` 專用 oracle 核未確認寫入後停寫與原檔不變，接續新 JVM `recover→verify`；其餘24 phase仍要求正常 `final.json PASS`。這是現行用法；CI 的 `cross-restart-native` 跑全部 25 phase。
 
 ### W10 每輪固定 m5 producer → 現版 consumer
 
-預設 M5 full69 與 `-Only w10` 每輪使用新 nonce：舊 v2 `HALT_ONLY` → `ImportOnly` → 獨立磁碟驗證 `AUTOMATED_PRESTART` → 現版單次 restart。原 67 phase 不變；W10 的舊 HALT row 與新 STOP row 保持各自 root/code/runner pin。自動驗證收據是受審程式的驗證結果，不表示每輪有人審查。`run-all.ps1` 在第一個 Gradle/world gate 前執行 W10 `-PreflightOnly`，最後另讀原件、完整 source 與 copied crash hashes；缺準備即早期 FAIL。
+預設 M5 full69 與 `-Only w10` 每輪使用新 nonce：舊 v2 `HALT_ONLY` → `ImportOnly` → 獨立磁碟驗證 `AUTOMATED_PRESTART` → 現版單次 restart。原 67 phase 不變；W10 的舊 HALT row 與新 STOP row 保持各自 root/code/runner pin。自動驗證收據是受審程式的驗證結果，不表示每輪有人審查。W10 只在存檔格式或塌縮流程有改動時本機跑（CI 的 `cross-restart-native` 以 `-Only` 排除 W10）；`m5-collapse-probe.ps1` 不帶 `-Only` 或帶 `-Only w10` 時先做 W10 preflight，缺準備即早期 FAIL，也可以先單獨跑 `-PreflightOnly`。（歷史：退場的 `run-all.ps1` 在第一個 Gradle/world gate 前先跑 preflight，最後另讀原件、完整 source 與 copied crash hashes。）
 
 這版固定 Windows 舊 checkout 路徑：`C:/Users/Ben/Documents/minecraft QuantumChamber/.worktrees/m6-w10-m5-producer`。現版 checkout 由腳本位置推導。新機須先經 controller 核准建立該路徑的 **fresh detached checkout**；日常 gate 不自動 fetch、建 worktree 或套 patch。已有世界/evidence/v2 runner 的 checkout 禁止重套或覆寫。
 
@@ -727,16 +671,15 @@ git -C $producer status --porcelain --untracked-files=all
 ```powershell
 pwsh -NoProfile -File scripts/verification/m5-collapse-probe.ps1 -Only w10 -PreflightOnly
 pwsh -NoProfile -File scripts/verification/m5-collapse-probe.ps1 -Only w10
-pwsh -NoProfile -File scripts/verification/run-all.ps1
 ```
 
 producer 子 shell 固定總上限 10 分鐘，內層 PhaseMinutes=8、IdleSeconds=90。timeout 保存 process/stdout/stderr 與新 root，停止整鏈；無法精確歸屬的程序不殺、不接續 import。每輪以啟動前後 root/evidence 集合辨認唯一新增 nonce，不看 mtime。import 部分失敗或已存在 attempt/result/FAIL 時不得補拷或重送；下一輪重新產新 nonce。已消費 `625a9f816af14087bc50e66896bd137b-w10` 封存原件不可重用。
 
 原規則：舊 checkout 與所有新舊 root 保留至 controller 明確處置；它不適用已退役 `.worktrees/m5-collapse` 的免備份例外，退役前須依 AGENTS 一般規則搬出世界、外部備份 run/證據、SHA256 manifest、可讀性與 lock/owner/reparse 核對。2026-11-12 例外：依 AGENTS「M6／`.worktrees` 退役專屬裁示」，整個 `.worktrees`（含本 producer 與其中封存的 `625a9f816af14087bc50e66896bd137b-w10` 等 root）將以文字紀錄取代備份刪除，紀錄見 M6 note「同類殘留的修正與工作樹退役」節。封存 root 刪除後原件不再存在，防重用只剩程式檢查。實際狀態以 `git worktree list` 與檔案系統為準。
-- 刪除之後，任何會執行 W10 preflight 的入口之前（完整或 `-PreflightOnly` 的 run-all、不加 `-Only` 或 `-Only w10` 的 `m5-collapse-probe.ps1`、`m6-harness-safety-check.ps1 -Case ci-cwd-preflight`；CI 不跑這些），要先照上方步驟重建 producer 並核對固定身分。
+- 刪除之後，任何會執行 W10 preflight 的入口之前（不加 `-Only` 或帶 `-Only w10` 的 `m5-collapse-probe.ps1`；CI 只以 `-Only` 跑 W10 以外的 chain，不碰 producer），要先照上方步驟重建 producer 並核對固定身分。
 - 上方步驟的 `$consumer` 是執行重建的現版 checkout；M6 工作樹刪除後，請改在下一個 milestone 的工作樹執行。
 
-W10 的 producer pin 以 PowerShell 擷取 `git diff` 輸出算 `runnerPatchSha256`，結果受呼叫端 console code page 影響；上方重建步驟算 diff SHA 時也一樣。從非 UTF-8 console（例如 code page 950）執行會得到不同的雜湊，W10 會以 `W10_SOURCE_PIN` FAIL。請先 `chcp 65001`，或在 UTF-8 console 執行重建步驟、`run-all.ps1` 與 `m5-collapse-probe.ps1`。CI 目前未執行 M5 跨 JVM W10；遠端 job success 只證實其實跑 scope，不能稱 CI W10 PASS。
+W10 的 producer pin 以 PowerShell 擷取 `git diff` 輸出算 `runnerPatchSha256`，結果受呼叫端 console code page 影響；上方重建步驟算 diff SHA 時也一樣。從非 UTF-8 console（例如 code page 950）執行會得到不同的雜湊，W10 會以 `W10_SOURCE_PIN` FAIL。請先 `chcp 65001`，或在 UTF-8 console 執行重建步驟與 `m5-collapse-probe.ps1`。CI 的 `cross-restart-native` 不跑 W10；遠端 job success 只證實其實跑 scope，不能稱 CI W10 PASS。
 
 ### 2026-11-10 M2 offline／pin-cap 自身清理候選
 
@@ -750,10 +693,10 @@ T1只保兩平台的M7BudgetSpikeTest（合法NBT大小/同bytes bounded raw及d
 
 ```powershell
 pwsh -NoProfile -File scripts/verification/m7-ci-gametest.ps1 -Platform Windows -Segment Main -ExpectedHead <完整SHA> -GameNonce <32位hex唯一nonce> -OutputRoot .superpowers/m7-current
-pwsh -NoProfile -File scripts/verification/m7-ci-gametest.ps1 -Platform Windows -Segment Main -VerifyOnly -SelfTest -ExpectedHead <完整SHA> -OutputRoot .superpowers/m7-current
+pwsh -NoProfile -File scripts/verification/m7-ci-gametest.ps1 -Platform Windows -Segment Main -VerifyOnly -ExpectedHead <完整SHA> -OutputRoot .superpowers/m7-current
 ```
 
-（2026-11-25 起 `-Segment` 必須明確指定，GameTest 也拆成 `Main` 與 `Corridor` 兩段；見下方「M7 GameTest 拆段」。本段其餘文字是 T1 當時的紀錄。）
+（2026-11-25 起 `-Segment` 必須明確指定，GameTest 也拆成 `Main` 與 `Corridor` 兩段；見下方「M7 GameTest 拆段」。2026-12-15 起 `Main` 段不再跑 JUnit 與 JAR 掃描，`-SelfTest`、`run-all.ps1` 與 `ci-rule-check.ps1` 都已刪除。本段其餘文字是 T1 當時的紀錄。）
 
 首次命令一次呼叫兩個JUnit suite與唯一nonce GameTest及兩JAR，fresh root既有就拒絕、不移除世界。OutputRoot先GetFullPath／非reparse／ignored／fresh檢查，所以真CI的相對路徑與本機絕對路徑同樣可用。JUnit與GT的當次XML/log、JAR與SHA/平台/時間保存在同root raw/inputs.json；失敗也先保全已有原件，缺失/過時寫FAIL，不借build殘留PASS。release/sources分角色並沿M6遞迴掃nested JAR，僅保留既有production ModPresenceProbe例外。
 
@@ -786,10 +729,10 @@ pwsh -NoProfile -File scripts/verification/m7-home-probe.ps1 -Family corridor   
 pwsh -NoProfile -File scripts/verification/m7-home-probe.ps1 -Family transfer               # transfer 族 7 列（T6-7a，見下方「transfer 族（T6-7a）」）
 pwsh -NoProfile -File scripts/verification/m7-home-probe.ps1 -Family entry                  # entry 族 1 列 formal-home-trip（T7-4，見下方「entry 族（T7-4）」）
 pwsh -NoProfile -File scripts/verification/m7-home-probe.ps1 -Family explore                # explore 族 13 列（M8 T13，見下方「explore 族（M8 T13）」）
-pwsh -NoProfile -File scripts/verification/m7-home-probe.ps1 -VerifySummary <m7-home-run-*.json> -ExpectedHead <完整SHA> -SelfTest
+pwsh -NoProfile -File scripts/verification/m7-home-probe.ps1 -VerifySummary <m7-home-run-*.json> -ExpectedHead <完整SHA>
 pwsh -NoProfile -File scripts/verification/m7-home-probe.ps1 -VerifySummary <m7-home-run-*.json> -ExpectedHead <完整SHA> -RequireComplete   # 分片時以 M7_HOME_NOT_COMPLETE 失敗
-pwsh -NoProfile -File scripts/verification/m7-home-probe.ps1 -VerifyAggregate <ordinary.json>,<sealed.json>,<passable.json>,<restart.json>,<receipt.json>,<corridor.json>,<transfer.json>,<entry.json>,<explore.json>,<explore-trip.json> -ExpectedHead <完整SHA> -SelfTest
-pwsh -NoProfile -File scripts/verification/m7-home-probe.ps1 -VerifyAggregate <close.json>,<restart.json>,<receipt.json>,<corridor.json>,<transfer.json>,<entry.json>,<explore.json>,<explore-trip.json> -ExpectedHead <完整SHA> -SelfTest
+pwsh -NoProfile -File scripts/verification/m7-home-probe.ps1 -VerifyAggregate <ordinary.json>,<sealed.json>,<passable.json>,<restart.json>,<receipt.json>,<corridor.json>,<transfer.json>,<entry.json>,<explore.json>,<explore-trip.json> -ExpectedHead <完整SHA>
+pwsh -NoProfile -File scripts/verification/m7-home-probe.ps1 -VerifyAggregate <close.json>,<restart.json>,<receipt.json>,<corridor.json>,<transfer.json>,<entry.json>,<explore.json>,<explore-trip.json> -ExpectedHead <完整SHA>
 ```
 
 - 每列一個新的 owned root `run/m7-home-<runId 12 hex>-<列名>`（`probe-common.ps1` 的 `New-OwnedRoot`），兩個 phase 各一個 JVM，phase evidence 在 `.superpowers/verification/m7-home-<nonce>/<phase>/`，已存在就拒絕重跑；root 與原件永久保留。
@@ -801,43 +744,14 @@ pwsh -NoProfile -File scripts/verification/m7-home-probe.ps1 -VerifyAggregate <c
 - 路徑預算：Windows MAX_PATH 是 260（含結尾 NUL，可用 259 字元）。root 之下已知最長的子路徑是 B 世界的 entity region（`world/dimensions/quantumchamber/universe/<UUID>/overworld/entities/r.-1.-1.mca`，含開頭分隔字元 110 字元；B1 實測全長 240＝root 130＋110）。runner 啟動前對每一個選到的列計算 `run/m7-home-<runId>-<列名>` 的絕對路徑長度，加上預留 120 字元（region 座標變長與其他檔名）超過 259 就以 `M7_HOME_PATH_BUDGET` 拒絕，不在執行中途才撞到上限。新增列名或改用更深的 checkout 路徑時，以這條規則先檢查。
 - 預期終局（群組）：A＝before-close（重開重新 mint ROOT_DISABLED，事件 13 個）；B＝after-close～before-publish（從已凍結 CLOSE 續做並發佈；checkpoint 之前的 cut 重開時 B 門仍是初始狀態、outcome APPLIED，之後 UNCHANGED；暫存檔保留）；C＝after-publish～before-remove（收據已存在只驗 exact、不覆寫，事件含 `verify-existing`）；D＝after-remove（什麼都不做、沒有 checkpoint）。細節見 SDD `t4b1-report.md` 的預期終局表；runner 的 `Assert-M7Crash`／`Assert-M7Reopen` 與 Java 各自核對同一張表。
 - 兩種結束都核對：receipt 的 PID、StartTime（±1 秒）、startupNonce 與實際 JVM 相符、標示 testmod runtime；JVM 已結束；`world/session.lock` 可獨占開啟；latest.log 恰有一行 `M7_HOME_BEGIN`（reopen 另恰有一行 `M7_HOME_END`）。crash 另要求 Gradle 非 0、JVM 77、Gradle 輸出有 `finished with non-zero exit value 77`、沒有 `final.json`；reopen 要求 Gradle 與 JVM 都是 0、沒有 `halt.json`。
-- latest.log 跨午夜（M7 T7-3 Step 0；使用者 2026-12-01「M7 T7、T8 收斂」裁示第 6 條）：上一點的 `M7_HOME_BEGIN`／`M7_HOME_END` 不再只讀 latest.log，改讀「本 phase 的當次日誌」。做法沿用 `gate-evidence.ps1`（`Get-GateLogSnapshot`、`Save-GateRuntimeLog`、`Read-GateRuntimeLog`）：phase 啟動前快照 `<root>/logs`，結束後把 latest.log 與 `<日期>-<序號>.log.gz` 複製到 `<phase>/runtime-logs/`，排除未變檔與前次內容（reopen 開服時 log4j 把 crash 的 latest 輪替成 `<日期>-1.log.gz`，內容與快照相同，不採用），其餘依 archive 日期、序號、最後 latest 串接（`<phase>/runtime-log.json`、`runtime-full.log`）。讀取失敗是 `M7_HOME_RUNTIME_LOG_READ`，行數不符是 `M7_HOME_RUNTIME_LOG_IDENTITY：BEGIN=… END=…`。`identity.status` 照 gates.ps1（兩個退出碼都是 0 才是 `EXIT_ZERO`），crash phase 的預期 halt 記為 `FAIL`、不要求非空，由 BEGIN 恰一行把關。`-VerifySummary`／`-VerifyAggregate` 的 `-SelfTest` 每次呼叫另跑一次合成 log 的跨日正例（BEGIN 在 phase 開始後輪替出的 `.log.gz`、END 在新 latest：必須 PASS，而且選到的是該 archive＋latest、開服輪替的前次 archive 標 `pre-run-content-rotated`；只讀 latest 必須失敗）與 3 個負控（前次 archive 不得採用、phase 前已存在的未變 archive 不得採用、輪替檔缺 BEGIN，都以 `M7_HOME_RUNTIME_LOG_IDENTITY` 被拒），計入 SelfTest 預算。`m6-universe-probe.ps1` 同法（見 M6 節）。
+- latest.log 跨午夜（M7 T7-3 Step 0；使用者 2026-12-01「M7 T7、T8 收斂」裁示第 6 條）：上一點的 `M7_HOME_BEGIN`／`M7_HOME_END` 不再只讀 latest.log，改讀「本 phase 的當次日誌」。做法沿用 `gate-evidence.ps1`（`Get-GateLogSnapshot`、`Save-GateRuntimeLog`、`Read-GateRuntimeLog`）：phase 啟動前快照 `<root>/logs`，結束後把 latest.log 與 `<日期>-<序號>.log.gz` 複製到 `<phase>/runtime-logs/`，排除未變檔與前次內容（reopen 開服時 log4j 把 crash 的 latest 輪替成 `<日期>-1.log.gz`，內容與快照相同，不採用），其餘依 archive 日期、序號、最後 latest 串接（`<phase>/runtime-log.json`、`runtime-full.log`）。讀取失敗是 `M7_HOME_RUNTIME_LOG_READ`，行數不符是 `M7_HOME_RUNTIME_LOG_IDENTITY：BEGIN=… END=…`。`identity.status` 照 gates.ps1（兩個退出碼都是 0 才是 `EXIT_ZERO`），crash phase 的預期 halt 記為 `FAIL`、不要求非空，由 BEGIN 恰一行把關。（原本 `-SelfTest` 另跑的合成 log 正例與負控、`m6-universe-probe.ps1` 的同法判定，已於 2026-12-15 拿掉；本檔執行路徑裡的這個判定保留。）
 - 逾時沿 `probe-common.ps1`：`-IdleSeconds`（預設 90）、`-PhaseMinutes`（預設 5）、`-BlockMinutes`（預設 240）；逾時 FAIL、保留 root，不可同 root 重跑。啟動前已有非 daemon Java 就拒絕。
-- summary `m7-home-run-<runId>.json`（`-EvidenceRoot`，預設 `.superpowers/verification`）記錄選擇（all／doorState／family／only；family 是 close、restart、receipt、corridor、transfer、entry、explore 或 explore-trip，corridor 自 T5-5 起、transfer 自 T6-7a 起、entry 自 T7-4 起、explore 自 M8 T13 起、explore-trip 自 M8 T14 起）、`selectedRows`、每列兩個 phase 的身分、退出碼、receipt 路徑與 SHA-256、耗時（每 phase、每列與總計）。`-VerifySummary` 唯讀逐列、逐 phase 重驗：列名與順序必須等於選擇的精確集合（不是只看總數）、phase 名稱恰為 crash／reopen、退出碼、receipt hash 與內容、JVM 與 root 不重用。`-SelfTest` 只改記憶體副本，負控為列缺少、多出、改名、對調、phase 改名、選擇不符、HEAD 不符，以及每列兩個 phase 的退出碼、receipt hash、crash 的 cut 與事件、reopen 的狀態與事件；每個負控都要以預期的具名錯因被拒，結束後再完整重驗原件。
-- 完整性（T4 B2b-2，B1-M4、B2a-M5）：
-  - summary 的 `treeClean` 不是 true（工作樹帶著未提交改動跑出）一律以 `M7_HOME_SAVED_TREE_DIRTY` 拒絕，不能歸到該 HEAD。
-  - 單份 summary 只有「選擇 all、列恰為 `windows.native` 全部列（T4B 起 47 列，T5-5 起 57 列，T6-7a 起 64 列，T7-4 起 65 列，M8 T13 起 78 列，M8 T14 起 86 列）、treeClean=true」才輸出 `M7_HOME_VERIFIED_COMPLETE PASS`（T4 完整 PASS）。`-Only`、`-DoorState`、`-Family` 的 summary 驗過內容也只輸出 `M7_HOME_VERIFIED_SHARD PASS`（分片 PASS），兩個名稱不同，不能只看 exit 0；加 `-RequireComplete` 時分片以 `M7_HOME_NOT_COMPLETE` 失敗。
-  - `-VerifyAggregate` 彙總多份分片：只接受 `-DoorState` 與 `-Family` 分片（`only`、`all` 以 `M7_HOME_AGGREGATE_SHARD` 拒絕）；至少兩份（`M7_HOME_AGGREGATE_INPUT`）；每份 treeClean（`M7_HOME_AGGREGATE_TREE`）、同一個 HEAD（`M7_HOME_AGGREGATE_HEAD`）、各自通過單份驗證（`M7_HOME_AGGREGATE_MEMBER`）；分片與列都不得重複（`M7_HOME_AGGREGATE_OVERLAP`）；列的聯集恰為 `windows.native`（`M7_HOME_AGGREGATE_UNION`）。合法組合只有「三個門態分片（13,13,13）＋restart＋receipt＋corridor＋transfer＋entry＋explore＋explore-trip」與「close＋restart＋receipt＋corridor＋transfer＋entry＋explore＋explore-trip」（M8 T14 起；M8 T13 起到 M8 T14 之前沒有 explore-trip；T7-4 起到 M8 T13 之前沒有 explore，T6-7a 起到 T7-4 之前沒有 entry，T5-5 起到 T6-7a 之前沒有 transfer，T5-5 之前也沒有 corridor），最後再明確比對（`M7_HOME_AGGREGATE_COMBINATION`）。PASS 輸出 `M7_HOME_AGGREGATE_COMPLETE PASS combination=doorState|family`，這也算 T4 完整 PASS。
-  - `-SelfTest` 另補：每份 summary 加 `tree-dirty`；分片另加「選擇改成 all」（`M7_HOME_SAVED_SELECTION`）與「分片不能通過完整性判定」（`M7_HOME_NOT_COMPLETE`）；彙總另有缺片、重複成員、不同 HEAD、treeClean=false、成員自稱 all、only 成員、只給一份、列從一片搬到另一片（聯集不變但成員不符）8 個，並對每一份成員跑單份負控。T4B 之前的總數上限是 479（T4 B2b-2 派工簡報的讀法，不是使用者裁示）；46 列時為 376、406、426，T4B 起 47 列時為 384、414、434；T5-5 起 57 列時的總數見下方「57 列時的負控數」（516、576 已實測；556 未驗）；T6-7a 起 64 列時見下方「64 列時的負控數」（607、677 已實測；657 未驗）。
-  - B 收尾票判定的負控（T5 Step 0；T4B 審查 M-5）：restart／receipt 族每一列（close 矩陣的 phase 表不記這兩欄）加「收尾後仍持票」（`end.entryTicketLease=true`，`M7_HOME_REOPEN_END`）；reopen 有事件的列另加「第一個收尾事件改成持票」（`M7_HOME_REOPEN_B_TICKET`；`receipt-player-closed` 沒有 reopen 事件）；`restart-close-unloaded-b` 另加「CLOSE 凍結之後的收尾事件沒有票」「該事件 B 有玩家」（都是 `M7_HOME_REOPEN_B_TICKET`）與「crash 當下持票」（`atHalt.entryTicketLease=true`，`M7_HOME_CRASH_STATE`）。47 列時 restart 族 11 個、receipt 族 7 個，合計 18 個。
-  - corridor 族（T5-5，設計稿 7.7 與複審 N-4）不套上面這組 B 收尾票負控（族判斷由「不是 close」改成「restart 或 receipt」），改用自己的：
-    - 每列 3 個：終局 B 來源票翻轉（`end.homeSourceTicket`，第 9 列預期持票、其他列預期已釋放，`M7_HOME_CORRIDOR_END`）、`bLoadedByFormalTicket=false`（`M7_HOME_CORRIDOR_B_TICKET`）、第一筆 trace 的世界改成 `minecraft:overworld`（`M7_HOME_CORRIDOR_NEVER_A`）。
-    - 第 10 列 `corridor-measured-stopped` 另 2 個：第一個 close 事件的 `homeSourceTicket` 改成 true、`entryTicket` 改成 true，都是 `M7_HOME_CORRIDOR_B_TICKET`。
-    - 合計 32 個（10×3＋2）。
-  - SelfTest 預算（使用者 2026-11-19 11:5x 裁示「上限改 1000 個＋時限 120 秒（建議）」）：每一次 `-VerifySummary -SelfTest` 或 `-VerifyAggregate -SelfTest` 呼叫各自最多 1000 個負控，SelfTest 計時 120 秒（從第一個負控之前到最後的原件重驗之後）。第 1001 個負控在執行前以 `M7_HOME_SELFTEST_BUDGET` 拒絕。各負控完成後與原件重驗後核對耗時，超過以 `M7_HOME_SELFTEST_TIME` 失敗。現有預算負控各驗多一個、超時 0.1 秒的具名拒絕，恰在上限時仍接受。PASS 行在 `negativeChecks=` 之後記 `selfTestSeconds=`。M6 runner 與其他 gate 的時限不變。
-  - 47 列時的負控數（T5 Step 0 實測，本機對 `run-all-b90f443e…` 的真實 summary 與由它切出的分片）：單份完整 404（2＋8＋8×47＋18），SelfTest 約 5.3 秒；family 三份彙總 434（2＋8＋10×3＋376＋18），約 5.8 秒；門態五份彙總 454（2＋8＋10×5＋376＋18），約 4.6 秒。單份分片：`-Family restart` 55、`-Family receipt` 51、`-DoorState` 116。每多一列原生 close 列多 8 個負控，restart／receipt 族另加該列的 B 收尾票負控。
-  - 57 列時的負控數（T5-5）：
-    - 單份分片已實測（`c6e26e1`；SDD `t5-5-chain-4a47f417.json`、`t5-5-focused-r3-4e34e4bf.json`、`t5-5-focused-r4-f6e1aae7.json`）：`-Family corridor` 124（2＋8＋2＋80＋32，SelfTest 約 0.6～0.7 秒）、`-Family restart` 55、`-Family receipt` 51（各約 0.3 秒）。CI 46173905988（`eedf2fc`）的分片實測相同：corridor 124、restart 55、receipt 51。
-    - 公式與實測（`eedf2fc`）：單份完整 516（2＋8＋8×57＋18＋32；本機完整 run-all `run-all-a366fc3e…` 實測 `negativeChecks=516`，SelfTest 3.4 秒）；門態六份彙總 576（2＋8＋10×6＋456＋18＋32；CI 46173905988 的 aggregate 實測 `combination=doorState summaries=6 rows=57 phases=114 negativeChecks=576`，SelfTest 9.2 秒）；`-DoorState` 單份分片 116（同一 CI 的三個門態分片各 116）；family 四份彙總 556（2＋8＋10×4＋456＋18＋32）**未驗**：CI 只跑 doorState 組合，本機 run-all 不產生分片。
-    - corridor 列每列 8＋3 個，第 10 列 8＋5 個。都在每次 1000 個、120 秒的上限之內。
-  - transfer 族（T6-7a，T6 設計稿 9.4）不套 B 收尾票與 corridor 的負控，改用自己的族負控 P＝35：
-    - 每列 4 個：終局 A 準備票翻轉（`end.rootTicket`，第 6 列預期持票、其他列預期已釋放，`M7_HOME_TRANSFER_END`）、crash 當下 Crossed 竄改（`atHalt.flushed.crossed` 空與非空互換，`M7_HOME_TRANSFER_CRASH_STATE`）、reopen 登入世界 A／B 翻轉（`loginPose.world`，`M7_HOME_TRANSFER_LOGIN`）、reopen `passage.ticks=0`（`M7_HOME_TRANSFER_PASSAGE_IDLE`）。
-    - 列專屬 7 個：第 2 列 halt 時已存 playerdata（`atHalt.playerData.world` 改成 A，`M7_HOME_TRANSFER_CRASH_STATE`）；第 3 列 reopen 補傳事件（加一個 `move-before-crossed`，`M7_HOME_TRANSFER_REPLAY`）；第 4、5 列各「reopen 出現 READY」（`reopened=true`，`M7_HOME_TRANSFER_REOPENED`）；第 5 列 `start.expiredAtStart=false`（`M7_HOME_TRANSFER_EXPIRY`）；第 6 列 opened 早於重取（`ready.opened` 改成重取時間減 1，`M7_HOME_TRANSFER_TIMING`）；第 7 列觸發後出現 COLLAPSING（`window.collapsingSeen=true`，`M7_HOME_TRANSFER_REVIVED`）。
-    - 合計 35 個（7×4＋7）；transfer 列每列 8＋4 個，另加該列的列專屬負控。
-  - 64 列時的負控數（T6-7a；公式沿上方，P 是 transfer 族的族負控）：單份完整＝2＋8＋8×列數＋18＋32＋35；彙總＝2＋8＋10×份數＋8×列數＋18＋32＋35；單份分片＝2＋8＋2＋8×該族列數＋該族的族負控。
-    - 公式與實測（`ef9f885`）：單份完整 607（2＋8＋512＋18＋32＋35；本機完整 run-all `run-all-dae1fcf8…` 實測 `negativeChecks=607`，SelfTest 3.7 秒，SDD `t6-7b-full-report.md`）；門態七份彙總 677（2＋8＋70＋512＋18＋32＋35，CI 跑這組；CI 46409488251 的 aggregate 實測 `combination=doorState summaries=7 rows=64 phases=128 negativeChecks=677`，SelfTest 9.7 秒；CI 46400986320（`65b999d`）也是 677，SelfTest 6.6 秒）；`-Family transfer` 單份分片 103（2＋8＋2＋56＋35；兩次 CI 的 transfer 片都是 103）；同一 CI 的其他分片：三個門態分片各 116、restart 55、receipt 51、corridor 124。family 五份彙總 657（2＋8＋50＋512＋18＋32＋35）**未驗**：CI 只跑 doorState 組合，本機 run-all 不產生分片。實測與推算相同。
-    - 都在每次 1000 個、120 秒的上限之內。
-  - 65 列時的負控數（T7-4；公式沿上方，另加 T7-3 Step 0 每次 SelfTest 呼叫的合成 log 負控 3 個與 entry 族的族負控 P_e＝14，見下方「entry 族（T7-4）」）：單份完整＝2＋3＋8＋8×列數＋18＋32＋35＋14；
-    彙總＝2＋3＋8＋10×份數＋8×列數＋18＋32＋35＋14；單份分片＝2＋3＋8＋2＋8×該族列數＋該族的族負控。
-    - 推算：單份完整 632（2＋3＋8＋520＋18＋32＋35＋14）；門態八份彙總 712（2＋3＋8＋80＋520＋18＋32＋35＋14，CI 跑這組）；`-Family entry` 單份分片 37（2＋3＋8＋2＋8＋14）；
-      family 六份彙總 692。其他分片各多 3（restart 58、receipt 54、corridor 127、transfer 106、門態分片各 119）。實測見「entry 族（T7-4）」與 SDD `t7-4a-report.md`；完整 run-all 與 CI 的實測由 T7-4 B 段補。
-  - 78 列時的負控數（M8 T13；公式沿上方，另加 explore 族的族負控 P_x＝17，見下方「explore 族（M8 T13）」）：單份完整＝2＋3＋8＋8×列數＋18＋32＋35＋14＋17；
-    彙總＝2＋3＋8＋10×份數＋8×列數＋18＋32＋35＋14＋17；單份分片＝2＋3＋8＋2＋8×該族列數＋該族的族負控。
-    - 推算：單份完整 753（2＋3＋8＋624＋18＋32＋35＋14＋17，run-all 跑這組）；門態九份彙總 843（2＋3＋8＋90＋624＋99＋17，CI 跑這組）；family 七份彙總 823；
-      `-Family explore` 單份分片 136（2＋3＋8＋2＋104＋17）；其他分片不變（corridor 127、restart 58、receipt 54、transfer 106、entry 37、門態分片各 119）。M8 T13 實測與此相同（單份完整 753、explore 分片 136）。
-  - 86 列時的負控數（M8 T14；另加 explore-trip 族的族負控 P_t＝9，見下方「explore-trip 族」）：單份完整＝2＋3＋8＋8×列數＋18＋32＋35＋14＋17＋9；彙總＝2＋3＋8＋10×份數＋8×列數＋99＋17＋9。
-    - 推算：單份完整 826（2＋3＋8＋688＋18＋32＋35＋14＋17＋9，run-all 跑這組）；門態十份彙總 926（2＋3＋8＋100＋688＋99＋17＋9，CI 跑這組）；family 八份彙總 906；`-Family explore-trip` 單份分片 88（2＋3＋8＋2＋64＋9）；其他分片不變。
-- run-all 與 CI 接線見下方「run-all 與 CI 接線（T4 B2b-3）」。
+- summary `m7-home-run-<runId>.json`（`-EvidenceRoot`，預設 `.superpowers/verification`）記錄選擇（all／doorState／family／only；family 是 close、restart、receipt、corridor、transfer、entry、explore 或 explore-trip，corridor 自 T5-5 起、transfer 自 T6-7a 起、entry 自 T7-4 起、explore 自 M8 T13 起、explore-trip 自 M8 T14 起）、`selectedRows`、每列兩個 phase 的身分、退出碼、receipt 路徑與 SHA-256、耗時（每 phase、每列與總計）。`-VerifySummary` 唯讀核對：summary 是 PASS、同一個 HEAD、列名與順序等於選擇的精確集合（不是只看總數）、每列的 crash 與 reopen 兩個 phase 都 PASS。測試分層整理 S2b（2026-12-15）起不再重驗 receipt hash 與內容、JVM 與 root 不重用，也沒有 `-SelfTest`；各 phase 的 receipt 判定在執行當下逐一做（`Assert-M7PhaseReceipt`）。
+- 完整性（T4 B2b-2，B1-M4、B2a-M5；測試分層整理 S2b 起 summary 仍記 `treeClean`，但核對不再以它拒絕）：
+  - 單份 summary 只有「選擇 all、列恰為 `windows.native` 全部列（T4B 起 47 列，T5-5 起 57 列，T6-7a 起 64 列，T7-4 起 65 列，M8 T13 起 78 列，M8 T14 起 86 列）」才輸出 `M7_HOME_VERIFIED_COMPLETE PASS`（T4 完整 PASS）。`-Only`、`-DoorState`、`-Family` 的 summary 驗過內容也只輸出 `M7_HOME_VERIFIED_SHARD PASS`（分片 PASS），兩個名稱不同，不能只看 exit 0；加 `-RequireComplete` 時分片以 `M7_HOME_NOT_COMPLETE` 失敗。
+  - `-VerifyAggregate` 彙總多份分片：只接受 `-DoorState` 與 `-Family` 分片（`only`、`all` 以 `M7_HOME_AGGREGATE_SHARD` 拒絕）；至少兩份（`M7_HOME_AGGREGATE_INPUT`）；每份同一個 HEAD（`M7_HOME_AGGREGATE_HEAD`）、各自通過單份驗證（`M7_HOME_AGGREGATE_MEMBER`）；分片與列都不得重複（`M7_HOME_AGGREGATE_OVERLAP`）；列的聯集恰為 `windows.native`（`M7_HOME_AGGREGATE_UNION`）。合法組合只有「三個門態分片（13,13,13）＋restart＋receipt＋corridor＋transfer＋entry＋explore＋explore-trip」與「close＋restart＋receipt＋corridor＋transfer＋entry＋explore＋explore-trip」（M8 T14 起；M8 T13 起到 M8 T14 之前沒有 explore-trip；T7-4 起到 M8 T13 之前沒有 explore，T6-7a 起到 T7-4 之前沒有 entry，T5-5 起到 T6-7a 之前沒有 transfer，T5-5 之前也沒有 corridor），最後再明確比對（`M7_HOME_AGGREGATE_COMBINATION`）。PASS 輸出 `M7_HOME_AGGREGATE_COMPLETE PASS combination=doorState|family`，這也算 T4 完整 PASS。
+  - （原本這裡另列 `-SelfTest` 的負控種類、B 收尾票／corridor／transfer 等族負控、SelfTest 預算與各列數時的負控數；測試分層整理 S2b 已拿掉 `-SelfTest`，這些說明一併刪除；使用者 2026-11-19「上限改 1000 個＋時限 120 秒」的裁示原文見 `docs/archive/AGENTS-m0-m8-history.md` 與 M7 note「SelfTest 負控上限的使用者裁示」小節。）
+- CI 接線見下方「CI 接線（T4 B2b-3）」。
 
 ### B2a：其餘跨 JVM 鏈（`M7HomeChainPhases.java`）
 
@@ -855,11 +769,11 @@ manifest 在 close 矩陣 39 列之後再接 8 列（B2a 的 5 列、T4 P1 的 `
 | `receipt-write-fail-stop`（T4 P2） | 同 `receipt-existing` 走到 `remove-rejected`（RESTORED，journal dirty）；同一個 tick 以 `M7NativeSaveFault` 武裝 journal 正式寫出的 atomic move 故障（`SessionJournalWindowFaultMixin` 的 `@ModifyArg` 把 `writePrepared` 的目標導向既存目錄；Windows 上是真正的 `AccessDeniedException`），先以 autosave 的同一條路徑 `saveAll(true,false,false)` 存一次（不得丟出、寫出失敗而保留 pending、journal 檔不變），放海綿標記、把 gamerule `announceAdvancements` 設為 false，然後**正常停服**：停服時的存檔先核對磁碟、重試寫出、再次失敗。halt 點 `stopped` 在 `SERVER_STOPPED` 之後：核對故障導向恰 2 次、journal 檔與停服前相同、記憶體仍 dirty 並保留 pending、收據不變、原生存檔的 ERROR（`QUANTUMCHAMBER_COLLAPSE_TICK`）恰一則、這個 SID 沒有收據 ERROR，解除故障後 halt(77) | 開服時仍占用；停服前放的兩個標記與 gamerule 都已落盤；之後同 `receipt-existing` |
 
 - 每列 reopen 收尾後，參與者以正式方塊互動（`BlockState.onUse` → `QuantumBulkheadBlock.onUse`）關 B 門，40 tick 內不得有事件、checkpoint 或收據變動。
-- runner 另核：crash／reopen 的事件序列與 outcome、各列 crash 當下的 journal／registry／收據／門狀態、開服掃描前的觀察（`early`）、收據的原因與 Evidence、收據檔案、checkpoint 範圍（含門 chunk）、移除前後的占用、零移動，以及每列必須成立的 Java 斷言名稱清單。`-SelfTest` 的逐列負控與 close 列相同（每列 8 個）；T5 Step 0 起本節的列另加上方「完整性」的 B 收尾票負控。corridor 族每列另 3 個、第 10 列另 5 個，見同一處。
+- runner 另核：crash／reopen 的事件序列與 outcome、各列 crash 當下的 journal／registry／收據／門狀態、開服掃描前的觀察（`early`）、收據的原因與 Evidence、收據檔案、checkpoint 範圍（含門 chunk）、移除前後的占用、零移動，以及每列必須成立的 Java 斷言名稱清單。
 - 同 JVM 的子項（`M7HomeClosureGameTests`）：`checkpoint_failure_keeps_close_and_lock`（checkpoint 結果未知）、`existing_receipt_mismatch_keeps_lock`（發佈前目標已存在而內容不同）、`published_receipt_mismatch_keeps_lock`（收據與熱列跨檔不符；T4 P1 起不再避開原生 autosave 的窗口，改成在不符而且 journal dirty 的期間正面呼叫 `saveAll(true,false,false)`（autosave 的同一條路徑）與 `saveAll(true,true,true)`（`/save-all flush`，原版 `SaveAllCommand` 的同一條路徑），斷言例外不傳出、raids 與 level.dat（flush 時另有兩側 chunk）都存到、journal 照原樣寫出、保鎖，管理員 ERROR 只記一次）；T4 P2 的 `native_save_write_failure_keeps_pending`（`M7NativeSaveFault` 讓 journal 正式寫出的 atomic move 失敗：checked 寫出與故障期間的兩次原生存檔都不得把例外傳出、journal 檔不變、保留 dirty／pending／待確認的 roll-forward、原生存檔的 ERROR 恰一則帶 `TICK_LOG_MARKER`；解除故障後由 recovery 的 journal 退避重試自行收斂）與 `native_save_skips_unhealthy_journal`（journal 不健康時原生存檔不丟出、不寫 journal，其他資料照常存到，恢復健康後照常寫出）。M4 recovery 的 `readback-fault` 自 T4 P2 起預期正常停服：原生 save 不丟出、不寫入、journal hash 不變，PENDING 類 ERROR 恰一則（訊息寫明需要重啟伺服器才能收斂），停服完成（SERVER_STOPPED、JVM exit 0）、磁碟上仍是那份 exact attempt；`recover`、`verify` 照舊。T4 B2b-1（P2-M4）起 `pending-stopped.json` 另記 `stopSaveCalls`（SERVER_STOPPING 之後真正進入 journal save 本體的次數，save HEAD 計數、被凍結取消的不算；ERROR 已去重，不能代替）與 `universeUnchanged`（與一般停服路徑相同，停服不得改 Universe catalog／world keys），Java 與 `m4-recovery-probe.ps1` 都要求 `stopSaveCalls≥1`、`universeUnchanged=true`。
 - 共用 GT server 的殘留收尾（T4 B2b-1，P2-M3）：`M7HomeClosureGameTests.Projection` 記下 `settled()`／`dormant()` 建立的 SID，`close()` 時在釋放 B 區塊票之前，以正式路徑收掉仍在 journal 的列（必要時 checked 清租約、checked latch `ROOT_DISABLED`，再呼叫回程終局 owner 的 `HomeClosure.step`），成功記 `M7_GT_RESIDUE_CLOSED`，收不掉記 `M7_GT_LEFTOVER_HOME`（附 thresholds）；不在 test 結束後另等（下一個 batch 已開始）。`native_save_write_failure_keeps_pending` 因此先等 B 端就緒（`whenEntryReady`，最多 380 tick，tickLimit 2000→2300）。`M7CapacityFixture.admit` 先檢查共用 journal 沒有其他 HOME 列與 pending，不成立時以 `PRIOR_TEST_RESIDUE` 失敗，不誤報成容量問題。
 - 原生存檔 ERROR 的去重（T4 B2b-1，P2-M2）：同一段失敗期間每一類只記一則；讀回確認的成功寫出結束這段期間，之後再發生同類失敗仍再記一則。收據 ERROR 的去重（SID×類別）在這個 SID 的收據核對（`verifyActive`）通過時清除（T4 B2b-2，B2b1-M2）：不符期間核對一直失敗，仍只記一則；修好之後同一個 SID 再犯會再記。不以「寫出成功」清除，因為未變動的不符列每次存檔都照原樣寫出成功。收據檔路徑由 `HomeReceiptStore.receiptPath` 單一來源計算，收據讀寫與這則 ERROR 共用（P2-M5 第 4 點）。
-- `-VerifySummary` 的完整性檢查與 `-VerifyAggregate` 已在 T4 B2b-2 完成（見上方「完整性」）；run-all、CI 接線見下方「run-all 與 CI 接線（T4 B2b-3）」。
+- `-VerifySummary` 的完整性檢查與 `-VerifyAggregate` 已在 T4 B2b-2 完成（見上方「完整性」）；CI 接線見下方「CI 接線（T4 B2b-3）」。
 
 ### corridor 族（T5-5：開服接手與走廊恢復，`M7HomeCorridorPhases.java`）
 
@@ -909,13 +823,12 @@ plan Task 5 :327 的切點以 Windows 原生跨 JVM 鏈驗證：crash 停在入�
     - 其他列：SUPERPOSITION 就緒當下的 pose，也就是 production 入場時存下的 checkpoint，在走廊。基線 2 不存 playerdata，所以入場 checkpoint 退化時這一項會失敗。
   - 參與者每個 tick 的世界都不是 `minecraft:overworld`（`neverInA`）；第一次返還移動時 `HomeRootFence` 已就緒（`fenceReadyAtFirstMove`）。第 1～9 列全程沒有 B 收尾票、A 票與 close 事件（`noEntryTicket`、`noRootTicket`、`noCloseEvents`）；第 10 列的每個 close 事件當下 B 來源票都已釋放（`sourceTicketReleasedBeforeClose`），也不取 B 收尾票、B 有玩家（`entryTicketNeverTaken`）。
   - 結束時租約範圍全是 AIR（`corridorClearedAtEnd`），之後靜止 40 tick（`quietKept`），正常停服寫 `final.json`。
-- runner 另核：crash 當下 journal 的記憶體（current、flushed、pending）與磁碟 strict decode 依各列預期（`M7_HOME_CORRIDOR_CRASH`）；reopen 的事件序列、開服前 journal hash、B 來源票（`M7_HOME_CORRIDOR_B_TICKET`）、參與者從未在主世界（`M7_HOME_CORRIDOR_NEVER_A`）、各列終局（列移除、DORMANT 或 COLLAPSING 已清理，`M7_HOME_CORRIDOR_END`）與 Java 斷言名稱清單。`-SelfTest` 的負控見上方「完整性」。
+- runner 另核：crash 當下 journal 的記憶體（current、flushed、pending）與磁碟 strict decode 依各列預期（`M7_HOME_CORRIDOR_CRASH`）；reopen 的事件序列、開服前 journal hash、B 來源票（`M7_HOME_CORRIDOR_B_TICKET`）、參與者從未在主世界（`M7_HOME_CORRIDOR_NEVER_A`）、各列終局（列移除、DORMANT 或 COLLAPSING 已清理，`M7_HOME_CORRIDOR_END`）與 Java 斷言名稱清單。
 - 開服接手對每個 HOME 狀態的決策另由 JUnit `M7HomeAttachActionTest`（5 案，`portable.junit`，M7 gate 的 `Main` 段）核對：「把選定的 MEASURED 轉 RETURNING」「沒有返還工作的列也取 B 票」這類變異在整合層有其他防線擋住，原生列可能看不出來，只有這一層能確定殺掉。
 - 覆蓋界線：
   - corridor 列沒有涵蓋「走廊幾何已寫進世界、從未落盤就 crash」：第 2～10 列都先做基線 2 才 crash，第 1 列在寫幾何之前就 crash。
   - 磁碟上本來就是 RETURNING 的未選定列（例如取消之後、一人已返還時 crash）沒有原生列，只有 JUnit `M7HomeAttachActionTest.returningTakesTicketAndSpaceWithoutRewrite` 與讀碼支持。
-- 耗時（本機實測，`c6e26e1` 的 focused r3／r4 與 `48b25db` 的 r1／r2）：每個 phase 約 17～19 秒、每列約 35～37 秒，`-Family corridor` 整族 355～358 秒；fix1 之後的兩輪（`7a9bf4d`、`eedf2fc`）整族 374／379 秒、單一 phase 最長 20.1 秒；完整 run-all `run-all-a366fc3e…`（`eedf2fc`）裡 10 列合計 353.7 秒（每列 33.6～37.1 秒）。每個 phase 都遠低於 `-PhaseMinutes 5`（設計稿 7.6 原估每列 50～75 秒、整族 9～12.5 分鐘，偏高）。run-all 與 CI 見下方「run-all 與 CI 接線（T4 B2b-3）」。
-- `ci-rule-check.ps1` 的 M7 fixture 不在 run-all 內，由 SDD 驅動另外執行（設計稿第 10 節），見下方「M7 各段的最後重驗與 ci-rule-check fixture」。
+- 耗時（本機實測，`c6e26e1` 的 focused r3／r4 與 `48b25db` 的 r1／r2）：每個 phase 約 17～19 秒、每列約 35～37 秒，`-Family corridor` 整族 355～358 秒；fix1 之後的兩輪（`7a9bf4d`、`eedf2fc`）整族 374／379 秒、單一 phase 最長 20.1 秒；完整 run-all `run-all-a366fc3e…`（`eedf2fc`）裡 10 列合計 353.7 秒（每列 33.6～37.1 秒）。每個 phase 都遠低於 `-PhaseMinutes 5`（設計稿 7.6 原估每列 50～75 秒、整族 9～12.5 分鐘，偏高）。CI 見下方「CI 接線（T4 B2b-3）」。
 
 ### transfer 族（T6-7a：HomePassage 的跨越窗口、封存與續行，`M7HomeTransferPhases.java`）
 
@@ -947,7 +860,7 @@ plan :389 的原生部分（T7 設計稿 10.1 第 1 列；使用者 2026-12-01�
 - crash：fresh 世界蓋 A（M5 collapse probe 的原艙寫法、正式 `attemptArm` 登記），兩位參與者 P1、P2 帶 QuantumState 在 A 艙內。**正式 A 旅程**（不是 fixture 產 B）：P1 親手開 A 門 → A 供電（門開著不出發）→ 下一個 tick 親手關 A 門（協調器出發）→ 走廊 358 扇側門 → P1 以原生互動點一扇 NEW 候選門 → 塌縮、兩人返還 A、RESOLVE（U 物化）→ PREPARE（投影寫入 U）→ PASSAGE_READY → 兩人越過 A 門板中線到 U（M5 的「(b) 全員都已跨過」收尾）。B＝U 的投影：PROJECTION、沒有 chamber UUID、投影端點 VALID。兩人以原生移動進 B 艙、B 供電（測試票保持 B），P2 親手關 B 門 → 真實協調器同步出發（checked ARMING、B 7；M8 T6 起不檢查 A）→ 走廊（唯一 HOME 門）→ P1 真互動點門 → COLLAPSING、返還 exact B → PREPARE → READY（B 15、passable 量子膜）→ P1 越過 B 門板中線到 A 同 XYZ（到達 title）→ P2 在 B 艙內親手關 B 門（PARTICIPANT_CLOSED）→ 回程終局 owner 的 13 個 cut，在既有 cut `after-remove`（`M7HomeCloseWindowMixin` 經 `M7HomeProbe.reached`）寫 `halt.json`、`Runtime.halt(77)`。halt 之前核 T7-3 規格席 D-1 (c)（不成立就 HALT_REFUSED、78）：列已 checked 移除、收據 PARTICIPANT_CLOSED 而 Crossed 只有 P1、B latch、P2 在 B 艙內剩餘藥效 > 100000 tick、B 門 CLOSED、B 有電、P1 在 A，兩人的 playerdata（reopen 的預期登入位置）與 A 艙體（7×7×7，READY 時與 halt 時相同）。
 - reopen：開服之前（mod 初始化）讀 crash 的原件與 B Controller 已存 NBT 的 latch（raw MCA，`M5CollapseDiskEvidence.blockEntityBoolean`）；`order` 記 `enableEntryAll`、`SERVER_STARTING`、`SERVER_STARTED`、第一個 END tick 與第一次 B 分支評估（`refreshEntry`）的序號與當下 SSM 是否已 attach。P2、P1 依真檔登入：P2 在 B 艙內、藥效未到期、B 門 CLOSED、B 有電、B latch（具名 `reopenPrecondition`，否則窗口會空真）；P1 在 A 同 XYZ；收據 exact；A 艙體與 READY 時相同。B 開始 block ticking 之後的窗口至少 100 tick、B 的協調器評估至少 3 次：每 tick 沒有暫占、沒有這座艙的列（`NEW_SID_WITHOUT_RECLOSE`），結束時 B 3。之後 P2 親手開、關一次 B 門 → 2 tick 內以新 SID 出發（checked ARMING、B 7、latch 解除）→ 正常停服（`final.json`）。
 - runner（`m7-home-probe.ps1`）依族分派到 `Assert-M7EntryCrash`／`Assert-M7EntryReopen`：crash 的事件序列恰為 13 個 cut、A 旅程的身分（A 的 SID 與回程不同、U、B 的世界）、halt 當下的狀態（`M7_HOME_ENTRY_A_TRIP`、`M7_HOME_ENTRY_CRASH_STATE`）；reopen 沒有收尾事件、磁碟 latch（`M7_HOME_ENTRY_LATCH`）、`enableEntryAll` 早於 `SERVER_STARTING`、第一次評估與第一個 END tick（`M7_HOME_ENTRY_ENABLE_ORDER`）、第一次評估時 SSM 已 attach（`M7_HOME_ENTRY_ATTACH`）、窗口（`M7_HOME_ENTRY_WINDOW`）、新 SID（`M7_HOME_ENTRY_RECLOSE`）、依真檔登入（`M7_HOME_ENTRY_LOGIN`）、開服前提（`M7_HOME_ENTRY_PRECONDITION`）、A 艙體（`M7_HOME_ENTRY_A_CHANGED`）、收據檔（`M7_HOME_ENTRY_RECEIPT`），以及兩個 phase 的 Java 斷言（`crashObserved`／`reopenObserved`）。
-- 族負控 P_e＝14：crash 4 個（`atHalt.bDoor` 改成 OPEN、`atHalt.p2InB=false`、收尾原因改成 ALL_CROSSED，都是 `M7_HOME_ENTRY_CRASH_STATE`；A 旅程的 SID 改成回程的 SID，`M7_HOME_ENTRY_A_TRIP`），reopen 10 個（磁碟 latch 改 false、第一次評估改成未 attach、`enableEntryAll` 的序號改到第一次評估之後、窗口評估 2 次、窗口 99 tick、新 SID 改成舊 SID、P1 的登入世界改成 B、開服時 B 門 OPEN、A 艙體 SHA 改掉、收尾後收據檔清單清空，依序是 `M7_HOME_ENTRY_{LATCH,ATTACH,ENABLE_ORDER,WINDOW,WINDOW,RECLOSE,LOGIN,PRECONDITION,A_CHANGED,RECEIPT}`）。entry 列每列 8＋14 個。
+- 族負控（歷史；`-SelfTest` 已於 2026-12-15 拿掉）P_e＝14：crash 4 個（`atHalt.bDoor` 改成 OPEN、`atHalt.p2InB=false`、收尾原因改成 ALL_CROSSED，都是 `M7_HOME_ENTRY_CRASH_STATE`；A 旅程的 SID 改成回程的 SID，`M7_HOME_ENTRY_A_TRIP`），reopen 10 個（磁碟 latch 改 false、第一次評估改成未 attach、`enableEntryAll` 的序號改到第一次評估之後、窗口評估 2 次、窗口 99 tick、新 SID 改成舊 SID、P1 的登入世界改成 B、開服時 B 門 OPEN、A 艙體 SHA 改掉、收尾後收據檔清單清空，依序是 `M7_HOME_ENTRY_{LATCH,ATTACH,ENABLE_ORDER,WINDOW,WINDOW,RECLOSE,LOGIN,PRECONDITION,A_CHANGED,RECEIPT}`）。entry 列每列 8＋14 個。
 - 耗時與路徑預算：列名 `formal-home-trip` 16 字元，在路徑預算之內。本機實測與 restart-receipt 片的 CI 推算見 SDD `t7-4a-report.md`；CI 實測由 T7-4 B 段補。
 
 ### explore 族（M8 T13：從投影艙出發的一般門旅程的跨 JVM 狀態窗口，`M7ExplorePhases.java`）
@@ -977,17 +890,17 @@ M8 spec V16 的狀態窗口（plan Task 13；移動與結案窗口是 T14 的 ex
 - HomePassage 以 `enableHomePassageAll` 推進本 JVM 的全部 SID；第 6 列 reopen 等 B 斷電之後才以 `enableHomePassage(sid)` 開放。
 - 第 12 列的錯配：reopen 在 SERVER_STARTED 改記憶體裡已確認的投影 ledger（沿 `M7ExploreFixture.mismatchStation`，以反射換 `CollapseAuthorities` 的 slot；檔案不動，投影 ledger 不是 PersistentState，autosave 不寫）。驗的是 M8 spec D-33 的真重啟：開服集合裡從沒開過通道的 SEALED(AUTHORITY_UNREADABLE)，重試不要求權威 VALID，持續失效由準備改封永久。
 - runner 依族分派到 `Assert-M7ExploreCrash`／`Assert-M7ExploreReopen`：crash 的事件序列、halt 當下的列（記憶體三份與磁碟 raw 列）依各列預期（`M7_HOME_EXPLORE_CRASH`）；reopen 的事件序列、開服前 journal hash、終局種類（`M7_HOME_EXPLORE_END`）、各列的見證（`M7_HOME_EXPLORE_REOPEN`）與 Java 斷言名稱清單。錯誤訊息與收據只讀一定存在的欄位（StrictMode 下列或收據不存在時只有 `present`）。
-- 族負控 P_x＝17：每種終局各 1 個（該份 summary 第一個 COLLAPSING、READY、REMOVED、SEALED 列的 `end.kind` 換成別的種類），列專屬 13 個（磁碟列不是那次嘗試、`restartRequired` 為假、HOME 選擇邊的磁碟列是 RecordVersion 3、crash 時兩人都已返還、艙外就提交、重做時 B 仍有電、discovery 兩筆、開服時投影已 COMPLETE、收據的列是 RecordVersion 2、曾 READY 的重開、A 的 registry 紀錄還在、crash 時的封存列開過通道、M7 列的磁碟列是 RecordVersion 3）。
-- CI：explore 族併入 `corridor` 片（`values: corridor,explore`；使用者 2026-12-07 Q3「併入既有分片（建議）」），彙總 `combination=doorState summaries=9 rows=78 phases=156`；run-all 的常數 78／156（M8 T14 起分別是 summaries=10 rows=86 phases=172、86／172，見「explore-trip 族」）。
-- V17：GameTest `M7ExploreDepartureGameTests.m7_rows_finish_with_original_meaning_under_m8`（`Entry` 段多 1 案；M7 列已選 HOME → M7 續行，A 停用 → M7 以 ROOT_DISABLED 收尾，收據的列是 RecordVersion 2）；JUnit `M7HomeAttachActionTest#generalSelectedRowAttachesTicketAndSpace`（`Main` 的 JUnit 多 1 案；開服接手以 `selected()` 判斷已選一般門的列）。Windows 的 GameTest 多 1；`portable.junit` 多 1，兩個平台都計（Ubuntu 的 JUnit 也多 1）。V17 的「RecordVersion 3 的 journal 被只認 RecordVersion 2 的 decoder 拒絕」是既有的 JUnit `M7ExploreRecordTest#m7DecoderRejectsRecordVersionThree`（M8 T2）。「M7 列未選定 → 回 B」（V17 (c)）的 GameTest 做不出來（journal 的提交邊不允許未選定的列拿掉 Explore；以 journal 入口直接造的 M7 列沒有 runtime，當站斷電不會轉 RETURNING），依使用者 2026-12-09 的裁示（controller 的讀法，見 M8 note 的 T12A 結案節）改成原生列 `explore-old-unselected`（見上表）。舊候選列（V17 (d)）沒有試做 GameTest，交 V20 的既有案（controller 接受的偏離，M8 T13 審查 M-1）：M5 GameTest `M5CollapseGameTests#nether_side_doors_are_refused_and_an_m4_source_receipt_still_completes_windows`（M4 時期的 SOURCE 收據照 M5 收尾）、`#native_source_selection_collapses_returns_the_cohort_and_opens_the_door_windows`、`#dormant_source_receipt_resumes_only_on_a_powered_enabled_entry_edge`，以及 M5 跨 JVM 鏈 `w10`（M4 時期的 Nether／End 收據）、`w11`（M4 時期的存檔第一次以 M5 開啟），都在每次完整回歸以 M8 build 執行；三個 M5 GameTest 另在 CI 的 M5 GameTest 必跑，`w10`、`w11` 只在完整回歸。M8 的 `HomePassage`、`HomeClosure` 不碰舊候選列由型別保證，沒有明確斷言。
-- 第 1～3 列的讀回故障是 runner 自己丟的受控例外（字句「M8_T13 受控：journal 讀回失敗（atomic move 已完成）」），不是真的 AccessDenied，不計入 AccessDenied 的重跑額度。
+- 族負控（歷史；`-SelfTest` 已於 2026-12-15 拿掉）P_x＝17：每種終局各 1 個（該份 summary 第一個 COLLAPSING、READY、REMOVED、SEALED 列的 `end.kind` 換成別的種類），列專屬 13 個（磁碟列不是那次嘗試、`restartRequired` 為假、HOME 選擇邊的磁碟列是 RecordVersion 3、crash 時兩人都已返還、艙外就提交、重做時 B 仍有電、discovery 兩筆、開服時投影已 COMPLETE、收據的列是 RecordVersion 2、曾 READY 的重開、A 的 registry 紀錄還在、crash 時的封存列開過通道、M7 列的磁碟列是 RecordVersion 3）。
+- CI：explore 族併入 `corridor` 片（`values: corridor,explore`；使用者 2026-12-07 Q3「併入既有分片（建議）」），彙總 `combination=doorState summaries=9 rows=78 phases=156`（M8 T14 起是 summaries=10 rows=86 phases=172，見「explore-trip 族」）。
+- V17：GameTest `M7ExploreDepartureGameTests.m7_rows_finish_with_original_meaning_under_m8`（`Entry` 段多 1 案；M7 列已選 HOME → M7 續行，A 停用 → M7 以 ROOT_DISABLED 收尾，收據的列是 RecordVersion 2）；JUnit `M7HomeAttachActionTest#generalSelectedRowAttachesTicketAndSpace`（`Main` 的 JUnit 多 1 案；開服接手以 `selected()` 判斷已選一般門的列）。Windows 的 GameTest 多 1；`portable.junit` 多 1，兩個平台都計（Ubuntu 的 JUnit 也多 1）。V17 的「RecordVersion 3 的 journal 被只認 RecordVersion 2 的 decoder 拒絕」是既有的 JUnit `M7ExploreRecordTest#m7DecoderRejectsRecordVersionThree`（M8 T2）。「M7 列未選定 → 回 B」（V17 (c)）的 GameTest 做不出來（journal 的提交邊不允許未選定的列拿掉 Explore；以 journal 入口直接造的 M7 列沒有 runtime，當站斷電不會轉 RETURNING），依使用者 2026-12-09 的裁示（controller 的讀法，見 M8 note 的 T12A 結案節）改成原生列 `explore-old-unselected`（見上表）。舊候選列（V17 (d)）沒有試做 GameTest，交 V20 的既有案（controller 接受的偏離，M8 T13 審查 M-1）：M5 GameTest `M5CollapseGameTests#nether_side_doors_are_refused_and_an_m4_source_receipt_still_completes_windows`（M4 時期的 SOURCE 收據照 M5 收尾）、`#native_source_selection_collapses_returns_the_cohort_and_opens_the_door_windows`、`#dormant_source_receipt_resumes_only_on_a_powered_enabled_entry_edge`，以及 M5 跨 JVM 鏈 `w10`（M4 時期的 Nether／End 收據）、`w11`（M4 時期的存檔第一次以 M5 開啟），當時都在每次完整回歸以 M8 build 執行；三個 M5 GameTest 另在 CI 的 M5 GameTest 必跑。Tier 3 退場（2026-12-15）之後，`w11` 在重型 CI 的 `cross-restart-native` 跑，`w10` 只在存檔格式或塌縮流程有改動時本機跑。M8 的 `HomePassage`、`HomeClosure` 不碰舊候選列由型別保證，沒有明確斷言。
+- 第 1～3 列的讀回故障是 runner 自己丟的受控例外（字句「M8_T13 受控：journal 讀回失敗（atomic move 已完成）」），不是真的 AccessDenied，不計入 AccessDenied 的重跑額度（重跑額度規則已於 2026-12-15 退場）。
 
 ### explore-trip 族（M8 T14：B→C 的移動存檔窗口、一般門列的 CLOSE 縫隙與 V11 的正式 A→B→C→A，`M7ExploreTripPhases.java`）
 
 manifest 在 explore 族之後再接 8 列：`explore-move-before-crossed`、`explore-crossed-before-save`、`explore-move-and-save`、`explore-close-before-close`、`explore-close-after-door`、
 `explore-close-after-publish`、`explore-close-after-remove`、`formal-continuous-trip`。設計見 M8 SDD `t14/design.md`。cut 點只讀使用 `M7HomeTransferWindowMixin`（跨越的三個存檔窗口）、
-`M7HomeCloseWindowMixin` 與 `M7HomeReceiptWindowMixin`（結案的 13 個 cut）。族負控 P_t＝9（終局只有 REMOVED 一種，1 個；每列 1 個列專屬）。CI：併入 `restart-receipt` 片
-（`values: restart,receipt,entry,explore-trip`），彙總 `combination=doorState summaries=10 rows=86 phases=172`；run-all 的常數 86／172。
+`M7HomeCloseWindowMixin` 與 `M7HomeReceiptWindowMixin`（結案的 13 個 cut）。族負控（歷史；`-SelfTest` 已拿掉）P_t＝9（終局只有 REMOVED 一種，1 個；每列 1 個列專屬）。CI：併入 `restart-receipt` 片
+（`values: restart,receipt,entry,explore-trip`），彙總 `combination=doorState summaries=10 rows=86 phases=172`。
 
 | 列 | crash 的 halt 點 | halt 當下 | reopen 的收尾與事件 | 登入與終局的世界 |
 |---|---|---|---|---|
@@ -1107,21 +1020,20 @@ strict 趟抽樣（T4 B2b-4，B2b3-M1）：CI 44107563893 的「執行 M7 獨立
 - 證據與驗證：
   - 格式與 Main 段相同：`raw/junit/*.xml`、`inputs.json`、`summary.json`。`inputs.json` 新增 `segment`（兩段都有）；`-VerifyOnly` 指定的 `-Segment` 與它不符時是 `M7_INPUT_IDENTITY`。
   - 規模段只收 JUnit XML（同一個 `TEST-dev.quantumchamber.*.M7*.xml` glob）。有 GameTest XML、runtime log 或 JAR，XML 數量不符，或不是本次寫出的，都是 `M7_NOT_CURRENT`。summary 的 `scope` 是 `m7_scale`，欄位集合必須恰等於重算的結果（`M7_SAVED_SUMMARY`）。
-  - 規模段 SelfTest 的反例：`junit-drop`（`M7_JUNIT_SET`）、`junit-skip`（`M7_JUNIT_NOT_PASS`）、`wrong-segment` 與 `wrong-head`（`M7_INPUT_IDENTITY`）、`hash`（`M7_INPUT_HASH`）、`summary-junit-cases`（`M7_SAVED_JUNIT_CASES`）、`summary-scope` 與 `summary-extra-field`（`M7_SAVED_SUMMARY`），以及 `live-head-mismatch`。Main 段的 SelfTest 也多了 `wrong-segment`。
-  - 兩段的宣告 SelfTest 接受 `@Test public final`，並分別核對未列 class 與列入 class 卻混有 `@ParameterizedTest` 時的具名錯因。
   - 輸出行：`M7_SCALE_VERIFIED PASS platform=<平台> junit=15 launched=… HEAD=…`。
-- CI（`m7-validation`，Windows 與 Ubuntu matrix）：在原本的「確認 M7 精確集合與隔離」之後新增「執行 M7 規模測試」（`-Segment Scale -OutputRoot .superpowers/m7-scale`）與「確認 M7 規模測試精確集合」（`-VerifyOnly -SelfTest`），證據另存 artifact `m7-scale-<平台>`（`.superpowers/m7-scale/**`）。原本的 step 與 artifact `m7-validation-<平台>` 沒有改。T5-0 起（使用者 2026-11-24 指示先以 Windows 為主），`m7-validation` 的 Ubuntu 那一格與 Ubuntu `build` 照跑但不擋 workflow（job 層 `continue-on-error`）；Ubuntu 失敗時 run 層的 conclusion 仍可能是 success，判讀時逐 job 看 Windows 各 job 的 conclusion，Ubuntu 只照錄。
+- CI（`m7-validation`，Windows 與 Ubuntu matrix）：在原本的「確認 M7 精確集合與隔離」之後新增「執行 M7 規模測試」（`-Segment Scale -OutputRoot .superpowers/m7-scale`）與「確認 M7 規模測試精確集合」（`-VerifyOnly`），證據另存 artifact `m7-scale-<平台>`（`.superpowers/m7-scale/**`）。原本的 step 與 artifact `m7-validation-<平台>` 沒有改。T5-0 起（使用者 2026-11-24 指示先以 Windows 為主），`m7-validation` 的 Ubuntu 那一格與 Ubuntu `build` 照跑但不擋 workflow（job 層 `continue-on-error`）；Ubuntu 失敗時 run 層的 conclusion 仍可能是 success，判讀時逐 job 看 Windows 各 job 的 conclusion，Ubuntu 只照錄。
   - T5 Step 0（B2b-5 審查 M2）：這兩個規模段 step 加 `if: ${{ !cancelled() }}`，前面的 Main 段（或編譯）失敗時規模段照跑，兩段互不連坐（Main 段失敗時 job 仍是失敗）；step 時限執行 20 分、驗證 10 分（Ubuntu 原本只受 job 的 90 分鐘限制；Windows 另有 `Invoke-Gradle` 的 600 秒）。
-- run-all：`m7-home` 之後緊接新 step `m7-scale`（執行，再 `-VerifyOnly -SelfTest`；root 是 `<run root>/m7-scale`）。`summary` step 在 `M7_FINAL_PROOF` 之後唯讀重驗同一個 root（不跑負控，`M7_SCALE_FINAL_PROOF`），結果寫進 `summary.json` 新增的 `m7HomeScale`（在 `m7HomeNative` 之後），`SUMMARY` 行尾加 `m7scale=PASS:15`。其他 step 與 `summary.json` 既有欄位沒有改；`m7Home` 的 `junitCases` 不再含規模測試，Windows 從 59 個變成 48 個。
 
 ### M7 GameTest 拆段（使用者 2026-11-25 裁示「拆成兩段」）
 
 CI 45508192969（`852f27c`）的 Windows「執行 M7 獨立 GameTest」step 耗時 602 秒（Gradle 597 秒，`Invoke-Gradle` 總時限 600 秒），超過約 450 秒的回報線；T5-3 fix2 再加 2 案，T5-4～T7 的案例大多也會加在 `M7HomeCorridorGameTests`。使用者選「拆成兩段」：M7 GameTest 依測試類別拆成兩段，各自一次 Gradle 呼叫、各自的總時限 600 秒與 idle 90 秒（數值沒有改），約 450 秒的回報線改為逐段計算。測試內容、斷言與時限都不變；遊戲程式沒有改。
 
-- 分配（`m7-inventory.json` schema 5 的 `gametestSegments`，段名區分大小寫）。本機的 `m7-ci-gametest.ps1`、testmod mixin、`gates.ps1 -Mode M7GameTest` 與 run-all 都從這份清單讀段名；CI 不是，`m7-validation` 的 step 依段名寫死（目前是 `Main`、`Corridor`、`Select`、`Passage`、`HomeDoor`、`Entry`、`EntryTrip`、`ExploreSelect`、`ExploreDoor`、`ExploreTrip`、`ExploreEntry`、`PrepareWait`，見下一節、「M7 GameTest 第五段 Passage」「M7 GameTest 第六段 HomeDoor」與「M7 GameTest 第七段 Entry、第八段 EntryTrip」）。日後加段（或改段名、改順序）時，除了改清單，還要在 `m7-validation` 新增該段的執行、驗證、上傳三個 step，並更新「確認 M7 精確集合與隔離」裡的段名守門（見下方 CI）與最後一個 step「確認 M7 各 GameTest 段都已執行」的段名字串（T5-5 Step 0，見「M7 各段的最後重驗與 ci-rule-check fixture」）；只改清單時，CI 會以 `M7_CI_SEGMENT_SET` 失敗，不會靜默少跑新段：
+（測試分層整理 S2b，2026-12-15 起：`m7-inventory.json` 是 schema 6，拿掉 JUnit 清單；`Main` 段和其他段一樣只跑 `runGameTestM7`，不再跑 M7 JUnit 與封裝、JAR 掃描（同 SHA 的 `windows-native` 已做）；各段的 `-SelfTest` 與 `inputs.json` 的 hash 清單已拿掉，`-VerifyOnly` 只核本段 XML 恰為清單的集合、0 失敗、段間互斥。下文的 `Main` JUnit 數、JAR 與 SelfTest 例數是當時的紀錄。）
+
+- 分配（`m7-inventory.json` schema 5 的 `gametestSegments`，段名區分大小寫）。本機的 `m7-ci-gametest.ps1`、testmod mixin 與 `gates.ps1 -Mode M7GameTest` 都從這份清單讀段名；CI 不是，`m7-validation` 的 step 依段名寫死（目前是 `Main`、`Corridor`、`Select`、`Passage`、`HomeDoor`、`Entry`、`EntryTrip`、`ExploreSelect`、`ExploreDoor`、`ExploreTrip`、`ExploreEntry`、`PrepareWait`，見下一節、「M7 GameTest 第五段 Passage」「M7 GameTest 第六段 HomeDoor」與「M7 GameTest 第七段 Entry、第八段 EntryTrip」）。日後加段（或改段名、改順序）時，除了改清單，還要在 `m7-validation` 新增該段的執行、驗證、上傳三個 step，並更新「確認 M7 精確集合與隔離」裡的段名守門（見下方 CI）與最後一個 step「確認 M7 各 GameTest 段都已執行」的段名字串（T5-5 Step 0，見「M7 各段的最後重驗（T5-5 Step 0）」）；只改清單時，CI 會以 `M7_CI_SEGMENT_SET` 失敗，不會靜默少跑新段：
   - `Main`：`M7HomeSpikeGameTests`、`M7HomeClosureGameTests`、`M7HomeEntryTicketGameTests`，另含全部非規模 JUnit（`portable.junit`＋`<平台>.junit`）與兩個 JAR。
   - `Corridor`：`M7HomeCorridorGameTests`、`M7HomeAuthorityGameTests`、`M7RearmGameTests`、`M7SealReleaseGameTests`，只跑 GameTest（不跑 JUnit、不封裝）。（兩段時期；T5-4 加第三段之後 `M7HomeAuthorityGameTests` 移到 `Select`，見下一節。）
-  - 理由：會繼續長大的是走廊類別，所以它那一段只配較輕的類別，留最多餘量；`Main` 留收尾類（Closure、B 收尾票）與 Spike（平台／scope 基線，也是 `ci-rule-check.ps1` M7 fixture 的 source mutation 對象）。兩段在 Ubuntu 也都有案例（走廊類別全是 `_windows`）。以 CI 45508192969 的各案 time、每 batch 約 0.73 秒、固定開銷（編譯、開服、停服；Main 另加 JUnit 與封裝）估 Windows CI：`Main` 約 367 秒、`Corridor` 約 328 秒；派工建議的「走廊＋B 收尾票一段」約 378／317 秒，走廊那段的餘量較少。
+  - 理由：會繼續長大的是走廊類別，所以它那一段只配較輕的類別，留最多餘量；`Main` 留收尾類（Closure、B 收尾票）與 Spike（平台／scope 基線）。兩段在 Ubuntu 也都有案例（走廊類別全是 `_windows`）。以 CI 45508192969 的各案 time、每 batch 約 0.73 秒、固定開銷（編譯、開服、停服；Main 另加 JUnit 與封裝）估 Windows CI：`Main` 約 367 秒、`Corridor` 約 328 秒；派工建議的「走廊＋B 收尾票一段」約 378／317 秒，走廊那段的餘量較少。
 - 預期數字（T5-5 之後；`Select` 段與三段的分配見下一節）：
 
   | 段 | Windows JUnit | Windows GameTest | Ubuntu JUnit | Ubuntu GameTest |
@@ -1142,28 +1054,26 @@ CI 45508192969（`852f27c`）的 Windows「執行 M7 獨立 GameTest」step 耗�
   - `Corridor` 只收本次的 GameTest XML 與 runtime；有 JUnit XML 或 JAR 輸入、數量不符或不是本次寫出的，都是 `M7_NOT_CURRENT`。summary 的欄位集合必須恰等於重算的結果（`M7_SAVED_SUMMARY`）。
   - XML 先核類別、再核 exact 集合：混入其他段的類別是 `M7_GAME_SEGMENT_FOREIGN`，不屬於任何段的 M7 類別是 `M7_GAME_SEGMENT_CLASS_EXTRA`，本段在本平台應有的類別缺席是 `M7_GAME_SEGMENT_CLASS_MISSING`；其他差異仍是 `M7_GAME_SET`。拆段前的單一 root（77 案）以 `-Segment Main` 驗證會以 `M7_GAME_SEGMENT_FOREIGN` 拒絕。
   - 輸出行：`M7_VERIFIED PASS platform=<平台> segment=<段> junit=<n> gametest=<n> launched=… HEAD=…`。
-- SelfTest（`-VerifyOnly -SelfTest`）：既有反例全部保留、錯因不變。兩個 GameTest 段另加 `wrong-game-segment`（manifest 換成另一段，`M7_INPUT_IDENTITY`）、`foreign-class`（混入另一段的類別）、`class-missing`（少一個本段類別）、`class-extra`（多一個不屬於任何段的 M7 類別）、`summary-segment`（`M7_SAVED_SUMMARY`），以及只改記憶體複本的清單負控 `segment-positive`、`segment-unknown`、`segment-unknown-case`、`segment-overlap`、`segment-class-missing`、`segment-class-extra`、`segment-form`、`segment-empty`。`Corridor` 沒有 JUnit／JAR 的反例，改核 `junit-present`（`M7_NOT_CURRENT`）與 `summary-extra-field`（夾帶 `junitCases`，`M7_SAVED_SUMMARY`）。各段共 28 例（`Main` 原本 15 例；`Scale` 13 例不變）。T5-5 Step 0（拆段審查 M7）起，每個 GameTest 段另加 `stale-gametest`（manifest 的 gametest 輸入標成 `fresh=false`，`M7_NOT_CURRENT`；各段在同一個 build 目錄共用 `build/gametest-m7-results.xml`，前一次留下的 XML 只靠 `fresh` 擋），各段共 29 例。
 - 執行：
-  - Windows：`gates.ps1 -Mode M7Runtime -M7Segment <段>`。`Main` 執行 `test --tests <Main JUnit class> runGameTestM7 remapJar remapSourcesJar`，其他段只執行 `runGameTestM7`；都帶 `-Pm7GameNonce`、`-Pm7Head`、`-Pm7GameSegment` 與 `--rerun-tasks`，每段各自的總時限 600 秒、idle 90 秒。
+  - Windows：`gates.ps1 -Mode M7Runtime -M7Segment <段>`。各段都只執行 `runGameTestM7`（測試分層整理 S2b 之前 `Main` 另跑 `test --tests <Main JUnit class>` 與 `remapJar remapSourcesJar`）；都帶 `-Pm7GameNonce`、`-Pm7Head`、`-Pm7GameSegment` 與 `--rerun-tasks`，每段各自的總時限 600 秒、idle 90 秒。
   - Ubuntu：同樣的 task 直接呼叫 Gradle（`gradle.log`）。依「Windows 優先驗證」，Ubuntu 結果只照錄、不擋。
   - 本機 gate：`gates.ps1 -Mode M7GameTest -Label <唯一標籤>` 依清單順序逐段執行（root 底下的 `m7`、`m7-corridor`、`m7-select`、`m7-passage`），一段失敗不影響其他段，最後以 `M7_GATE_FAILED：<段>（原因）` 列出；`-M7Segment <段>` 只跑指定的那一段。
   - 手動：
 
     ```powershell
     pwsh -NoProfile -File scripts/verification/m7-ci-gametest.ps1 -Platform Windows -Segment Main -ExpectedHead <完整SHA> -OutputRoot .superpowers/<root>/m7
-    pwsh -NoProfile -File scripts/verification/m7-ci-gametest.ps1 -Platform Windows -Segment Main -VerifyOnly -SelfTest -ExpectedHead <完整SHA> -OutputRoot .superpowers/<root>/m7
+    pwsh -NoProfile -File scripts/verification/m7-ci-gametest.ps1 -Platform Windows -Segment Main -VerifyOnly -ExpectedHead <完整SHA> -OutputRoot .superpowers/<root>/m7
     pwsh -NoProfile -File scripts/verification/m7-ci-gametest.ps1 -Platform Windows -Segment Corridor -ExpectedHead <完整SHA> -OutputRoot .superpowers/<root>/m7-corridor
-    pwsh -NoProfile -File scripts/verification/m7-ci-gametest.ps1 -Platform Windows -Segment Corridor -VerifyOnly -SelfTest -ExpectedHead <完整SHA> -OutputRoot .superpowers/<root>/m7-corridor
+    pwsh -NoProfile -File scripts/verification/m7-ci-gametest.ps1 -Platform Windows -Segment Corridor -VerifyOnly -ExpectedHead <完整SHA> -OutputRoot .superpowers/<root>/m7-corridor
     ```
 
-- CI（`m7-validation`）：「執行 M7 獨立 GameTest」與「確認 M7 精確集合與隔離」改帶 `-Segment Main`（step 名稱、root `.superpowers/m7-own` 與 artifact `m7-validation-<平台>` 不變）。之後新增「執行 M7 走廊段 GameTest」（`-Segment Corridor -OutputRoot .superpowers/m7-corridor`，`if: ${{ !cancelled() }}`、20 分）與「確認 M7 走廊段精確集合與隔離」（`-VerifyOnly -SelfTest`，`!cancelled()`、10 分），證據另存 artifact `m7-corridor-<平台>`。前一段失敗時其他段照跑、互不連坐（job 仍是失敗）。規模段的 step 不變。
-  - 拆段 fix1（審查 I1、M1）：「確認 M7 精確集合與隔離」開頭先核清單的段：`gametestSegments` 的段名依清單順序（不排序）以逗號串接，必須 `-ceq 'Main,Corridor'`（兩段時期；三段之後是 `Main,Corridor,Select`，見下一節）；多一段、少一段、改名或改順序都以 `M7_CI_SEGMENT_SET` 失敗（訊息附實際的段名）。`ci-rule-check.ps1` 的 M7 fixture 逐字執行這個 step，所以也會執行到這道守門。Main 的執行 step 另加 `timeout-minutes: 20`、驗證 step 加 `timeout-minutes: 10`，與走廊段、規模段相同（job 的 90 分仍是最後上限）。
-- run-all：`m7-home`（`Main`）之後依清單接 `m7-corridor` step（執行，再 `-VerifyOnly -SelfTest`；root `<run root>/m7-corridor`），再接原本的 `m7-scale`。`summary` step 的 `M7_FINAL_PROOF` 改帶 `-Segment Main` 並核 `segment=Main`；之後唯讀重驗其他段（`M7_SEGMENT_FINAL_PROOF`），各段的 `gameCases` 互斥、聯集恰為 `m7-inventory.json` 的全部 Windows M7 GameTest（`M7_SEGMENT_COVERAGE`，漏跑任何一段都不會通過）。結果寫進 `summary.json` 新增的 `m7HomeSegments`（`m7Home` 仍是 `Main`，所以它的 `gameCases` 從 77 變成 36），`SUMMARY` 行尾加 `m7game=Main:36,Corridor:37,Select:28`（T5-5 之後；T5-4 fix1 之後是 `Select:25`；兩段時期是 `m7game=Main:36,Corridor:41`）。其他段的 root 缺席時以 `M7_SEGMENT_FINAL_PROOF：<段> root 缺席（<路徑>）` 失敗（T5-5 Step 0，拆段審查 M4；原本是讀不到 `summary.json` 的本地化 IO 訊息）。
+- CI（`m7-validation`）：「執行 M7 獨立 GameTest」與「確認 M7 精確集合與隔離」改帶 `-Segment Main`（step 名稱、root `.superpowers/m7-own` 與 artifact `m7-validation-<平台>` 不變）。之後新增「執行 M7 走廊段 GameTest」（`-Segment Corridor -OutputRoot .superpowers/m7-corridor`，`if: ${{ !cancelled() }}`、20 分）與「確認 M7 走廊段精確集合與隔離」（`-VerifyOnly`，`!cancelled()`、10 分），證據另存 artifact `m7-corridor-<平台>`。前一段失敗時其他段照跑、互不連坐（job 仍是失敗）。規模段的 step 不變。
+  - 拆段 fix1（審查 I1、M1）：「確認 M7 精確集合與隔離」開頭先核清單的段：`gametestSegments` 的段名依清單順序（不排序）以逗號串接，必須 `-ceq 'Main,Corridor'`（兩段時期；三段之後是 `Main,Corridor,Select`，見下一節）；多一段、少一段、改名或改順序都以 `M7_CI_SEGMENT_SET` 失敗（訊息附實際的段名）。Main 的執行 step 另加 `timeout-minutes: 20`、驗證 step 加 `timeout-minutes: 10`，與走廊段、規模段相同（job 的 90 分仍是最後上限）。
 - 約 450 秒的回報線逐段計算：Windows CI 的「執行 M7 獨立 GameTest」（`Main`）與「執行 M7 走廊段 GameTest」（`Corridor`）任一個 step 超過約 450 秒就先回報；本機也是逐段計算。（兩段時期；三段之後見下一節最後一點。）
 
 ### M7 GameTest 第三段（T5-4，使用者 2026-11-25「加第三段（建議）」）
 
-T5-4 新增 `M7HomeSelectGameTests`（13 案，全是 `_windows`；T5-4 fix1 補 6 案成為 19 案，T5-5 再加 3 案成為 22 案）。照較高的 CI 基準（`971bbb8`：Main 337 秒、Corridor 351 秒）估，放進任一個既有段都會超過約 400 秒，使用者選加第三段。本節取代上一節的分配與預期數字；上一節其餘規則（段名核對、同 JVM 選取、證據、SelfTest、執行方式）對三段都照舊適用，只有段名序列與 CI step 改變。
+T5-4 新增 `M7HomeSelectGameTests`（13 案，全是 `_windows`；T5-4 fix1 補 6 案成為 19 案，T5-5 再加 3 案成為 22 案）。照較高的 CI 基準（`971bbb8`：Main 337 秒、Corridor 351 秒）估，放進任一個既有段都會超過約 400 秒，使用者選加第三段。本節取代上一節的分配與預期數字；上一節其餘規則（段名核對、同 JVM 選取、證據、執行方式）對三段都照舊適用，只有段名序列與 CI step 改變。
 
 - 分配：
   - `Main`：`M7HomeSpikeGameTests`、`M7HomeClosureGameTests`、`M7HomeEntryTicketGameTests`（不變），另含全部非規模 JUnit 與兩個 JAR。
@@ -1180,26 +1090,19 @@ T5-4 新增 `M7HomeSelectGameTests`（13 案，全是 `_windows`；T5-4 fix1 補
   | `Scale`（不變） | 11 | 0 | 11 | 0 |
 
   三個 GameTest 段合計 Windows 101、Ubuntu 54（T5-5 之後；T5-4 fix1 之後是 `Main` JUnit 59、`Select` 25、合計 98；T5-4 本體時是 `Select` 19、合計 92）。T5-5 新增的 3 個 `Select` 案（`home_arming_quarantined_keeps_lock_until_converged`、`home_arming_rejected_before_write_releases_at_once`、`selected_corridor_death_returns_to_exact_b`）的 batch 都是 `_windows`，列在 `windows.gametest`，Ubuntu 不變。
-- CI（`m7-validation`）：在走廊段的兩個 step 之後新增「執行 M7 選門段 GameTest」（`-Segment Select -OutputRoot .superpowers/m7-select`，`if: ${{ !cancelled() }}`、20 分）與「確認 M7 選門段精確集合與隔離」（`-VerifyOnly -SelfTest`，`!cancelled()`、10 分），證據另存 artifact `m7-select-<平台>`（`if: always()`）。「確認 M7 精確集合與隔離」開頭的段名守門改為：段名依清單順序串接，`-cne 'Main,Corridor,Select'` 就丟出 `M7_CI_SEGMENT_SET`（也就是必須區分大小寫地恰等於這個字串）。前一段失敗時其他段照跑、互不連坐（job 仍是失敗）。
-- SelfTest：`Select` 段與 `Corridor` 段同一套 28 例（T5-5 Step 0 起加 `stale-gametest`，29 例；GameTest 段的反例 `wrong-game-segment`、`foreign-class`、`class-missing`、`class-extra`、`summary-segment` 與清單負控都依清單自動套用；沒有 JUnit／JAR 的段另核 `junit-present`、`summary-extra-field`）。T5-4 加段時腳本沒有改；`stale-gametest` 是 T5-5 Step 0 改 `m7-ci-gametest.ps1` 加的（見上一節的 SelfTest）。
-- 本機：`gates.ps1 -Mode M7GameTest` 依清單逐段執行，root 底下是 `m7`、`m7-corridor`、`m7-select`；run-all 依清單接各段，`SUMMARY` 行尾是 `m7game=Main:36,Corridor:37,Select:28`（T5-5 之後；T5-4 fix1 之後是 `Select:25`）。
+- CI（`m7-validation`）：在走廊段的兩個 step 之後新增「執行 M7 選門段 GameTest」（`-Segment Select -OutputRoot .superpowers/m7-select`，`if: ${{ !cancelled() }}`、20 分）與「確認 M7 選門段精確集合與隔離」（`-VerifyOnly`，`!cancelled()`、10 分），證據另存 artifact `m7-select-<平台>`（`if: always()`）。「確認 M7 精確集合與隔離」開頭的段名守門改為：段名依清單順序串接，`-cne 'Main,Corridor,Select'` 就丟出 `M7_CI_SEGMENT_SET`（也就是必須區分大小寫地恰等於這個字串）。前一段失敗時其他段照跑、互不連坐（job 仍是失敗）。
+- 本機：`gates.ps1 -Mode M7GameTest` 依清單逐段執行，root 底下是 `m7`、`m7-corridor`、`m7-select`。
 - 約 450 秒的回報線逐段計算，三段（`Main`、`Corridor`、`Select`）任一個 Windows CI step 超過約 450 秒就先回報。T5 結案時的實測（`eedf2fc`）：本機完整 run-all `run-all-a366fc3e…` 的 step 秒數 Main 163.8、Corridor 110.3、Select 101.0（Scale 47.6）；CI 46173905988 的 Windows 執行 step Main 299、Corridor 253、Select 247（Scale 189）秒。
 
-### M7 各段的最後重驗與 ci-rule-check fixture（T5-5 Step 0）
+### M7 各段的最後重驗（T5-5 Step 0；原標題「M7 各段的最後重驗與 ci-rule-check fixture」）
 
-T5-4 品質審查 M-12、拆段 fix1 複審新 M1、拆段審查 M2／M5 的整理（`053a1a1` 驗證腳本、CI 與 README；`9e421c8` testmod）。遊戲程式沒有改；testmod 只做整理（proof 案的具名 finding、觀察者的結束條件、刪除不會觸發的 `M7_SEGMENT_CLASS_MISMATCH`），不加案、不移案。既有的時限都沒有改；新增的上限是最後一個 step 的 10 分與 fixture 子程序的 900 秒（見下）。`053a1a1` 的 commit 訊息寫「時限都沒有改」，指的是既有時限。
+T5-4 品質審查 M-12、拆段 fix1 複審新 M1、拆段審查 M2／M5 的整理（`053a1a1` 驗證腳本、CI 與 README；`9e421c8` testmod）。遊戲程式沒有改；testmod 只做整理（proof 案的具名 finding、觀察者的結束條件、刪除不會觸發的 `M7_SEGMENT_CLASS_MISMATCH`），不加案、不移案。既有的時限都沒有改；新增的上限是最後一個 step 的 10 分（當時另有 `ci-rule-check.ps1` fixture 子程序的 900 秒，該腳本已於 2026-12-15 刪除）。`053a1a1` 的 commit 訊息寫「時限都沒有改」，指的是既有時限。
 - 同屬 T5-5 Step 0 的 `42877e8`：依使用者 2026-11-26 裁示「記錄，上限調到 45 分鐘（建議）」，把 `windows-native` 的「Windows 原生建置與 GameTest」（default GameTest）step 上限由 30 分調到 45 分。起因是 CI 45776041411（head `05e6b1c`）這一步因 runner 變慢跑滿 30 分鐘被逾時結束，原判 FAIL 保留。job 的 90 分、其他 step，以及 M7 `Invoke-Gradle` 的 600 秒／idle 90 秒都不變。
 
 - CI（`m7-validation`）：在「確認 M7 規模測試精確集合」之後、上傳 step 之前，新增最後一個 `if: ${{ !cancelled() }}` step「確認 M7 各 GameTest 段都已執行」（10 分）。
   - 理由：「確認 M7 精確集合與隔離」沒有 `if:`，Main 的執行 step 失敗時它依預設不執行，開頭的段名守門也跟著略過（job 仍是失敗）；而段名守門只比清單與固定字串，刪掉某段的 step、或加段時連守門字串一起改卻忘了加 step，CI 仍會是綠的。
-  - 內容：不論前面成敗都再核一次段名（`M7_CI_SEGMENT_SET`，與「確認 M7 精確集合與隔離」開頭那道相同，那道保留作早期提示），再依 `gametestSegments` 的順序逐段以 `-VerifyOnly` 重驗該段的 root（`Main` 是 `.superpowers/m7-own`，其他段是 `.superpowers/m7-<段名小寫>`；不跑負控，負控在各段自己的驗證 step）。root 缺席是 `M7_CI_SEGMENT_FINAL_PROOF：<段> root 缺席（<路徑>）`，root 在但沒有 `summary.json`（該段的執行 step 沒有通過）是 `M7_CI_SEGMENT_FINAL_PROOF：<段> root 沒有 summary.json（…）`。
+  - 內容：不論前面成敗都再核一次段名（`M7_CI_SEGMENT_SET`，與「確認 M7 精確集合與隔離」開頭那道相同，那道保留作早期提示），再依 `gametestSegments` 的順序逐段以 `-VerifyOnly` 重驗該段的 root（`Main` 是 `.superpowers/m7-own`，其他段是 `.superpowers/m7-<段名小寫>`）。root 缺席是 `M7_CI_SEGMENT_FINAL_PROOF：<段> root 缺席（<路徑>）`，root 在但沒有 `summary.json`（該段的執行 step 沒有通過）是 `M7_CI_SEGMENT_FINAL_PROOF：<段> root 沒有 summary.json（…）`。
   - 加段、改名或改順序時，除了該段的執行、驗證、上傳三個 step，這個 step 的段名字串也要一起改。
-- `ci-rule-check.ps1` 的 M7 fixture（拆段審查 M2）：
-  - `-M7Segment Main|Corridor|Select|Passage`（預設 `Main`；`Passage` 是 T6-1 加的）各自只接受該段的驗證 step（「確認 M7 精確集合與隔離」「確認 M7 走廊段精確集合與隔離」「確認 M7 選門段精確集合與隔離」「確認 M7 Passage 段精確集合與隔離」），不符是 `M7_FIXTURE_STEP`。`-M7GameTestXml` 給該段 root 的 `raw/gametest.xml`，fixture 把整個 root（`raw/`、`inputs.json`、`summary.json`）放到該 step 的 OutputRoot，再逐字執行 step 原文；給了別段的 root，step 原文以 `M7_INPUT_IDENTITY` 拒絕。`-Mutation drop|skip|fail|wrong-scope` 照舊只改 fixture 內的副本。
-  - `-M7Segment Final` 對應「確認 M7 各 GameTest 段都已執行」，改以 `-M7SegmentRoots <root>,<root>,…` 給各段的 root（段名取自各 root 的 `inputs.json`，同一段給兩個是 `M7_FIXTURE_ROOTS`）；故意少給一段，step 原文以 `M7_CI_SEGMENT_FINAL_PROOF：<段> root 缺席` 拒絕。`Final` 不接受 `-M7GameTestXml` 與 `-Mutation`。
-  - 執行 step 的子 pwsh 加 `-NonInteractive`，stdin 立即關閉（不繼承呼叫端的 stdin），等待上限 900 秒；逾時只結束這個子程序並記 FAIL（`M7_FIXTURE_TIMEOUT`）。`M7_PLATFORM`／`GITHUB_SHA` 只設在子程序的環境。`result.json` 新增 `m7Segment` 與 `m7Sources`（各段 root 與 `inputs.json`／`summary.json`／XML 的 SHA-256）。
-  - run-all 的 `$ciCases` 沒有 M7 fixture 案；M7 fixture 由 SDD 驅動另外執行，不在完整回歸內。T5-5 起（設計稿第 10 節）在最終 code pin 上以 SDD 驅動，對最終完整 run-all 的三段 root 依序跑三段驗證 step 的正例、`Final` 正例與缺 `Corridor` 段的負例（預期 `M7_CI_SEGMENT_FINAL_PROOF`），結果另行採計；之後再改 workflow、`gates.ps1` 或 `m7-ci-gametest.ps1` 就要重跑。M9 Step0b（`8a1929e`）起複製清單多 `gate-evidence.ps1`，`8a1929e` 之前產生的 root 不能再用，給的 root 也必須是在 repo 目前的 HEAD 產生的（見「完整回歸跨本機午夜：改讀當次日誌」）。
-  - 非 M7 路徑（T5-5）：執行 step 的子 pwsh 改由 `Invoke-CiRuleStep` 啟動與等待，比照上面的 M7 路徑。stdin 立即關閉（原本繼承呼叫端的 stdin）；stdout 與 stderr 都非同步讀取；等待上限 900 秒（原本 stderr 同步讀取、`WaitForExit()` 沒有上限，子程序卡住時 ci-rule-check 跟著卡住）；逾時只結束這個子程序（含它的子程序樹），exit code 記 -1、輸出開頭是 `CI_RULE_TIMEOUT`，verdict 是 FAIL。判定仍只看 exit code，沒有改；M7 路徑沒有改。
 - gate 的 `result-build/` 是 build 目錄的快照（拆段審查 M5，T5-5 Step 0 選擇只註明、不改程式）：`gates.ps1` 在 gate 結束時把當時 `build/` 下的 `test-results`、`reports`、各 GameTest XML 與 `libs` 整份複製進去，不只是該次 gate 的產出。所以 `Corridor`、`Select` 段的 `gate-m7-runtime-*/result-build/` 會帶著前一段 `Main` 留下的 M7 JUnit XML 與兩個 JAR，JUnit gate（`M6JUnit`、`M7ScaleRuntime`、`Windows`）的 `result-build/` 也會帶著更早的 GameTest XML。M7 段的判定只讀該段 OutputRoot 的 `raw/` 與 `inputs.json`；判讀 CI artifact 或寫驅動時，要讀該段 OutputRoot 或 gate `scope.json` 指定的 XML，不要遞迴撿 `result-build/`、`prior-build/` 裡的檔案。不改程式的理由：目前的判定都不讀這些夾帶的檔案（M7 段讀自己的 `raw/`，`Fresh-Game` 先核 XML 是本次寫出，`M6JUnit` 讀的是本次 `test` 的 `test-results`），排除它們要動 `Copy-Build` 的共用呼叫點，風險比註明大。
 
 ### M7 GameTest 第五段 Passage（T6-1，使用者 2026-11-29「加第 5 段 Passage（建議）」「Ubuntu 跳過 Passage 段（建議）」）
@@ -1218,33 +1121,23 @@ T6 的 HOME 準備、B 膜與 canonical 原生傳送的 GameTest 都放在 `M7Ho
   | `Passage` | 0 | 4 | 0 | 0（略過） |
   | `Scale`（不變） | 11 | 0 | 11 | 0 |
 
-  T6-1 在 `portable.junit` 加 `M7HomeTransferTest` 5 案（兩平台），`Main` 的 JUnit 由 64 變成 69。四個 GameTest 段合計 Windows 105、Ubuntu 54。run-all 的 `SUMMARY` 行尾會是 `m7game=Main:36,Corridor:37,Select:28,Passage:4`（段名與案數都從清單算出，`run-all.ps1` 沒有改）。
+  T6-1 在 `portable.junit` 加 `M7HomeTransferTest` 5 案（兩平台），`Main` 的 JUnit 由 64 變成 69。四個 GameTest 段合計 Windows 105、Ubuntu 54。
 - Ubuntu 略過沒有本平台案例的段（`m7-ci-gametest.ps1`）：
   - 規則：只有 `-Platform Ubuntu`，而且 `Get-M7GameSegment` 唯一的錯因是本段在本平台沒有案例（`M7_GAME_SEGMENT_EMPTY`）時，才略過本段。略過時只輸出一行 `M7_SEGMENT_PLATFORM_SKIP segment=<段> platform=Ubuntu reason=本平台沒有本段類別的案例 HEAD=<SHA>` 並結束，不啟動 Gradle，也不讀 root（判定函式 `Get-M7PlatformSkip`）。
   - Windows 一律不略過：Windows 上段為空仍是 `M7_GAME_SEGMENT_EMPTY`，段不在清單仍是 `M7_SEGMENT_UNKNOWN`。清單本身的其他錯誤（格式、重複、漏列）在 Ubuntu 也照原錯因丟出。
   - `-PlatformSkipOnly`：只判定、不執行也不驗證。可略過時輸出上面那行，否則輸出 `M7_SEGMENT_PLATFORM_REQUIRED segment=<段> platform=<平台> HEAD=<SHA>`，兩種都 exit 0。`Scale` 不接受這個參數（`M7_PLATFORM_SKIP_FORM`）。
 - CI（`m7-validation`）：
-  - 在選門段的兩個 step 之後，新增「執行 M7 Passage 段 GameTest」（`-Segment Passage -OutputRoot .superpowers/m7-passage`，20 分）與「確認 M7 Passage 段精確集合與隔離」（`-VerifyOnly -SelfTest`，10 分）。兩者都是 `if: ${{ !cancelled() && matrix.platform == 'Windows' }}`，也就是只在 Windows 執行。
+  - 在選門段的兩個 step 之後，新增「執行 M7 Passage 段 GameTest」（`-Segment Passage -OutputRoot .superpowers/m7-passage`，20 分）與「確認 M7 Passage 段精確集合與隔離」（`-VerifyOnly`，10 分）。兩者都是 `if: ${{ !cancelled() && matrix.platform == 'Windows' }}`，也就是只在 Windows 執行。
   - 證據 artifact `m7-passage-<平台>`（`if: ${{ always() && matrix.platform == 'Windows' }}`）。
   - 段名守門（「確認 M7 精確集合與隔離」開頭與最後一個 step）改成 `-cne 'Main,Corridor,Select,Passage'`。
   - 最後一個 step「確認 M7 各 GameTest 段都已執行」：段的 root 缺席時，先以 `-PlatformSkipOnly` 判定。輸出恰一行 `M7_SEGMENT_PLATFORM_SKIP` 時印出這一行並略過該段；否則照舊以 `M7_CI_SEGMENT_FINAL_PROOF：<段> root 缺席` 失敗。root 在的段照原本的方式重驗。
   - 所以 Ubuntu 略過 `Passage` 並留一行具名紀錄；Windows 上 `Passage` 的 root 缺席（刪掉它的 step）仍然失敗。
-- SelfTest（`-VerifyOnly -SelfTest`）：
-  - `segment-class-missing` 的改法：由「刪掉本段最後一個類別」改成「把它換成不存在的 `M7SelfTestPhantomGameTests`」。T6-1 當時只有一個類別的 `Passage` 這樣才不會先變成空段（M8 T12 起它的最後一個類別是 `M7ExploreSourceGameTests`），而以 `M7_GAME_SEGMENT_FORM` 拒絕。預期錯因 `M7_GAME_SEGMENT_CLASS_UNLISTED：<原最後一個類別>` 不變，多類別段的錯因也不變。
-  - 每個 GameTest 段另加 5 例平台略過的負控：
-    - `platform-skip-ubuntu-empty`：Ubuntu、本平台沒有本段案例，必須略過；
-    - `platform-skip-windows-empty`：Windows 同樣情況，必須 `M7_GAME_SEGMENT_EMPTY`；
-    - `platform-skip-ubuntu-with-cases`：Ubuntu 上有案例的段照常執行；
-    - `platform-skip-ubuntu-unknown`：段不在清單，`M7_SEGMENT_UNKNOWN`；
-    - `platform-skip-ubuntu-form`：段的類別清單為空，`M7_GAME_SEGMENT_FORM`。
-  - 各 GameTest 段由 29 例變成 34 例；`Scale` 13 例不變。（M9 Step0b 起再多 7 例，變成 41 例，見「完整回歸跨本機午夜：改讀當次日誌」。）
-- `ci-rule-check.ps1` 的 M7 fixture：`-M7Segment` 多 `Passage`，對應「確認 M7 Passage 段精確集合與隔離」。`Final` 的 fixture 照舊以 `-M7SegmentRoots` 給各段 root：少給 `Passage` 時，Windows 上的 step 原文以 `M7_CI_SEGMENT_FINAL_PROOF：Passage root 缺席` 拒絕。
 - 450 秒回報線改為四段（`Main`、`Corridor`、`Select`、`Passage`）各自計算。
 
 ### M7 GameTest 第六段 HomeDoor（T6-4，使用者 2026-11-30「T6-4 起新案放第 6 段（建議）」）
 
 T6-3 結束時 `Passage` 有 18 案，依 CI 快慢 runner 外推，T6 全部做完可能超過 450 秒回報線。使用者選把 T6-4 起的新案放進新的一段；段名 `HomeDoor` 與類別名 `M7HomeDoorGameTests` 是 controller 的決定。
-`Passage` 段停在 T6-3 的 18 案，不搬（M8 T12 另加 6 案，見上一節）。本節只列和上一節不同的部分，其他規則（段名核對、同 JVM 選取、證據、Ubuntu 略過、SelfTest、450 秒回報線）照上一節。
+`Passage` 段停在 T6-3 的 18 案，不搬（M8 T12 另加 6 案，見上一節）。本節只列和上一節不同的部分，其他規則（段名核對、同 JVM 選取、證據、Ubuntu 略過、450 秒回報線）照上一節。
 
 - 分配：`HomeDoor`＝`M7HomeDoorGameTests`，只跑 GameTest。T6-4 的 test commit 先把它暫放在 `Passage`，CI commit 才建 `HomeDoor` 段並從 `Passage` 移出（比照 T6-1 的 commit A／B）。T6-5、T6-6 的新案也放這個類別。
 - 案例全是 `_windows` batch（`m7_home_door_<案>_windows`），列在 `windows.gametest`；Ubuntu 在這一段沒有案例，由最後一個 step 以 `M7_SEGMENT_PLATFORM_SKIP` 具名略過（規則已通用，`m7-ci-gametest.ps1` 的邏輯沒有改）。
@@ -1261,15 +1154,14 @@ T6-3 結束時 `Passage` 有 18 案，依 CI 快慢 runner 外推，T6 全部做
 
   T6-2～T6-4 在 `portable.junit` 加了 `M7HomePassageDecisionTest` 的案例（T6-4 加 3 案），`Main` 的 JUnit 是 77。五個 GameTest 段合計 Windows 127、Ubuntu 54。
 - CI（`m7-validation`）：
-  - 在 Passage 段的兩個 step 之後，新增「執行 M7 HomeDoor 段 GameTest」（`-Segment HomeDoor -OutputRoot .superpowers/m7-homedoor`，20 分）與「確認 M7 HomeDoor 段精確集合與隔離」（`-VerifyOnly -SelfTest`，10 分），兩者都只在 Windows 執行（`if: ${{ !cancelled() && matrix.platform == 'Windows' }}`）。
+  - 在 Passage 段的兩個 step 之後，新增「執行 M7 HomeDoor 段 GameTest」（`-Segment HomeDoor -OutputRoot .superpowers/m7-homedoor`，20 分）與「確認 M7 HomeDoor 段精確集合與隔離」（`-VerifyOnly`，10 分），兩者都只在 Windows 執行（`if: ${{ !cancelled() && matrix.platform == 'Windows' }}`）。
   - 證據 artifact `m7-homedoor-<平台>`（`if: ${{ always() && matrix.platform == 'Windows' }}`）。
   - 段名守門（「確認 M7 精確集合與隔離」開頭與最後一個 step）改成 `-cne 'Main,Corridor,Select,Passage,HomeDoor'`。
-- `ci-rule-check.ps1` 的 M7 fixture：`-M7Segment` 多 `HomeDoor`，對應「確認 M7 HomeDoor 段精確集合與隔離」。少給 `HomeDoor` 的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：HomeDoor root 缺席` 拒絕。
 - 450 秒回報線改為五段（`Main`、`Corridor`、`Select`、`Passage`、`HomeDoor`）各自計算。T6 結案時的實測（`ef9f885`）：本機完整 run-all `run-all-dae1fcf8…` 的 step 秒數 Main 165.3、Corridor 108.7、Select 103.8、Passage 94.3、HomeDoor 128.2（Scale 48.3）；CI 46409488251 的 Windows 執行 step Main 384、Corridor 311、Select 320、Passage 237、HomeDoor 332（Scale 197）秒，最高的 Main 是回報線的約 85%。
 
 ### M7 GameTest 第七段 Entry、第八段 EntryTrip（T7-1，使用者 2026-12-01「拆成兩段（建議）」）
 
-T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch）與端到端回歸，依 tickLimit 校準推算會讓任何一個既有段超過 450 秒回報線（T7 設計稿 9.3）。使用者選拆成兩段：短案放 `Entry`、端到端長案放 `EntryTrip`；類別名 `M7HomeEntryGameTests`（plan :370）與 `M7HomeEntryTripGameTests`（controller 定案）。本節只列和上一節不同的部分，其他規則（段名核對、同 JVM 選取、證據、Ubuntu 略過、SelfTest、450 秒回報線）照上一節。
+T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch）與端到端回歸，依 tickLimit 校準推算會讓任何一個既有段超過 450 秒回報線（T7 設計稿 9.3）。使用者選拆成兩段：短案放 `Entry`、端到端長案放 `EntryTrip`；類別名 `M7HomeEntryGameTests`（plan :370）與 `M7HomeEntryTripGameTests`（controller 定案）。本節只列和上一節不同的部分，其他規則（段名核對、同 JVM 選取、證據、Ubuntu 略過、450 秒回報線）照上一節。
 
 - 分配：`Entry`＝`M7HomeEntryGameTests`、`EntryTrip`＝`M7HomeEntryTripGameTests`，只跑 GameTest。M8 T11 起 `EntryTrip` 另有 `M7ExploreSealGameTests`（一般門列的封存、重試與解除，8 案，batch 是 `m7_home_explore_seal_<案>_windows`）：這一段最短，放 `ExploreTrip` 會接近 450 秒。T7-1 的 test commit 先把兩個類別暫放在 `Passage`，CI commit 才一次建兩段並從 `Passage` 移出（比照 T6-1、T6-4 的 commit A／B）。T7-2 的新案加進 `Entry`，T7-3 依設計稿 9.2 分配；之後不再改接線。
 - batch：`Entry` 是 `m7_home_entry_<案>_windows`，`EntryTrip` 是 `m7_home_entrytrip_<案>_windows`；M8 T11 起 `EntryTrip` 另有 `m7_home_explore_seal_<案>_windows`（`M7ExploreSealGameTests`）。這些前綴都以 `m7_home` 開頭。案例全是 `_windows`，列在 `windows.gametest`；Ubuntu 在這兩段沒有案例，由最後一個 step 以 `M7_SEGMENT_PLATFORM_SKIP` 具名略過（規則已通用，`m7-ci-gametest.ps1` 的邏輯沒有改）。
@@ -1293,10 +1185,9 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 
   M8 T7 起投影走廊發佈候選（M8 spec 第 4 節）：加 `M7ExploreCorridorGameTests` 6 案，先暫放 `Entry`（28），七段合計 Windows 175、Ubuntu 54；`Main` 的 JUnit 加 `M7ExploreCandidateTest` 6 案。`Select` 的 `home_corridor_walls_never_produce_candidates` 改名 `home_door_never_candidate_other_doors_are`，案數不變。
 - CI（`m7-validation`）：
-  - 在 HomeDoor 段的兩個 step 之後，依序新增「執行 M7 Entry 段 GameTest」（`-Segment Entry -OutputRoot .superpowers/m7-entry`，20 分）、「確認 M7 Entry 段精確集合與隔離」（`-VerifyOnly -SelfTest`，10 分）、「執行 M7 EntryTrip 段 GameTest」（`-Segment EntryTrip -OutputRoot .superpowers/m7-entrytrip`，20 分）與「確認 M7 EntryTrip 段精確集合與隔離」（10 分），四者都只在 Windows 執行（`if: ${{ !cancelled() && matrix.platform == 'Windows' }}`）。
+  - 在 HomeDoor 段的兩個 step 之後，依序新增「執行 M7 Entry 段 GameTest」（`-Segment Entry -OutputRoot .superpowers/m7-entry`，20 分）、「確認 M7 Entry 段精確集合與隔離」（`-VerifyOnly`，10 分）、「執行 M7 EntryTrip 段 GameTest」（`-Segment EntryTrip -OutputRoot .superpowers/m7-entrytrip`，20 分）與「確認 M7 EntryTrip 段精確集合與隔離」（10 分），四者都只在 Windows 執行（`if: ${{ !cancelled() && matrix.platform == 'Windows' }}`）。
   - 證據 artifact `m7-entry-<平台>`、`m7-entrytrip-<平台>`（`if: ${{ always() && matrix.platform == 'Windows' }}`）。
   - 段名守門（「確認 M7 精確集合與隔離」開頭與最後一個 step）改成 `-cne 'Main,Corridor,Select,Passage,HomeDoor,Entry,EntryTrip'`。
-- `ci-rule-check.ps1` 的 M7 fixture：`-M7Segment` 多 `Entry`、`EntryTrip`，分別對應「確認 M7 Entry 段精確集合與隔離」「確認 M7 EntryTrip 段精確集合與隔離」。少給其中一段的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：<段名> root 缺席` 拒絕。
 - 450 秒回報線改為七段各自計算。T7 結束時的推算（設計稿 9.3，以 tickLimit 校準）：`Entry` CI 約 334 秒、`EntryTrip` 約 313 秒；第一次 CI 就核實測。
 
 ### M8 GameTest 段 ExploreSelect（M8 T7，使用者 2026-12-07「加三段（建議）」）
@@ -1306,7 +1197,6 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 - 分配：T7 的 production commit 先把類別暫放在 `Entry`（28 案），CI commit 才建段並移入：`Entry` 22、`ExploreSelect` 6，八段合計 Windows 175、Ubuntu 54。T8 的選門案直接加進這一段（16 案，`ExploreSelect` 22），八段合計 Windows 191、Ubuntu 54；`Main` 的 JUnit 加 `M7HomeFeedbackTest` 1 案。T9 的收尾案（`M7ExploreDoorGameTests` 7 案）先暫放在這一段（29），建 `ExploreDoor` 段之後移出，合計 Windows 198、Ubuntu 54；`Main` 的 JUnit 加 `M7ExploreCloseDecisionTest` 5 案。
 - batch 是 `m7_home_explore_<案>_windows`，全部列在 `windows.gametest`；Ubuntu 由最後一個 step 以 `M7_SEGMENT_PLATFORM_SKIP` 具名略過。
 - CI（`m7-validation`）：在 EntryTrip 段的兩個 step 之後加「執行 M7 ExploreSelect 段 GameTest」（`.superpowers/m7-exploreselect`，20 分）與「確認 M7 ExploreSelect 段精確集合與隔離」（10 分），artifact 是 `m7-exploreselect-<平台>`；兩處段名守門都加上 `ExploreSelect`。
-- `ci-rule-check.ps1` 的 `-M7Segment` 多 `ExploreSelect`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：ExploreSelect root 缺席` 拒絕。
 - 450 秒回報線改為八段各自計算。
 
 ### M8 GameTest 段 ExploreDoor（M8 T9，使用者 2026-12-07「加三段（建議）」）
@@ -1316,7 +1206,6 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 - 分配：T9 的 production commit 先把類別暫放在 `ExploreSelect`（29 案），CI commit 才建段並移入：`ExploreSelect` 22、`ExploreDoor` 7，九段合計 Windows 198、Ubuntu 54。T10 的當站門案（8 案）直接加進這一段，完整旅程與投影寫入未確認（`M7ExploreTripGameTests` 5 案）先暫放在這一段（20），建 `ExploreTrip` 段之後移出（15），合計 Windows 211、Ubuntu 54；`Main` 的 JUnit 加 `M7ExplorePassageDecisionTest` 5 案。T12 的 SOURCE 案放 `Passage`。
 - 一般門列由 `M7ExploreFixture` 以正式的 journal 入口與邊造出，不經走廊。T9 的收尾案，HomePassage 不推進；T10 的當站門案登記 SID 讓 HomePassage 推進，所以每案都物化一個目的宇宙，物化之後由測試先同步生成預載範圍的地形。只有 `home_selected_row_dead_root_closes_root_destroyed` 真的出發並點 HOME 門。
 - CI（`m7-validation`）：在 ExploreSelect 段的兩個 step 之後加「執行 M7 ExploreDoor 段 GameTest」（`.superpowers/m7-exploredoor`，20 分）與「確認 M7 ExploreDoor 段精確集合與隔離」（10 分），artifact 是 `m7-exploredoor-<平台>`；兩處段名守門都加上 `ExploreDoor`。
-- `ci-rule-check.ps1` 的 `-M7Segment` 多 `ExploreDoor`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：ExploreDoor root 缺席` 拒絕。
 - 450 秒回報線改為九段各自計算。
 
 ### M8 GameTest 段 ExploreTrip（M8 T10，使用者 2026-12-07「加三段（建議）」）
@@ -1326,7 +1215,6 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 - 分配：T10 的 production commit 先把類別暫放在 `ExploreDoor`（20 案），CI commit 才建段並移入：`ExploreDoor` 15、`ExploreTrip` 5，十段合計 Windows 211、Ubuntu 54。之後的完整旅程案加進這一段：T11 加同艙一次一趟與旅程中原艙拆除 4 案（`ExploreTrip` 9），封存的 8 案放 `EntryTrip`（14），合計 Windows 223、Ubuntu 54；`Main` 的 JUnit 加 4。T12 的「留在這裡」6 案放 `Passage`（24），合計 Windows 229、Ubuntu 54；`Main` 的 JUnit 再加 4（Step 0 的 1 案、SOURCE 的 3 案）。T12A 的投影艙第一次出現 1 案加進這一段（`ExploreTrip` 10），合計 Windows 230、Ubuntu 54；`Main` 的 JUnit 再加 2（`M7ExploreArrivalTest`）。
 - 三個完整旅程案的出發、選門、返還、塌縮、準備、開通道與跨越都由真實的流程推進。`b_to_new_c_full_trip` 等通道自然到期（1200 tick）。另外兩案與 `ExploreDoor` 的當站門案一樣，從 fixture 的 COLLAPSING 開始。
 - CI（`m7-validation`）：在 ExploreDoor 段的兩個 step 之後加「執行 M7 ExploreTrip 段 GameTest」（`.superpowers/m7-exploretrip`，20 分）與「確認 M7 ExploreTrip 段精確集合與隔離」（10 分），artifact 是 `m7-exploretrip-<平台>`；兩處段名守門都加上 `ExploreTrip`。
-- `ci-rule-check.ps1` 的 `-M7Segment` 多 `ExploreTrip`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：ExploreTrip root 缺席` 拒絕。
 - 450 秒回報線改為十段各自計算。
 
 ### M9 GameTest 段 ExploreEntry（M9 T8，使用者第 32 題選項 1）
@@ -1336,7 +1224,6 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 - 分配：T8 的 production commit 先把投影艙出發被拒的 8 案加在 `Entry`（`M7ExploreDepartureGameTests` 10 → 18，`Entry` 25 → 33），CI commit 才建段並移出：`Entry` 15（只剩 `M7HomeEntryGameTests`）、`ExploreEntry` 18，十一段合計 Windows 243、Ubuntu 54（`windows.gametest` 182 → 190，`portable.gametest` 53 不變）。
 - batch：既有 10 案是 `m7_home_explore_<案>_windows`，T8 的 8 案是 `m7_home_m9_projection_reject_<案>_windows`；都以 `m7_home` 開頭、全是 `_windows`，Ubuntu 在這一段沒有案例，由最後一個 step 以 `M7_SEGMENT_PLATFORM_SKIP` 具名略過。
 - CI（`m7-validation`）：在 ExploreTrip 段的兩個 step 之後加「執行 M7 ExploreEntry 段 GameTest」（`.superpowers/m7-exploreentry`，20 分）與「確認 M7 ExploreEntry 段精確集合與隔離」（10 分），artifact 是 `m7-exploreentry-<平台>`；兩處段名守門都加上 `ExploreEntry`。同一筆把 `m7-validation` 的 job `timeout-minutes` 90 → 150（使用者第 32 題選項 1：M9 加四段之後估 97～110 分；回報線約 120 分）。每個執行 step 20 分、驗證 step 10 分的上限不變。
-- `ci-rule-check.ps1` 的 `-M7Segment` 多 `ExploreEntry`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：ExploreEntry root 缺席` 拒絕。
 - 450 秒回報線改為十一段各自計算（plan 6.2 估 `Entry` 約 266 秒、`ExploreEntry` 約 307 秒）。重型 job 依使用者 2026-12-11 的輕量裁示只在 `main`、tag 與手動 dispatch 跑。
 
 ### M9 GameTest 段 PrepareWait（M9 T9，使用者第 32 題選項 1）
@@ -1346,7 +1233,6 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 - 分配：T9 的 test commit 先把新類別暫放 `Passage`，CI commit 才建段並移出：`Passage` 24（不變）、`PrepareWait` 9，十二段合計 Windows 252、Ubuntu 54（`windows.gametest` 190 → 199，`portable.gametest` 53 不變）。T12 再加一般門列 TAKEOVER 一案。
 - batch：都是 `m7_home_m9_<general|home>_…_windows`，以 `m7_home` 開頭、全是 `_windows`，Ubuntu 在這一段沒有案例，由最後一個 step 以 `M7_SEGMENT_PLATFORM_SKIP` 具名略過。
 - CI（`m7-validation`）：在 ExploreEntry 段的兩個 step 之後加「執行 M7 PrepareWait 段 GameTest」（`.superpowers/m7-preparewait`，20 分）與「確認 M7 PrepareWait 段精確集合與隔離」（10 分），artifact 是 `m7-preparewait-<平台>`；兩處段名守門都加上 `PrepareWait`。job 上限（150 分）與每個 step 的上限不變。
-- `ci-rule-check.ps1` 的 `-M7Segment` 多 `PrepareWait`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：PrepareWait root 缺席` 拒絕。
 - 測試接點：段開始的 server tick 以反射讀 production 的 `CollapseService.Track.prepare.since`（舊列）與 `HomePassage.Row.prepareSince`（一般門列、HOME 列），只讀（`M9PrepareWaitSupport`）。HOME 列 ROOT 一案要跑過 6000 ticks（本機約 70 秒）。450 秒回報線（plan 6.2 估 `PrepareWait` 約 340 秒，含 T12 的一案）。
 
 ### M9 GameTest 段 PrepareTimeout（M9 T11，使用者第 32 題選項 1）
@@ -1356,7 +1242,6 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 - 分配：T11 的 test commit 先把新類別暫放 `PrepareWait`，CI commit 才建段並移出：`PrepareWait` 9（不變）、`PrepareTimeout` 7，十三段合計 Windows 259、Ubuntu 54（`windows.gametest` 199 → 206，`portable.gametest` 53 不變）。
 - batch：都是 `m7_home_m9_general_…_windows`，以 `m7_home` 開頭、全是 `_windows`，Ubuntu 在這一段沒有案例，由最後一個 step 以 `M7_SEGMENT_PLATFORM_SKIP` 具名略過。
 - CI（`m7-validation`）：在 PrepareWait 段的兩個 step 之後加「執行 M7 PrepareTimeout 段 GameTest」（`.superpowers/m7-preparetimeout`，20 分）與「確認 M7 PrepareTimeout 段精確集合與隔離」（10 分），artifact 是 `m7-preparetimeout-<平台>`；兩處段名守門都加上 `PrepareTimeout`。job 上限（150 分）與每個 step 的上限不變。
-- `ci-rule-check.ps1` 的 `-M7Segment` 多 `PrepareTimeout`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：PrepareTimeout root 缺席` 拒絕。
 - 450 秒回報線（plan 6.2 估 `PrepareTimeout` 約 210 秒；多出的第七案約 22 秒）。
 - M9 T12 Step 0（T11 規格 M-2）：加 `m7_home_m9_general_timeout_backoff_participant_close_cancels_windows`（V06 (1)「參與者關門仍會取消」的直接斷言），`PrepareTimeout` 7 → 8，`windows.gametest` 206 → 207。
 
@@ -1367,7 +1252,6 @@ T7 的 B 正式入口（供電協調的 B 分支、重試記號、B 收尾 latch
 - 分配：T13 的 test commit 把 V16 的 3 案加在 `M7SealReleaseGameTests`（`Corridor` 38 → 41），CI commit 才建段並移出：`Corridor` 28（Windows；Ubuntu 6）、`SealRelease` 13（Windows；Ubuntu 7），十四段合計 Windows 266、Ubuntu 54（`windows.gametest` 210 → 213，`portable.gametest` 53 不變）。
 - batch：既有的 7 案 portable（`m7_home_seal_release_*`），M9 的 6 案是 `_windows`（T5 的 `m7_home_m9_home_seal_release_converts_busy_windows`、`m7_home_m9_stale_off_sealed_not_converted_windows`、既有 `m7_home_seal_release_rebuilt_prepare_windows` 與 T13 的 3 案）。這一段兩個平台都有案例，Ubuntu 照跑（不經 `M7_SEGMENT_PLATFORM_SKIP`）。
 - CI（`m7-validation`）：在 PrepareTimeout 段的兩個 step 之後加「執行 M7 SealRelease 段 GameTest」（`.superpowers/m7-sealrelease`，20 分）與「確認 M7 SealRelease 段精確集合與隔離」（10 分），兩者都只有 `!cancelled()`、不限 Windows；artifact 是 `m7-sealrelease-<平台>`，`always()`、兩個平台都上傳；兩處段名守門都加上 `SealRelease`。job 上限（150 分）與每個 step 的上限不變。
-- `ci-rule-check.ps1` 的 `-M7Segment` 多 `SealRelease`。少給它的 root 時，`Final` 以 `M7_CI_SEGMENT_FINAL_PROOF：SealRelease root 缺席` 拒絕。
 - 450 秒回報線（plan 6.2 估 `SealRelease` 約 210 秒）；本機秒數見 M9 SDD `t13/verify.md`。
 
 ### M7 idle 卡住時的執行緒快照（使用者 2026-11-25「讓 CI 卡住時自動留快照（建議）」）
@@ -1380,41 +1264,17 @@ CI 45569149943（`238ade6`）的 Windows 走廊段卡住超過 90 秒、被 idle
 - 找不到工具、啟動失敗、逾時、exit code 不是 0、對象已退出，都只記在 `m7-jstack.json` 的 `status`（`TOOL_NOT_FOUND`、`START_FAILED`、`TIMEOUT`、`EXIT_NONZERO`、`TARGET_GONE` 等），不丟出：gate 的判定與 `M6_PHASE_DEADLINE_EXCEEDED reason=idle` 的失敗訊息不變，FAIL 不會變成 PASS。
 - 不取快照的情況：`reason=total`、`M7Runtime` 以外的模式（包括 `M7ScaleRuntime` 與 M6），以及 Ubuntu（直接呼叫 Gradle，不經 `Invoke-Gradle`）。grace 從判定成立起算，快照會把送 stop 往後延（一般約 11～13 秒），server 在 stop 之後可用來退出的時間跟著變短；本來來得及在 grace 內退出、現在來不及時，失敗訊息的結尾會從「已安全退出但逾時仍FAIL」變成「grace後尚未退出」，兩者都是 FAIL、reason 都是 idle。
 
-### run-all 與 CI 接線（T4 B2b-3）
+### CI 接線（T4 B2b-3；原標題「run-all 與 CI 接線」）
 
-run-all 新 step `m7-home-native`（在 `m6-native` 之後）：
+（T4 B2b-3 當時另在 `run-all.ps1` 接了 `m7-home-native` step 與 summary 重驗；`run-all.ps1` 已於 2026-12-15 刪除，下面的耗時是當時本機的實測紀錄。）
 
-- 以 `-EvidenceRoot <run root>` 一次跑完整 86 列（M8 T14 起；M8 T13 起到 M8 T14 之前是 78 列；T7-4 起到 M8 T13 之前是 65 列；T6-7a 起到 T7-4 之前是 64 列；T5-5 起到 T6-7a 之前是 57 列；T4B 起到 T5-5 之前是 47 列，那時本機約 27～30 分鐘，47 列×約 38 秒）。transfer 7 列本機實測整族約 248～250 秒（`65b999d`，見上方「transfer 族（T6-7a）」）。corridor 10 列本機實測每列約 35～37 秒、合計約 6 分鐘（`c6e26e1` focused r3／r4：358 秒），整步依此推算約 33～36 分鐘；完整 run-all 實測（`run-all-a366fc3e…`，`eedf2fc`）整步 1930.9 秒（約 32 分鐘），原生 summary 的 `totalSeconds` 1926.9 秒，57 列每列 30.7～37.1 秒，corridor 10 列合計 353.7 秒；64 列的完整 run-all 實測（`run-all-dae1fcf8…`，`ef9f885`）整步 2178.7 秒（約 36 分鐘），原生 summary 的 `totalSeconds` 2174.3 秒，64 列每列 31.0～39.8 秒，corridor 10 列合計 356.0 秒、transfer 7 列合計 246.7 秒。run root 內必須恰好一份 `m7-home-run-<12 hex>.json`（`M7_HOME_RUNALL_SUMMARY`）。
-- 再以 `-VerifySummary <那一份> -ExpectedHead <run-all 開始時的 HEAD> -RequireComplete -SelfTest` 驗證，輸出必須恰好一行 `M7_HOME_VERIFIED_COMPLETE PASS rows=86 phases=172 … selection=all HEAD=<同一個 HEAD>`（`M7_HOME_RUNALL_NOT_COMPLETE`；M8 T14 起；M8 T13 起到 M8 T14 之前是 rows=78 phases=156；T7-4 起到 M8 T13 之前是 65／130；T6-7a 起到 T7-4 之前是 64／128；T4B 之前是 46／92，T4B 起到 T5-5 之前是 47／94，T5-5 起到 T6-7a 之前是 57／114）。分片 summary 會被 `-RequireComplete` 以 `M7_HOME_NOT_COMPLETE` 拒絕，不能冒充完整。
-- `summary` step 另外唯讀重驗同一份 summary（T4 B2b-4，B2b3-M2，`Get-M7HomeNativeProof`）：run root 內恰一份、`-VerifySummary … -ExpectedHead <HEAD> -RequireComplete`（不再跑負控）、輸出恰一行 86 列的 `M7_HOME_VERIFIED_COMPLETE PASS`，重驗前後 SHA-256 相同、head／86 列／172 phase 相符（M8 T14 起；M8 T13 起到 M8 T14 之前是 78 列／156 phase；T7-4 起到 M8 T13 之前是 65／130；T6-7a 起到 T7-4 之前是 64／128）；結果寫進 `summary.json` 的 `m7HomeNative`（`summary`、`sha256`、`rows`、`phases`、`status=COMPLETE`、`verify`），`SUMMARY` 行最後加 `m7native=COMPLETE:86`（M8 T14 起；M8 T13 起到 M8 T14 之前是 `COMPLETE:78`；T7-4 起到 M8 T13 之前是 `COMPLETE:65`；T6-7a 起到 T7-4 之前是 `COMPLETE:64`；T4B 之前是 46／92、`COMPLETE:46`；T4B 起到 T5-5 之前是 47／94、`COMPLETE:47`；T5-5 起到 T6-7a 之前是 57／114、`COMPLETE:57`）。跳過或刪掉 `m7-home-native` step 時，summary step 以 `M7_HOME_RUNALL_SUMMARY` 失敗。其他 step 與 `summary.json` 既有欄位沒有改。
-- `summary` step 的 M4 recovery `readback-fault` 分支另外直接核 `pending-stopped.json` 的 `stopSaveCalls≥1` 與 `universeUnchanged=true`（B2b1-M4，與 `m4-recovery-probe.ps1` 對齊）。
+- 歷史：以 `-EvidenceRoot <run root>` 一次跑完整 86 列（M8 T14 起；M8 T13 起到 M8 T14 之前是 78 列；T7-4 起到 M8 T13 之前是 65 列；T6-7a 起到 T7-4 之前是 64 列；T5-5 起到 T6-7a 之前是 57 列；T4B 起到 T5-5 之前是 47 列，那時本機約 27～30 分鐘，47 列×約 38 秒）。transfer 7 列本機實測整族約 248～250 秒（`65b999d`，見上方「transfer 族（T6-7a）」）。corridor 10 列本機實測每列約 35～37 秒、合計約 6 分鐘（`c6e26e1` focused r3／r4：358 秒），整步依此推算約 33～36 分鐘；完整 run-all 實測（`run-all-a366fc3e…`，`eedf2fc`）整步 1930.9 秒（約 32 分鐘），原生 summary 的 `totalSeconds` 1926.9 秒，57 列每列 30.7～37.1 秒，corridor 10 列合計 353.7 秒；64 列的完整 run-all 實測（`run-all-dae1fcf8…`，`ef9f885`）整步 2178.7 秒（約 36 分鐘），原生 summary 的 `totalSeconds` 2174.3 秒，64 列每列 31.0～39.8 秒，corridor 10 列合計 356.0 秒、transfer 7 列合計 246.7 秒。run root 內必須恰好一份 `m7-home-run-<12 hex>.json`（`M7_HOME_RUNALL_SUMMARY`）。
 
 CI（`.github/workflows/build.yml`）新增兩個 job，其他 job 不變：
 
-- `m7-home-native`（windows-latest，matrix 六片，`fail-fast: false`；T5-5 之前是四片，T5-5 起到 T6-7a 之前是五片）：`ordinary`、`sealed`、`passable` 各以 `-DoorState` 跑 13 列；`restart-receipt` 依序以 `-Family restart`、`-Family receipt`、`-Family entry`、`-Family explore-trip` 跑 4＋4＋1＋8 列（M8 T14 起加 explore-trip；T7-4 起加 entry；T4B 之前是 3＋4）；`corridor`（T5-5）依序以 `-Family corridor`、`-Family explore` 跑 10＋13 列（M8 T13 起加 explore，使用者 2026-12-07 Q3「併入既有分片（建議）」；之前只有 corridor 10 列）；`transfer`（T6-7a）以 `-Family transfer` 跑 7 列。每次 runner 輸出的 `M7_HOME_SUMMARY=` 恰一行，路徑依序寫進 `build/m7-home-native/<shard>.txt`。驗證 step 對每一份跑 `-VerifySummary -ExpectedHead $GITHUB_SHA -SelfTest`，輸出必須恰為該選擇的 `M7_HOME_VERIFIED_SHARD PASS … selection=doorState:<門態>|family:<族> HEAD=$GITHUB_SHA`（單份驗證對分片也是 exit 0，所以不只看 exit code）。artifact `m7-home-native-<shard>`：清單、summary、phase 證據（`.superpowers/verification/m7-home-*/**`）、各 root 的 `preservation.json`、`server.properties`、`world/data/**`。
-- `m7-home-native-aggregate`（`needs: m7-home-native`，windows-latest）：以 `merge-multiple` 把六片 artifact 下載回 workspace 根目錄。summary 內記的是絕對路徑，所以彙總也必須在 windows-latest（workspace 路徑與分片 job 相同）；先核六個清單恰為 `corridor,ordinary,passable,restart-receipt,sealed,transfer`、合計 10 份 summary（M8 T14 起；restart-receipt 片有 restart、receipt、entry、explore-trip 四份，corridor 片有 corridor、explore 兩份；T7-4 起到 M8 T13 之前是 8 份）、每份 summary 引用的 `preservation.json` 與 phase receipt 都已下載（`M7_HOME_CI_AGGREGATE_*`），再跑 `-VerifyAggregate … -ExpectedHead $GITHUB_SHA -SelfTest`，輸出必須恰為 `M7_HOME_AGGREGATE_COMPLETE PASS combination=doorState summaries=10 rows=86 phases=172 … HEAD=$GITHUB_SHA`（M8 T14 起；M8 T13 起到 M8 T14 之前是 summaries=9 rows=78；T7-4 起到 M8 T13 之前是 `summaries=8 rows=65 phases=130`；T6-7a 起到 T7-4 之前是 `summaries=7 rows=64 phases=128`；T4B 之前是 46／92；T4B 起到 T5-5 之前是四片、`summaries=5 rows=47 phases=94`；T5-5 起到 T6-7a 之前是五片、`summaries=6 rows=57 phases=114`）。結果另存 artifact `m7-home-aggregate`。
-- runner 環境比對（T4 B2b-4，B2b3-M3）：每片在執行 step 之前，以「記錄 Windows M7 原生分片 runner 環境」step 寫 `build/m7-home-native/<shard>.runner.json`（`shard`、`workspace`＝`GITHUB_WORKSPACE` 的絕對路徑、`imageOS`、`imageVersion`），隨分片 artifact 上傳。彙總 step 先記下自己的值，逐片比對：缺記錄或 shard 不符 `M7_HOME_CI_AGGREGATE_RUNNER`、workspace 不同 `M7_HOME_CI_AGGREGATE_WORKSPACE`、`ImageOS` 不同 `M7_HOME_CI_AGGREGATE_IMAGE`，訊息附兩邊的 workspace 與 image；同一個 image 只有 `ImageVersion` 不同時只記一行 `M7_HOME_CI_AGGREGATE_IMAGE_VERSION_DIFFERS`、不失敗（不影響路徑）。這些比對排在清單檔名檢查之後（runner 記錄要靠清單的檔名才找得到）、summary 數與原件存在檢查之前（`.github/workflows/build.yml` 彙總 step），所以路徑不同時以具名錯因失敗，不會看起來像原件沒上傳。彙總 step 的主體包在 `try/catch` 裡：任何錯誤都先把訊息、error record、例外與 script stack 附加到上傳的 `build/m7-home-native-aggregate.log`（`M7_HOME_CI_AGGREGATE_FAIL …`），再原樣丟出；原本的判定沒有改。
+- `m7-home-native`（windows-latest，matrix 六片，`fail-fast: false`；T5-5 之前是四片，T5-5 起到 T6-7a 之前是五片）：`ordinary`、`sealed`、`passable` 各以 `-DoorState` 跑 13 列；`restart-receipt` 依序以 `-Family restart`、`-Family receipt`、`-Family entry`、`-Family explore-trip` 跑 4＋4＋1＋8 列（M8 T14 起加 explore-trip；T7-4 起加 entry；T4B 之前是 3＋4）；`corridor`（T5-5）依序以 `-Family corridor`、`-Family explore` 跑 10＋13 列（M8 T13 起加 explore，使用者 2026-12-07 Q3「併入既有分片（建議）」；之前只有 corridor 10 列）；`transfer`（T6-7a）以 `-Family transfer` 跑 7 列。每次 runner 輸出的 `M7_HOME_SUMMARY=` 恰一行，路徑依序寫進 `build/m7-home-native/<shard>.txt`。驗證 step 對每一份跑 `-VerifySummary -ExpectedHead $GITHUB_SHA`（測試分層整理 S2b 起不帶 `-SelfTest`），輸出必須恰為該選擇的 `M7_HOME_VERIFIED_SHARD PASS … selection=doorState:<門態>|family:<族> HEAD=$GITHUB_SHA`（單份驗證對分片也是 exit 0，所以不只看 exit code）。artifact `m7-home-native-<shard>`：清單、summary、phase 證據（`.superpowers/verification/m7-home-*/**`）、各 root 的 `preservation.json`、`server.properties`、`world/data/**`。
+- `m7-home-native-aggregate`（`needs: m7-home-native`，windows-latest）：以 `merge-multiple` 把六片 artifact 下載回 workspace 根目錄。以下載回來的全部 `m7-home-run-*.json`（M8 T14 起 10 份：restart-receipt 片有 restart、receipt、entry、explore-trip 四份，corridor 片有 corridor、explore 兩份；T7-4 起到 M8 T13 之前是 8 份）跑 `-VerifyAggregate … -ExpectedHead $GITHUB_SHA`（測試分層整理 S2b 起只讀 summary；原本先核六個清單檔名、summary 引用的原件都已下載，並帶 `-SelfTest`），輸出必須恰為 `M7_HOME_AGGREGATE_COMPLETE PASS combination=doorState summaries=10 rows=86 phases=172 … HEAD=$GITHUB_SHA`（M8 T14 起；M8 T13 起到 M8 T14 之前是 summaries=9 rows=78；T7-4 起到 M8 T13 之前是 `summaries=8 rows=65 phases=130`；T6-7a 起到 T7-4 之前是 `summaries=7 rows=64 phases=128`；T4B 之前是 46／92；T4B 起到 T5-5 之前是四片、`summaries=5 rows=47 phases=94`；T5-5 起到 T6-7a 之前是五片、`summaries=6 rows=57 phases=114`）。結果另存 artifact `m7-home-aggregate`。
 - timeout：分片 job 90 分鐘、執行 step 60 分鐘、驗證 10 分鐘；彙總 job 30 分鐘。依據：本機門態分片 450～572 秒、restart 約 103 秒、receipt 約 130 秒；同 runner 上 M6 原生鏈本機約 8 分鐘、CI job 24～31 分鐘（約 3～3.9 倍），M7 JUnit 約 3～3.5 倍，估門態分片在 CI 約 30～40 分鐘（含第一個 phase 的冷編譯）。T5-5 的 `corridor` 片沿用同一組上限（job 90 分、執行 step 60 分、驗證 10 分），沒有另設；依本機實測每列約 36 秒，比照既有原生分片本機與 CI 的比例（本機 close 列約 38 秒／列，CI 45767504067 約 57～98 秒／列，約 1.5～2.6 倍），估 corridor 片在 CI 約 54～94 秒／列、合計約 9～16 分鐘。CI 46173905988（`eedf2fc`）實測：corridor 片的執行 step 818 秒（約 13.6 分鐘，step 的起訖時間差）；同一 run 的門態三片 826（ordinary）、1255（sealed）、873（passable）秒，restart-receipt 795 秒，都在執行 step 60 分之內。T6-7a 的 `transfer` 片同樣沿用這組上限、沒有另設；本機整族約 250 秒，以 CI 46360219486／46375510512 的 corridor 片（1223／1207 秒）對本機 corridor（359.6 秒）的比值外推約 832～851 秒（T6 設計稿 9.5 原估 CI 約 730～960 秒）。實測：CI 46400986320（`65b999d`）的 transfer 片執行 step 538 秒；CI 46409488251（`ef9f885`）709 秒，同一 run 的門態三片 1220（ordinary）、1252（sealed）、753（passable）秒，restart-receipt 767 秒，corridor 1192 秒，都在執行 step 60 分之內。M8 T13 的 explore 族併入 `corridor` 片，同樣沿用這組上限、沒有另設：corridor 片既有的 step 實測（快的 runner 約 820 秒、慢的最高 1243 秒），加上 explore 13 列（本機估約 780 秒）乘 CI／本機比值約 1.55～2.35，外推約 34～51 分鐘，本機 explore 偏慢（約 920 秒）時最高約 57 分鐘（SDD `t13/prep.md` 第 4 節），仍在執行 step 60 分之內。M8 T13 實測：本機 explore 族 457.7 秒；CI 的 corridor 片實測記在 M8 note 的 T13 結案節。
-- 這些 step 目前沒有 `ci-rule-check.ps1` 的 fixture；T4 B2b-3 以 SDD 內一次性的 harness 逐字抽出 step 原文實跑驗證（見 SDD `t4b2b3-report.md`）。
-
-## 完整回歸的交付檢查（M8 T1，`m8-accept-check.ps1`）
-
-`run-all.ps1` 自己核對各 gate 的數字，但不知道這一片該有幾列原生鏈、幾個負控、哪些 GameTest 段。每個 production task 的完整回歸之後，以該 task 的預期值跑一次：
-
-```powershell
-pwsh -NoProfile -File scripts/verification/m8-accept-check.ps1 -RunRoot <RUN_ROOT> -Rows 86 -Phases 172 -NegCount 826 `
-    -M7Game 'Main:36,Corridor:36,Select:28,Passage:24,HomeDoor:23,Entry:23,EntryTrip:14,ExploreSelect:22,ExploreDoor:15,ExploreTrip:10' -RecoveryPhases 25 -CollapsePhases 69 -JUnit <JUnit 總數>
-```
-
-- 只讀 `<RUN_ROOT>/console.log`，不重跑 gate、不改檔案。上面的值是 M8 T14 的預期（含 explore-trip 族 8 列，見「explore-trip 族」）；之後的 task 改列數、段或案例時，照該 task 的門檻給新值。`-JUnit` 可省略，省略時不核對 `junit=`。
-- `-ExpectedHead <完整 SHA>` 可省略（M8 T2）；給了就要求 START、`END ALL` 與原生驗證行的 HEAD 都等於它，誤給別的 pin 的 root 時以 `start.head`、`endAll.line`、`native.head` 失敗。
-- 核對的項目：
-  - `console`：`console.log` 存在而且不是空的；
-  - `endAll.count`、`endAll.line`：恰一行 `END ALL`，是最後一行，內容是 `END ALL exit=0 HEAD=<START 行的 SHA>`；
-  - `summary.count`、`summary.recovery`、`summary.m5collapse`、`summary.m7native`（`COMPLETE:<Rows>`）、`summary.m7game`、`summary.junit`：恰一行 `SUMMARY`，欄位逐字相符；
-  - `native.count`、`native.rows`、`native.phases`、`native.negativeChecks`、`native.head`：恰一行 `M7_HOME_VERIFIED_COMPLETE PASS`（`m7-home-native` step 以 `-SelfTest` 驗證時印出），數字與 HEAD 相符。`m7native=` 只有列數，所以 phase 數與負控數看這一行。
-- 輸出：每個項目一行 `ACCEPT_ITEM <OK|FAIL> <項目> expected=… actual=…`。全部相符時最後一行是 `ACCEPT_FAILS=0`、exit 0；否則是 `ACCEPT_FAILS=<n> <項目,…>`、exit 1。run-all 中途失敗（沒有 `SUMMARY` 或 `END ALL`）或 root 不對時，也以具名項目失敗，不會因為讀不到而通過。
-- 舊值負控：同一個 root 換成上一片的值，必須恰以對應的項目失敗。例如 `-Rows 64 -Phases 128 -NegCount 607`（M7 T6 的值）是 `ACCEPT_FAILS=4 summary.m7native,native.rows,native.phases,native.negativeChecks`。
 
 ## M9 T4：門板拼圖與 Controller 燈號（預期數字與測試接點）
 
@@ -1488,7 +1348,7 @@ M9 plan Task 6A（spec 文末「修訂（2026-12-11，使用者第 37～40 題�
   - `M5GameTestSupport` 的裝飾表 helper（test 自己由 local 座標與外向推得，不讀 `ShellTargets`）：`decoration`、`decorationFacing`、`alloyTarget(outward, x, y, z)`、`expectedDecorationCells`、`decorationCells`、`turnDecoration`（同 `deco`、`facing` 轉 90 度）、`plainAlloyShell`（T5 時期的投影：192 格一般合金）；能量柱：`columnCells`、`dustPackets`、`arrivalEffectLike`（`M7ExploreTripGameTests.particles()` 的辨認條件）、`dustInsideCells`。`withoutAppearance` 把合金的 `deco`、`facing` 設成預設。
   - `M7HomeDoorLayoutTest.canonical`、`M7ExploreDoorLayoutTest.describe` 把合金（任何 `deco`、`facing`）寫成 v1.3 的 `minecraft:bedrock{}`，digest 期望值不變；材質另由逐格測試與 `M9CorridorShellTest` 核對（spec 文末修訂 R-13）。
   - `m9_column_passage_and_projection` 的投影艙燈號：供電、同艙另一端有旅程時實測是 3（B5）；燈號 4（B6）要這一站自己的旅程提交 PASSAGE_READY，M5 run 造不出來，這一案以授權寫入改 Controller 的燈號、同一個 tick 直接呼叫 `ChamberColumnEmitter.emit`（emitter 只讀方塊的燈號）。
-- 已知（spec 文末修訂 R-11）：T4 testmod 以基岩建的 A 轉成帶裝飾的合金之後是否仍過，由 Tier 3 的 `m7-home-probe` 確認（T6A 不跑原生探針）。
+- 已知（spec 文末修訂 R-11）：T4 testmod 以基岩建的 A 轉成帶裝飾的合金之後是否仍過，由 Tier 3 的 `m7-home-probe` 確認（T6A 不跑原生探針）。（M9 當時的做法；Tier 3 已於 2026-12-15 退場，`m7-home-probe` 現在在重型 CI 的 `m7-home-native` 跑。）
 
 ## M9 T8：出發被拒的提示（預期數字與測試接點）
 
@@ -1498,7 +1358,7 @@ M9 plan Task 8（spec 3.1～3.4、[D-7]、[D-27]；V09、V10）。`Superposition
   - default GameTest：190 → 198（`M2CorridorGameTests` 加 8 案：`m9_reject_participant_busy`、`m9_reject_platform_unsupported`、`m9_reject_data_unavailable`、`m9_reject_corridor_full`、`m9_reject_journal_unavailable`、`m9_reject_controller_click_by_participant`、`m9_reject_controller_click_from_outside`、`m9_reject_prompts_are_read_only`；batch 名稱等於方法名稱；入場與原生 checkpoint 只在 Windows，其他平台略過）。
   - M7：`ExploreEntry` 18（`M7ExploreDepartureGameTests` 加 8 案，見上方「M9 GameTest 段 ExploreEntry」）、`Entry` 15；`windows.gametest` 182 → 190。
   - JUnit：新類別 `M9StartRejectionTest`（5）、`M9LangTest` 加 `startRejectedMessagesInBothLocales`（+1）；合計 +6。不進 M7 inventory（plan [P-2]）。
-  - accept-check 的 `-M7Game` 從 T8 起是 `Main:36,Corridor:38,Select:28,Passage:24,HomeDoor:23,Entry:15,EntryTrip:14,ExploreSelect:22,ExploreDoor:15,ExploreTrip:10,ExploreEntry:18`（Tier 3 時以實測為準）。
+  - M7 各段的 GameTest 數從 T8 起是 `Main:36,Corridor:38,Select:28,Passage:24,HomeDoor:23,Entry:15,EntryTrip:14,ExploreSelect:22,ExploreDoor:15,ExploreTrip:10,ExploreEntry:18`（當時是 `m8-accept-check.ps1` 的 `-M7Game` 值；該腳本已於 2026-12-15 刪除，以實測為準）。
 - 測試接點（只在 testmod）：
   - 共用步驟 `M9StartRejectionSupport`：`Watch`（參與者的 `m9Overlays`、比較器 7、燈號 2、以反射唯讀協調器的去重紀錄）、`dedupe`（逐 tick 監看：199 ticks 內不送，第 199 tick 強制刷新仍不送，第 200 tick 強制刷新再送；每個 callback 只排下一個 tick）、`categoryChange`、`resolved`、`requireClickPrompts`。
   - 原因的造法：PARTICIPANT_BUSY 原艙照 H03 以真旅程（Z 艙兩人出發、乙斷線、Z 斷電 → RETURNING、甲被送回之後走進 A），投影艙以塌縮 fixture 佔用參與者；PLATFORM_UNSUPPORTED 用 `CheckpointPlatformFault`；DATA_UNAVAILABLE 用 discovery 的 checked 讀取失敗（`M5GameTestSupport.installCheckedReadFault`）；CORRIDOR_FULL 用 `M9TestHooks.fillCorridor`（`M9CorridorCapacityFaultMixin` 在 `reserveInitial`／`reserveHomeInitial` 開頭丟出與真實容量不足同型別的 ISE）；JOURNAL_UNAVAILABLE 用 journal flush 探針讓初始 ARMING 的寫出在開頭失敗（`M5GameTestSupport.FlushFault`）。
@@ -1528,7 +1388,6 @@ M9 plan Task 11（spec 2.2～2.4、2.6、[D-1]、[D-2]、[D-4]；V02 的決策�
   - M7：`PrepareTimeout` 7（`m7_home_m9_general_prepare_timeout_closes_windows`（V05）、`…_timeout_cancel_restored_retries_bounded_windows`（V06 (1)）、`…_timeout_vs_close_participant_first_windows`（(2a)）、`…_timeout_vs_close_timeout_first_windows`（(2b)）、`…_power_loss_restarts_segment_windows`（(3)）、`…_timeout_rollforward_halts_tick_windows`（(4)）、`…_timeout_vs_station_seal_windows`（spec 2.6「進入 SEALED 先於逾時」））；其他段不變。T12 Step 0 加 `…_timeout_backoff_participant_close_cancels_windows`（V06 (1) 的參與者關門，T11 規格 M-2），`PrepareTimeout` 8。
   - default、M5 GameTest 不變。
   - JUnit：新類別 `M9GeneralTimeoutDecisionTest`（3）、`M9GeneralPrepareTimeoutTest`（3）；`M9LegacyPrepareTimeoutTest` 加 `isolatedKeepsGoingAfterAFailure`（T11 Step 0）；合計 +7。不進 M7 inventory（plan [P-2]）。
-  - accept-check 的 `-M7Game` 從 T11 起多 `PrepareTimeout:7`（Tier 3 時以實測為準）。
 - 測試接點（只在 testmod）：
   - 上限與同 tick 先後沿用 T10 的 `M9TestHooks.overridePrepareTimeoutLimit`、`afterCollapseTick`（`HomePassage` 在 `CollapseService.tick` 內推進，`CollapseTickEndHookMixin` 同樣涵蓋一般門列）。
   - V06 (1)：一般門列的 latch 是 roll-forward，寫出失敗只會是 ROLL_FORWARD_PENDING，所以以 `M9TestHooks.rejectTimeoutLatch`（`HomeCloseLatchRejectMixin` 在 `SessionRecoveryState.latchHomeClose` 的 HEAD 回 REJECTED，只對指定 SID 的 `PREPARE_TIMEOUT`）造「寫入之前被拒」。
@@ -1569,17 +1428,17 @@ M9 plan Task 13（spec 4.5、4.7、4.8、[D-12]、[D-13]；V16）。投影外殼
 
 M9 plan Task 14（spec V17、第 9 節「接管寫入已確認，修復與 checkpoint 之前，當機或停服」；使用者第 34 題「另立清單，既有 69 項與 W10 都不動（建議）」）。
 
-- **為什麼另立一張 phase 表**：W10 的 crash phase 由固定的 m5 producer（`.worktrees/m6-w10-m5-producer`，m5 tag 的舊版 testmod）執行，它的 halt receipt 記的 `phaseTable` 是當時那份 69 項的表；consumer 的 `$tablePhases`、W10 的 `halt-phaseTable-identity` 與 run-all 的 7b（`$expectedCollapse`、每份 receipt 的 `phaseTable` 逐項比對）都要求逐項相同。新鏈若加進 `M5CollapseRecoveryProbe.PHASES` 與 `$chains`，完整回歸一定在 W10 與 summary 失敗。所以它在另一張表：testmod 的 `M9TakeoverRecoveryProbe`（自己的 phase 表只有 `takeover-crash`、`takeover-restart`，讀 `quantumchamber.m9takeover.*`，沒有這個屬性時不啟動），`m5-collapse-probe.ps1` 的 `$m9Chains`。`M5CollapseRecoveryProbe.PHASES`、`$chains`、`$tablePhases`、全部 W10 函式、run-all 的 `$expectedCollapse` 與 7b、`Assert-W10FullEvidence` 一個字都沒有改（「69 phase、31 HALT」照舊）。
-- **共用程式只加參數或欄位**（預設值就是原行為）：`M5CollapseRun.Configuration.read(phases, Identity)`（屬性前綴、root 目錄名、evidence 位置、receipt 的 `producer`；`read(phases)` 以 `Identity.M5` 呼叫它，M5 的值與之前寫死的相同）；`Invoke-M5Phase` 的 `-PhaseTable`（核 receipt 的 `phaseTable` 用哪一張表，預設 `$tablePhases`）、`-Context`（預設 `$probeContext`）、`-Results`（預設 `$taskResults`）；`-Only` 的驗證接受兩張表的 chain 名；collapse summary JSON 加 `m9Phases`（`phases`、`phaseCount`、`w10` 不變）；run-all 的 `summary.json` 加 `m9Takeover`，SUMMARY 行最後加 `m9takeover=<phase 數>`。
-- **執行**：`pwsh -NoProfile -File scripts/verification/m5-collapse-probe.ps1 -Only takeover`（不觸發 W10）；`-Only w10,takeover` 先照「W10 每輪固定 m5 producer → 現版 consumer」核 producer 身分與 UTF-8 console（65001），W10 照常跑完之後再跑 takeover。`-Only` 為空時（run-all）先跑 `$chains` 的全部，再跑 `$m9Chains`。takeover 的結果只進 summary 的 `m9Phases`，不進 `$taskResults`（`W10_AGGREGATE` 只看 `$chains`），另以 `M9_AGGREGATE` 核 takeover 的 phase 順序。root 是 `run/m9-takeover-<runId>-takeover`（Gradle 的 `runM9Takeover`，`-Pm9Takeover*`），evidence 在 `.superpowers/sdd/2026-12-10-m9-chamber-polish/takeover-<runId>-takeover/<phase>/`。只在本機（run-all），不在 GitHub CI。
+- **為什麼另立一張 phase 表**：W10 的 crash phase 由固定的 m5 producer（`.worktrees/m6-w10-m5-producer`，m5 tag 的舊版 testmod）執行，它的 halt receipt 記的 `phaseTable` 是當時那份 69 項的表；consumer 的 `$tablePhases`、W10 的 `halt-phaseTable-identity` 與當時 run-all 的 7b（`$expectedCollapse`、每份 receipt 的 `phaseTable` 逐項比對；2026-12-15 起由 `cross-restart-check.ps1` 的 `$expectedM5` 接手）都要求逐項相同。新鏈若加進 `M5CollapseRecoveryProbe.PHASES` 與 `$chains`，W10 一定失敗。所以它在另一張表：testmod 的 `M9TakeoverRecoveryProbe`（自己的 phase 表只有 `takeover-crash`、`takeover-restart`，讀 `quantumchamber.m9takeover.*`，沒有這個屬性時不啟動），`m5-collapse-probe.ps1` 的 `$m9Chains`。`M5CollapseRecoveryProbe.PHASES`、`$chains`、`$tablePhases`、全部 W10 函式、當時 run-all 的 `$expectedCollapse` 與 7b、`Assert-W10FullEvidence` 一個字都沒有改（「69 phase、31 HALT」照舊）。
+- **共用程式只加參數或欄位**（預設值就是原行為）：`M5CollapseRun.Configuration.read(phases, Identity)`（屬性前綴、root 目錄名、evidence 位置、receipt 的 `producer`；`read(phases)` 以 `Identity.M5` 呼叫它，M5 的值與之前寫死的相同）；`Invoke-M5Phase` 的 `-PhaseTable`（核 receipt 的 `phaseTable` 用哪一張表，預設 `$tablePhases`）、`-Context`（預設 `$probeContext`）、`-Results`（預設 `$taskResults`）；`-Only` 的驗證接受兩張表的 chain 名；collapse summary JSON 加 `m9Phases`（`phases`、`phaseCount`、`w10` 不變）。
+- **執行**：`pwsh -NoProfile -File scripts/verification/m5-collapse-probe.ps1 -Only takeover`（不觸發 W10）；`-Only w10,takeover` 先照「W10 每輪固定 m5 producer → 現版 consumer」核 producer 身分與 UTF-8 console（65001），W10 照常跑完之後再跑 takeover。`-Only` 為空時先跑 `$chains` 的全部（含 W10），再跑 `$m9Chains`；CI 的 `cross-restart-native` 以 `-Only` 明列 W10 以外的 chain 加 `takeover`。takeover 的結果只進 summary 的 `m9Phases`，不進 `$taskResults`（`W10_AGGREGATE` 只看 `$chains`），另以 `M9_AGGREGATE` 核 takeover 的 phase 順序。root 是 `run/m9-takeover-<runId>-takeover`（Gradle 的 `runM9Takeover`，`-Pm9Takeover*`），evidence 在 `.superpowers/sdd/2026-12-10-m9-chamber-polish/takeover-<runId>-takeover/<phase>/`。2026-12-15 起在重型 CI 的 `cross-restart-native` 跑（原本只在本機 run-all）。
 - **內容**（`M5CollapseTakeoverChain`）：crash：原艙 X 以 NEW 塌縮到 U（(X,U) COMPLETE）→ 斷電結束通道 → 斷電協調到 OFF、`dismantleOrigin` 拆掉 X → 同一位置、同一朝向放回 Controller，協調器登記新艙 Y → Y 選 EXISTING U → PREPARE 接管（checked 寫入，(X,U) SUPERSEDED、(Y,U) COMPLETE）→ 修復之後、`DESTINATION_CHECKPOINT`（`ChunkSaveCheckpoint.save` 開始之前）halt，不存檔；chain 自己的條件是記憶體裡的 ledger 已是接管後的內容，所以 X 那一趟的 checkpoint 不會誤觸（不新增 crash 窗口、不改 `M5CollapseWindows`）。restart：開服時 ledger 是 schema 2、(X,U) SUPERSEDED（SupersededBy＝Y）、(Y,U) COMPLETE；索引建立的 INFO 記 SUPERSEDED 1 筆、這個位置唯一的紀錄是 Y、U 的 Controller／外殼／門受保護；Y 的列繼續 PREPARE 到 READY（外殼逐格等於 R-3 的表、門格 `panel` 等於公式、Controller 在）、跨越、終局；Y 的列從來不是 SEALED（每個 tick）。ERROR 的範圍：`quantumchamber` logger（不含以 class 命名的其他 logger），由 `onInitialize` 起到終局（`noError`），停服之後再核一次、涵蓋停服與最後一次存檔（`noErrorThroughStop`，`afterStop`）；停服存檔之後磁碟上的 ledger 仍是接管後的兩筆（`takenOverOnDiskAfterStop`）。重啟之後的準備走修復（`repairAtRestart`：「準備完成」記的是 REPAIR）、沒有再接管（`noTakeoverAtRestart`：接管的 INFO 0 則），只看路徑；不斷言修復格數與 checkpoint 次數（spec V17），修復格數記在 receipt 的 `repairWrittenAtRestart`、接管 INFO 數記在 `takeoverInfosAtRestart`。
-- **run-all 的核對**（summary step 的 7c，在 7b 與 `Assert-W10FullEvidence` 之後）：`m9Phases` 恰為 `takeover:takeover-crash:halt:DESTINATION_CHECKPOINT`、`takeover:takeover-restart:stop:`；每份 receipt 的 `phaseTable` 逐項等於 M9 的表、`producer` 是 `M9TakeoverRecoveryProbe`；halt／stop 的結束條件同 7b；JVM (PID, StartTime) 與 startupNonce 與 M5 的 phases 合起來互不相同。第一次完整實跑在 Tier 3（T14 之後），失敗時回 T14 修。
-- **takeover 失敗時的判讀（T14 修正輪 1，品質 M-4）**：takeover 排在 69 項與 W10 之後，任何 takeover 失敗都在 collapse summary 寫出之前拋出，run-all 的整個 `m5-collapse` step 失敗；那一次前面 69 項與 W10 的結果不採計。7b 要求 `only` 為空，不能只補跑 takeover，要整個 step（整份 run-all）重跑。takeover-restart 若只因真實 Windows atomic-move AccessDenied 的 ERROR 失敗（`noError`／`noErrorThroughStop` 收全部 `quantumchamber` 的 ERROR，原生存檔的 AccessDenied 也記在這個 logger），依 M9 沿用的 AccessDenied 單次重跑規則處理：保留原 root，換新 nonce 整份重跑。
+- **CI 的核對**（`cross-restart-check.ps1`，測試分層整理 S3 起；取代當時 run-all summary step 的 7c）：collapse summary 的 `m9Phases` 恰為 `takeover:takeover-crash:halt:DESTINATION_CHECKPOINT`、`takeover:takeover-restart:stop:`，halt 的 JVM exit 77、stop 的 JVM exit 0，receipt 的 `phaseTable` 等於 M9 的表。當時 7c 另核的 `producer`、JVM 身分與 startupNonce 互不相同，已隨身分重驗一起拿掉（phase 的判定在 probe 執行當下做）。
+- **takeover 失敗時的判讀（T14 修正輪 1，品質 M-4）**：takeover 排在 `$chains` 之後，任何 takeover 失敗都在 collapse summary 寫出之前拋出，整個 M5 step 失敗；那一次前面各 chain 的結果不採計，要整個 step 重跑。（當時另有 AccessDenied 單次重跑規則；測試分層整理已讓重跑額度規則退場，紅燈就是失敗，確認是偶發後修掉或隔離。）
 - **T14 Step 0 的 log 改動**：被拒門權威時，SEALED 的列照舊每個 SID 一則 INFO；不是 SEALED 的列（不變量被違反）改記每個 SID 一則 WARN（`SiteOwnership.logDenied`）。擁有者的查詢丟出時，只有預期的「沒有這個 server 的索引」不記 log，其他例外（修正輪 1 起含不在 server thread 的 `IllegalStateException`）每種原因一則 WARN；回傳值照舊（讀不到）。
 
 ## M9 T15：人工 smoke 的開發開關（H01、H02、H07）
 
-使用者 2026-12-12 選「加開發用開關，Tier 3 沿用（建議）」（原文見 M9 SDD `user-m9-t15-smoke-env-ruling-20261212.md`）：spec 11.2 的 H01（舊列逾時）、H02（一般門列逾時）、H07（回原艙的等待提示）要讓遊戲裡的準備或原艙核對一直卡住，又不縮短 5 分鐘的上限。做法是一個帶 testmod 的開發 dedicated server（Gradle run `smokeServer`），加兩個以啟動參數打開的開關。**只給人工 smoke 用**：不在 run-all、CI 或任何 gate 裡；release 與 sources JAR 不含它（testmod 不進 jar／sourcesJar，以 main-only 與 JAR 掃描核對）；它的證據一律是 `testmod-present`，不能當 main-only（H06 照舊用 release JAR）。
+使用者 2026-12-12 選「加開發用開關，Tier 3 沿用（建議）」（原文見 M9 SDD `user-m9-t15-smoke-env-ruling-20261212.md`）：spec 11.2 的 H01（舊列逾時）、H02（一般門列逾時）、H07（回原艙的等待提示）要讓遊戲裡的準備或原艙核對一直卡住，又不縮短 5 分鐘的上限。做法是一個帶 testmod 的開發 dedicated server（Gradle run `smokeServer`），加兩個以啟動參數打開的開關。**只給人工 smoke 用**：不在 CI 或任何 gate 裡；release 與 sources JAR 不含它（testmod 不進 jar／sourcesJar，以 main-only 與 JAR 掃描核對）；它的證據一律是 `testmod-present`，不能當 main-only（H06 照舊用 release JAR）。
 
 - **組成**（只改 testmod 與開發 run 設定，production 沒有改）：
   - `build.gradle` 的 run `smokeServer`（task `runSmokeServer`）：server run、`source sourceSets.testmod`、無頭（`nogui`）、runDir `run/smoke-server-<nonce>`。`-PsmokeNonce` 必填（沒有或是 `disabled` 時 `doFirst` 丟出）；nonce 只能是小寫英數與連字號。固定帶 `-Dquantumchamber.smoke.run=true`；`-PsmokeHoldPrepare`、`-PsmokeHoldHomeRoot`（只接受 `true`、`false`）轉成 `-Dquantumchamber.smoke.holdPrepare`、`-Dquantumchamber.smoke.holdHomeRoot`。testmod 的 `fabric.mod.json` 的 environment 是 `server`，所以用 server run，client 端用不帶 testmod 的開發 client 連進來。

@@ -40,7 +40,7 @@ import org.junit.jupiter.api.function.Executable;
 
 /**
  * M7 T6-2：回程塌縮流程的純謂詞（T6 設計稿 2.3 的 LIVE_COMMIT／WAIT_DORMANT／DORMANT 分流，{@link HomePassage#measuredStep}）與 M-5 的開服接手動作
- * （設計稿 2.6、11.2，{@link CorridorPageManager#homeAttachAction}）。只用無參數的 {@code @Test}（m7-ci-gametest 的宣告限制）。
+ * （設計稿 2.6、11.2，{@link CorridorPageManager#homeAttachAction}）。
  */
 class M7HomePassageDecisionTest {
     private static final UUID SID = UUID.fromString("00000000-0000-0000-0000-0000000006a1");

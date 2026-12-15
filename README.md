@@ -362,6 +362,9 @@ Windows PowerShell：
 
 ## 設計與執行紀錄
 
+- [測試分層整理設計](docs/superpowers/specs/2026-12-15-test-layering-design.md)（2026-12-15：偶發修正、CI 去重複、跨重啟鏈進 CI，本機 2.5 小時的完整回歸 `run-all.ps1` 已退場；現行驗證分級見 AGENTS.md）
+- [測試分層整理實作紀錄](docs/implementation-notes/2026-12-15-test-layering.md)
+
 - [M9 binding spec](docs/superpowers/specs/2026-12-10-m9-chamber-polish-design.md)
 - [M9 實作計畫](docs/superpowers/plans/2026-12-10-m9-chamber-polish.md)
 - [M9 實作紀錄](docs/implementation-notes/2026-12-10-m9-chamber-polish.md)

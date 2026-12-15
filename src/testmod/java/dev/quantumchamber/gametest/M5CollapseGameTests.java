@@ -1349,7 +1349,7 @@ public final class M5CollapseGameTests implements FabricGameTest {
     }
 
     /**
-     * H9 (a) 的兩個 test 共用（呼叫端已以 {@code M4PerTestUniverseProbe.begin} 記下 per-test baseline：run-all 要求它是 test 方法的第一個敘述、名稱是字串常值）：
+     * H9 (a) 的兩個 test 共用（呼叫端已以 {@code M4PerTestUniverseProbe.begin} 記下 per-test baseline，它是 test 方法的第一個敘述、名稱是字串常值；這原本是已刪除的 run-all 的要求）：
      * {@code membrane} 為真時門上留著 sealed 量子膜，否則是關著的一般門。
      */
     private static void sealedRetryAtStartup(TestContext context, boolean membrane) {

@@ -77,12 +77,30 @@ M9 note「最新：M9 整合與工作樹退役」交代由下一個工作開工�
 - controller 決定：Scale 段實際上和 `windows-native` 的 JUnit 重複，但拿掉等於改由較寬的上限管這組測試（放寬時限，紅線），照留；M7 Main 段的 JAR 角色檢查（恰一個 sources JAR 等）拿掉，`verifySourceRemap` 與 `-Artifacts` 已涵蓋；`m7-home-probe.ps1` 執行路徑裡的 phase log 鑑識照留（使用者同意的範圍是 SelfTest 與收據負控）。
 - 遺留：每個 M7 段都帶 `--rerun-tasks` 重新編譯，可再省幾分鐘（超出本次範圍）；`src/test` 兩處註解提到已不存在的 m7-ci-gametest 宣告限制（無害）。
 
+### CI 讀回（S2b）
+- `1a8013d`（S2b）手動重型 CI 49444347211：Windows 全部 job success（`windows-native`、`m7-validation`、`m6-native`、`m7-home-native` 6 片與 aggregate）；S1 改的 M7 PrepareWait 段在 CI 上第一次通過（324 秒）。Ubuntu `m7-validation` success、Ubuntu `build` failure 不採計。
+- 時間：`m7-validation` Windows 76.7 分（參考 49058026246 是 64.6 分）。15 個確認 step 由 3.8 分降到 0.2 分；但 14 個 GameTest 段合計 70.9 分（參考 54.9 分），每段約 1.2～1.5 倍。判定是 runner 變慢：同一天程式沒有改的 `windows-native` 建置＋default GameTest 也是 16～18.6 分（參考 12.9 分；12-13 同一份程式的另一次是 17.0 分），連 S2 之前的 S1 push CI 也一樣慢；兩次重型 CI 的 runner 映像版本與參考相同（`windows-2025-vs2026` 20261207.335.1），區域不同（westus3 對 westus2／centralus）。S2b 對 M7 段的呼叫方式（`runGameTestM7`、同樣的參數與 `--rerun-tasks`）與之前相同。
+
 ### S3（三條跨重啟鏈進 CI；Tier 3 退場）
 - 改動：`build.yml` 新增 Windows 重型 job `cross-restart-native`（觸發條件同其他重型 job）：先編譯（避免冷 runner 把 Loom 設定與編譯算進 M3 第一個 phase 的 300 秒）→ M3（`gates.ps1 -Mode M3`）→ M4 恢復（`m4-recovery-probe.ps1`）→ M5 塌縮（`m5-collapse-probe.ps1 -Only` 明列 W10 以外 33 條 chain 加 M9 `takeover`）→ `cross-restart-check.ps1`；失敗或取消時上傳證據。三條鏈互不連坐。上限依本機實跑約 3 倍（各 step 10／25／60 分、編譯 20 分、job 135 分，低於 `m7-validation` 的 150 分）。刪除 `run-all.ps1`、`m8-accept-check.ps1`（沒有執行期依賴）。
 - `cross-restart-check.ps1`（79 行）只核都跑到：M3 九份 receipt PASS；M4 25 phase 正常停止；M5 依序恰為 67 列（run-all 的 `$expectedCollapse` 去掉 W10 兩列）、M9 接管 2 列，另核 probe 的 phase 表去掉 W10 後等於這份清單（probe 新增 chain 而 `-Only` 沒跟上時紅燈；Tier 3 退場後 CI 是唯一跑這些鏈的地方）。
 - 驗證：子代理本機照 job 的 `run:` 原文逐步實跑，M3 171 秒（9 receipt）、M4 425 秒（25 phase）、M5＋M9 1,189 秒（67＋2 phase）、核對 `CROSS_RESTART PASS M3,M4,M5`，都 exit 0，沒有環境錯誤；改壞的複本（M5 少 w12、M3 少一份 receipt、M4 一個 phase 失敗、phase 表多一條）都 exit 1。重型 CI 見下一筆紀錄。
 - 遺留：本機三條鏈約 30 分，CI runner 慢時加上 setup 可能 60～70 分，可能超過 `m7-validation` 而拉長 main CI；以重型 CI 實測判斷，若拉長，拆成兩個平行 job 要先問使用者（第 3 題選了合成一個 job）。還提到 run-all 的文件與 testmod 註解留給 S4。
 
+### CI 讀回（S3）
+- `f6fc06a`（S3）手動重型 CI 49449811898：Windows `windows-native`（32.8 分）、`m7-validation`（77.1 分）、`m6-native`、`m7-home-native` 6 片與 aggregate 都 success；Ubuntu `m7-validation` success、Ubuntu `build` failure 不採計。
+- **`cross-restart-native` failure**（42.7 分）：編譯 39 秒、M3 5.1 分（9 receipt PASS）、M4 12.9 分（25 phase PASS）；M5 跑 23.8 分，67 列的前 46 列 PASS，第 47 列 `unreadablelate-restart` 失敗（`retriedWithoutReentry`：JOIN 之後 20 個 tick，SEALED(AUTHORITY_UNREADABLE) 的重試 INFO=0）。其餘 20 列、M9 接管 2 列與 `cross-restart-check.ps1` 都沒有跑。證據在該 run 的 artifact `cross-restart-native-failure`。
+- root cause：receipt 沒有 `chamberLoadedAtPhaseTick`，20 個 tick 內原艙附近一直沒有載入；這 20 個 tick 只用了約 330 毫秒（JOIN 那個 tick 慢，伺服器之後連續補跑 tick）。同一次 CI 的 `w8late`（同一種等法）在 JOIN 後 1 個 tick 就載入；本機的 `unreadablelate` 是 2 個 tick（約 230 毫秒）。H7 三條 late chain（`w8late`、`unreadablelate`、`waitinglate`）用 tick 數（`LATE_TRIGGER_TICKS` 20）等一件靠牆鐘時間完成的非同步 chunk 讀取，runner 慢時會偶發失敗。產品行為（載入之後才觸發、觸發不被提前消耗）沒有錯。
+- 修法提案（待裁示，屬放寬測試時限所以沒有自行修改）：`Await.AFTER_THE_LOAD` 與 `waitinglate` 的 `prepared` 改為先等原艙附近載入（上限 200 tick，沒有載入以具名斷言失敗），載入之後再要求 20 tick 內觸發。檢出力不變：H7 修正之前的錯是載入之後也永遠不觸發，改了之後仍會在載入後第 20 個 tick 失敗。
+- 時間：M5 每 phase 平均約 31 秒，外推 69 phase 約 36 分、整個 job 約 55 分，短於同一次的 `m7-validation`（77.1 分），不會拉長 main CI，不需要拆成兩個 job。
+
+### S4（AGENTS 與驗證 README 收尾）
+- 改動：AGENTS「驗證分級」改寫成新分層（Tier 1、Tier 2、milestone 合併前 dispatch 重型 CI、W10 本機、偶發規則）；常用指令改成 `ci-results-check.ps1 -Only`、跨重啟鏈的順序與 W10；「目前接手入口」改為本任務的收尾狀態。驗證 README 1,605 → 1,464 行：最上方新增「目前的分層與入口」，刪掉已刪工具的段落，其餘提到它們的段落標為歷史。README 的「設計與執行紀錄」加上本任務的設計與 note。testmod 3 處、`src/test` 2 處的註解改掉指向 run-all 或已不存在的限制的文字。
+- 驗證：`compileTestJava compileTestmodJava` 通過（只改註解）。已刪工具的名稱在文件裡仍有出現，但都在標為歷史的段落。
+- 遺留：S3 的 CI 紅燈見上一節。
+
 ## 待使用者裁示（結案時一起問）
+- S3 重型 CI 的 late chain 偶發（上方「CI 讀回（S3）」）：照提案修改（拉長等原艙載入的上限），或把三條 late chain 移到不擋合併的隔離 job。
 - M7 Scale 段（15 案）與 `windows-native` 的 JUnit 重複：拿掉要改由 `windows-native` 建置步驟的上限管（屬放寬時限）。
 - `m7-home-probe.ps1`（T4 檔）執行路徑裡的 phase log 鑑識是否也拿掉（M6 同類的已拿掉）。
+- 合併 `main`（`--ff-only`）與 tag：建議在 late chain 修好、重型 CI 全綠之後才合併。

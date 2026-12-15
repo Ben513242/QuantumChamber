@@ -47,7 +47,7 @@ import org.junit.jupiter.api.Test;
 /**
  * M7 T5-5：開服接手（attach）的決策純函式 {@link CorridorPageManager#homeAttachAction}（設計稿第 2 節的動作表）。
  * <p>C9-b「attach 把選定的 MEASURED 轉 RETURNING」在執行期有兩道結構性防線（{@code homeReturning} 對選定列直接 return、journal 的 edge 不允許
- * MEASURED→RETURNING），整合層等價，只有這裡能確定殺掉；同理 C9 的「沒有返還工作的列也取 B 票」。只用無參數的 {@code @Test}（m7-ci-gametest 的宣告限制）。
+ * MEASURED→RETURNING），整合層等價，只有這裡能確定殺掉；同理 C9 的「沒有返還工作的列也取 B 票」。
  */
 class M7HomeAttachActionTest {
     private static final UUID SID = UUID.fromString("00000000-0000-0000-0000-0000000005a1");
