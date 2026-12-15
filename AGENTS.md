@@ -63,7 +63,13 @@
 ## 目前接手入口
 - **9×9×9 正式結構唯讀評估**（使用者 2026-12-15 兩題，都選建議項）：做唯讀評估報告，以「與 7×7×7 並存的高階艙體」為主，另附一段「全面取代」的比較；不改 `src/`。看完報告要不要開 milestone、玩法規則與存檔 schema，都要另問使用者。
   - 先讀 note `docs/implementation-notes/2026-12-15-9x9x9-evaluation.md`：最上方「最新（接手入口）」、Step0、裁示原文、交回紀錄。
-  - 報告 `docs/superpowers/specs/2026-12-15-9x9x9-evaluation.md` 已完成並經一席審查。下一步是問使用者報告第 7 節第 1～4 題：開不開 milestone、尺寸、投影帶不帶外圈、存檔 schema。
+  - 報告 `docs/superpowers/specs/2026-12-15-9x9x9-evaluation.md` 已完成並經一席審查。
+  - 使用者 2026-12-15 四題都選建議項，原文在 note「報告裁示」節：
+    - 現在開 M10「高階艙體」，排在 Linux 之前；
+    - 尺寸 11×11×11 三層同心；
+    - 投影只帶外裝甲；
+    - 同意登記檔 v3 加 `Tier`、ledger 高階紀錄加尺寸鍵。
+  - 下一步：先問 spec 層級的玩法題（報告第 7 節第 5～11 題），再從本分支的最新 commit 開 M10 工作樹，寫 spec。
   - Linux dedicated server 支援排在這之後再問。
 - **測試分層整理**（使用者 2026-12-11、2026-12-14；裁示八題 2026-12-14～15）已結案。S0～S5 的結案紀錄在 `docs/implementation-notes/2026-12-15-test-layering.md`，設計在 `docs/superpowers/specs/2026-12-15-test-layering-design.md`；上方「驗證分級」已是新規則。依第 8 題，重型 CI 49463284978 的 Windows job 全綠之後，`main` 以 `--ff-only` 從 `4a4cbfc` 前進到 `799e169`（沒打 tag），工作樹已退役。讀回與退役紀錄在 9×9×9 note 的 Step0。
 - **M9**（等待與提示、原地重建、外觀、合金外殼與生存取得）已完成並整合：annotated tag `m9` peeled `cbfa710`；main 依使用者 2026-12-13 的裁示再以 `--ff-only` 前進到整合狀態文件 `4a4cbfc`。M9 工作樹已刪除（分支保留）。刪除結果與 main、tag 的 CI 讀回記在測試分層 note 的 Step0 節。M9 細節見 M9 note 最上方「最新：M9 整合與工作樹退役」節。
