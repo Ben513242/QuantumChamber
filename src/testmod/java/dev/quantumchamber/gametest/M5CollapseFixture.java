@@ -51,6 +51,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.effect.StatusEffectInstance;
@@ -171,8 +172,16 @@ final class M5CollapseFixture implements M5CollapseRun.Context {
      * {@code clearedAroundTheOrigin.origin}），再連線 {@code count} 位參與者並移到艙外。
      */
     void buildOrigin(int count) {
+        buildOrigin(count, world -> { });
+    }
+
+    /**
+     * M10 P6（spec 8.7）：同 {@link #buildOrigin(int)}，但本體與 Controller 蓋好之後、放上方紅石塊（供電）之前先執行 {@code beforePower}。新跨重啟鏈 {@code advanced} 以它蓋外裝甲：
+     * 放紅石塊的鄰格更新會同步刷新、第一次登記，外裝甲要在那之前就位，第一次登記才判成 11。{@link #buildOrigin(int)} 委派到這裡、{@code beforePower} 不做事，行為不變。
+     */
+    void buildOrigin(int count, Consumer<ServerWorld> beforePower) {
         run.source().getChunk(0, 0);
-        placeChamber();
+        placeChamber(beforePower);
         clearAroundTheOrigin(run, "origin", run.source(), FRAME);
         for (int index = 0; index < count; index++) {
             var id = UUID.randomUUID();
@@ -184,9 +193,9 @@ final class M5CollapseFixture implements M5CollapseRun.Context {
 
     /**
      * M4 recovery probe 的原艙寫法（外殼、bulkhead 門、Controller、上方紅石塊），另把門外的通道清成空氣（參與者在門外等待，不能卡在地形裡）。M9 T5（spec 第 13 節的精確替換）：
-     * 外殼以自適應合金蓋（原本是基岩；結構判定兩種都接受，語意不變）。
+     * 外殼以自適應合金蓋（原本是基岩；結構判定兩種都接受，語意不變）。M10 P6：放紅石塊之前先執行 {@code beforePower}（{@link #buildOrigin(int, Consumer)}）。
      */
-    private void placeChamber() {
+    private void placeChamber(Consumer<ServerWorld> beforePower) {
         var source = run.source();
         for (int x = -1; x <= 7; x++) for (int y = 0; y <= 9; y++) for (int z = -6; z < 0; z++) {
             source.setBlockState(ChamberSpaceCoordinates.block(FRAME, x, y, z), Blocks.AIR.getDefaultState(), 3);
@@ -200,6 +209,7 @@ final class M5CollapseFixture implements M5CollapseRun.Context {
             }
             source.setBlockState(FRAME.controllerPos(), ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, Direction.NORTH), 3);
         });
+        beforePower.accept(source);
         source.setBlockState(FRAME.controllerPos().up(), Blocks.REDSTONE_BLOCK.getDefaultState(), 3);
     }
 

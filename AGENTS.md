@@ -48,7 +48,7 @@
 - M7 段：`pwsh -NoProfile -File scripts/verification/m7-ci-gametest.ps1 -Platform Windows -Segment <段名> -ExpectedHead (git rev-parse HEAD) -OutputRoot <root>`；段名見 `scripts/verification/m7-inventory.json` 的 `gametestSegments`。
 - 本機只核部分 CI 結果：`pwsh -NoProfile -File scripts/verification/ci-results-check.ps1 -Only m5,junit`（項目：default、normal、legacy、m5、m6、junit）。刪測試時同步調低腳本裡的下限。
 - 手動跑重型 CI：`gh workflow run build.yml --ref <分支> -f run_heavy_probes=true`
-- 跨重啟鏈（CI 的 `cross-restart-native` 照這個順序）：`gates.ps1 -Mode M3`、`m4-recovery-probe.ps1`、`m5-collapse-probe.ps1 -Only <W10 以外的 chain 與 takeover>`，之後 `cross-restart-check.ps1 -EvidenceRoot <root>`。新增 M5 chain 時同時改 `build.yml` 的 `-Only` 清單與 `cross-restart-check.ps1` 的預期清單。
+- 跨重啟鏈（CI 的 `cross-restart-native` 照這個順序）：`gates.ps1 -Mode M3`、`m4-recovery-probe.ps1`、`m5-collapse-probe.ps1 -Only <W10 以外的 chain、takeover 與 advanced>`，之後 `cross-restart-check.ps1 -EvidenceRoot <root>`。新增 M5 chain 時同時改 `build.yml` 的 `-Only` 清單與 `cross-restart-check.ps1` 的預期清單。
 - W10：`pwsh -NoProfile -File scripts/verification/m5-collapse-probe.ps1 -Only w10`；W10 producer 的身分核對與重建見 `scripts/verification/README.md`。
 
 ## M9 整合與工作樹退役專屬裁示（2026-12-13）
