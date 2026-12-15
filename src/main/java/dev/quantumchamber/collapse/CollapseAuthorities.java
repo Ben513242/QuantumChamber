@@ -256,9 +256,9 @@ public final class CollapseAuthorities {
     public record WriteResult(Status status, Optional<ProjectionLedger.Entry> entry, Optional<SealedReason> sealedReason,
             Optional<RuntimeException> failure) {
         public enum Status {
-            /** checked 寫入並讀回確認；entry 為寫入的內容。 */
+            /** checked 寫入並讀回確認；entry 為 ledger 實際寫入的那一筆（M10 spec 7.2）。 */
             WRITTEN,
-            /** 既有 entry 已是同一份內容（同 site、同 Status），沒有寫入；entry 為既有內容。 */
+            /** 既有 entry 與請求同 site、同 Status，沒有寫入；entry 為既有內容。尺寸以既有那一筆為準，請求的尺寸不同也一樣（M10 spec 7.2）。 */
             UNCHANGED,
             /**
              * 寫入 PENDING，而既有 entry 已是 COMPLETE：site 已驗證相同，沒有寫入（Status 不倒退，spec §6.5）；entry 為既有的 COMPLETE。
@@ -271,7 +271,7 @@ public final class CollapseAuthorities {
             WRITE_FAILED,
             /**
              * 遺失、損壞、既有 entry 的 Role／ControllerPos／OutwardFacing 與本 session 的來源艙不符、已達上限、要寫的 key 已是 SUPERSEDED（M9 T3），
-             * 或初始化因此失敗。
+             * 既有 PENDING 與要寫的 COMPLETE 尺寸不同、接管的尺寸前提不成立（M10 spec 7.2、6.7），或初始化因此失敗。
              */
             CORRUPT,
             /** 初始化時的 IO 例外（或 journal 不健康）。 */
@@ -582,6 +582,11 @@ public final class CollapseAuthorities {
      *     讓呼叫端把 SUPERSEDED 交給保護索引。</li>
      * <li>M9 T12（plan [P-7]、M9 spec 7.1、[D-30]）：要追加的新 key 落在其他艙的非 SUPERSEDED 紀錄的同一位置時為 {@code CORRUPT}（{@code AUTHORITY_CORRUPT}），不改寫、不丟例外
      *     （接管先做，推論不可達；防禦）。排在「新 key 只能 PENDING」的呼叫端錯誤之後、上限之前。</li>
+     * <li>M10 spec 7.2 的尺寸（{@link ProjectionLedger.Entry#tier()}）：既有 entry 優先。請求 PENDING、既有 PENDING 或 COMPLETE 時照舊回 {@code UNCHANGED}／
+     *     {@code ALREADY_COMPLETE} 帶回既有那一筆，請求的尺寸不同也一樣（spec 6.1）；請求 COMPLETE、既有 COMPLETE 時同樣回 {@code UNCHANGED} 帶回既有那一筆。
+     *     請求 COMPLETE、既有 PENDING 而尺寸不同時為 {@code CORRUPT}（{@code AUTHORITY_CORRUPT}），不改寫、不讓 {@link ProjectionLedger#with} 的例外丟出
+     *     （production 的 COMPLETE 都由寫入結果的 entry 產生，推論不可達；防禦）。</li>
+     * <li>{@code WRITTEN} 帶回的是 ledger 實際寫入的那一筆（M10 spec 7.2），不是傳進來的值。</li>
      * </ul>
      * 呼叫前提（違反時丟 {@link IllegalArgumentException}，不是結果狀態）：
      * <ul>
@@ -611,6 +616,11 @@ public final class CollapseAuthorities {
             }
             if (previous.status() == entry.status()) return WriteResult.of(WriteResult.Status.UNCHANGED, previous);
             if (previous.status() == ProjectionLedger.Entry.Status.COMPLETE) return WriteResult.of(WriteResult.Status.ALREADY_COMPLETE, previous);
+            // 到這裡是既有 PENDING、請求 COMPLETE：尺寸不得改變（M10 spec 7.2）。
+            if (previous.tier() != entry.tier()) {
+                return WriteResult.failed(corrupt(new IllegalStateException("既有 PENDING projection entry 的尺寸（" + previous.tier().size() + "）與要寫的 COMPLETE（"
+                        + entry.tier().size() + "）不同（M10 spec 7.2）")));
+            }
         } else {
             if (entry.status() != ProjectionLedger.Entry.Status.PENDING) throw new IllegalArgumentException("沒有已確認的 PENDING entry，不能直接寫 COMPLETE");
             if (!ledger.othersAtSite(entry).isEmpty()) {
@@ -621,8 +631,9 @@ public final class CollapseAuthorities {
                 return WriteResult.failed(corrupt(new IllegalStateException("projection ledger 已達 " + ProjectionLedger.MAX_ENTRIES + " 筆上限")));
             }
         }
-        Lookup<ProjectionLedger.Entry> written = checkedWrite(projection, ledger.with(entry));
-        return written == null ? WriteResult.of(WriteResult.Status.WRITTEN, entry) : WriteResult.failed(written);
+        var next = ledger.with(entry);
+        Lookup<ProjectionLedger.Entry> written = checkedWrite(projection, next);
+        return written == null ? WriteResult.of(WriteResult.Status.WRITTEN, next.find(entry.chamberUuid(), entry.universeId()).orElseThrow()) : WriteResult.failed(written);
     }
 
     /**
@@ -635,8 +646,11 @@ public final class CollapseAuthorities {
      * <li>閘門：{@code UNCONFIRMED}、{@code CORRUPT}、{@code UNREADABLE}（不寫）；{@code checkedWrite}：檔案在寫入前已消失為 {@code CORRUPT}（遺失），其他寫入或
      *     讀回失敗為 {@code WRITE_FAILED}（roll-forward：current 保留接管後的內容、標為未確認）。</li>
      * <li>前置判斷回 {@code CORRUPT}（{@code AUTHORITY_CORRUPT}），不寫、不丟例外：本艙既有紀錄是 SUPERSEDED 或位置不同；傳入的 {@code self} 本身是 SUPERSEDED；
-     *     本艙沒有紀錄而 ledger 已達 {@link ProjectionLedger#MAX_ENTRIES}（不呼叫會丟例外的 ledger 建構子，M9 spec 7.1 的上限）。</li>
+     *     本艙沒有紀錄而 ledger 已達 {@link ProjectionLedger#MAX_ENTRIES}（不呼叫會丟例外的 ledger 建構子，M9 spec 7.1 的上限）；
+     *     M10 spec 6.7 的尺寸前提不成立——被接管的各筆尺寸不一致，或本艙既有 PENDING 的尺寸和被接管的不同（{@link ProjectionLedger#takeoverTierMismatch}；
+     *     不比 {@code self} 的尺寸，plan 審查 M-6）。</li>
      * </ul>
+     * M10 spec 6.7：成功時本艙的 COMPLETE 沿用被接管者的尺寸（{@link ProjectionLedger#takeover}），所以 {@code WRITTEN} 帶回的是 ledger 實際寫入的那一筆。
      * 呼叫前提（違反時丟 {@link IllegalArgumentException}，不是結果狀態）：role 只有 OVERWORLD；同一位置至少一筆其他艙的非 SUPERSEDED 紀錄（呼叫端在判定可接管之後
      * 才呼叫）。呼叫者是 M9 T12 的 {@code ProjectionTakeover}；成功的結果只帶本艙的 COMPLETE，不帶被接管的列，呼叫端照舊只把成功的結果交給保護索引。
      * <p>M9 T12（spec 4.3 第 4 步、[D-42]、v1.2 技術席 T2-I1）：接管的內容進了 {@code current}（WRITTEN；WRITE_FAILED 的 roll-forward）時，設「（本艙, 宇宙）接管後還沒 checkpoint」的記號
@@ -664,7 +678,10 @@ public final class CollapseAuthorities {
         } else if (ledger.entries().size() >= ProjectionLedger.MAX_ENTRIES) {
             return WriteResult.failed(corrupt(new IllegalStateException("projection ledger 已達 " + ProjectionLedger.MAX_ENTRIES + " 筆上限，不能追加接管者的 COMPLETE")));
         }
-        if (ledger.othersAtSite(self).isEmpty()) throw new IllegalArgumentException("同一位置沒有其他艙的非 SUPERSEDED 紀錄，不是接管");
+        var others = ledger.othersAtSite(self);
+        if (others.isEmpty()) throw new IllegalArgumentException("同一位置沒有其他艙的非 SUPERSEDED 紀錄，不是接管");
+        var tierMismatch = ProjectionLedger.takeoverTierMismatch(others, existing);
+        if (tierMismatch.isPresent()) return WriteResult.failed(corrupt(new IllegalStateException(tierMismatch.get())));
         var next = ledger.takeover(self);
         var complete = next.find(self.chamberUuid(), self.universeId()).orElseThrow();
         Lookup<ProjectionLedger.Entry> written = checkedWrite(projection, next);

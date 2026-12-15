@@ -44,6 +44,7 @@ final class ProjectionTakeover {
     /** 見類別說明。呼叫前提：投影 ledger 健康而且已確認（{@code project} 的 {@code known} 已 succeeded）、保護索引沒有退化（呼叫端已核）。 */
     static Result prepare(MinecraftServer server, CollapseAuthorities authorities, ProjectionProtectionIndex index, ServerWorld world, CollapseTarget target) {
         var frame = target.frame();
+        // self 只取 key 與位置；它的尺寸（6 參數，7）不參與接管：接管沿用被接管者的尺寸（M10 spec 6.7，ProjectionLedger.takeover）。
         var self = new ProjectionLedger.Entry(target.chamberUuid(), target.destination().id(), DimensionRole.OVERWORLD, frame.controllerPos(), frame.outwardFacing(),
                 ProjectionLedger.Entry.Status.PENDING);
         var site = self.site();

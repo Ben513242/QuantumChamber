@@ -82,12 +82,12 @@ public final class HomeEndpointAuthority {
             var authority = CollapseAuthorities.get(server);
             if (authority.unconfirmed(CollapseAuthorities.Authority.PROJECTION_LEDGER)) return EntryStatus.AUTHORITY_UNREADABLE;
             var key = RegistryKey.of(RegistryKeys.WORLD,endpoint.worldKey());
-            var expected = new ProjectionLedger.Entry(endpoint.chamberUuid(),endpoint.universeId(),DimensionRole.OVERWORLD,
-                    endpoint.controllerPos(),endpoint.facing(),ProjectionLedger.Entry.Status.COMPLETE);
-            if (index.uniqueSite(key,endpoint.controllerPos()).filter(expected::equals).isEmpty()) return EntryStatus.ENTRY_AUTHORITY_INVALID;
+            // M10 spec 6.8：索引那一筆先比端點（不比尺寸），再要求 ledger 那一筆等於索引那一筆（含尺寸）。
+            var indexed = index.uniqueSite(key,endpoint.controllerPos()).filter(row -> endpointRow(endpoint,row));
+            if (indexed.isEmpty()) return EntryStatus.ENTRY_AUTHORITY_INVALID;
             var ledger = authority.checkedProjection(endpoint.chamberUuid(),endpoint.universeId());
             if (!ledger.succeeded()) return failure(ledger);
-            if (ledger.value().filter(expected::equals).isEmpty()) return EntryStatus.ENTRY_AUTHORITY_INVALID;
+            if (!ledger.value().equals(indexed)) return EntryStatus.ENTRY_AUTHORITY_INVALID;
             var catalog = authority.catalogRecord(endpoint.universeId());
             if (!catalog.succeeded()) return failure(catalog);
             var record = catalog.value().orElse(null);
@@ -108,6 +108,17 @@ public final class HomeEndpointAuthority {
             return new ChamberDetector().validate(new WorldChamberBlockView(world),frame).valid()
                     ? EntryStatus.VALID : EntryStatus.ENTRY_AUTHORITY_INVALID;
         } catch (RuntimeException unreadable) { return EntryStatus.AUTHORITY_UNREADABLE; }
+    }
+
+    /**
+     * M10 spec 6.8：投影 entry 是不是這個端點的已完成投影——chamber、universe、OVERWORLD、ControllerPos、朝向、COMPLETE、未被接管；不比尺寸
+     * （M10 之前以 6 欄 entry 的 {@code equals} 比對，高階投影會一律不符）。尺寸由呼叫端另外要求 ledger 那一筆等於索引那一筆。
+     */
+    static boolean endpointRow(EntryEndpoint endpoint, ProjectionLedger.Entry row) {
+        return row.chamberUuid().equals(endpoint.chamberUuid()) && row.universeId().equals(endpoint.universeId())
+                && row.role()==DimensionRole.OVERWORLD && row.controllerPos().equals(endpoint.controllerPos())
+                && row.outwardFacing()==endpoint.facing() && row.status()==ProjectionLedger.Entry.Status.COMPLETE
+                && row.supersededBy().isEmpty();
     }
 
     private static EntryStatus failure(CollapseAuthorities.Lookup<?> lookup) {

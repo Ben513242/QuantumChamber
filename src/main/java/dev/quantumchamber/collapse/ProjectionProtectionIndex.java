@@ -229,8 +229,8 @@ public final class ProjectionProtectionIndex {
      * (chamber, UniverseId) 的 Status 只會前進，已是 COMPLETE 時再登記 PENDING（例如 {@code ALREADY_COMPLETE} 帶回的 entry）維持 COMPLETE。
      * <p>M9 T3：成功的結果帶著 SUPERSEDED 時不登記、不丟例外，索引不變（SUPERSEDED 一律不入索引）。M9 起 {@code writeProjection} 對 SUPERSEDED 回 CORRUPT、
      * {@code writeTakeover} 的成功結果只帶本艙的 COMPLETE，所以只有呼叫端寫錯才會走到；不丟例外，因為丟出的例外會讓 {@code CollapseService} 為它記一則帶 stack 的 WARN。
-     * @throws IllegalArgumentException 結果不是上述三種成功狀態；同一個 key 的 site（Role、ControllerPos、OutwardFacing）與已登記的不同；或 entry 對應不到任何
-     *     世界（本切片只有 OVERWORLD）——ledger 已保證後兩者，違反都是 caller 錯誤
+     * @throws IllegalArgumentException 結果不是上述三種成功狀態；同一個 key 的 site（Role、ControllerPos、OutwardFacing）或尺寸（M10 spec 7.2）與已登記的不同；
+     *     或 entry 對應不到任何世界（本切片只有 OVERWORLD）——ledger 已保證後兩者，違反都是 caller 錯誤
      * @throws IllegalStateException 不在 server thread
      */
     public void confirmed(CollapseAuthorities.WriteResult result) {
@@ -246,6 +246,10 @@ public final class ProjectionProtectionIndex {
         var previous = snapshot.byKey().get(new Key(entry.chamberUuid(), entry.universeId()));
         if (previous != null && !previous.entry().sameSite(entry)) {
             throw new IllegalArgumentException("同一個投影的 Role／ControllerPos／OutwardFacing 與已登記的不同：" + previous.entry() + " → " + entry);
+        }
+        // M10 spec 7.2：同一個 key 的尺寸也不得和已登記的不同，索引與 ledger 才不會同 key 不同尺寸（HOME 端點比對的前提，spec 6.8）。排在「已是 COMPLETE 就不改」之前。
+        if (previous != null && previous.entry().tier() != entry.tier()) {
+            throw new IllegalArgumentException("同一個投影的尺寸與已登記的不同：" + previous.entry() + " → " + entry);
         }
         if (previous != null && previous.entry().status() == ProjectionLedger.Entry.Status.COMPLETE) return;
         snapshot = snapshot.with(entry, world);

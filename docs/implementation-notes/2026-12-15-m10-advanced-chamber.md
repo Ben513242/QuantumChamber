@@ -11,8 +11,9 @@
   - 9×9×9 note 的「報告裁示」節：開 M10、11×11×11 三層同心、投影只帶外裝甲、同意兩處存檔 schema 變更。
 - spec v1.0 已採用（16:1x）：`docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md`。使用者選了登記檔「只有高階艙才帶」，以及「照 v0.2 採用，寫 plan 並開始 P1」，原文在下方「spec 裁示」節。
 - plan 已定稿：`docs/superpowers/plans/2026-12-15-m10-advanced-chamber.md`，經一席審查（C0／I7／M8），全數處理。
-- 進度：P1（`06f26ad`）、P2（`0530c31`）、P3（`3032801`，CI 的 JAR 檢查因命名失敗，已另修）、P3a 已完成，見「交回紀錄」。P2 是第一段（不改存檔）的可停點。
-- 下一步：P4（ledger schema 3、寫入契約、接管、HOME 端點），屬高風險，兩席審查。
+- 進度：P1（`06f26ad`）、P2（`0530c31`）、P3（`3032801`，CI 的 JAR 檢查因命名失敗，`2bc1a38` 已修）、P3a（`9f948eb`）、P4 已完成，見「交回紀錄」。P2 是第一段（不改存檔）的可停點。
+- 下一步：P5（投影寫入、尺寸來源、到達、衝突、保護索引），屬高風險，兩席審查；開工前先估時限。
+- 待勘誤 E-1 見 P4 紀錄，milestone 收尾時一起問使用者。
 - `EnterWorktree` 對這個工作樹也會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。
 
 ## 範圍裁示
@@ -232,3 +233,26 @@ controller 讀法（不是使用者裁示）：
 - 遺留：
   - `contains(World, BlockPos)` 的地獄判定只有一行，沒有測試（審查 M-4，接受）；
   - 終界結構與已轉好的合金照舊（已知限制）。
+- push CI：`9f948eb` 的 run 49523836665，`windows-native` success（同一次 push 也包含 `2bc1a38` 的改名修正，JAR 檢查通過）。
+
+**P4 ledger schema 3、寫入契約、接管、HOME 端點（2026-12-15 19:4x）**
+- 改動：
+  - `ProjectionLedger.Entry.tier`，6、7 參數建構子保留；schema 3；`with` 不准改尺寸；`takeover` 沿用被接管者的尺寸；新增 `takeoverTierMismatch`；
+  - `CollapseAuthorities.writeProjection`：PENDING→COMPLETE 尺寸不同時回 CORRUPT；WRITTEN 回傳 ledger 實際寫入的那一筆；
+  - `writeTakeover` 先做前置判斷；
+  - `HomeEndpointAuthority` 改成兩段比對；
+  - `ProjectionProtectionIndex.confirmed` 遇到尺寸不同就丟 IAE；
+  - JUnit `M10ProjectionLedgerTierTest`。
+- 驗證：
+  - 實作者：`build`（JUnit 1523）與 JAR 檢查都 PASS；M5 104 案（root `gate-m10-p4-m5-0ec92e5483834e2da8cfcf4a2a895f40`）；M7 `Select` 28 案（`m7-m10-p4-select-233c3d829e084687bc9cf240a10f6ff9`）；default 209 案（`gate-m10-p4-7d6eba8d682447079fd6ad7a310403f9`）；`Entry` 15 案（`m7-m10-p4-entry-493c8b53fe494ca0a05c585bf54a5bf2`）；全部 0 失敗。
+  - controller 改完審查項之後，重跑 `build`（JUnit 1523）與 JAR 檢查，都 PASS。
+- 審查：規格席 C0／I0／M3，技術席 C0／I0／M6。已修：
+  - `UNCHANGED` 的 javadoc；
+  - `takeoverTierMismatch` 遇到空清單時改丟 IAE；
+  - 寫明接管與 decode 的耦合，並補一行往返斷言；
+  - 「放在最後」的註解（1.21 的 NbtCompound 是 HashMap，鍵的位置不由 put 順序決定）。
+- controller 的決定（不是使用者裁示）：請求 COMPLETE、既有 COMPLETE 而尺寸不同時，沿用 UNCHANGED、帶回既有那筆；既有 entry 優先，這種情況正常流程走不到。接管時本艙已是 COMPLETE 不比尺寸（plan M-6）。
+- 待勘誤（收尾時問使用者）E-1：spec 第 13 節「M5 §6.5」的改讀「既有 entry 的尺寸和本次請求不同時以 entry 為準，不算 `AUTHORITY_CORRUPT`」，字面上和 7.2「請求 COMPLETE、既有 PENDING 而尺寸不同回 CORRUPT」衝突。實作照 7.2 與 V08 做，第 13 節應限定在「請求 PENDING」。
+- 遺留：
+  - 給 P5：V14 必須明確斷言 tier 11 的投影經 `inspectEntry` 得到 VALID，而且能走走廊回家。目前把 `inspectEntry` 改回舊的 `expected::equals`，所有測試都還是會過（技術席 M-5）。
+  - HOME 比對第二段沒有反向測試（規格席 M-2，`confirmed` 已擋下前提，接受）。

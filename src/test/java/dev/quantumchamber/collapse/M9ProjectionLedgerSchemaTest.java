@@ -118,7 +118,7 @@ class M9ProjectionLedgerSchemaTest {
         }
     }
 
-    /** schema 2 必須至少一筆 SUPERSEDED；只接受 1 或 2。 */
+    /** schema 2 必須至少一筆 SUPERSEDED；不認得的版本拒讀（M10 起 3 是高階投影的版本，探測值改成 4，M10 plan P-7）。 */
     @Test void schemaTwoRequiresSuperseded() {
         var plain = ProjectionLedger.empty().with(stranger()).with(old(Status.PENDING)).with(old(Status.COMPLETE)).toNbt();
         var cases = new ArrayList<Executable>();
@@ -127,7 +127,7 @@ class M9ProjectionLedgerSchemaTest {
         rejects(cases, "沒有 SUPERSEDED 卻宣告 2", plain, nbt -> nbt.putInt("SchemaVersion", 2));
         rejects(cases, "空 ledger 宣告 2", ProjectionLedger.empty().toNbt(), nbt -> nbt.putInt("SchemaVersion", 2));
         var superseded = takenOver(Status.COMPLETE).toNbt();
-        rejects(cases, "SchemaVersion 3", superseded, nbt -> nbt.putInt("SchemaVersion", 3));
+        rejects(cases, "SchemaVersion 4", superseded, nbt -> nbt.putInt("SchemaVersion", 4));
         rejects(cases, "SchemaVersion 0", plain, nbt -> nbt.putInt("SchemaVersion", 0));
         assertAll(cases);
     }
