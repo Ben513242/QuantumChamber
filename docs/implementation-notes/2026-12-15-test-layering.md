@@ -1,0 +1,53 @@
+# 測試分層整理：實作紀錄
+
+設計見 `docs/superpowers/specs/2026-12-15-test-layering-design.md`。本檔記錄範圍裁示原文、Step0 與各片結案（每片 10 行以內）。
+
+## 範圍裁示（2026-12-14～15）
+
+使用者 2026-12-11 15:5x：「M9 收尾後排一個測試分層整理任務，才可以加快開發速度」；2026-12-14：「下一個工作是測試分層整理之後再評估 9×9×9 結構」。
+
+以下四題由 controller 以 AskUserQuestion 撰題，使用者都選建議項。照錄題目、所選選項的說明與未選選項。
+
+### 第 1 題：範圍
+- 題目：「測試分層整理的範圍要多大？盤點結果：開發分支 CI 38 分（JUnit 全套跑兩次），main CI 65 分（M7 14 段各自啟動 Gradle），驗證腳本約 35% 在驗證工具本身（SelfTest 負控、收據核對、ci-rule-check），已知偶發 10 類，其中熔岩、PASSAGE_READY 400 tick、M9 等待提示 200 tick 三個可修。本機完整回歸（Tier 3）怎麼處理下一題另問。」
+- 所選「修偶發＋拆證據鏈＋去重複（建議）」：「三個偶發改成『等條件成立』或移除對自然地形的依賴，修不了的移到不擋合併的 job；重跑額度規則退場。以 CI 綠紅與 Gradle／XML 結果為準：移除 SelfTest 負控、收據核對、ci-rule-check 與 build.yml 內嵌的驗證；去掉 JUnit 重跑。M7 段數與測試分布不動。估計開發分支 CI 少約 5 分，CI 與腳本的維護面明顯縮小。」
+- 未選「只修偶發＋規則退場」：「只處理三個偶發（修掉或隔離）並讓重跑額度規則退場。驗證腳本、SelfTest、CI 結構都不動。改動最小，但開發分支 CI 時間與工具維護成本不變。」
+- 未選「全面重整分層」：「建議項的全部，再加上重新分配層次：純判斷的 GameTest 下移到 JUnit、M7 14 段合併成少數幾次啟動（main CI 估計少約 10 分）、同一行為在四層重複涵蓋的收斂（例如回程關門）、testmod 與驗證 README 瘦身。效益最大，但改動面最廣、要動的測試檔最多。」
+
+### 第 2 題：本機完整回歸
+- 題目：「本機完整回歸（Tier 3，run-all.ps1，約 2.5 小時，每個 milestone 合併前跑一次）要怎麼處理？盤點：它跑的東西大多 CI 已經有，CI 沒涵蓋的只有三條跨重啟鏈——M3（9 phase）、M4 恢復（25 phase）、M5 塌縮（69 phase，其中 W10 是「m5 舊版存檔→現版」，綁死本機的 W10 producer 工作樹路徑）。本機專屬的環境偶發（AccessDenied、綁埠失敗、Windows Update 重開機、跨午夜 log 輪替）都出在這裡。」
+- 所選「三條鏈移進 CI，Tier 3 退場（建議）」：「M3、M4 恢復、M5 塌縮（不含 W10）移進 CI 的重型 job，只在 main／tag／手動 dispatch 跑，和現有重型 job 平行、不延長 main CI 的關鍵路徑。這屬於「新增 CI 段」，這題就是在問你。W10 改成只在存檔格式或塌縮流程有改動時才在本機跑（存檔 schema 變更本來就要先問你）。每個 milestone 不再固定跑 2.5 小時。風險：三條鏈在較慢的 CI runner 上可能出現新的偶發，屆時照「修掉或隔離」處理。」
+- 未選「Tier 3 保留但只跑三條鏈」：「不加 CI job。本機 Tier 3 縮成只跑 CI 沒涵蓋的 M3、M4 恢復、M5 塌縮（含 W10），估計 30～40 分，每個 milestone 合併前跑一次。本機環境偶發的暴露時間變短，但仍在。」
+- 未選「Tier 3 照舊」：「每個 milestone 仍跑完整 run-all 約 2.5 小時，只拿掉第 1 題決定移除的自我驗證步驟（SelfTest 負控、ci-rule-check 等）。」
+
+### 第 3 題：設計確認
+- 題目：「測試分層整理的設計如上：三個偶發只改測試、不放寬時限；刪 SelfTest 負控、ci-rule-check 等自我驗證工具、build.yml 內嵌驗證、JUnit 重跑、run-all.ps1 與 m8-accept-check.ps1；保留「案數不少於預期＋失敗 0」、JAR 掃描、不帶 testmod 的啟動、原生鏈本身；M3／M4 恢復／M5 塌縮合成一個 CI 重型 job；四條重跑額度規則退場；分 S0～S4 五片，在新工作樹 codex/test-layering（從 main 4a4cbfc）做。要怎麼進行？」
+- 所選「照這份設計開工（建議）」：「開工作樹與分支 codex/test-layering，設計文件跟 S0 一起 commit；之後依 S1～S4 做，每片 Tier 1＋push CI，S2、S3 另 dispatch 重型 CI。合併 main 與是否打 tag 結案時再問你。」
+- 未選「先給我看設計文件再開工」：「先把設計寫成完整文件（放在 repo 外的暫存處）給你看，你確認後才開工作樹與分支。」
+
+### 第 4 題：T4 檔 `m7-home-probe.ps1`
+- 題目：「S2（拆證據鏈）要從 scripts/verification/m7-home-probe.ps1 移除內嵌的 SelfTest 負控（約 330 行），並改成只看 exit code＋「86 列都跑到、失敗 0」。這支腳本在 M7 plan 的 T4 檔清單裡（AGENTS 紅線：改 M7 T4 檔要先問）。T4 的其他檔（HomeClosure、M7HomeClosureGameTests、M7HomeClosurePhases、M7HomeProbe、M7HomeCloseWindowMixin）這次都不改。同意改這支腳本嗎？」
+- 所選「同意只改 m7-home-probe.ps1（建議）」：「S2 只在這支腳本移除 SelfTest 與收據負控、保留原生鏈的執行與「列數齊全、失敗 0」的判定；T4 的 Java 檔與 mixin 不改，實作中發現必須改就停下來問。以 dispatch 重型 CI 的 m7-home-native 6 片＋aggregate 綠燈確認。」
+- 未選「這支不改，保留原樣」：「m7-home-probe.ps1 的 SelfTest 照留（CI 每片與 aggregate 約 3～13 秒），S2 只處理其他腳本與 build.yml。」
+
+controller 的讀法：四題只適用本任務。第 2 題同意的「新增 CI 段」只限 M3、M4 恢復、M5 塌縮那一個 job；第 1 題的「修不了的移到不擋合併的 job」同意的是建立隔離 job 的做法，真的要建時仍先報告。放寬測試時限仍要另問。
+
+## Step0：M9 收尾的待記事項（2026-12-15）
+
+M9 note「最新：M9 整合與工作樹退役」交代由下一個工作開工時記錄的事項：
+
+- **main 前進到整合狀態文件的裁示**（2026-12-13 08:5x，AskUserQuestion）：題目「M9 整合完成：main＝cbfa710、tag m9＝cbfa710，工作樹已依你的選擇刪除（分支保留）。之後另有一筆整合狀態文件 4a4cbfc（spec 文末勘誤 E-5～E-10、整合紀錄、第十二～十八次裁示原文照錄），只在 feature 分支。main 要不要再前進到這一筆？」使用者選「CI 綠後快轉到 4a4cbfc（建議）」：「等 4a4cbfc 的 CI（49047842790，跑中）Windows 各 job 成功（或依單一 job 重跑規則通過），主 checkout 以 --ff-only 前進到 4a4cbfc 並 push main、讀回。tag m9 維持 cbfa710、不移動。這樣下一個 milestone 從 main 開出時，讀到的就是最新入口。」未選「main 維持 cbfa710」（下一個 milestone 開工時，在它的 Step0 把 4a4cbfc 帶進來）。
+- **執行**：4a4cbfc 的 push CI 49047842790 attempt 1 Windows `windows-native` success（Ubuntu `build` failure 不採計）；2026-12-13 10:45 主 checkout 以 `--ff-only` 從 `cbfa710` 前進到 `4a4cbfc` 並 push，`ls-remote` main＝`4a4cbfc`，tag `m9` 仍 peeled `cbfa710`。
+- **M9 工作樹退役結果**（2026-12-13 08:54）：45 個 junction（都指向工作樹內）先逐一解除；`git worktree remove --force` 解除登記後因 Filename too long 留下資料夾，改用 PowerShell `Remove-Item` 刪除（467,573 檔、95.36 GB、81 秒），讀回不存在。`git worktree list` 只剩主 checkout 與 W10 producer；分支 `codex/m9-chamber-polish` 在本機與 origin 保留（＝`4a4cbfc`）。M9 的 SDD（`progress.md` 等）隨工作樹刪除，原文以 M9 note 為準。
+- **CI 讀回**：
+  - tag `m9` 的 CI 49046111212（`cbfa710`）：attempt 1 completed/success。
+  - main push CI 49046105241（`cbfa710`）：attempt 1 failure。Windows `m7-validation` 的 PrepareWait 段 `M7_RUNTIME_EXIT 1`，唯一失敗案是 M9 新案 `m7preparewaitgametests.m7_home_m9_general_wait_unstable_windows`：「M9_WAIT_PROMPT_WRONG（m7_home_m9_general_wait_unstable_windows）：艙內參與者 m2-832b1a77（段開始 tick 3245，原因成立 tick 3247，第一個要求的時點 200）：類別不符：Seen[tick=3446, key=message.quantumchamber.m9.prepare_wait.loading]；全部：[Seen[tick=3446, key=message.quantumchamber.m9.prepare_wait.loading], Seen[tick=3646, key=message.quantumchamber.m9.prepare_wait.unstable]]」，之後的驗證 step 與 Final 連帶失敗。controller 判斷：測試假設放開 entity storage 保留後 200 tick 內載入完成，CI 慢時仍回報 LOADING（遊戲行為正確）；同 SHA 的 tag CI 通過。當時沒有重跑、原判保留。本任務 S1 修這個測試。
+  - main push CI 49058026246（`4a4cbfc`）：Windows 各 job（`windows-native`、`m7-validation`、`m6-native`、`m7-home-native` 6 片與 aggregate）success，Ubuntu `m7-validation` success，Ubuntu `build` failure 不採計。
+- **開工**：2026-12-15 08:4x 從 main `4a4cbfc` 開出工作樹 `.worktrees/test-layering`、分支 `codex/test-layering`。基準 `gradlew test` 見 S0 結案。
+
+## 各片結案
+
+### S0（文件）
+- 改動：新增本設計與本 note；AGENTS 的工作樹那一行、「目前接手入口」與手動跑重型 CI 的 `--ref` 改為本任務。
+- 驗證：工作樹基準 `.\gradlew.bat test`（HEAD `4a4cbfc`）1,480 案、0 失敗、2 略過，2 分 21 秒。文件一席審查：沒有擋 commit 的錯；6 點不精確（main-only 開服鏈與 JAR 掃描的實作位置、三條鏈「都跑到」的核對在 run-all 裡、行號、開發分支也跑 Ubuntu build、本節漏列一處、S2～S3 之間 run-all 的狀態）都已改進設計與本 note。
+- 遺留：無。

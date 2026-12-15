@@ -13,7 +13,7 @@
 
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
-- M9 工作樹：`.worktrees/m9-chamber-polish`，分支 `codex/m9-chamber-polish`（從 main `e0e6b3d` 開出）。M9 已整合，工作樹依下方專屬裁示在整合狀態文件 push 之後退役；實際狀態以 `git worktree list` 與檔案系統為準。分支在本機與 origin 保留。`.worktrees/m6-w10-m5-producer`（W10 producer，Tier 3 會用到）保留不動。
+- 測試分層整理工作樹：`.worktrees/test-layering`，分支 `codex/test-layering`（從 main `4a4cbfc` 開出）。M9 工作樹 `.worktrees/m9-chamber-polish` 已在 2026-12-13 退役，分支 `codex/m9-chamber-polish` 在本機與 origin 保留。實際狀態以 `git worktree list` 與檔案系統為準。`.worktrees/m6-w10-m5-producer`（W10 producer，本機跑 W10 時用到）保留不動。
 - 不用 `reset --hard`、`checkout --`、`clean`、`add -A`、不帶參數的 `stash`、`amend`；逐檔 stage。`main` 只用 `--ff-only`。不 force push、不刪遠端 ref、不建 PR、不建 `LICENSE`。
 - 正常 push 有持續授權（使用者 2026-10-24）。push 與手動觸發 CI 避開本機 06:45～08:00。
 - 每個 milestone 合併 `main` 並打 tag 之後，才開下一個 worktree 與分支。文件不得提前寫「已合併」「已 push」「人工驗收已通過」；實際狀態以 git、遠端 ref 與 tag 為準。
@@ -44,7 +44,7 @@
 - 全套 JUnit：`.\gradlew.bat test`
 - GameTest：`pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode GameTest -Label <名稱>`（default）；M5 用 `-Mode M5GameTest`，M6 用 `-Mode M6GameTest`，M4 選門用 `-Mode M4NormalGameTest`。
 - M7 段：`pwsh -NoProfile -File scripts/verification/m7-ci-gametest.ps1 -Platform Windows -Segment <段名> -ExpectedHead (git rev-parse HEAD) -OutputRoot <root>`；段名見 `scripts/verification/m7-inventory.json` 的 `gametestSegments`。
-- 手動跑重型 CI：`gh workflow run build.yml --ref codex/m9-chamber-polish -f run_heavy_probes=true`
+- 手動跑重型 CI：`gh workflow run build.yml --ref codex/test-layering -f run_heavy_probes=true`
 - Tier 3：`pwsh -NoProfile -File scripts/verification/run-all.ps1`（約 2.5 小時；以 `END ALL exit=0 HEAD=<sha>` 判定），之後跑 `scripts/verification/m8-accept-check.ps1`。W10 producer 的身分核對與重建見 `scripts/verification/README.md`。
 
 ## M9 整合與工作樹退役專屬裁示（2026-12-13）
@@ -57,12 +57,11 @@
 - 四項（加上追加題）都只用這一次，不外推為其他 main 前進、tag、工作樹退役或刪除的授權（controller 的讀法，比照 M7、M8）。
 
 ## 目前接手入口
-- **M9**（等待與提示、原地重建、外觀、合金外殼與生存取得）已完成並整合：main＝`cbfa710`（2026-12-13 以 `--ff-only` 從 `e0e6b3d` 前進），annotated tag `m9` peeled `cbfa710`。T1～T15（含 T6A）已結案，最終 code pin `c7ec5b8`；最終證據是 Tier 3 `run-all-cc07f0de…`（HEAD `771b1db`）自然 `END ALL exit=0`、`c7ec5b8` 與 `cbfa710` 的 Windows CI，人工 smoke H01～H08 PASS（H05 的 Sodium／Iris 未驗）、H09 未做。細節見 M9 note 最上方「最新：M9 整合與工作樹退役」節。
-- 本筆整合狀態文件只在 feature 分支；main 是否再前進到本筆另問使用者。M9 工作樹在本筆 push 之後退役，刪除結果由下一個 milestone 開工時的文件記錄；main 與 tag 的 push CI（49046105241、49046111212）也由那時讀回。
-- 下一步：先做「測試分層整理」（使用者 2026-12-11），再評估 9×9×9 正式結構（不放 M9）；開工前和使用者確認範圍，另開新的 worktree 與分支。
+- **測試分層整理**（使用者 2026-12-11、2026-12-14；範圍四題 2026-12-14～15 已裁示）進行中：工作樹 `.worktrees/test-layering`、分支 `codex/test-layering`（從 main `4a4cbfc` 開出）。切片 S0～S4：S0 文件、S1 修三個偶發、S2 拆證據鏈與去重複、S3 三條跨重啟鏈進 CI 並讓 Tier 3 退場、S4 AGENTS 與驗證 README 收尾。實際進度以 note 的各片結案與 git 為準。
 - 先讀：
-  - M9 note `docs/implementation-notes/2026-12-10-m9-chamber-polish.md` 最上方的「最新」節與「範圍裁示」節；
-  - spec `docs/superpowers/specs/2026-12-10-m9-chamber-polish-design.md`；
-  - plan `docs/superpowers/plans/2026-12-10-m9-chamber-polish.md`；
-  - 逐片進度 `.superpowers/sdd/2026-12-10-m9-chamber-polish/progress.md`（gitignored；工作樹退役後隨之刪除，以 M9 note 的文字紀錄為準）。
-- `main`＝`cbfa710`；tag `m9` 的 peeled 是 `cbfa710`，tag `m8` 的 peeled 是 `197a132`。主 checkout 的 `docs/MC量子盒子構造9×9×9 雙層裝甲＋紅石夾層.jpeg` 在 main 快轉後已是追蹤檔。
+  - 設計 `docs/superpowers/specs/2026-12-15-test-layering-design.md`；
+  - note `docs/implementation-notes/2026-12-15-test-layering.md`（範圍裁示原文、M9 收尾的 Step0 紀錄、各片結案）。
+- 本任務期間的分層規則以設計為準：重跑額度規則（AccessDenied、熔岩、單一 job、變慢逾時）已退場，紅燈就是失敗，確認偶發後修掉或隔離；上方「驗證分級」的 Tier 3（`run-all.ps1`）從 S2 起不再維護、不再執行，S3 刪除，S4 改寫本檔。
+- 之後：評估 9×9×9 正式結構（使用者 2026-12-14），開工前和使用者確認範圍。
+- **M9**（等待與提示、原地重建、外觀、合金外殼與生存取得）已完成並整合：annotated tag `m9` peeled `cbfa710`；main 依使用者 2026-12-13 的裁示再以 `--ff-only` 前進到整合狀態文件 `4a4cbfc`。M9 工作樹已刪除（分支保留）。刪除結果與 main、tag 的 CI 讀回記在測試分層 note 的 Step0 節。M9 細節見 M9 note 最上方「最新：M9 整合與工作樹退役」節。
+- `main`＝`4a4cbfc`；tag `m9` 的 peeled 是 `cbfa710`，tag `m8` 的 peeled 是 `197a132`。主 checkout 的 `docs/MC量子盒子構造9×9×9 雙層裝甲＋紅石夾層.jpeg` 已是追蹤檔。
