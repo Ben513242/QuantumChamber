@@ -362,6 +362,10 @@ controller 讀法（不是使用者裁示）：
   - W10 要求工作樹乾淨，commit 之後才跑，結果見下一筆。
 - 審查：一席 C0／I0／M6。已修：README 門前通道的說法前後矛盾、README 9×9×9 那一條補限定條件、AGENTS 與驗證 README 補 `advanced`、鏈的說明。人工 smoke 說明放在下面。
 - 遺留：README 沒寫 spec 第 15 節第 6 點（原地重建沿用舊外殼的尺寸），細節在 spec。
+- W10（23:2x，在乾淨的工作樹上跑，HEAD `0dfb354`）：`m5-collapse-probe.ps1 -Only w10` exit 0。
+  - `w10-restart` PASS（ending=stop、javaExit=0）；
+  - summary：`.superpowers/verification/collapse-run-dc6197ec7371440ab0e7f2fc268f3c5d.json`；
+  - bridge-import SHA-256 `2998DEA5C281676EDDC675148C6CDE492AAFAE857E97775C509885DBA1277774`。
 
 **人工 smoke 說明（spec 10.2；代操作要另外取得使用者授權，還沒做）**
 - 共通準備：
