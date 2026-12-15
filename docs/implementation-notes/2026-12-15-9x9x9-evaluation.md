@@ -2,14 +2,14 @@
 
 ## 最新（接手入口）
 
-- 開工時間：2026-12-15 13:5x。
-- 工作樹 `.worktrees/9x9x9-eval`，分支 `codex/9x9x9-eval`，從 main `799e169` 開出。
-- 這一筆只有本 note 與 `AGENTS.md` 的入口。評估本體還沒開始寫。13:5x 曾派三個唯讀調查子代理，因為使用者要換新對話接手，在回報前就停掉了，沒有留下任何結果或改動。
-- 接手者依序做：
-  1. 讀回 main push CI 49473351771（`799e169`），把結果補進下方 Step0。
-  2. 照「評估工作計畫」做唯讀調查，寫評估報告 `docs/superpowers/specs/2026-12-15-9x9x9-evaluation.md`。
-  3. 一席文件審查，commit、push。
-  4. 把結論交給使用者，再問要不要開 milestone、排在何時。
+- 開工時間：2026-12-15 13:5x。工作樹 `.worktrees/9x9x9-eval`，分支 `codex/9x9x9-eval`，從 main `799e169` 開出。
+- 評估報告已完成：`docs/superpowers/specs/2026-12-15-9x9x9-evaluation.md`。下方 Step0 的 main push CI 也已讀回。經過、CI 與報告 commit 記在文末「交回紀錄」。
+- 下一步：把結論交給使用者，以 AskUserQuestion 問報告第 7 節第 1～4 題：
+  - 要不要開 milestone、何時開；
+  - 尺寸；
+  - 投影帶不帶外圈；
+  - 存檔 schema 變更。
+  裁示原文記到本 note，再決定開不開下一個工作樹。
 - `EnterWorktree` 對這個工作樹會拒絕：主 checkout 的擁有者是 CodexSandboxOffline，git 回報 dubious ownership。不要繞過，用絕對路徑在工作樹裡工作即可。
 
 ## Step0：測試分層整理的合併與工作樹退役（2026-12-15）
@@ -50,8 +50,16 @@
   - `git worktree list` 只剩主 checkout 與 `m6-w10-m5-producer`（`a2d2b40`，沒有動）；
   - 分支 `codex/test-layering` 在本機與 origin 都保留在 `799e169`。
 
-**main push CI 49473351771**（`799e169`，含重型 job）
-- 13:50 時還在跑，由接手者讀回。
+**main push CI 49473351771**（`799e169`，含重型 job；接手的對話 14:5x 讀回）
+- Windows 各 job 都是 success：
+  - `windows-native` 23.6 分；
+  - `m7-validation` Windows 57.2 分；
+  - `m6-native` 21.1 分；
+  - `m7-home-native` 6 個 shard（12.0～42.7 分）與 aggregate；
+  - `cross-restart-native` 73.5 分。
+- `cross-restart-check.ps1` 的結果：`CROSS_RESTART M3 PASS receipts=9`、`M4 PASS phases=25`、`M5 PASS phases=67 m9=2`、`CROSS_RESTART PASS M3,M4,M5`。
+- Ubuntu 的 `m7-validation` success，Ubuntu `build` failure，不採計。
+- 測試分層整理合併到 main 之後，main 上的這一輪重型 CI 全綠。
 
 ## 範圍裁示（2026-12-15 13:5x）
 
@@ -123,4 +131,21 @@ controller 讀法：
 
 ## 交回紀錄
 
-（接手者在這裡記：哪一天、哪個對話接手；讀回的 CI；報告 commit；使用者對報告的裁示。）
+**2026-12-15 13:5x，新對話接手**（使用者貼上 controller 先前撰寫的接續提示詞）
+- CI 讀回：
+  - main push CI 49473351771：見 Step0。
+  - 本分支 push CI 49474414635（`7bf5410`）：`windows-native` success，30.7 分；Ubuntu `build` failure，不採計；重型 job 照開發分支的規則跳過。
+- 調查：照「評估工作計畫」平行派三個唯讀子代理，分別負責結構判定與存檔、投影走廊與保護、測試。它們沒有跑 Gradle，也沒有讀 `run/`。controller 抽查了下列關鍵結論，都與子代理一致：
+  - 判定只讀 0..6；
+  - 投影固定模板、寫入前 `Clearable.clear`；
+  - spec 原句；
+  - 登記檔版本與拒讀；
+  - 保護的擋法；
+  - 三個保護檔沒有幾何常數；
+  - A 票 4 refs、預載外擴 3 格；
+  - 走廊 lease 7×7 驗證；
+  - 案數下限、M5 時限與測試模板。
+- M5 GameTest step 與跨重啟 step 的秒數，是 controller 從 CI 讀回的實測值。
+- 報告的一席文件審查：必修 4 項、建議 10 項、小修若干。controller 讀碼核實後全數修正。審查員引的 M5 §2 `:53` 對不上，改引 `:554`、`:741`。
+- 報告 commit：與本紀錄同一筆（`docs(9x9x9-eval): 評估報告…`），hash 以 git 為準。
+- 使用者對報告的裁示：待問（見最上方「下一步」）。
