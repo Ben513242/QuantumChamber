@@ -1,6 +1,6 @@
 # Linux dedicated server 支援
 
-## 最新：Step0（2026-12-16）
+## Step0（2026-12-16）
 
 ### 開工
 
@@ -124,3 +124,16 @@ controller 讀法：「全部授權」是測試機上的操作（以測試機帳
 ### 下一步
 
 plan v1.0 `docs/superpowers/plans/2026-12-16-linux-server.md` 已寫好：一席審查 C0／I2／M16，I-1（草稿把測試機的連線資訊寫進要 commit 的檔，commit 前已拿掉）與 I-2（L4 的下載來源、授權與操作細節）已修，Minor 全部處理。下一步 L1（高風險，兩席審查）。
+
+## L1 結案（2026-12-16）
+
+- 改動：`54f920c` 加單一平台判斷點 `CheckpointPlatform` 與 `PosixPlayerCheckpointVerifier`，改寫 5 處必紅斷言。審查修正 commit：checkpoint 分派加 `default` 失敗關閉、`readFully` 讀到 0 位元組就失敗、checkpoint 的目錄 fsync 失敗時撤銷預檢記憶、WARN 不重複列原因、4 處過時註解。
+- Step 0：行號在 `f2e0186` 與 spec 相符；沒有 codec、NBT、schema 改動。L1 之後 M2 `:1874` 以下行號 +6。
+- 5.4 清單：`_windows` 直接略過 M2 38、M4CandidateDoor 26、M5Collapse 8、M5UniversePassage 1；經 helper 略過 nativeExpiry 2、projectionBoundary 2、invalidSource 2、sharedEntry 4、lateralGeometry 4、cohortWalk 4；沒有字尾、Linux 也略過的是 M2 的 `m9_corridor_pages_alloy_entrance_decorated` 與 8 個 `m9_reject_*`，以及 `M6UniverseGameTests:43/48/366/387/407`。
+- Windows Tier 1（`54f920c`）：JUnit 1546（失敗 0、略過 12）、JAR 檢查 PASS、default 209、M5 110、M7 Main 36／Corridor 28／Entry 15／ExploreEntry 18，全部通過。
+- Ubuntu CI（x86_64，run 49749137622）：`build` 第一次就綠，`clean build` 2m34s、default 209、M5 110（10m15s，原本紅的 `m5_universe_m9_old_timeout_vs_close_timeout_first` 轉綠）、M6 1＋35；Posix 類別 10＋2 案實際執行，檔案系統 `ext4`。
+- Spark（aarch64，Temurin 21.0.13.1，`54f920c`）：JUnit 1546（失敗 0、略過 28，Posix 10＋2、Rules 5 實際執行）、default 209、M5 110（含目標案），檔案系統 `ext4`。負控：拿掉完整 NBT 比對紅 2 案；拿掉一般檔案檢查紅 2 案（連結、FIFO）。
+- 審查：規格席 C0／I0／M4，技術席 C0／I0／M7。
+  - 沒修：規格席 M-3（關 channel 的例外沒帶步驟名，仍失敗關閉）、技術席 M5／M6（不支援平台的 checkpoint 分支、檔案系統類型的接線沒有整合測試；已知取捨）。
+  - 技術席 M4 移到 L2：三處以 `nativeCheckpointPlatform()` 決定預期的測試，比照 [D-5]，在 Windows 或 Linux 上查詢為 false 就判失敗。
+- 已知遺留（技術席 M7，推論）：同一掛載點有堆疊（例如 autofs 自動掛 NFS）時，`getFileStore().type()` 可能回 `autofs`，NFS 沒被擋；屬 spec 第 9 節第 5 點。

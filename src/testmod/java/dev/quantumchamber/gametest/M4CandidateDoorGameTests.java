@@ -41,7 +41,7 @@ public final class M4CandidateDoorGameTests {
      * 不寫 receipt、不佔走廊容量；Windows 覆蓋由 CI 必要清單要求實際通過。
      */
     private static void platformSkip(TestContext context,String name) {
-        org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：{} 需要 Windows 原生玩家 checkpoint",name);
+        org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：{} 只在 Windows 跑（_windows 案例）",name);
         context.complete();
     }
 

@@ -34,7 +34,7 @@ import org.apache.logging.log4j.Level;
 /**
  * M7 T4A（spec v1.6 A、V12）：取消之後要玩家親手重新關門才再出發。PREPARE 與通道期間參與者關門的 checked 終局之後，原艙仍供電、門關著、
  * 全員有藥效也不出發（比較器 3）；玩家親手開一次、再關一次門才出發。M5 塌縮走正式入口（DORMANT NEW 收據、參與者由艙外進入）；出發後的新 session
- * 以 {@code NativeEntry.trustedTeardown} 斷電返還。真入場需要 Windows 原生 checkpoint，所以這兩案在 {@code _windows} batch。
+ * 以 {@code NativeEntry.trustedTeardown} 斷電返還。真入場的這兩案在 {@code _windows} batch，只在 Windows 註冊（Linux 支援之後照舊，Linux spec 5.4）。
  */
 public final class M7RearmGameTests implements FabricGameTest {
     /** 等 PREPARE（sealed 量子膜）或 PASSAGE_READY 的上限：RESOLVE 要配置並物化新的宇宙，PREPARE 的預載是 wall-clock 的 chunk 載入。 */

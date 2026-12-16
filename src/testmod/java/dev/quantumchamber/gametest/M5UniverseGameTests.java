@@ -82,7 +82,7 @@ import org.slf4j.LoggerFactory;
  * <ul>
  * <li>batchId 一律是 {@code m5_universe_<名稱>}，每個 test 自己一個 batch。batch 依序執行，所以 {@link M5UniverseHold#begin} 到完成之間量到的 catalog
  *     增量只屬於該 test。{@code M4LegacyGameTestFilterMixin} 在 default run 排除這個前綴，在 M5 run 只保留這個前綴。</li>
- * <li>需要 Windows 原生 checkpoint 的 test 名稱以 {@code _windows} 結尾，平台略過（{@code context.complete()} 後 return）要放在
+ * <li>需要原生 checkpoint 的 test 名稱以 {@code _windows} 結尾（Linux 支援之後多數仍只在 Windows 跑，Linux spec 5.3／5.4），平台略過（{@code context.complete()} 後 return）要放在
  *     {@link M5UniverseHold#begin} 之前，略過時不留下 baseline。Windows 上每個 test 都必須走到 {@link M5UniverseHold#complete} 或
  *     {@link M5UniverseHold#awaitConvergedThenComplete} 並通過，gate 逐 test 要求一行 PASS 的增量。</li>
  * <li>第一個動作是 {@code begin(context, "<方法名稱>")}：不在 M5 run 時在碰 catalog 之前就失敗；名稱必須等於方法名稱。最後一個動作是

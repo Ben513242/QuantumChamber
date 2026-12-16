@@ -60,8 +60,12 @@ public final class PlayerCheckpointStore {
             PosixPlayerCheckpointVerifier.verifyDirectory(playerdata);
             return Optional.empty();
         } catch (IOException exception) {
+            // POSIX verifier 的步驟訊息已帶上直接原因；訊息裡已有的原因不再重複附加。
             var reason = new StringBuilder(String.valueOf(exception.getMessage()));
-            for (Throwable cause = exception.getCause(); cause != null; cause = cause.getCause()) reason.append("；原因：").append(cause);
+            for (Throwable cause = exception.getCause(); cause != null; cause = cause.getCause()) {
+                String text = cause.toString();
+                if (reason.indexOf(text) < 0) reason.append("；原因：").append(text);
+            }
             return Optional.of(reason.toString());
         }
     }
@@ -110,6 +114,8 @@ public final class PlayerCheckpointStore {
             case WINDOWS -> windowsVerifyAndForce(path, expected);
             case POSIX -> PosixPlayerCheckpointVerifier.verify(path, expected);
             case UNSUPPORTED -> throw new IOException(UNSUPPORTED_PLATFORM);
+            // enum 的 switch 陳述式編譯器不要求窮舉；將來多一個平台常數卻沒補 case 時，失敗關閉而不是靜默成功。
+            default -> throw new IOException(UNSUPPORTED_PLATFORM);
         }
     }
 

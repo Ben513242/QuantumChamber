@@ -37,7 +37,8 @@ final class PosixPlayerCheckpointVerifier {
             "vfat", "msdos", "exfat");
     /**
      * 預檢的目錄 fsync 已經成功過的 playerdata（spec 3.3 目錄鏈第 6 步、D-10）：鍵是存檔根的實際路徑加 playerdata 的 fileKey。
-     * 協調器每 20 tick 重試出發，每次都 fsync 會變成每秒一次的磁碟同步；「這個檔案系統接受目錄 fsync」在同一個程序裡不會變。checkpoint 本身的目錄 fsync 不用這份記憶。
+     * 協調器每 20 tick 重試出發，每次都 fsync 會變成每秒一次的磁碟同步；「這個檔案系統接受目錄 fsync」在同一個程序裡不會變。checkpoint 本身的目錄 fsync 不用這份記憶，
+     * 但它失敗時會撤銷對應的記錄。
      */
     private static final Set<DirectoryKey> DIRECTORY_FORCE_CONFIRMED = ConcurrentHashMap.newKeySet();
 
@@ -84,7 +85,13 @@ final class PosixPlayerCheckpointVerifier {
                 byte[] second = readFully(channel, (int) length, "force 之後從位置 0 重讀");
                 if (!Arrays.equals(first, second)) throw failure("force 之後從位置 0 重讀", "force 後同一個 channel 的內容改變");
                 // 讓原版 rename 寫進目錄的那一筆落盤；失敗就是 checkpoint 失敗，不吞掉。
-                forceDirectory(chain.target(), "checkpoint 的目錄 fsync");
+                try {
+                    forceDirectory(chain.target(), "checkpoint 的目錄 fsync");
+                } catch (IOException exception) {
+                    // 撤銷預檢記憶：下一次預檢重做目錄 fsync，持續失敗時在入場前受控拒絕，而不是每次入場都在 checkpoint 失敗。
+                    if (chain.fileKey() != null) DIRECTORY_FORCE_CONFIRMED.remove(new DirectoryKey(chain.saveReal(), chain.fileKey()));
+                    throw exception;
+                }
                 same(file, before, "最後的路徑重核");
             }
         } catch (RuntimeException exception) {
@@ -152,6 +159,8 @@ final class PosixPlayerCheckpointVerifier {
         while (buffer.hasRemaining()) {
             int read = io(step, () -> channel.read(buffer, buffer.position()));
             if (read < 0) throw failure(step, "讀到 " + buffer.position() + " 位元組就到檔尾，預期 " + length);
+            // 阻塞模式的本機一般檔案不會讀到 0；若有檔案系統回 EAGAIN，失敗關閉而不是讓伺服器執行緒空轉。
+            if (read == 0) throw failure(step, "讀到 " + buffer.position() + " 位元組時沒有進度，預期 " + length);
         }
         return buffer.array();
     }
