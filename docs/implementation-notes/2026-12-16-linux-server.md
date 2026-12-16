@@ -1,6 +1,26 @@
 # Linux dedicated server 支援
 
-## 最新：整合裁示（2026-12-16 19:1x）
+## 最新：整合紀錄（2026-12-16 20:3x）
+
+- 依下一節「整合裁示」的第 1 題執行：
+  - 19:20 先把整合裁示的原文與 README 的連結例子（第 4 題）commit 成 `9031835` 並 push。
+  - 在分支 head `9031835` 手動 dispatch 重型 CI，run 49784591080 的 13 個 job 全 success：Ubuntu `build`、`m7-validation` 的 Ubuntu 與 Windows、`windows-native`、`m6-native`、`cross-restart-native`、`m7-home-native` 六組與 aggregate。
+- main：20:31 在主 checkout 以 `git merge --ff-only` 從 `8002b6e` 前進到 `9031835`（12 筆），push 之後 `ls-remote` 讀回 `9031835`，主 checkout 的 porcelain 是空的。
+- tag：annotated `linux-server`，object `5de0d242cebfe27ab273a0ae403a9e919a977bdd`，peeled `9031835`。push 並讀回，之後不移動。
+- README 開頭的狀態列照第 3 題加一則，寫在這一筆整合狀態文件。
+- 這一筆 push 之後：
+  - 等它的 `windows-native` 綠，main 再以 `--ff-only` 跟上；
+  - 再退役工作樹 `.worktrees/linux-server`（比照 M10，以文字紀錄取代備份，分支保留）。
+  
+  退役的結果由下一個任務開工時記錄。
+- 留著沒刪：
+  - repo 外的 smoke 證據 `C:\Users\Ben\Documents\QC-acceptance-evidence\2026-12-16-linux\`；
+  - 測試機上的 smoke 資料夾與執行紀錄。
+  
+  要刪的話另問。
+- 6.2 還沒成立：計數 2/3，見下一節 controller 讀法。之後第一個程式 push 的 Ubuntu `build` 第一次就綠，就在那個 SHA dispatch 重型 CI、跑 Spark；三項成立就改 `build.yml`、AGENTS 與測試分層 spec（spec 6.2）。
+
+## 整合裁示（2026-12-16 19:1x）
 
 使用者先打字「可以下一步」。controller 以 AskUserQuestion 問 4 題，題目與選項都由 controller 撰寫，4 題都選建議項：
 

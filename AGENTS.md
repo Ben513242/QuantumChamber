@@ -14,7 +14,7 @@
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
 - 工作樹：
-  - Linux 支援工作樹 `.worktrees/linux-server`，分支 `codex/linux-server`（2026-12-16 從 main `8002b6e` 開出）。
+  - Linux 支援工作樹 `.worktrees/linux-server`（分支 `codex/linux-server`）：2026-12-16 已整合，使用者同意在整合狀態文件 push 之後退役；分支保留。
   - M10 與 9×9×9 評估的工作樹已在 2026-12-16 退役（結果記在 Linux note 的 Step0）；更早的工作樹（M9、測試分層整理等）也都已退役。分支都在本機與 origin 保留。
   - `.worktrees/m6-w10-m5-producer`（W10 producer，本機跑 W10 時用到）保留不動。使用者 2026-12-16 問過用途之後再確認保留。
   - 實際狀態以 `git worktree list` 與檔案系統為準。
@@ -70,10 +70,14 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **Linux dedicated server 支援**（2026-12-16 開工；L1～L4 已完成，等使用者決定合併與 6.2）：
-  - 工作樹 `.worktrees/linux-server`，分支 `codex/linux-server`，從 main `8002b6e` 開出。
-  - 先讀 note `docs/implementation-notes/2026-12-16-linux-server.md`：最上方是目前狀態與待決事項，接著是 Step0（6 題裁示原文、M10 收尾紀錄、12-15 分析的重核），各片結案在文末。
-  - Ubuntu 改成擋合併的必要檢查（spec 6.2）還沒成立，`build.yml` 的兩處 `continue-on-error` 仍在；目前連續綠 2 次，第 3 次等自然出現的程式 push。
+- **Linux dedicated server 支援**已完成並整合（2026-12-16）：
+  - annotated tag `linux-server` 的 peeled 是 `9031835`；main 再以 `--ff-only` 前進到整合狀態文件。分支 `codex/linux-server` 保留。
+  - 工作樹 `.worktrees/linux-server` 在整合狀態文件 push 之後退役（使用者 2026-12-16 同意），結果由下一個任務開工時記錄。
+  - 先讀 note `docs/implementation-notes/2026-12-16-linux-server.md`：最上方是整合紀錄與整合裁示 4 題原文，接著是 Step0（6 題裁示原文、M10 收尾紀錄、12-15 分析的重核），各片結案在文末。
+  - **待辦：Ubuntu 改成擋合併的必要檢查**（spec 6.2）。
+    - 還沒成立：`build.yml` 的兩處 `continue-on-error` 仍在；目前連續綠 2 次（`ea52afa`、`319694a`）。
+    - 使用者 2026-12-16 第 2 題裁示：等自然出現的程式 push，不做人為 commit；合併 main 那次 push 不計入。
+    - 下一個任務第一個程式 push 的 Ubuntu `build` 第一次就綠時，在那個 SHA dispatch 重型 CI 並在 Linux 測試機跑 build、default、M5，三項都成立就照 spec 6.2 改。改的範圍：`build.yml`、AGENTS 的「專案基線」與「驗證分級」、測試分層 spec 文末修訂。證據先記進該任務的 note。
   - spec v1.0 已採用（2026-12-16，使用者 9 題都選建議項）：`docs/superpowers/specs/2026-12-16-linux-server-design.md`；plan v1.0：`docs/superpowers/plans/2026-12-16-linux-server.md`。依 L1～L4 實作，進度以 note 的各片結案與 git 為準。
   - Linux 測試機是區網的 DGX Spark（aarch64），連線與使用規則只記在 controller 的本機記憶，IP、主機名與帳號不寫進 repo。
 - **M10 高階艙體**（11×11×11 三層同心：本體 7×7×7、夾層、外裝甲；與 7×7×7 並存）已完成並整合（2026-12-16）：

@@ -1,5 +1,12 @@
 # QuantumChamber
 
+> **Linux dedicated server 支援已整合（2026-12-16）：** 存檔放在 Linux 本機檔案系統就能出發，x86_64 與 aarch64 都實際驗過；macOS 沿用同一套檢查，但沒有實際執行。細節見 M1.2 節的「支援平台」。
+> - main 以 `--ff-only` 從 `8002b6e` 前進到 `9031835`，並建立 tag `linux-server`（使用者 2026-12-16 同意）。開發分支 `codex/linux-server` 保留，工作樹在整合狀態文件 push 之後退役。
+> - 驗證：
+>   - L1～L4 都已結案，重型 CI run 49784591080（`9031835`）13 個 job 全 success，含 Ubuntu 的 `m7-validation`。
+>   - Linux 測試機（aarch64）用 release JAR 開 dedicated server 做人工 smoke，由 Claude 代操作（使用者授權），兩項都 PASS。
+>   - Ubuntu CI 目前仍不擋合併；改成必要檢查的條件與進度，見 [Linux 實作紀錄](docs/implementation-notes/2026-12-16-linux-server.md)。
+
 > **M10（高階艙體 11×11×11）已完成並整合（2026-12-16）：** main 以 `--ff-only` 從 `799e169` 前進到 `84818a1`，並建立 tag `m10`（使用者 2026-12-16 同意）。開發分支 `codex/m10-advanced-chamber` 保留，工作樹在整合狀態文件 push 之後退役。
 > - 內容：在 7×7×7 的艙外面隔一格、再包一圈外裝甲，就成為 11×11×11 的高階艙，出發時投影出 11×11×11 的投影艙；7×7×7 的艙照舊能用。
 > - 驗證：P1～P6（含 P3a 天然基岩層與 CI 偶發修正）都已結案。重型 CI run 49574226093（`feac07e`）的 Windows 各 job 全 success；W10 舊存檔升級 PASS；`84818a1` 的 push CI `windows-native` success。
