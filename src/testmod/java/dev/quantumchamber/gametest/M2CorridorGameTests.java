@@ -46,7 +46,8 @@ public final class M2CorridorGameTests implements FabricGameTest {
     /** 捕捉入場消耗／重設正式藥效；全程使用原生飲用及玩家 inventory。 */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task8_native_drink",tickLimit=100000)
     public void native_drink_retains_effect_and_milk_returns_whole_cohort_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        // Linux spec 5.3：在支援原生 checkpoint 的平台都真跑（名稱的 _windows 只代表需要原生 checkpoint）。
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2,Direction.NORTH,false);
         var before=new java.util.HashMap<UUID,NbtCompound>();
         for(var connection : fixture.players) {
@@ -843,16 +844,18 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task4_group_walk",tickLimit=100000)
     public void native_cohort_walks_seam_splits_merges_and_returns_windows(TestContext context) {
-        cohortWalk(context,Direction.NORTH);
+        cohortWalk(context,Direction.NORTH,true);
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task4_group_south",tickLimit=100000)
-    public void native_cohort_walks_and_returns_south_windows(TestContext context) { cohortWalk(context,Direction.SOUTH); }
+    public void native_cohort_walks_and_returns_south_windows(TestContext context) { cohortWalk(context,Direction.SOUTH,false); }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task4_group_east",tickLimit=100000)
-    public void native_cohort_walks_and_returns_east_windows(TestContext context) { cohortWalk(context,Direction.EAST); }
+    public void native_cohort_walks_and_returns_east_windows(TestContext context) { cohortWalk(context,Direction.EAST,false); }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task4_group_west",tickLimit=100000)
-    public void native_cohort_walks_and_returns_west_windows(TestContext context) { cohortWalk(context,Direction.WEST); }
-    private static void cohortWalk(TestContext context,Direction facing) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+    public void native_cohort_walks_and_returns_west_windows(TestContext context) { cohortWalk(context,Direction.WEST,false); }
+    /** {@code nativeCore}：Linux spec 5.3 只讓 seam 這一案在支援原生 checkpoint 的平台都真跑；south、east、west 三案照舊只在 Windows 跑。 */
+    private static void cohortWalk(TestContext context,Direction facing,boolean nativeCore) {
+        if(nativeCore) { if(!NativeCheckpointCases.begin(context)) return; }
+        else if(!Platform.isWindows()) { context.complete(); return; }
         var fixture=new NativeEntry(context,2,facing); context.waitAndRun(2,fixture::power);
         when(context,3,fixture::activeReady,activeTick -> {
             var sid=fixture.record().sessionUuid();
@@ -4412,7 +4415,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     private static void assertCheckpointPlatformContract(TestContext context, ServerPlayerEntity player,
             Optional<PlayerRecoveryCheckpoint> checkpoint) throws java.io.IOException {
         // 支援的平台（Windows、Linux、macOS）都要真的保存並讀回成功。
-        if (PlayerCheckpointStore.nativeCheckpointPlatform()) {
+        if (NativeCheckpointCases.expected()) {
             PlayerCheckpointStore.saveAndVerify(context.getWorld().getServer(), player, checkpoint);
             return;
         }

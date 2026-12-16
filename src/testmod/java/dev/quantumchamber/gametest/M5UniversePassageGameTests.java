@@ -27,7 +27,6 @@ import static dev.quantumchamber.gametest.M5UniverseSupport.reapplyQueuedTicks;
 import static dev.quantumchamber.gametest.M5UniverseSupport.releaseThenComplete;
 import static dev.quantumchamber.gametest.M5UniverseSupport.sealedWith;
 
-import com.sun.jna.Platform;
 import dev.quantumchamber.chamber.ChamberControllerBlock;
 import dev.quantumchamber.chamber.ChamberControllerBlockEntity;
 import dev.quantumchamber.chamber.ChamberFrame;
@@ -201,7 +200,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_passage_expire", tickLimit = 45000)
     public void passage_expires_after_one_of_two_crossed_and_the_chamber_opens_a_new_session_windows(TestContext context) {
-        if (!Platform.isWindows()) { context.complete(); return; }
+        // Linux spec 5.3：在支援原生 checkpoint 的平台都真跑；其他平台略過放在 begin 之前，不留 baseline。
+        if (!NativeCheckpointCases.begin(context)) return;
         begin(context, "passage_expires_after_one_of_two_crossed_and_the_chamber_opens_a_new_session_windows");
         var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
         var hooks = new M2CorridorGameTests.TestHooks();

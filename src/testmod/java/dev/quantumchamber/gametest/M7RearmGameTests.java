@@ -16,7 +16,6 @@ import dev.quantumchamber.chamber.ChamberLifecycleService;
 import dev.quantumchamber.chamber.ChamberRegistryState;
 import dev.quantumchamber.chamber.MembraneState;
 import dev.quantumchamber.collapse.CollapseService;
-import dev.quantumchamber.persistence.PlayerCheckpointStore;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.superposition.SessionState;
 import java.util.ArrayList;
@@ -139,7 +138,7 @@ public final class M7RearmGameTests implements FabricGameTest {
                     witness.put("leavesIdle", comparator(world, f.frame) == 7);
                     if (departed(f.server, chamber)) {
                         // T4B Step 0（fix1 審查 M2）：只有原生 checkpoint 平台會出發；不支援的平台誤放行時本案也獨立失敗，不只靠 spike。
-                        witness.put("departsOnlyOnCheckpointPlatform", PlayerCheckpointStore.nativeCheckpointPlatform());
+                        witness.put("departsOnlyOnCheckpointPlatform", NativeCheckpointCases.expected());
                         f.trustedTeardown(closeAt + QUIET_TICKS + 3, () -> {
                             origin.release();
                             c.assertTrue(!witness.containsValue(false), "參與者關門之後的比較器：" + witness);
@@ -147,7 +146,7 @@ public final class M7RearmGameTests implements FabricGameTest {
                         });
                         return;
                     }
-                    witness.put("noCheckpointPlatformStaysWithoutSession", !PlayerCheckpointStore.nativeCheckpointPlatform());
+                    witness.put("noCheckpointPlatformStaysWithoutSession", !NativeCheckpointCases.expected());
                     // 解鎖之後的正式 start 確實走到原生 checkpoint 預檢（不是更早的拒絕）：本案開始時已把去重記號清成 null，所以一律恰一則 WARN。
                     witness.put("reclosedStartReachedTheCheckpointPrecheck", checkpointWarnings(origin.capture) == 1);
                     f.power();
