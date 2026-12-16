@@ -59,8 +59,8 @@ class M9LangTest {
         JsonObject en = lang("en_us");
         var texts = java.util.List.of(
                 java.util.List.of("message.quantumchamber.m9.start_rejected.participant_busy", "有參與者還在另一趟旅程中", "A participant is still on another trip."),
-                java.util.List.of("message.quantumchamber.m9.start_rejected.platform_unsupported", "存檔所在的磁碟不支援量子旅行（需要 Windows 本機 NTFS），不能出發。",
-                        "This save's drive does not support quantum travel (a local Windows NTFS drive is required)."),
+                java.util.List.of("message.quantumchamber.m9.start_rejected.platform_unsupported", "存檔所在的磁碟或系統不支援量子旅行，不能出發。",
+                        "This save's drive or system does not support quantum travel."),
                 java.util.List.of("message.quantumchamber.m9.start_rejected.data_unavailable", "旅行資料暫時無法讀取（例如正在重新載入設定），請稍後再試。",
                         "Travel data is temporarily unavailable (for example, settings are reloading). Try again later."),
                 java.util.List.of("message.quantumchamber.m9.start_rejected.corridor_full", "走廊容量已滿，稍後再試", "The corridor is full. Try again later."),

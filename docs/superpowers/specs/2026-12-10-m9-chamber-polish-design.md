@@ -1819,3 +1819,9 @@ M9 的整分支規格席審查（M9 SDD `t15/review-branch-spec.md` 的 4.3 節�
 - 實際：T14 依輕量裁示（不新增驗證腳本的負控 fixture）沒有做 AST 抽出與兩個負例；run-all 的新核對段（7c）第一次實跑在 Tier 3 的第一次 `run-all-8be3cf69da52458684d42adc9ec305a5`（HEAD `4092727`；執行期步驟全過，summary 因 per-test begin 呼叫的空格 FAIL），通過的是第五次 `run-all-cc07f0dee91944a091c0834667e3c198`（HEAD `771b1db`）：自然 `END ALL exit=0`，SUMMARY `m9takeover=2`。
 - 勘誤：V17 的定向證據讀為「`-Only w10,takeover` 加 Tier 3 的完整回歸」。
 - 不變（E-5～E-10）：玩法、程式、各 V 的其他驗收內容。
+
+## 修訂（2026-12-16，Linux dedicated server 支援）
+
+第 1010 行平台訊息的中英文字句由 [Linux spec](2026-12-16-linux-server-design.md) 第 4.1 節取代，key 不變；正文不動。
+- zh_tw：「存檔所在的磁碟或系統不支援量子旅行，不能出發。」
+- en_us：「This save's drive or system does not support quantum travel.」

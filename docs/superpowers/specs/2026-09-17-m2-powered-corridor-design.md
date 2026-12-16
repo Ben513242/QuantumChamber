@@ -143,3 +143,10 @@
 - 最終人工 gate：斷電回同一原艙且看回普通盒子、原艙創造模式可拆、session replica／非原艙不因斷電獲得拆除權限、全程沒有新 Universe allocation。
 
 實作前須審閱本規格，再在 `docs/plans/` 建立獨立M2計畫。使用者已授權全部gate與最終review無問題後push／合併main；M1.2／M2人工gate仍各自記錄，未關不得猜通過，此授權不豁免既有人工驗收。
+
+## 修訂（2026-12-16，Linux dedicated server 支援）
+
+依使用者 2026-12-16 的 Linux 支援裁示，本文下列條文由 [Linux spec](2026-12-16-linux-server-design.md) 第 3.8 節取代；正文不動。
+- 第 117 行：Linux／macOS 以 Linux spec 3.3 的 POSIX 驗證提供 checkpoint；path-key 只做路徑層級的再核，ABA 列為已知限制。其餘（同一份資料讀回、完整 NBT、force、不跨檔原子、不保證整機斷電）照舊。
+- 第 119 行：只有 Linux spec 3.1 判定為不支援的平台，或 POSIX／Windows 的預檢不通過時，才在 `start()` 受控拒絕。
+- 第 121 行：Ubuntu 改驗 POSIX 入場成功；受控拒絕改由平台模擬在 Windows 與 Linux 兩個平台驗證。

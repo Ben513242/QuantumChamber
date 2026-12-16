@@ -118,3 +118,7 @@ PlayerRecoveryCheckpoint schema1及RESTORE_ENTRY／KEEP_CURRENT標記不擴欄�
 人工待驗：單人免指令真飲用、新左右走廊、Buff HUD保留、到期整組返還、HIGH再喝再進、外部LOW安全返還/OFF、日夜輝光／主副手火把、32chunk遠望／回頭／seam、multiplayer seam、Iris/shader/resource reload。使用者要求人工checklist與整分支final review留到實作收尾；M2必要自動gate／每taskreview／WindowsCI先關閉才進M3，不把人工待驗宣告通過。GPU／Linux成功checkpoint／任意foreignworld／硬體效能與整機斷電一致性不由本機build冒稱；真正foreignworld仍M3 gate。
 
 只在使用者特定要求時推feature審查checkpoint；main合併仍須所有必要自動／獨立review與人工gate關閉，不因本次繼續實作授權自動合併。
+
+## 修訂（2026-12-16，Linux dedicated server 支援）
+
+第 97 行的「Windows NTFS 支援限制維持」由 [Linux spec](2026-12-16-linux-server-design.md) 第 3.8 節取代：支援範圍照 Linux spec（Windows 本機 NTFS、Linux／macOS 本機檔案系統）。正文不動。

@@ -48,7 +48,7 @@
   "message.quantumchamber.m9.start_rejected.data_unavailable": "Travel data is temporarily unavailable (for example, settings are reloading). Try again later.",
   "message.quantumchamber.m9.start_rejected.journal_unavailable": "The trip record cannot be written right now. Try again later.",
   "message.quantumchamber.m9.start_rejected.participant_busy": "A participant is still on another trip.",
-  "message.quantumchamber.m9.start_rejected.platform_unsupported": "This save's drive does not support quantum travel (a local Windows NTFS drive is required).",
+  "message.quantumchamber.m9.start_rejected.platform_unsupported": "This save's drive or system does not support quantum travel.",
   "message.quantumchamber.maintenance.disable_pending": "The origin chamber is registered as disabled; the stopped return trip is still being wrapped up.",
   "message.quantumchamber.maintenance.disabled": "The origin chamber is disabled; it stays protected while powered or returning, and can be modified once power is cut and the return is complete.",
   "message.quantumchamber.maintenance.dismantle_failed": "Dismantling failed; the chamber stays protected.",
