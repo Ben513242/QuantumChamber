@@ -9,13 +9,13 @@
 
 ## 專案基線
 - Minecraft `1.21`、Yarn `1.21+build.9`、Fabric Loader `0.17.2`、Fabric API `0.102.0+1.21`、Fabric Loom `1.7.4`、Java `21`、Gradle 8.8（`gradlew.bat`）。
-- 只以 Windows 驗證；Ubuntu 的 CI 照跑但不擋、不修（使用者 2026-11-24）。
+- 目前仍只以 Windows 驗證；Ubuntu 的 CI 照跑但不擋（使用者 2026-11-24）。Linux 支援期間改為分階段：Linux 入場打開、Ubuntu CI（含 `m7-validation` 的 Ubuntu）連續綠之後，才把 Ubuntu 改成擋合併的必要檢查，從那之後 Linux 的失敗也要修（使用者 2026-12-16 第 1 題，原文在 Linux note）。
 
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
 - 工作樹：
-  - M10 工作樹 `.worktrees/m10-advanced-chamber` 與 9×9×9 評估工作樹 `.worktrees/9x9x9-eval`，依使用者 2026-12-16 的裁示在整合狀態文件 push 之後退役。分支 `codex/m10-advanced-chamber`、`codex/9x9x9-eval` 在本機與 origin 保留。
-  - 更早的工作樹（M9、測試分層整理等）都已退役，分支保留。
+  - Linux 支援工作樹 `.worktrees/linux-server`，分支 `codex/linux-server`（2026-12-16 從 main `8002b6e` 開出）。
+  - M10 與 9×9×9 評估的工作樹已在 2026-12-16 退役（結果記在 Linux note 的 Step0）；更早的工作樹（M9、測試分層整理等）也都已退役。分支都在本機與 origin 保留。
   - `.worktrees/m6-w10-m5-producer`（W10 producer，本機跑 W10 時用到）保留不動。使用者 2026-12-16 問過用途之後再確認保留。
   - 實際狀態以 `git worktree list` 與檔案系統為準。
   - `EnterWorktree` 會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。
@@ -70,12 +70,16 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
+- **Linux dedicated server 支援**（2026-12-16 開工，進行中）：
+  - 工作樹 `.worktrees/linux-server`，分支 `codex/linux-server`，從 main `8002b6e` 開出。
+  - 先讀 note `docs/implementation-notes/2026-12-16-linux-server.md`：最上方是 Step0，含 6 題裁示原文、M10 收尾紀錄與 12-15 分析的重核。
+  - spec v1.0 已採用（2026-12-16，使用者 9 題都選建議項）：`docs/superpowers/specs/2026-12-16-linux-server-design.md`；plan v1.0：`docs/superpowers/plans/2026-12-16-linux-server.md`。依 L1～L4 實作，進度以 note 的各片結案與 git 為準。
+  - Linux 測試機是區網的 DGX Spark（aarch64），連線與使用規則只記在 controller 的本機記憶，IP、主機名與帳號不寫進 repo。
 - **M10 高階艙體**（11×11×11 三層同心：本體 7×7×7、夾層、外裝甲；與 7×7×7 並存）已完成並整合（2026-12-16）：
-  - annotated tag `m10` 的 peeled 是 `84818a1`；main 再以 `--ff-only` 前進到整合狀態文件。
-  - 兩個工作樹在整合狀態文件 push 之後退役。退役結果與 main、tag 的 CI 讀回，由下一個任務開工時記錄。
+  - annotated tag `m10` 的 peeled 是 `84818a1`；main 再以 `--ff-only` 前進到整合狀態文件 `8002b6e`。
+  - 兩個工作樹已退役；退役結果與 main、tag 的重型 CI 讀回記在 Linux note 的 Step0。
   - 細節在 `docs/implementation-notes/2026-12-15-m10-advanced-chamber.md`：最上方是整合紀錄，文末是人工 smoke 結果。spec 在 `docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md`（含第 18 節勘誤）。
   - 已知遺留：spec 6.1「已拆除原艙的投影也照它的等級」沒有測試；README 沒寫 spec 第 15 節第 6 點；終界結構的天然基岩不在保護範圍內。
-- **下一個候選**：Linux dedicated server 支援，還沒開工，開工前先問使用者範圍。照上方規則，另開新的工作樹與分支。
 - **穿梭拓樸分析**：`docs/量子艙穿梭拓樸分析.html`。只放在 repo 裡，不發布成網頁（使用者 2026-12-16）。
 - **repo 外的證據夾**：2026-12-16 依使用者指示刪除。`C:\Users\Ben\Documents\QC-acceptance-evidence` 只剩 `tools`（代操作工具）與 `downloads`。
 - **更早的里程碑**：
