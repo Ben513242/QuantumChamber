@@ -7,7 +7,7 @@ import net.minecraft.server.MinecraftServer;
  * 預設關閉的 own-server 平台路由：只讓 production PlayerCheckpointStore 的平台判斷點在本 server thread 回 UNSUPPORTED
  * （{@code CheckpointPlatformFaultMixin}），用於在 Windows 與 Linux 上都重現不支援的平台。release JAR 不含此 fixture。
  * <p>每一次判斷都讓 {@link #consulted()} 加一；模擬開著時呼叫 {@code PlayerCheckpointStore.nativeCheckpointPlatform()} 也會經過判斷點而加一（並回 false），
- * 所以模擬期間的測試不要呼叫它。
+ * 所以模擬期間的測試不要呼叫它。{@link NativeCheckpointCases} 的 {@code expected()}／{@code begin()} 在模擬期間的 Windows 或 Linux 上會直接丟出例外（把模擬殘留當成失敗）。
  */
 public final class CheckpointPlatformFault implements AutoCloseable {
     private static volatile CheckpointPlatformFault active;

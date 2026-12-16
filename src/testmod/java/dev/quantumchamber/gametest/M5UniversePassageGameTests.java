@@ -194,7 +194,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
      * <li>game time 到 expires（opened＋1200）時 (c) 結束：checked 終局（INFO (c) 一則），門改為一般開門，目的世界的 ticket、runtime 與來源 ticket 都已釋放，presence NONE；
      *     只有 B（在艙內、不在 Crossed 中）收到「量子通道已關閉」，P（在 U、已在 Crossed 中）沒有收到（F5-3，spec §20.9；F5-1 時兩人都收到）。</li>
      * <li>同一座艙可以開新 session：B 有 Buff、在艙內，以 bulkhead 關上門就重新入場（新的 session）。等它真入場（走廊發布 358 扇側門）之後斷電，等這個 M2 session 依一般的 OFF 流程把 B 返還、移除 record 才完成。M2 入場
-     *     需要原生 checkpoint，名稱以 {@code _windows} 結尾、目前只在 Windows 跑；到期本身另由 {@code crossed_write_failure_pauses_the_passage_until_it_converges_then_expires} 在各平台覆蓋。</li>
+     *     需要原生 checkpoint，名稱以 {@code _windows} 結尾；Linux 支援之後依 {@link NativeCheckpointCases#begin} 在 Windows 與 Linux 都真跑（Linux spec 5.3）。到期本身另由 {@code crossed_write_failure_pauses_the_passage_until_it_converges_then_expires} 在各平台覆蓋。</li>
      * </ul>
      * catalog 增量 1。
      */
