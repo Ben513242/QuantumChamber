@@ -158,3 +158,20 @@ plan v1.0 `docs/superpowers/plans/2026-12-16-linux-server.md` 已寫好：一席
   - 已修：README 第 102 行「入場會被拒」改成「出發會被拒」；lateral 修訂引號裡的字串照原文（沒有空格）；「已知限制」標籤改成粗體。
   - 沒改：M-2，舊段落舉了「玩家檔是連結」要到 checkpoint 才發現的例子，使用者核准的新句沒有沿用。README 維持核准字句，結案時一併問使用者要不要補。
 - 6.2 計數：`41d1e90` 第 1 次綠、`0c56a24` 第 2 次綠、`aab5f79` 紅，歸零。從修這個偶發的 push 重新算第 1 次；之後要等自然出現的程式 push，不做人為 commit。
+
+## L4 結案：Spark dedicated server smoke（2026-12-16，Claude 代操作，Ben 授權）
+
+- 授權：無人職守授權第 1 題（15:28）。代操作員（子代理）分兩段，17:03～17:36 依 controller 的派工說明執行；controller 抽查伺服器 log。
+- 環境：
+  - 伺服器：Spark（aarch64、Temurin 21.0.13.1），Fabric server launcher 1.1.2、Fabric API 0.102.0+1.21，release JAR 由 `0c56a24` 建置（`src/main` 之後沒有再改），SHA-256 `4281CF0C…4CCC`，JAR 檢查 PASS，兩端雜湊相同。
+  - 設定：`online-mode=false`、白名單 QC_A／QC_B、QC_A 是 op、難度和平；新世界、預設地形；42 個 mod，沒有 testmod。
+  - client：Windows 工作樹的 `runClient`，以 `--quickPlayMultiplayer` 連入。
+- 結果，V5 兩點都 PASS：
+  1. 入艙 → 走廊（換到第 2 頁）→ 喝牛奶整組返還 → SIGTERM 停服、重開 → 讀回：位置與物品逐格相同。
+  2. 再入場 → 選側門（第 1 扇抽到 SOURCE，第 2 扇是新宇宙）→ 穿 A 的膜到 U，畫面顯示「你已進入新的宇宙。」→ 給 B 供電、從 B 出發 → 點 HOME 門 → 穿 B 的膜，畫面顯示「已回到原本世界。」：XYZ 與 yaw 和穿 A 的膜時相同，物品只差喝掉的 2 瓶藥水。
+- 伺服器 log：沒有任何含「checkpoint」的 WARN 或 ERROR，只有兩行回程收尾的 INFO。沒有 ERROR。WARN 有：離線模式警告、`/tp` 與旁觀模式造成的 moved too quickly，以及 SOURCE 塌縮完成時一則「Can't keep up!」（2506 ms）。最後這則是 spec 第 9 節第 10 點的觀察，原因沒有查。
+- 偏差：
+  - 停服時 log 沒有 Stopping 或 Saving 行，console 有「Unable to register Log4j shutdown hook because JVM is shutting down」。存檔的 mtime 證明停服時有存檔。
+  - 掃描平地時用了剪貼簿貼指令。
+  - 等待加入伺服器時比對英文字串，第一次閒置約 3 分鐘。
+- 證據在 repo 外 `C:\Users\Ben\Documents\QC-acceptance-evidence\2026-12-16-linux\`（兩份派工說明、`notes.md`、47 張截圖、client 與 Gradle log）。測試機上的世界與 log 在 smoke 資料夾，伺服器已停。README 支援平台段的 aarch64 一句照 spec 4.2 改成「實機自動測試與伺服器實測」。
