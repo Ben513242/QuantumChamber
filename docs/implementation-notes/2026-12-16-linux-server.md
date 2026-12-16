@@ -1,5 +1,25 @@
 # Linux dedicated server 支援
 
+## 最新：目前狀態與待決事項（2026-12-16 19:00，無人職守期間）
+
+- L1～L4 都做完了，各片結案在文末。分支 head 是 `319694a` 之後的文件 commit。沒有合併 main、沒有打 tag，工作樹保留。
+- 驗了什麼（[Q6]）：
+  - x86_64（GitHub Ubuntu CI）：JUnit（含 POSIX 類別）、default、M5、M6 與 legacy GameTest；重型 CI 的 `m7-validation` Ubuntu 綠。
+  - aarch64（Spark）：`build`、default、M5，以及 release JAR 開 dedicated server 的人工 smoke（V5 兩點 PASS）。Spark 沒跑 M6、legacy、M7 各段。
+  - macOS：只有編譯；POSIX 的 JUnit 只在 Linux 跑過，沒有任何實際執行（V6）。
+- 重型 CI：`ea52afa` 手動 dispatch，run 49767377989 的 13 個 job 全 success。
+  - 其中 `m7-validation` Ubuntu 7 分 28 秒，是 Linux 入場打開之後第一次跑，含 T4 的 `M7HomeClosureGameTests`。
+  - `319694a` 只改 testmod 的一個 M5 案例；合併前要不要在最終 SHA 再 dispatch 一次，由合併時決定。
+- 6.2「Ubuntu 改成必要檢查」還沒成立，`build.yml` 沒改：
+  - `aab5f79` 的 Ubuntu 偶發紅（已修），計數歸零；
+  - 之後 `ea52afa`（第 1 次）、`319694a`（第 2 次）的 Ubuntu `build` 都是第一次就綠；
+  - 第 3 次要等自然出現的程式 push，依 6.2 不做人為 commit。第 3 個 SHA 還要再 dispatch 重型 CI 並跑 Spark。
+- 要問使用者：
+  1. 合併 main、打 tag、刪除工作樹；
+  2. README 開頭的狀態列；
+  3. README 支援平台段要不要補回「玩家檔是連結」的例子（L3 結案的 M-2）；
+  4. 6.2 第 3 次 push 怎麼湊（等自然 push，或另做決定）。
+
 ## Step0（2026-12-16）
 
 ### 開工
@@ -149,6 +169,11 @@ plan v1.0 `docs/superpowers/plans/2026-12-16-linux-server.md` 已寫好：一席
   - 同一份程式在 `41d1e90` 的 Ubuntu 與兩次 Spark 都綠，batch 也排在 L2 打開的到期案之前，判斷是偶發。
   - 原因（推論）：這個 fixture 在收斂的那一個 tick 就斷言非同步的實體讀回已完成，沒有等。慢的 runner（M5 各案時間總和 533 s，綠的那次是 450 s）會失敗。
   - 修法：比照同類的 `prepare_new_runs_the_destination_side_then_opens_the_passage`，改成有界等待（最多 200 tick），保留仍然擋著第一次寫入。`tickLimit` 與產品行為的斷言都不改。
+  - 結果：
+    - `c223647` 是修正本身；`319694a` 處理一席審查的三項 Minor（C0／I0／M3）：等待上限改取 200 與剩餘預算的較小者、清場前加 `clearedBeforeFirstWrite`、逾時標籤改成 `TEST_BUDGET`。
+    - Windows：JUnit 1546、M5 110。
+    - Ubuntu：`ea52afa` 與 `319694a` 的 `build` 都綠。
+    - Spark：`ea52afa` 綠。
 
 ## L3 結案（第一部分：字句、README、spec 修訂；2026-12-16）
 

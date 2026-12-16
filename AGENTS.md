@@ -70,9 +70,10 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **Linux dedicated server 支援**（2026-12-16 開工，進行中）：
+- **Linux dedicated server 支援**（2026-12-16 開工；L1～L4 已完成，等使用者決定合併與 6.2）：
   - 工作樹 `.worktrees/linux-server`，分支 `codex/linux-server`，從 main `8002b6e` 開出。
-  - 先讀 note `docs/implementation-notes/2026-12-16-linux-server.md`：最上方是 Step0，含 6 題裁示原文、M10 收尾紀錄與 12-15 分析的重核。
+  - 先讀 note `docs/implementation-notes/2026-12-16-linux-server.md`：最上方是目前狀態與待決事項，接著是 Step0（6 題裁示原文、M10 收尾紀錄、12-15 分析的重核），各片結案在文末。
+  - Ubuntu 改成擋合併的必要檢查（spec 6.2）還沒成立，`build.yml` 的兩處 `continue-on-error` 仍在；目前連續綠 2 次，第 3 次等自然出現的程式 push。
   - spec v1.0 已採用（2026-12-16，使用者 9 題都選建議項）：`docs/superpowers/specs/2026-12-16-linux-server-design.md`；plan v1.0：`docs/superpowers/plans/2026-12-16-linux-server.md`。依 L1～L4 實作，進度以 note 的各片結案與 git 為準。
   - Linux 測試機是區網的 DGX Spark（aarch64），連線與使用規則只記在 controller 的本機記憶，IP、主機名與帳號不寫進 repo。
 - **M10 高階艙體**（11×11×11 三層同心：本體 7×7×7、夾層、外裝甲；與 7×7×7 並存）已完成並整合（2026-12-16）：
