@@ -131,9 +131,30 @@ plan v1.0 `docs/superpowers/plans/2026-12-16-linux-server.md` 已寫好：一席
 - Step 0：行號在 `f2e0186` 與 spec 相符；沒有 codec、NBT、schema 改動。L1 之後 M2 `:1874` 以下行號 +6。
 - 5.4 清單：`_windows` 直接略過 M2 38、M4CandidateDoor 26、M5Collapse 8、M5UniversePassage 1；經 helper 略過 nativeExpiry 2、projectionBoundary 2、invalidSource 2、sharedEntry 4、lateralGeometry 4、cohortWalk 4；沒有字尾、Linux 也略過的是 M2 的 `m9_corridor_pages_alloy_entrance_decorated` 與 8 個 `m9_reject_*`，以及 `M6UniverseGameTests:43/48/366/387/407`。
 - Windows Tier 1（`54f920c`）：JUnit 1546（失敗 0、略過 12）、JAR 檢查 PASS、default 209、M5 110、M7 Main 36／Corridor 28／Entry 15／ExploreEntry 18，全部通過。
-- Ubuntu CI（x86_64，run 49749137622）：`build` 第一次就綠，`clean build` 2m34s、default 209、M5 110（10m15s，原本紅的 `m5_universe_m9_old_timeout_vs_close_timeout_first` 轉綠）、M6 1＋35；Posix 類別 10＋2 案實際執行，檔案系統 `ext4`。
+- CI run 49749137622（`54f920c`）：`windows-native` success；Ubuntu（x86_64）`build` 第一次就綠，`clean build` 2m34s、default 209、M5 110（10m15s，原本紅的 `m5_universe_m9_old_timeout_vs_close_timeout_first` 轉綠）、M6 1＋35；Posix 類別 10＋2 案實際執行，檔案系統 `ext4`。
 - Spark（aarch64，Temurin 21.0.13.1，`54f920c`）：JUnit 1546（失敗 0、略過 28，Posix 10＋2、Rules 5 實際執行）、default 209、M5 110（含目標案），檔案系統 `ext4`。負控：拿掉完整 NBT 比對紅 2 案；拿掉一般檔案檢查紅 2 案（連結、FIFO）。
 - 審查：規格席 C0／I0／M4，技術席 C0／I0／M7。
   - 沒修：規格席 M-3（關 channel 的例外沒帶步驟名，仍失敗關閉）、技術席 M5／M6（不支援平台的 checkpoint 分支、檔案系統類型的接線沒有整合測試；已知取捨）。
   - 技術席 M4 移到 L2：三處以 `nativeCheckpointPlatform()` 決定預期的測試，比照 [D-5]，在 Windows 或 Linux 上查詢為 false 就判失敗。
 - 已知遺留（技術席 M7，推論）：同一掛載點有堆疊（例如 autofs 自動掛 NFS）時，`getFileStore().type()` 可能回 `autofs`，NFS 沒被擋；屬 spec 第 9 節第 5 點。
+
+## L2 結案（2026-12-16）
+
+- 改動：`41d1e90` 新增 testmod `NativeCheckpointCases`（spec 5.3 [D-5]：查詢為真就跑、先斷言預檢通過；Windows 或 Linux 上查詢為假直接失敗）。三個核心案例改用它；L1 技術席 M4 的三處（`assertCheckpointPlatformContract`、M7Rearm 兩處 witness、`departedThenTeardown`）改用 `expected()`。`aab5f79` 只改註解與說明（審查 Minor）。
+- Windows Tier 1（`41d1e90` 的內容）：JUnit 1546（失敗 0、略過 12）、default 209、M5 110（到期案 catalog 增量 1）、M7 Corridor 28，全部通過。
+- Ubuntu CI（x86_64）：`41d1e90` run 49756686557 的 `build` 第一次就綠。三案通過：喝藥 2.7 s、走廊接縫 35.2 s、到期 16.5 s。M5 步驟 9 分 07 秒。`windows-native` success。
+- Spark（aarch64）：`41d1e90` 與 `aab5f79` 的 build、default 209、M5 110 都綠，三案通過。
+- 審查一席：C0／I0／M1（4 處註解說的還是「只在 Windows 跑」），已在 `aab5f79` 修正。
+- `aab5f79` run 49758963810 的 Ubuntu `build` 紅：M5 的 `prepare_waits_while_another_projection_write_is_unconfirmed` 以 `M5_T12A_FIXTURE`（實體還沒從磁碟讀回）失敗。
+  - 同一份程式在 `41d1e90` 的 Ubuntu 與兩次 Spark 都綠，batch 也排在 L2 打開的到期案之前，判斷是偶發。
+  - 原因（推論）：這個 fixture 在收斂的那一個 tick 就斷言非同步的實體讀回已完成，沒有等。慢的 runner（M5 各案時間總和 533 s，綠的那次是 450 s）會失敗。
+  - 修法：比照同類的 `prepare_new_runs_the_destination_side_then_opens_the_passage`，改成有界等待（最多 200 tick），保留仍然擋著第一次寫入。`tickLimit` 與產品行為的斷言都不改。
+
+## L3 結案（第一部分：字句、README、spec 修訂；2026-12-16）
+
+- 改動：`0c56a24` lang 兩句照 spec 4.1，`M9LangTest` 同步；README 改成 spec 4.2 的「支援平台」段與 4.3 的已知限制（hardlink 說法一併更正）；M2、M2 lateral、M9 三份 spec 文末加修訂，正文不動。
+- Windows：JUnit 1546（失敗 0、略過 12）。Ubuntu CI run 49757601820 的 `build` 第一次就綠，M5 步驟 9 分 38 秒。
+- 審查一席：C0／I0／M3。
+  - 已修：README 第 102 行「入場會被拒」改成「出發會被拒」；lateral 修訂引號裡的字串照原文（沒有空格）；「已知限制」標籤改成粗體。
+  - 沒改：M-2，舊段落舉了「玩家檔是連結」要到 checkpoint 才發現的例子，使用者核准的新句沒有沿用。README 維持核准字句，結案時一併問使用者要不要補。
+- 6.2 計數：`41d1e90` 第 1 次綠、`0c56a24` 第 2 次綠、`aab5f79` 紅，歸零。從修這個偶發的 push 重新算第 1 次；之後要等自然出現的程式 push，不做人為 commit。

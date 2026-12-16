@@ -121,4 +121,4 @@ PlayerRecoveryCheckpoint schema1及RESTORE_ENTRY／KEEP_CURRENT標記不擴欄�
 
 ## 修訂（2026-12-16，Linux dedicated server 支援）
 
-第 97 行的「Windows NTFS 支援限制維持」由 [Linux spec](2026-12-16-linux-server-design.md) 第 3.8 節取代：支援範圍照 Linux spec（Windows 本機 NTFS、Linux／macOS 本機檔案系統）。正文不動。
+第 97 行的「Windows NTFS支援限制維持」由 [Linux spec](2026-12-16-linux-server-design.md) 第 3.8 節取代：支援範圍照 Linux spec（Windows 本機 NTFS、Linux／macOS 本機檔案系統）。正文不動。
