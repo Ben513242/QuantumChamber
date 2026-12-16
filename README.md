@@ -311,7 +311,7 @@ M9 加了五件事：目的地準備太久時的等待提示與 5 分鐘逾時�
 
 ## M10 高階艙體（11×11×11）
 
-M10 加了一種更大的艙：在 7×7×7 的艙外面隔一格、再包一圈外裝甲，就成為 11×11×11 的高階艙；出發到新的宇宙時，那裡會出現 11×11×11 的投影艙。7×7×7 的艙照舊能用，兩種可以並存。M10 在開發分支 `codex/m10-advanced-chamber` 上，還沒合併 main，也還沒做人工 smoke；本節依規格與自動測試寫，逐條規則見 [M10 binding spec](docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md)。
+M10 加了一種更大的艙：在 7×7×7 的艙外面隔一格、再包一圈外裝甲，就成為 11×11×11 的高階艙；出發到新的宇宙時，那裡會出現 11×11×11 的投影艙。7×7×7 的艙照舊能用，兩種可以並存。M10 在開發分支 `codex/m10-advanced-chamber` 上，還沒合併 main。人工 smoke 在 2026-12-16 由 Claude 代操作（使用者授權），4 項都是 PASS，結果見 [M10 實作紀錄](docs/implementation-notes/2026-12-15-m10-advanced-chamber.md) 文末。本節依規格、自動測試與這次人工 smoke 寫，不是每一點都經人工實測；逐條規則見 [M10 binding spec](docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md)。
 
 **怎麼蓋**
 
