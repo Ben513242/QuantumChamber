@@ -1614,10 +1614,12 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                     context.assertTrue(!witness.containsValue(false), "另一座艙的寫入未確認期間：" + witness + " hits=" + hold.hits() + " record="
                             + M5GameTestSupport.state(journal, sid));
                     // T13 Step 0（T12A 窄審 F1-TESTS-02）：放開保留之前清掉 U 的投影附近原有的非玩家實體，下面的「移除的實體=0」才是決定的。
-                    context.assertTrue(M5GameTestSupport.entityStorageLoaded(universe, frame), "M5_T12A_FIXTURE：放開保留之前，預載範圍的實體已從磁碟讀回");
+                    // 實體從磁碟讀回是非同步的（IO worker），收斂的那個 tick 不一定已經讀完（Ubuntu CI 49758963810 在這裡以 M5_T12A_FIXTURE 失敗）。比照
+                    // prepare_new_runs_the_destination_side_then_opens_the_passage 有界地等它讀回；這段期間保留仍擋著第一次寫入，上面的斷言都已判定。
+                    whenTicks(context, converged, 200, () -> M5GameTestSupport.entityStorageLoaded(universe, frame), loadedAt -> {
                     int cleared = clearEntities(universe, frame);
                     hold.release();
-                    whenTicks(context, converged + 1, 100, () -> !prepared(capture, sid).isEmpty(), ready -> {
+                    whenTicks(context, loadedAt + 1, 100, () -> !prepared(capture, sid).isEmpty(), ready -> {
                         witness.put("preparedAfterTheConvergence", M5GameTestSupport.projectionMismatches(universe, frame, false).isEmpty()
                                 && authorities.projection(chamber, id).value().filter(entry -> entry.status() == ProjectionLedger.Entry.Status.COMPLETE).isPresent());
                         witness.put("otherPendingKept", authorities.projection(other.chamberUuid(), id).value().filter(other::equals).isPresent());
@@ -1632,6 +1634,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                         releaseThenComplete(context, hooks, witness, "另一座艙的寫入未確認時：" + witness + " arrivals=" + arrivals.stream().map(LogCapture.Entry::message).toList(), 20,
                                 () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
                     }, () -> "放開保留之後沒有準備完成：record=" + M5GameTestSupport.state(journal, sid) + " q=" + q.isDead() + " witness=" + witness, hooks);
+                    }, () -> "M5_T12A_FIXTURE：放開保留之前，預載範圍的實體沒有從磁碟讀回：hits=" + hold.hits() + " record=" + M5GameTestSupport.state(journal, sid), hooks);
                 }, () -> "projection ledger 沒有收斂：record=" + M5GameTestSupport.state(journal, sid) + " witness=" + witness, hooks);
             }, () -> "TEST_BUDGET deadline=750 本艙的 PENDING 沒有確認：record=" + M5GameTestSupport.state(journal, sid), hooks);
         });
