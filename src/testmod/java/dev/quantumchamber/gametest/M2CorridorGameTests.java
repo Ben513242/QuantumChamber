@@ -1855,7 +1855,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
         });
     }
     /**
-     * 原生 checkpoint 能力不支援時（Ubuntu 為真實非 Windows；Windows 以 testmod 平台路由模擬），start() 必須在任何
+     * 原生 checkpoint 能力不支援時（Windows 與 Linux 都以 testmod 平台路由模擬 UNSUPPORTED），start() 必須在任何
      * reservation、效果變動或玩家移動前受控 REJECTED、零殘留，重複嘗試只記一次 WARN。本案例兩平台都實際執行。
      */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_ifix1_platform_precheck",tickLimit=100000)
@@ -1877,6 +1877,8 @@ public final class M2CorridorGameTests implements FabricGameTest {
             try {
                 if(CORRIDOR_ENTRIES.putIfAbsent(server,entries)!=null) throw new IllegalStateException("corridor entry observer 不可重複安裝");
                 hooks.add(() -> CORRIDOR_ENTRIES.remove(server,entries));
+                // 預檢 WARN 的去重記號是整個 server 共用的狀態：先清成 null、收尾還原，所以兩個平台一律恰一則 WARN（與 batch 順序無關）。
+                CheckpointWarningMemo.capture(hooks);
                 capture=new LogCapture("quantumchamber"); hooks.add(capture::close);
                 fixture.power();
             } catch(RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
@@ -1910,10 +1912,10 @@ public final class M2CorridorGameTests implements FabricGameTest {
                     witness.put("repeatedStartAttempts",fault.consulted()>=2);
                     var warnings=capture.matching(org.apache.logging.log4j.Level.WARN,"checkpoint 能力預檢");
                     warningCount=warnings.size();
-                    // Windows 模擬從乾淨狀態開始，必須恰好一次；真實非 Windows 可能已由先前 batch 記過同一原因，本窗口不得再記。
-                    witness.put("dedupedWarning",Platform.isWindows() ? warnings.size()==1 : warnings.size()<=1);
+                    // 去重記號在供電前已清成 null，兩個平台都從乾淨狀態開始，必須恰好一次。
+                    witness.put("dedupedWarning",warnings.size()==1);
                     var remembered=M4CandidateTestAccess.get(dev.quantumchamber.chamber.ChamberSessions.gateway(),"checkpointWarning");
-                    witness.put("rejectionReasonRemembered",remembered instanceof String reason && reason.contains("非 Windows"));
+                    witness.put("rejectionReasonRemembered",remembered instanceof String reason && reason.contains("尚未支援這個平台"));
                     witness.put("chamberReadyNotArmed",fixture.controller().chamberState()==dev.quantumchamber.chamber.ChamberState.READY);
                 } finally { hooks.release(); }
                 context.assertTrue(!witness.containsValue(false),"不支援 checkpoint 平台必須在 start() 預檢受控 REJECTED 且零殘留："+witness
@@ -1989,7 +1991,8 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_native_expiry",tickLimit=100000)
     public void native_buff_expiry_during_geometry_keeps_precommit_returning_windows(TestContext context) {
-        // 平台契約：入場預檢在非 Windows 受控拒絕，無法建立 ARMING；該平台改由 unsupported_checkpoint_platform_rejects_start_without_residue 覆蓋。
+        // 平台略過：本案只在 Windows 驗（Linux spec 5.4 維持原樣）。不支援原生 checkpoint 的平台在入場預檢受控拒絕、無法建立 ARMING，
+        // 由 unsupported_checkpoint_platform_rejects_start_without_residue 以平台模擬在兩個平台覆蓋。
         if(!Platform.isWindows()) { context.complete(); return; }
         var fixture=new NativeEntry(context,1,Direction.NORTH,false);
         var player=fixture.players.getFirst().player();
@@ -2120,7 +2123,8 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_native_offline",tickLimit=100000)
     public void native_staging_disconnect_keeps_frozen_offline_participant_windows(TestContext context) {
-        // 平台契約：入場預檢在非 Windows 受控拒絕，無法建立 ARMING；該平台改由 unsupported_checkpoint_platform_rejects_start_without_residue 覆蓋。
+        // 平台略過：本案只在 Windows 驗（Linux spec 5.4 維持原樣）。不支援原生 checkpoint 的平台在入場預檢受控拒絕、無法建立 ARMING，
+        // 由 unsupported_checkpoint_platform_rejects_start_without_residue 以平台模擬在兩個平台覆蓋。
         if(!Platform.isWindows()) { context.complete(); return; }
         new OfflineCapacityCase(context).start();
     }
@@ -2236,7 +2240,8 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_native_cohort_change",tickLimit=100000)
     public void native_staging_extra_occupant_rejects_without_shortening_journal_windows(TestContext context) {
-        // 平台契約：入場預檢在非 Windows 受控拒絕，無法建立 ARMING；該平台改由 unsupported_checkpoint_platform_rejects_start_without_residue 覆蓋。
+        // 平台略過：本案只在 Windows 驗（Linux spec 5.4 維持原樣）。不支援原生 checkpoint 的平台在入場預檢受控拒絕、無法建立 ARMING，
+        // 由 unsupported_checkpoint_platform_rejects_start_without_residue 以平台模擬在兩個平台覆蓋。
         if(!Platform.isWindows()) { context.complete(); return; }
         var fixture=new NativeEntry(context,2);
         context.waitAndRun(2,fixture::power);
@@ -2257,7 +2262,8 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_native_staging_low",tickLimit=100000)
     public void native_staging_low_keeps_current_effect_and_source_protection_windows(TestContext context) {
-        // 平台契約：入場預檢在非 Windows 受控拒絕，無法建立 ARMING；該平台改由 unsupported_checkpoint_platform_rejects_start_without_residue 覆蓋。
+        // 平台略過：本案只在 Windows 驗（Linux spec 5.4 維持原樣）。不支援原生 checkpoint 的平台在入場預檢受控拒絕、無法建立 ARMING，
+        // 由 unsupported_checkpoint_platform_rejects_start_without_residue 以平台模擬在兩個平台覆蓋。
         if(!Platform.isWindows()) { context.complete(); return; }
         var fixture=new NativeEntry(context,2);
         context.waitAndRun(2,fixture::power);
@@ -4405,18 +4411,19 @@ public final class M2CorridorGameTests implements FabricGameTest {
 
     private static void assertCheckpointPlatformContract(TestContext context, ServerPlayerEntity player,
             Optional<PlayerRecoveryCheckpoint> checkpoint) throws java.io.IOException {
-        if (Platform.isWindows()) {
+        // 支援的平台（Windows、Linux、macOS）都要真的保存並讀回成功。
+        if (PlayerCheckpointStore.nativeCheckpointPlatform()) {
             PlayerCheckpointStore.saveAndVerify(context.getWorld().getServer(), player, checkpoint);
             return;
         }
-        // 非 Windows 只驗證受控拒絕；這個分支不代表原生 checkpoint 保存成功。
+        // 不支援的平台只驗證受控拒絕；這個分支不代表原生 checkpoint 保存成功。
         boolean rejected = false;
         try {
             PlayerCheckpointStore.saveAndVerify(context.getWorld().getServer(), player, checkpoint);
         } catch (java.io.IOException failure) {
-            rejected = failure.getMessage().contains("非 Windows");
+            rejected = failure.getMessage().contains("尚未支援這個平台");
         }
-        context.assertTrue(rejected, "非 Windows 必須回報能力拒絕，不能因其他錯誤假通過");
+        context.assertTrue(rejected, "不支援的平台必須回報能力拒絕，不能因其他錯誤假通過");
     }
 
     private static ServerPlayerEntity disconnected(TestContext context) {

@@ -209,7 +209,7 @@ final class M9StartRejectionSupport {
         };
     }
 
-    /** 非 Windows：原生 checkpoint 與入場只在 Windows 驗（plan [P-2]），其他平台略過。 */
+    /** 平台略過：這些案例的出發與原生 checkpoint 只在 Windows 驗（plan [P-2]；Linux spec 5.4 維持原樣），其他平台略過。 */
     static void platformSkip(TestContext c, String name) {
         org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：{} 的出發與原生 checkpoint 只在 Windows 驗", name);
         c.complete();

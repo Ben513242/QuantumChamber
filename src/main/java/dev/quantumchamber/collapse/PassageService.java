@@ -377,7 +377,7 @@ final class PassageService {
      * 所以磁碟上的 Crossed 與 playerdata 一致：playerdata 在目的世界的人一定已在 Crossed 中。兩者之間 crash 時（journal 已有他、playerdata 還沒有存），就是 v5.7 之前的行為，
      * 也是 spec §12 的邊界情況：他以最後一次存下的位置重新加入，通道在開服時結束，不會被困住。
      * <p>以 {@code PlayerManager.savePlayerData}（{@link PlayerManagerSaveInvoker}，原版 autosave 與登出用的同一個方法，連同 stats 與 advancements）存；不用
-     * {@code PlayerCheckpointStore.saveAndVerify}（M2 的 checkpoint，讀回驗證只支援 Windows，其他平台丟出）。原版自己收下寫檔的例外、記它自己的 WARN；從這裡丟出的
+     * {@code PlayerCheckpointStore.saveAndVerify}（M2 的 checkpoint，讀回驗證只支援 Windows、Linux、macOS，其他平台丟出）。原版自己收下寫檔的例外、記它自己的 WARN；從這裡丟出的
      * RuntimeException 只記 WARN，不往外丟：他已在目的世界、Crossed 也已確認，通道與其他參與者照常。
      * <p>F6-2d Step 0（F6-2c quality Minor 1）：存檔經 {@link CollapseService#sideEffect(java.util.Map, java.util.function.Supplier, UUID, String, String, Runnable)}
      * （不重試的附帶動作的共用組合，JUnit {@code CollapseServiceTest.sideEffectWarningKeysAreClearedOnSuccess}），不再自己寫 try/catch、去重與 WARN：失敗時記一則帶

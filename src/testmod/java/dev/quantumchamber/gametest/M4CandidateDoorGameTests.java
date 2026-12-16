@@ -37,7 +37,7 @@ public final class M4CandidateDoorGameTests {
     // M5 plan 決策 7 的 collapse-suspended 靜態集合與 M5 的 journal flush 探針在 M5TestHooks（F4a-0 搬出）。
 
     /**
-     * 比照 M2 `_windows` 平台契約：真入場需要 Windows 原生玩家 checkpoint，非 Windows 在 per-test baseline 之前完成，
+     * 比照 M2 `_windows` 平台契約：這些真入場案例只在 Windows 驗（Linux spec 5.4 維持原樣），其他平台在 per-test baseline 之前完成，
      * 不寫 receipt、不佔走廊容量；Windows 覆蓋由 CI 必要清單要求實際通過。
      */
     private static void platformSkip(TestContext context,String name) {

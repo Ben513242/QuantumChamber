@@ -1426,7 +1426,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         }
     }
     /**
-     * 每次入場前重驗 playerdata 的原生 checkpoint 能力（只開目錄 metadata HANDLE，成本小），不快取成功結果；
+     * 每次入場前重驗 playerdata 的原生 checkpoint 能力（只做目錄的 metadata 檢查，不開玩家檔，成本小；Linux／macOS 的目錄 fsync 每個程序只做一次），不快取成功結果；
      * 同一原因只記一次 WARN，恢復通過時記一次 INFO。
      */
     private boolean checkpointCapable() {

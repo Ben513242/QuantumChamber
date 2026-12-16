@@ -4,8 +4,10 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.server.MinecraftServer;
 
 /**
- * 預設關閉的 own-server 平台路由：只讓 production PlayerCheckpointStore 的平台判斷在本 server thread 回報「非 Windows」，
- * 用於在 Windows 本機重現不支援平台；Ubuntu 上真實平台本來即為非 Windows。release JAR 不含此 fixture。
+ * 預設關閉的 own-server 平台路由：只讓 production PlayerCheckpointStore 的平台判斷點在本 server thread 回 UNSUPPORTED
+ * （{@code CheckpointPlatformFaultMixin}），用於在 Windows 與 Linux 上都重現不支援的平台。release JAR 不含此 fixture。
+ * <p>每一次判斷都讓 {@link #consulted()} 加一；模擬開著時呼叫 {@code PlayerCheckpointStore.nativeCheckpointPlatform()} 也會經過判斷點而加一（並回 false），
+ * 所以模擬期間的測試不要呼叫它。
  */
 public final class CheckpointPlatformFault implements AutoCloseable {
     private static volatile CheckpointPlatformFault active;

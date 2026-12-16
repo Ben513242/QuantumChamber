@@ -447,7 +447,7 @@
   },
   "ubuntu": {
     "gametest": [
-      "quantumchamber:m1_empty|m7homespikegametests.checkpoint_capability_remains_rejected_on_ubuntu"
+      "quantumchamber:m1_empty|m7homespikegametests.checkpoint_capability_is_confirmed_on_ubuntu"
     ]
   }
 }

@@ -11,11 +11,12 @@ import net.minecraft.test.TestContext;
 public final class M7HomeSpikeGameTests implements FabricGameTest {
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m7_home_windows",tickLimit=100000)
     public void checkpoint_capability_is_confirmed_on_windows(TestContext context)throws Exception {
-        context.assertTrue(com.sun.jna.Platform.isWindows(),"Windows exact平台");formalPlatform(context,true);
+        context.assertTrue(com.sun.jna.Platform.isWindows(),"Windows exact平台");formalPlatform(context);
     }
+    /** Linux 支援（spec 5.2）：Ubuntu 也有原生 checkpoint，和 Windows 案一樣等正式入場；batch 名稱保留 {@code _ubuntu} 結尾，只在非 Windows 註冊。 */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m7_home_ubuntu",tickLimit=100000)
-    public void checkpoint_capability_remains_rejected_on_ubuntu(TestContext context) {
-        context.assertTrue(!com.sun.jna.Platform.isWindows(),"Ubuntu exact平台");formalPlatform(context,false);
+    public void checkpoint_capability_is_confirmed_on_ubuntu(TestContext context) {
+        context.assertTrue(!com.sun.jna.Platform.isWindows(),"Ubuntu exact平台");formalPlatform(context);
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m7_home_portable",tickLimit=200)
     public void m7_scope_keeps_testmod_and_pacing(TestContext context) {
@@ -36,18 +37,15 @@ public final class M7HomeSpikeGameTests implements FabricGameTest {
             controller.setInstanceKind(ChamberInstanceKind.ORIGIN);context.complete();
         }finally{fixture.close();}
     }
-    private static void formalPlatform(TestContext context,boolean windows){
-        var fixture=new M2CorridorGameTests.NativeEntry(context,1);var journal=dev.quantumchamber.persistence.SessionRecoveryState.get(fixture.server);
-        var before=journal.records();var durable=journal.flushedRecords();var runtime=M4CandidateDoorGameTests.runtimeOwnership(fixture);
-        var player=fixture.players.getFirst().player();var position=player.getPos();var world=player.getServerWorld();
+    /** 正式 A 入口：供電之後等真入場（activeReady），再以 trustedTeardown 正式返還。Windows 與 Linux／macOS 都有原生 checkpoint，兩個平台一樣。 */
+    private static void formalPlatform(TestContext context){
+        var fixture=new M2CorridorGameTests.NativeEntry(context,1);
         context.assertTrue(new ChamberActivationService().evaluateReadiness(context.getWorld(),fixture.controller()).accepted(),"正式A入口前所有來源/cohort條件已成立");
-        var capture=windows?null:new LogCapture("quantumchamber");
         fixture.power();
-        if(!windows){context.waitAndRun(60,()->{try{context.assertTrue(capture.matching(org.apache.logging.log4j.Level.WARN,"玩家原生 checkpoint 能力預檢未通過","checkpoint 尚未驗證非 Windows 平台，保守拒絕").size()==1,"真正式入口到達checkpoint平台拒絕，非較早前置拒絕");fixture.assertNoSession();context.assertEquals(before,journal.records(),"拒絕current零增量");context.assertEquals(durable,journal.flushedRecords(),"拒絕durable零增量");context.assertEquals(runtime,M4CandidateDoorGameTests.runtimeOwnership(fixture),"拒絕幾何/lease/票/鎖零增量");context.assertTrue(player.getServerWorld()==world&&player.getPos().equals(position),"拒絕不移動玩家");context.complete();}finally{capture.close();fixture.close();}});return;}
-        awaitWindows(context,fixture,3);
+        awaitFormalEntry(context,fixture,3);
     }
-    private static void awaitWindows(TestContext context,M2CorridorGameTests.NativeEntry fixture,int tick){
-        context.runAtTick(tick,()->{if(fixture.activeReady()){fixture.trustedTeardown(tick+1,context::complete);return;}context.assertTrue(tick<5000,"正式A入場有限等待");awaitWindows(context,fixture,tick+1);});
+    private static void awaitFormalEntry(TestContext context,M2CorridorGameTests.NativeEntry fixture,int tick){
+        context.runAtTick(tick,()->{if(fixture.activeReady()){fixture.trustedTeardown(tick+1,context::complete);return;}context.assertTrue(tick<5000,"正式A入場有限等待");awaitFormalEntry(context,fixture,tick+1);});
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m7_home_capacity_windows",tickLimit=100000)
     public void candidate_and_remap_capacity_retry_keeps_published_team(TestContext context) {

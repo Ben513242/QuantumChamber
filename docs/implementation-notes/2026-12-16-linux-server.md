@@ -108,6 +108,19 @@ spec v0.1 經兩席審查（規格席 C0／I6／M9、技術席 C0／I4／M13）�
 
 controller 讀法：第 4 題的計數細節（L2 自己的 push 算第 1 次、紅燈歸零、「程式或測試」的範圍、湊不滿時延後而不做人為 commit）寫在 spec 6.2，屬於選項說明的補充，不改變所選的條件；第 6 題讓 V5 多一段 HOME。spec 依上述 9 題與窄審的 Minor 定為 v1.0（15:0x）。
 
+### 無人職守授權（2026-12-16 15:2x）
+
+L1 實作開始之後，使用者打字：「可以先確定spark你可以操作(全部授權)，因為這期間會進入無人職守遠端沒辦法現場操作」。controller 以測試機帳號只讀確認連線、記憶體、sudo 規則已刪、repo 取得、Java 與工具都可用之後，以 AskUserQuestion 問兩題，題目與選項由 controller 撰寫，兩題都選建議項：
+
+1. 題目：「無人職守期間，L4 的 Linux dedicated server 人工 smoke 可以由我自己開始嗎？內容：Spark 上下載 Fabric API（maven.fabricmc.net）、第一次開服時 launcher 從 Mojang 下載原版 server.jar、代你寫 eula=true（同意 Minecraft EULA）；這台 Windows 用鍵盤滑鼠自動操作開發 client 連進去，跑「入艙 → 走廊 → 喝牛奶返還 → 重啟 → 塌縮 → HOME 回原艙」。期間不要遠端桌面連進這台電腦碰滑鼠鍵盤。」
+   - 選：「授權，可以自己開始（建議）」——「L1～L3 的前置條件完成後就開始；上述下載與 eula=true 都視為你同意。結果照實記在 note，失敗或卡住就停在安全狀態等你。」
+   - 未選：「等我回來再開始」——「L4 的準備（release JAR、設定檔）可以先做，但不下載、不開服、不代操作 client；L1～L3 照做。」
+2. 題目：「Ubuntu 改成必要檢查（拿掉 build.yml 兩處 continue-on-error）你第 1 題已授權，但規定「改之前先報告連續綠的證據」。無人職守期間條件成立的話怎麼辦？」
+   - 選：「成立就改，證據記在 note（建議）」——「三項條件都成立就改 build.yml 與 AGENTS，證據（三個 SHA、各自的 Ubuntu run、重型 CI、Spark 結果）先寫進 note 再改，你回來看摘要。」
+   - 未選：「等我看過證據再改」——「條件成立就停在報告，build.yml 不動，等你回來確認。」
+
+controller 讀法：「全部授權」是測試機上的操作（以測試機帳號下載、建置、開關伺服器、建立與刪除自己的測試資料夾）；不含 sudo、不碰測試機上其他服務。合併 main、打 tag、刪除工作樹仍要另問。測試機若重開機而其他服務重新佔用記憶體，跳過測試機的驗證並照實記錄，其他工作照做。
+
 ### 下一步
 
 plan v1.0 `docs/superpowers/plans/2026-12-16-linux-server.md` 已寫好：一席審查 C0／I2／M16，I-1（草稿把測試機的連線資訊寫進要 commit 的檔，commit 前已拿掉）與 I-2（L4 的下載來源、授權與操作細節）已修，Minor 全部處理。下一步 L1（高風險，兩席審查）。

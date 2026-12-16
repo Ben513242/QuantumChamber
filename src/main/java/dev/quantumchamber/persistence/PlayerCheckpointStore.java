@@ -10,23 +10,63 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.WorldSavePath;
 
-/** 原生保存後的窄確認原語；不提供跨檔原子性，也不自行改寫玩家檔案。 */
+/**
+ * 原生保存後的窄確認原語；不提供跨檔原子性，也不自行改寫玩家檔案。
+ * <p>平台只在 {@link #platform()} 判斷一次（Linux spec 3.1）：Windows 走 {@link WindowsPlayerCheckpointVerifier}，Linux／macOS 走
+ * {@link PosixPlayerCheckpointVerifier}，其他平台預檢與 checkpoint 都受控拒絕。testmod 的平台模擬攔的就是這個判斷點。
+ */
 public final class PlayerCheckpointStore {
-    private static final String NON_WINDOWS = "checkpoint 尚未驗證非 Windows 平台，保守拒絕";
+    private static final String UNSUPPORTED_PLATFORM = "checkpoint 尚未支援這個平台（os.name=" + System.getProperty("os.name") + "），保守拒絕";
 
     private PlayerCheckpointStore() {}
 
     /**
-     * 入場前的 checkpoint 能力預檢：與 {@link #verifyAndForce} 相同的平台判斷，並以同一個 verifier 對正式 playerdata 目錄
-     * 檢查 Windows 磁碟路徑、本機固定 NTFS、同 volume 與每一層祖先的普通目錄／reparse 拒絕及 namespace probe。
-     * 不開啟、不讀寫任何玩家檔；回傳空值才代表這台 server 可以嘗試原生 checkpoint。
+     * 入場前的 checkpoint 能力預檢：與 {@link #verifyAndForce} 相同的平台判斷，並以同一個 verifier 對正式 playerdata 目錄做 checkpoint
+     * 會依賴的檢查。Windows：磁碟路徑、本機固定 NTFS、同 volume、每一層祖先的普通目錄／reparse 拒絕與 namespace 再核；Linux／macOS：
+     * 存檔根之下的普通目錄與連結拒絕、同裝置、檔案系統類型、目錄 fsync（每個程序只做一次）。不支援的平台直接回原因。
+     * 不建立目錄、不開啟也不讀寫任何玩家檔；回傳空值才代表這台 server 可以嘗試原生 checkpoint。
      */
     public static Optional<String> unsupportedReason(MinecraftServer server) {
         return unsupportedReason(server.getSavePath(WorldSavePath.PLAYERDATA));
     }
 
+    /** 這個平台會不會嘗試原生 checkpoint（判斷點的結果不是 UNSUPPORTED）。經同一個判斷點，所以 testmod 的平台模擬開著時回 false。 */
+    public static boolean nativeCheckpointPlatform() {
+        return platform() != CheckpointPlatform.UNSUPPORTED;
+    }
+
+    /** 唯一呼叫 {@code Platform.isXxx()} 的地方；testmod 的 {@code CheckpointPlatformFaultMixin} 在開頭注入。 */
+    private static CheckpointPlatform platform() {
+        return classify(Platform.isWindows(), Platform.isLinux(), Platform.isMac());
+    }
+
+    /** spec 3.1 的分類：Windows 優先，Linux 或 macOS 是 POSIX，其他不支援。 */
+    static CheckpointPlatform classify(boolean windows, boolean linux, boolean mac) {
+        if (windows) return CheckpointPlatform.WINDOWS;
+        if (linux || mac) return CheckpointPlatform.POSIX;
+        return CheckpointPlatform.UNSUPPORTED;
+    }
+
     static Optional<String> unsupportedReason(Path playerdata) {
-        if (!Platform.isWindows()) return Optional.of(NON_WINDOWS);
+        return switch (platform()) {
+            case WINDOWS -> windowsUnsupportedReason(playerdata);
+            case POSIX -> posixUnsupportedReason(playerdata);
+            case UNSUPPORTED -> Optional.of(UNSUPPORTED_PLATFORM);
+        };
+    }
+
+    private static Optional<String> posixUnsupportedReason(Path playerdata) {
+        try {
+            PosixPlayerCheckpointVerifier.verifyDirectory(playerdata);
+            return Optional.empty();
+        } catch (IOException exception) {
+            var reason = new StringBuilder(String.valueOf(exception.getMessage()));
+            for (Throwable cause = exception.getCause(); cause != null; cause = cause.getCause()) reason.append("；原因：").append(cause);
+            return Optional.of(reason.toString());
+        }
+    }
+
+    private static Optional<String> windowsUnsupportedReason(Path playerdata) {
         try {
             new WindowsPlayerCheckpointVerifier(new WindowsCheckpointNative()).verifyDirectory(playerdata);
             return Optional.empty();
@@ -66,7 +106,14 @@ public final class PlayerCheckpointStore {
     }
 
     static void verifyAndForce(Path path, NbtCompound expected) throws IOException {
-        if (!Platform.isWindows()) throw new IOException(NON_WINDOWS);
+        switch (platform()) {
+            case WINDOWS -> windowsVerifyAndForce(path, expected);
+            case POSIX -> PosixPlayerCheckpointVerifier.verify(path, expected);
+            case UNSUPPORTED -> throw new IOException(UNSUPPORTED_PLATFORM);
+        }
+    }
+
+    private static void windowsVerifyAndForce(Path path, NbtCompound expected) throws IOException {
         try {
             new WindowsPlayerCheckpointVerifier(new WindowsCheckpointNative()).verify(path, expected);
         } catch (RuntimeException | LinkageError exception) {

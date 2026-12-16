@@ -195,7 +195,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
      * <li>game time 到 expires（opened＋1200）時 (c) 結束：checked 終局（INFO (c) 一則），門改為一般開門，目的世界的 ticket、runtime 與來源 ticket 都已釋放，presence NONE；
      *     只有 B（在艙內、不在 Crossed 中）收到「量子通道已關閉」，P（在 U、已在 Crossed 中）沒有收到（F5-3，spec §20.9；F5-1 時兩人都收到）。</li>
      * <li>同一座艙可以開新 session：B 有 Buff、在艙內，以 bulkhead 關上門就重新入場（新的 session）。等它真入場（走廊發布 358 扇側門）之後斷電，等這個 M2 session 依一般的 OFF 流程把 B 返還、移除 record 才完成。M2 入場
-     *     需要 Windows 原生 checkpoint，所以名稱以 {@code _windows} 結尾；到期本身另由 {@code crossed_write_failure_pauses_the_passage_until_it_converges_then_expires} 在各平台覆蓋。</li>
+     *     需要原生 checkpoint，名稱以 {@code _windows} 結尾、目前只在 Windows 跑；到期本身另由 {@code crossed_write_failure_pauses_the_passage_until_it_converges_then_expires} 在各平台覆蓋。</li>
      * </ul>
      * catalog 增量 1。
      */
@@ -1703,7 +1703,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
     /**
      * M9 T10（spec 2.3 舊列、V04）：PREPARE 擋在 PASSAGE_READY 之前（READY_HOLD），上限縮短到 20 ticks 之後到期。到期的那個 tick（塌縮流程結束時）：列 checked 移除；原艙 25 格門
      * 一般開門；latch 為真；艙內的 P 與艙外的 N（都是在線的原參與者）各恰一則 {@code m9.prepare_timed_out}；「PREPARE 逾時」WARN 恰一則；目的宇宙的 catalog 與 discovery 保留；目的世界的票、
-     * runtime、來源票都已釋放。之後只斷電再供電不出發（比較器 3、燈號 1、latch 仍為真）；P 親手關門 → 以新 SID 出發（Windows；新 session 以正式 LOW 返還收尾）。catalog 增量 1。
+     * runtime、來源票都已釋放。之後只斷電再供電不出發（比較器 3、燈號 1、latch 仍為真）；P 親手關門 → 以新 SID 出發（支援原生 checkpoint 的平台；新 session 以正式 LOW 返還收尾）。catalog 增量 1。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_old_prepare_timeout_cancels", tickLimit = 8000)
     public void m5_universe_m9_old_prepare_timeout_cancels(TestContext context) {
@@ -1877,7 +1877,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
     /**
      * M9 T10（spec 2.6、V06 (2b)「逾時先」；使用者 2026-12-11 23:4x 裁示「照現行程式，改驗收字句」）：到期的那個 tick 逾時先成立，參與者 P（有藥效、在艙內）在塌縮流程結束之後
      * 才親手關門（plan [P-4] 的同 tick 接點）。逾時那一刻：逾時是唯一的終局（提示、WARN 各一則，沒有參與者關門的終局），門一般開門、latch 為真。P 這一下是沒有 session 擁有的
-     * 一般門切換：門關上、latch 清除，資格成立時以新 SID 出發（Windows；新 session 以正式 LOW 返還收尾）。catalog 增量 1。
+     * 一般門切換：門關上、latch 清除，資格成立時以新 SID 出發（支援原生 checkpoint 的平台；新 session 以正式 LOW 返還收尾）。catalog 增量 1。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_old_timeout_vs_close_timeout_first", tickLimit = 8000)
     public void m5_universe_m9_old_timeout_vs_close_timeout_first(TestContext context) {

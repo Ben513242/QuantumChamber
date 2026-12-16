@@ -5,7 +5,6 @@ import static dev.quantumchamber.gametest.M5GameTestSupport.doorAll;
 import static dev.quantumchamber.gametest.M5GameTestSupport.whenTicks;
 import static dev.quantumchamber.gametest.M5UniverseSupport.collapsedToUniverse;
 
-import com.sun.jna.Platform;
 import dev.quantumchamber.chamber.ChamberControllerBlock;
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberSessionGateway;
@@ -13,6 +12,7 @@ import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.chamber.MembraneState;
 import dev.quantumchamber.collapse.CollapseService;
 import dev.quantumchamber.gametest.M5GameTestSupport.DormantOrigin;
+import dev.quantumchamber.persistence.PlayerCheckpointStore;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.superposition.SessionState;
 import dev.quantumchamber.universe.DesiredAvailability;
@@ -168,15 +168,16 @@ final class M9PrepareTimeoutSupport {
     }
 
     /**
-     * 參與者親手關門之後（spec V04「參與者親手關門 → 下一次刷新以新 SID 出發」、V06 (2b)）：Windows 上同一座艙已以新的 SID 出發（journal 有這座艙的另一個 session）；其他平台
-     * 原生 checkpoint 的預檢會拒絕入場，改斷言比較器離開 3（不再被 latch 擋住）。之後斷電，等新的 session 返還、移除（M7 {@code trustedTeardown} 的做法：正式 LOW 返還），
+     * 參與者親手關門之後（spec V04「參與者親手關門 → 下一次刷新以新 SID 出發」、V06 (2b)）：支援原生 checkpoint 的平台（{@code PlayerCheckpointStore.nativeCheckpointPlatform()}，
+     * Windows、Linux、macOS）上同一座艙已以新的 SID 出發（journal 有這座艙的另一個 session）；不支援的平台原生 checkpoint 的預檢會拒絕入場，改斷言比較器離開 3
+     * （不再被 latch 擋住）。之後斷電，等新的 session 返還、移除（M7 {@code trustedTeardown} 的做法：正式 LOW 返還），
      * 再執行 {@code then}。
      */
     static void departedThenTeardown(TestContext c, M2CorridorGameTests.TestHooks hooks, DormantOrigin origin, Held held, Map<String, Boolean> witness, String label,
             Runnable then) {
         var world = c.getWorld(); var server = world.getServer();
         var others = M7RearmGameTests.sessionsOf(server, held.chamber()).stream().filter(sid -> !sid.equals(held.sid())).toList();
-        if (Platform.isWindows()) {
+        if (PlayerCheckpointStore.nativeCheckpointPlatform()) {
             var next = others.size() == 1 ? journal(server).flushedRecords().get(others.getFirst()) : null;
             witness.put("departedWithANewSidArming", next != null && next.state() == SessionState.ARMING);
         } else {
