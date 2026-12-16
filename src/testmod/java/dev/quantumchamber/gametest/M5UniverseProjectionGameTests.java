@@ -1555,7 +1555,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
      * （{@code convergeIfNeeded}）確認之後放開保留：第一次出現，Q 死亡、5 顆鑽石都在 interior，INFO 恰一則（只有死者、沒有移除實體也記）；寫入、checkpoint、COMPLETE，
      * 準備完成；另一座艙的 PENDING 留在 ledger（收斂帶著它）。只有本 session 自己的 checked 寫入失敗才進 SEALED（T-PF）。catalog 增量 1。
      * <p>T13 Step 0（T12A 窄審 F1-TESTS-02）：U 是 normal 地形，種子與座標每次不同，投影範圍裡可能原本就有非玩家實體（例如礦井的運輸礦車）。所以放開保留之前，
-     * 先核預載範圍的實體已從磁碟讀回（{@code M5_T12A_FIXTURE}），再清掉投影 7×7×7 外擴 8 格內的非玩家實體（{@link #clearEntities}，比照 M7 V23 的
+     * 先有界地等預載範圍的實體從磁碟讀回（非同步；逾時是 {@code TEST_BUDGET}），再清掉投影 7×7×7 外擴 8 格內的非玩家實體（{@link #clearEntities}，比照 M7 V23 的
      * {@code clearSite}）。這時保留仍擋著第一次寫入，所以「移除的實體=0」是決定的，不依賴 U 的地形。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_prepare_unconfirmed", tickLimit = 1200)
@@ -1615,26 +1615,31 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                             + M5GameTestSupport.state(journal, sid));
                     // T13 Step 0（T12A 窄審 F1-TESTS-02）：放開保留之前清掉 U 的投影附近原有的非玩家實體，下面的「移除的實體=0」才是決定的。
                     // 實體從磁碟讀回是非同步的（IO worker），收斂的那個 tick 不一定已經讀完（Ubuntu CI 49758963810 在這裡以 M5_T12A_FIXTURE 失敗）。比照
-                    // prepare_new_runs_the_destination_side_then_opens_the_passage 有界地等它讀回；這段期間保留仍擋著第一次寫入，上面的斷言都已判定。
-                    whenTicks(context, converged, 200, () -> M5GameTestSupport.entityStorageLoaded(universe, frame), loadedAt -> {
-                    int cleared = clearEntities(universe, frame);
-                    hold.release();
-                    whenTicks(context, loadedAt + 1, 100, () -> !prepared(capture, sid).isEmpty(), ready -> {
-                        witness.put("preparedAfterTheConvergence", M5GameTestSupport.projectionMismatches(universe, frame, false).isEmpty()
-                                && authorities.projection(chamber, id).value().filter(entry -> entry.status() == ProjectionLedger.Entry.Status.COMPLETE).isPresent());
-                        witness.put("otherPendingKept", authorities.projection(other.chamberUuid(), id).value().filter(other::equals).isPresent());
-                        witness.put("stillNoSealAndReady", noSeal.getAsBoolean() && M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"));
-                        witness.put("killedAtFirstArrival", q.isDead());
-                        witness.put("dropsInside", dropsInside(universe, frame, Items.DIAMOND) == 5);
-                        // spec 修訂 R-1 第 10 點：有人死或有實體被移除時記一則 INFO。這裡只有 Q 死、沒有移除任何實體。
-                        var arrivals = capture.marked(Level.INFO, CollapseService.LOG_MARKER.getName(), "投影艙第一次出現", sid.toString());
-                        witness.put("recordedWithOnlyTheDead", arrivals.size() == 1 && arrivals.getFirst().message().contains("死者=[" + q.getUuid() + "]")
-                                && arrivals.getFirst().message().endsWith("移除的實體=0"));
-                        LOGGER.info("M5_PREPARE_UNCONFIRMED converged={} ready={} cleared={}", converged - pendingAt, ready - pendingAt, cleared);
-                        releaseThenComplete(context, hooks, witness, "另一座艙的寫入未確認時：" + witness + " arrivals=" + arrivals.stream().map(LogCapture.Entry::message).toList(), 20,
-                                () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
-                    }, () -> "放開保留之後沒有準備完成：record=" + M5GameTestSupport.state(journal, sid) + " q=" + q.isDead() + " witness=" + witness, hooks);
-                    }, () -> "M5_T12A_FIXTURE：放開保留之前，預載範圍的實體沒有從磁碟讀回：hits=" + hold.hits() + " record=" + M5GameTestSupport.state(journal, sid), hooks);
+                    // prepare_new_runs_the_destination_side_then_opens_the_passage 有界地等它讀回；這段期間保留仍擋著第一次寫入（clearedBeforeFirstWrite 核對）。
+                    // 上限取 200 與剩餘預算的較小者：之後的準備完成（100）與收尾（20）都要在 tickLimit 1200 之前結束，留下自己的診斷訊息。
+                    int loadBudget = Math.min(200, 1200 - 1 - 101 - 20 - converged);
+                    context.assertTrue(loadBudget > 0, "TEST_BUDGET 收斂太晚，沒有剩下等實體讀回的預算：converged=" + converged);
+                    whenTicks(context, converged, loadBudget, () -> M5GameTestSupport.entityStorageLoaded(universe, frame), loadedAt -> {
+                        witness.put("clearedBeforeFirstWrite", ProjectionWriter.controllerPresence(universe, frame) == ProjectionWriter.ControllerPresence.ABSENT && q.isAlive());
+                        int cleared = clearEntities(universe, frame);
+                        hold.release();
+                        whenTicks(context, loadedAt + 1, 100, () -> !prepared(capture, sid).isEmpty(), ready -> {
+                            witness.put("preparedAfterTheConvergence", M5GameTestSupport.projectionMismatches(universe, frame, false).isEmpty()
+                                    && authorities.projection(chamber, id).value().filter(entry -> entry.status() == ProjectionLedger.Entry.Status.COMPLETE).isPresent());
+                            witness.put("otherPendingKept", authorities.projection(other.chamberUuid(), id).value().filter(other::equals).isPresent());
+                            witness.put("stillNoSealAndReady", noSeal.getAsBoolean() && M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"));
+                            witness.put("killedAtFirstArrival", q.isDead());
+                            witness.put("dropsInside", dropsInside(universe, frame, Items.DIAMOND) == 5);
+                            // spec 修訂 R-1 第 10 點：有人死或有實體被移除時記一則 INFO。這裡只有 Q 死、沒有移除任何實體。
+                            var arrivals = capture.marked(Level.INFO, CollapseService.LOG_MARKER.getName(), "投影艙第一次出現", sid.toString());
+                            witness.put("recordedWithOnlyTheDead", arrivals.size() == 1 && arrivals.getFirst().message().contains("死者=[" + q.getUuid() + "]")
+                                    && arrivals.getFirst().message().endsWith("移除的實體=0"));
+                            LOGGER.info("M5_PREPARE_UNCONFIRMED converged={} loaded={} ready={} cleared={}", converged - pendingAt, loadedAt - converged, ready - pendingAt, cleared);
+                            releaseThenComplete(context, hooks, witness, "另一座艙的寫入未確認時：" + witness + " arrivals=" + arrivals.stream().map(LogCapture.Entry::message).toList(), 20,
+                                    () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
+                        }, () -> "放開保留之後沒有準備完成：record=" + M5GameTestSupport.state(journal, sid) + " q=" + q.isDead() + " witness=" + witness, hooks);
+                    }, () -> "TEST_BUDGET（實體讀回太慢）：放開保留之前，預載範圍的實體沒有在 " + loadBudget + " tick 內從磁碟讀回：hits=" + hold.hits() + " record="
+                            + M5GameTestSupport.state(journal, sid), hooks);
                 }, () -> "projection ledger 沒有收斂：record=" + M5GameTestSupport.state(journal, sid) + " witness=" + witness, hooks);
             }, () -> "TEST_BUDGET deadline=750 本艙的 PENDING 沒有確認：record=" + M5GameTestSupport.state(journal, sid), hooks);
         });
