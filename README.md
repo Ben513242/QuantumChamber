@@ -414,7 +414,7 @@ M10 加了一種更大的艙：在 7×7×7 的艙外面隔一格、再包一圈�
 - Windows：非 NTFS 或卸除式磁碟，或從磁碟根到 `playerdata` 的路徑上有 junction 或連結（例如部分雲端同步資料夾）；
 - Linux／macOS：world 資料夾裡面到 `playerdata` 這一段有連結，或 `playerdata` 是另一個掛載點。world 資料夾本身與它的上層可以是連結（Docker、主機商常這樣掛載）。
 
-玩家檔本身的問題（超過 64 MiB、損壞）要到入場後的 checkpoint 才會發現，這時會照返還流程處理。
+玩家檔本身的問題（是連結、超過 64 MiB、損壞）要到入場後的 checkpoint 才會發現，這時會照返還流程處理。
 
 驗證範圍：Windows 由 CI 與本機完整驗證；Linux 在 x86_64（GitHub CI）與 aarch64（實機自動測試與伺服器實測）驗過；macOS 沒有任何實際執行，單元測試只在 Linux 上跑過。
 
