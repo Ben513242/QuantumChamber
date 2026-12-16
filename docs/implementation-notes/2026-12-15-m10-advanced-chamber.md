@@ -156,6 +156,8 @@ controller 讀法（不是使用者裁示）：
 - 不碰使用者的世界與受保護世界（`新的世界test (1)`、`m1-smoke`，以及主 checkout `run/client-base/saves` 的「量子盒」「新的世界」）。
 - 合併 main、打 tag、退役工作樹仍要另外問。
 
+**smoke 開始時間**：重型 CI 全綠之後（2026-12-16 07:4x），controller 問什麼時候開始代操作。題目說明「代操作會在 repo 外新建測試世界，用鍵盤滑鼠自動輸入開遊戲、截圖，預計 1～2 小時；這段期間不能碰滑鼠鍵盤，也不要用遠端桌面連進來」。使用者選「等我說可以」——「我先把其他事（push 文件、更新記憶）做完就停下來等，你之後說「可以開始 smoke」再開始。」
+
 **違規紀錄（controller）**：記錄上述裁示的 commit `5c212b5` 在 2026-12-16 07:29 push，落在避開時段 06:45～08:00 內，也觸發了 push CI。原因是使用者隔天早上才回覆，controller push 前沒有核對時間。已 push 的不能收回，也不 force push，所以照實記錄並向使用者說明。之後每次 push 或觸發 CI 之前都先核時間。修正裁示時間的這一筆，在 08:00 之後才 push。
 
 ## 寫 spec 的輸入（controller 整理，spec 起草時再逐條讀碼確認）
@@ -388,6 +390,23 @@ controller 讀法（不是使用者裁示）：
   - `w10-restart` PASS（ending=stop、javaExit=0）；
   - summary：`.superpowers/verification/collapse-run-dc6197ec7371440ab0e7f2fc268f3c5d.json`；
   - bridge-import SHA-256 `2998DEA5C281676EDDC675148C6CDE492AAFAE857E97775C509885DBA1277774`。
+
+**CI 讀回（2026-12-16 07:3x）**
+- 重型 CI run 49574226093（workflow_dispatch，`feac07e`）的 Windows 各 job 都是 success：
+  - `windows-native`（M5 步驟 713 秒）；
+  - `m6-native`；
+  - `cross-restart-native`（含新鏈 `advanced`）；
+  - `m7-validation`（Windows）；
+  - `m7-home-native` 六組與 aggregate。
+  
+  Ubuntu 的 `build` 失敗依規定不採計。
+- push CI 的 `windows-native` 都是 success：
+  - `cedb461` 49554997835（M5 613 秒）；
+  - `bd94f4b` 49565901276（M5 745 秒）；
+  - `0dfb354` 49573897900（M5 588 秒）；
+  - `feac07e` 49574224383（M5 514 秒）。
+  
+  `bd94f4b` 那次 runner 和失敗那次（804 秒）一樣慢，110 案全過，是偶發修正有效的正面證據。
 
 **人工 smoke 說明（spec 10.2；代操作要另外取得使用者授權，還沒做）**
 - 共通準備：
