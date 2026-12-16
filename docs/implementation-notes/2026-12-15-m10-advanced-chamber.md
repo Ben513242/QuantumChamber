@@ -1,6 +1,50 @@
 # M10 高階艙體（11×11×11 三層同心）
 
-## 最新（接手入口）
+## 最新：M10 整合、證據夾刪除與工作樹退役（2026-12-16）
+
+### 裁示原文
+
+人工 smoke 結果 push（`84818a1`）之後，controller 以 AskUserQuestion 問三題，題目與選項由 controller 撰寫；三題使用者都選建議項。
+
+1. 題目：「M10 人工 smoke 4 項都 PASS，結果已 push 在 84818a1；那筆的 push CI 還在跑，重型 CI 已在 feac07e 全綠，之後只改了文件。要把 main 從 799e169 快轉到 84818a1 嗎？」
+   - 選：「CI 綠後快轉到 84818a1（建議）」——「等 84818a1 的 push CI windows-native 綠，在主 checkout 用 git merge --ff-only 把 main 從 799e169 前進到 84818a1（含 9×9×9 評估與 M10，共 21 筆），push main 後讀回確認。主 checkout 沒有未追蹤檔，不會被擋。之後記錄合併、tag、退役的整合狀態文件，也照 M9 的做法用 --ff-only 讓 main 跟上。」
+   - 未選：「先不合併」——「main 保持 799e169，M10 留在分支上，之後再決定。」
+2. 題目：「要為 M10 打 annotated tag m10 嗎？」
+   - 選：「建立在 84818a1（建議）」——「main 快轉之後，在 84818a1（含 smoke 結果的那一筆）建立 annotated tag m10，push 並讀回，之後不移動。比照 M9 的 tag 指向結案文件那一筆。」
+   - 未選：「先不打 tag」——「不建 tag，之後再決定。」
+3. 題目：「兩個工作樹怎麼處理？M10 工作樹的 run/ 約 1.3 GB（smoke 測試世界與驗證執行目錄，測試世界在 repo 外的證據夾已有整份複本），.superpowers/ 約 4.5 GB（SDD 紀錄與驗證結果）；9×9×9 評估工作樹是乾淨的，它的分支內容已全部包含在 M10 分支裡。」
+   - 選：「比照 M9 文字紀錄後刪除兩個（建議）」——「main 與 tag 處理完，先 push 一筆整合狀態文件（含 AGENTS 接手入口更新），再逐一核對路徑唯一、不是 reparse point、沒有 Java 在用、session.lock 已釋放，然後 git worktree remove 並 prune，不做外部備份。兩條分支在本機與 origin 保留；W10 producer 工作樹保留不動；repo 外的證據夾保留到你說可以刪。」
+   - 未選：「只刪 9×9×9 評估工作樹」——「評估工作樹照上面的程序刪除；M10 工作樹（含 run/ 與 .superpowers/）先保留，之後再決定。」；「兩個都先保留」——「工作樹暫時不動，之後再決定。」
+
+之後使用者另外打字指示（原文）：
+- 「穿梭拓樸分析做成本地頁面放在docs/下 不要分享，repo 外的證據夾應該都可以刪除。然後繼續M10收尾」
+- 「可以放在docs/ 下追蹤，我說的是不要發布成帳號的網頁」
+- 問到 W10 producer 工作樹為什麼保留，controller 說明用途後，使用者回「保留，繼續M10收尾」。
+
+controller 讀法（不是使用者裁示）：
+- 「證據夾」指 `C:\Users\Ben\Documents\QC-acceptance-evidence` 底下依日期命名的 8 個資料夾。`tools`、`downloads`、試玩版 `QC-test-builds` 與使用者自己世界的備份 `QC-acceptance-backup-20260924` 不是證據夾，保留，並已告訴使用者。
+- 第 3 題說明裡「測試世界在 repo 外的證據夾已有整份複本」，在證據夾刪除之後不再成立。M10 工作樹退役之後，smoke 測試世界 `QC-M10-SP-20261216` 就不再有任何複本。
+- 這幾項授權都只用這一次，不外推為其他 main 前進、tag、刪除的授權（比照 M7～M9）。
+
+### 執行
+
+- 拓樸頁面：`docs/量子艙穿梭拓樸分析.html`。這是單一檔案、不載入外部資源的頁面，用瀏覽器直接開；內容是 2026-12-15 的分析，M10 段改寫成 smoke 驗到的現況。用無頭 Edge 看過寬版、390px 寬與深色模式。沒有發布成網頁。
+- 證據夾（13:1x）：刪除前核對過，沒有 reparse point、沒有 Java，15 個 `session.lock` 都能獨占開啟。刪除 8 個資料夾，合計約 2.2 GB，讀回都不存在：
+  - `2026-09-30`、`2026-10-01-f1b`；
+  - `2026-11-12-m6`、`2026-12-04-m7`、`2026-12-09-m8`；
+  - `2026-12-11-m9-textures`、`2026-12-12-m9`、`2026-12-16-m10`。
+  
+  各 milestone note 裡引用這些證據夾的路徑與 SHA-256 已經無法重驗，以文字紀錄取代。
+- CI：`84818a1` 的 push CI 49722253242，`windows-native` 在 13:26 success；Ubuntu `build` 失敗，依規定不採計。
+- main：13:26 在主 checkout 以 `git merge --ff-only` 從 `799e169` 前進到 `84818a1`，push 之後 `ls-remote` 讀回 `84818a1`，主 checkout porcelain 為空。
+- tag：annotated `m10`，object `a42ac442d6c9f28031c9224da5280f794fe115cd`，peeled `84818a1`。13:27 push 並讀回，之後不移動。
+- 這一筆（整合狀態文件）push 之後：
+  - 等它的 `windows-native` 綠，main 再以 `--ff-only` 跟上；
+  - 再退役兩個工作樹。
+  
+  結果由下一個任務開工時記錄。
+
+## 接手入口（M10 開發期間）
 
 - 開工：2026-12-15 15:1x。
   - 工作樹 `.worktrees/m10-advanced-chamber`，分支 `codex/m10-advanced-chamber`。
@@ -14,7 +58,7 @@
 - 進度：P1（`06f26ad`）、P2（`0530c31`）、P3（`3032801`，CI 的 JAR 檢查因命名失敗，`2bc1a38` 已修）、P3a（`9f948eb`）、P4（`861c728`）、P5 已完成，見「交回紀錄」。P2 是第一段（不改存檔）的可停點。
 - 之後完成的部分：CI 偶發修正（`bd94f4b`）、P6（`0dfb354`）、W10 PASS（`feac07e`）；勘誤 E-1、E-2 已經使用者同意，寫在 spec 第 18 節。
 - 重型 CI run 49574226093（`feac07e`）的 Windows 各 job 全綠。人工 smoke 已在 2026-12-16 由 Claude 代操作，4 項都是 PASS，見文末「人工 smoke 結果」。
-- 下一步：合併 main、打 tag、退役工作樹，要另外問使用者。
+- 合併 main、打 tag、退役工作樹：使用者 2026-12-16 已同意，見最上方一節。
 - `EnterWorktree` 對這個工作樹也會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。
 
 ## 範圍裁示
@@ -463,7 +507,7 @@ controller 讀法（不是使用者裁示）：
   - 拉桿放在說明寫的位置，從通道地面碰不到，要站上臨時墊腳；
   - 為了補拍「已回到原本世界。」，第 4 項多做一輪出發與回家。
 - 觀察：輝光交替送藍色 dust（亮度跟著光線）與白色 END_ROD 火花，夜裡外框角的 dust 很暗。這是 M9 既有的做法，兩種等級相同。
-- 證據在 repo 外 `C:\Users\Ben\Documents\QC-acceptance-evidence\2026-12-16-m10\`（兩份派工說明、`notes.md`、截圖、log、世界複本）。
+- 證據在 repo 外 `C:\Users\Ben\Documents\QC-acceptance-evidence\2026-12-16-m10\`（兩份派工說明、`notes.md`、截圖、log、世界複本）。這個資料夾已在 2026-12-16 依使用者指示刪除，見最上方一節。
   - `evidence-index.json` 330 檔，SHA-256 `5D63A6EBCE10FAB17D0B0FC96EFA92396DC6484C1B2DAA084D8BEA6824DC44D1`；controller 重驗 bad 0、missing 0、未收進索引 0。
   - 世界複本 manifest 的 SHA-256 是 `86C4B78C02381C783C36572AD39FFD25EEE6FEF91CEBFFA05167A3552C48F616`。
 - 收尾：

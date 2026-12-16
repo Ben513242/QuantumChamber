@@ -13,7 +13,12 @@
 
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
-- M10 工作樹：`.worktrees/m10-advanced-chamber`，分支 `codex/m10-advanced-chamber`（從 `codex/9x9x9-eval` 的 `664fd60` 開出，2026-12-15）。9×9×9 評估工作樹 `.worktrees/9x9x9-eval`（分支 `codex/9x9x9-eval`，`664fd60`）保留，刪除要另問。`EnterWorktree` 會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。測試分層整理工作樹 `.worktrees/test-layering` 已在 2026-12-15 合併 `main` 之後退役，分支 `codex/test-layering` 在本機與 origin 保留。M9 工作樹 `.worktrees/m9-chamber-polish` 已在 2026-12-13 退役，分支 `codex/m9-chamber-polish` 在本機與 origin 保留。實際狀態以 `git worktree list` 與檔案系統為準。`.worktrees/m6-w10-m5-producer`（W10 producer，本機跑 W10 時用到）保留不動。
+- 工作樹：
+  - M10 工作樹 `.worktrees/m10-advanced-chamber` 與 9×9×9 評估工作樹 `.worktrees/9x9x9-eval`，依使用者 2026-12-16 的裁示在整合狀態文件 push 之後退役。分支 `codex/m10-advanced-chamber`、`codex/9x9x9-eval` 在本機與 origin 保留。
+  - 更早的工作樹（M9、測試分層整理等）都已退役，分支保留。
+  - `.worktrees/m6-w10-m5-producer`（W10 producer，本機跑 W10 時用到）保留不動。使用者 2026-12-16 問過用途之後再確認保留。
+  - 實際狀態以 `git worktree list` 與檔案系統為準。
+  - `EnterWorktree` 會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。
 - 不用 `reset --hard`、`checkout --`、`clean`、`add -A`、不帶參數的 `stash`、`amend`；逐檔 stage。`main` 只用 `--ff-only`。不 force push、不刪遠端 ref、不建 PR、不建 `LICENSE`。
 - 正常 push 有持續授權（使用者 2026-10-24）。push 與手動觸發 CI 避開本機 06:45～08:00。
 - 每個 milestone 合併 `main` 並打 tag 之後，才開下一個 worktree 與分支。文件不得提前寫「已合併」「已 push」「人工驗收已通過」；實際狀態以 git、遠端 ref 與 tag 為準。
@@ -51,24 +56,31 @@
 - 跨重啟鏈（CI 的 `cross-restart-native` 照這個順序）：`gates.ps1 -Mode M3`、`m4-recovery-probe.ps1`、`m5-collapse-probe.ps1 -Only <W10 以外的 chain、takeover 與 advanced>`，之後 `cross-restart-check.ps1 -EvidenceRoot <root>`。新增 M5 chain 時同時改 `build.yml` 的 `-Only` 清單與 `cross-restart-check.ps1` 的預期清單。
 - W10：`pwsh -NoProfile -File scripts/verification/m5-collapse-probe.ps1 -Only w10`；W10 producer 的身分核對與重建見 `scripts/verification/README.md`。
 
-## M9 整合與工作樹退役專屬裁示（2026-12-13）
-使用者以 AskUserQuestion 四題分別作答，再加一題追加題，都選建議項（題目與選項由 controller 撰寫）。下列是所選選項說明的原文；題目與未選選項的原文見 M9 note「範圍裁示」第十八次的「裁示原文」小節（SDD 的原文檔隨工作樹刪除）。
-- main：「快轉到 cbfa710（建議）」——「主 checkout 以 git merge --ff-only 從 e0e6b3d 前進到 cbfa710，push main 後讀回確認。…」選項說明後半句「主 checkout 裡你放的未追蹤圖片（docs 下的 9×9×9 構造圖）不受影響，我不會動它。」是 controller 撰題錯誤：分支已追蹤同路徑的圖，快轉被 git 中止，改問追加題，使用者選「移開→快轉→核對後刪複本（建議）」——「先把你的原檔移到 repo 外的暫存資料夾並記 SHA-256，再 --ff-only 快轉到 cbfa710、push main；git 會在原位置寫回同一張圖。核對寫回的檔案和原檔 SHA-256 相同之後，刪掉暫存複本（不同就停下來問你，複本保留）。」
-- tag：「建立在 cbfa710（建議）」——「main 快轉之後，在 cbfa710（含結案文件）建立 annotated tag m9 並 push、讀回，之後不移動。比照 M8 的 tag 指向結案文件那一筆。」
-- 工作樹：「比照 M8 文字紀錄後刪除（建議）」——「main 與 tag 處理完，先 push 一筆整合狀態文件，再核對路徑唯一、不是 reparse point、沒有 Java 在用、session.lock 已釋放，然後 git worktree remove 並 prune，不做外部備份。分支在本機與 origin 保留；W10 producer 工作樹保留不動。repo 外的證據夾、release 伺服器與試玩版保留到你說可以刪。」
-- spec 勘誤：「在 spec 文末加勘誤（建議）」——「在 spec 文末加一節勘誤照實列出六點，正文不動；併進整合狀態文件那一筆，一席文件審查。」
-- 執行（2026-12-13）：`cbfa710` 的 CI 49008724014 attempt 1 是熔岩偶發（使用者 2026-11-18 裁示可忽略），依 2026-12-07 的單一 job 重跑規則以 `gh run rerun --failed` 重跑 attempt 1 失敗的兩個 job（`windows-native` 與不採計的 Ubuntu `build`），attempt 2 的 Windows `windows-native` success。主 checkout 的未追蹤原圖移到 repo 外之後，main 以 `--ff-only` 從 `e0e6b3d` 前進到 `cbfa710` 並 push（讀回相同）；寫回的圖 SHA-256 相同，暫存複本已刪除。annotated tag `m9` object `5e45cce96dfdf896efa67ee06405de48f7040be2`、peeled `cbfa710`，已 push 並讀回。spec 勘誤 E-5～E-10 與工作樹退役在整合狀態文件那一筆與它 push 之後。
-- 四項（加上追加題）都只用這一次，不外推為其他 main 前進、tag、工作樹退役或刪除的授權（controller 的讀法，比照 M7、M8）。
+## M10 整合、證據夾刪除與工作樹退役專屬裁示（2026-12-16）
+使用者以 AskUserQuestion 回答三題，都選建議項（題目與選項由 controller 撰寫）：
+- main 等 `84818a1` 的 CI 綠後快轉；
+- 在 `84818a1` 建立 tag `m10`；
+- M10 與 9×9×9 評估兩個工作樹比照 M9，以文字紀錄取代備份後刪除。
+
+使用者另外打字指示：
+- repo 外的證據夾可以刪除；
+- 穿梭拓樸分析放在 `docs/` 追蹤，但不發布成帳號的網頁；
+- W10 producer 工作樹保留。
+
+題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **M10 高階艙體**（11×11×11 三層同心：本體 7×7×7、夾層、外裝甲；與 7×7×7 並存）：使用者 2026-12-15 開工。範圍是評估報告的四題加上 spec 層級的七題，都選建議項。
-  - 先讀 note `docs/implementation-notes/2026-12-15-m10-advanced-chamber.md`：最新、範圍裁示原文、寫 spec 的輸入。
-  - 評估報告 `docs/superpowers/specs/2026-12-15-9x9x9-evaluation.md` 的事實與 `檔案:行號` 是起草 spec 的起點。
-  - spec v1.0 `docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md` 已採用（2026-12-15）。登記檔只在高階艙帶 `Tier`。
-  - plan `docs/superpowers/plans/2026-12-15-m10-advanced-chamber.md` 已定稿（一席審查後）。照 P1～P6 推進，進度記在 M10 note 的「交回紀錄」。
-  - 已同意的存檔 schema 變更只有兩處：登記檔 v3 加 `Tier`、ledger 高階紀錄加尺寸鍵。其他仍是紅線。
-  - Linux dedicated server 支援排在 M10 之後再問。
-- **9×9×9 唯讀評估**已完成：報告 `0640fa9`、裁示 `664fd60`。note `docs/implementation-notes/2026-12-15-9x9x9-evaluation.md` 有測試分層合併的 Step0、範圍裁示、報告裁示與交回紀錄。
-- **測試分層整理**（使用者 2026-12-11、2026-12-14；裁示八題 2026-12-14～15）已結案。S0～S5 的結案紀錄在 `docs/implementation-notes/2026-12-15-test-layering.md`，設計在 `docs/superpowers/specs/2026-12-15-test-layering-design.md`；上方「驗證分級」已是新規則。依第 8 題，重型 CI 49463284978 的 Windows job 全綠之後，`main` 以 `--ff-only` 從 `4a4cbfc` 前進到 `799e169`（沒打 tag），工作樹已退役。讀回與退役紀錄在 9×9×9 note 的 Step0。
-- **M9**（等待與提示、原地重建、外觀、合金外殼與生存取得）已完成並整合：annotated tag `m9` peeled `cbfa710`；main 依使用者 2026-12-13 的裁示再以 `--ff-only` 前進到整合狀態文件 `4a4cbfc`。M9 工作樹已刪除（分支保留）。刪除結果與 main、tag 的 CI 讀回記在測試分層 note 的 Step0 節。M9 細節見 M9 note 最上方「最新：M9 整合與工作樹退役」節。
-- M10 開工時 `main`＝`799e169`（之後以 git 為準）；tag `m9` 的 peeled 是 `cbfa710`，tag `m8` 的 peeled 是 `197a132`。主 checkout 的 `docs/MC量子盒子構造9×9×9 雙層裝甲＋紅石夾層.jpeg` 已是追蹤檔。
+- **M10 高階艙體**（11×11×11 三層同心：本體 7×7×7、夾層、外裝甲；與 7×7×7 並存）已完成並整合（2026-12-16）：
+  - annotated tag `m10` 的 peeled 是 `84818a1`；main 再以 `--ff-only` 前進到整合狀態文件。
+  - 兩個工作樹在整合狀態文件 push 之後退役。退役結果與 main、tag 的 CI 讀回，由下一個任務開工時記錄。
+  - 細節在 `docs/implementation-notes/2026-12-15-m10-advanced-chamber.md`：最上方是整合紀錄，文末是人工 smoke 結果。spec 在 `docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md`（含第 18 節勘誤）。
+  - 已知遺留：spec 6.1「已拆除原艙的投影也照它的等級」沒有測試；README 沒寫 spec 第 15 節第 6 點；終界結構的天然基岩不在保護範圍內。
+- **下一個候選**：Linux dedicated server 支援，還沒開工，開工前先問使用者範圍。照上方規則，另開新的工作樹與分支。
+- **穿梭拓樸分析**：`docs/量子艙穿梭拓樸分析.html`。只放在 repo 裡，不發布成網頁（使用者 2026-12-16）。
+- **repo 外的證據夾**：2026-12-16 依使用者指示刪除。`C:\Users\Ben\Documents\QC-acceptance-evidence` 只剩 `tools`（代操作工具）與 `downloads`。
+- **更早的里程碑**：
+  - tag `m9` 的 peeled 是 `cbfa710`，tag `m8` 的 peeled 是 `197a132`；
+  - 測試分層整理（沒有 tag）在 2026-12-15 讓 main 前進到 `799e169`；
+  - 9×9×9 唯讀評估（報告 `0640fa9`、裁示 `664fd60`）已隨 M10 一起進 main。
+  
+  各自的細節在 `docs/implementation-notes/` 對應的 note。

@@ -1,5 +1,12 @@
 # QuantumChamber
 
+> **M10（高階艙體 11×11×11）已完成並整合（2026-12-16）：** main 以 `--ff-only` 從 `799e169` 前進到 `84818a1`，並建立 tag `m10`（使用者 2026-12-16 同意）。開發分支 `codex/m10-advanced-chamber` 保留，工作樹在整合狀態文件 push 之後退役。
+> - 內容：在 7×7×7 的艙外面隔一格、再包一圈外裝甲，就成為 11×11×11 的高階艙，出發時投影出 11×11×11 的投影艙；7×7×7 的艙照舊能用。
+> - 驗證：P1～P6（含 P3a 天然基岩層與 CI 偶發修正）都已結案。重型 CI run 49574226093（`feac07e`）的 Windows 各 job 全 success；W10 舊存檔升級 PASS；`84818a1` 的 push CI `windows-native` success。
+> - 人工 smoke：2026-12-16 由 Claude 代操作（使用者授權），4 項都 PASS。
+> 
+> 玩法見下方「M10 高階艙體」，範圍與證據見 [M10 實作紀錄](docs/implementation-notes/2026-12-15-m10-advanced-chamber.md)。穿梭路線的整理見 [量子艙穿梭拓樸分析](docs/量子艙穿梭拓樸分析.html)（用瀏覽器開啟）。
+
 > **M9（等待提示、原地重建、新外觀與生存取得）已完成並整合（2026-12-13）：** main 以 `--ff-only` 從 `e0e6b3d` 前進到 `cbfa710` 並建立 tag `m9`（使用者 2026-12-13 同意）；開發分支 `codex/m9-chamber-polish` 保留，M9 工作樹在整合狀態文件 push 之後退役。T1～T15（含 T6A）已結案（最終 code pin `c7ec5b8`，2026-12-13）：目的地準備太久時有等待提示並在 5 分鐘後自動取消、出發被拒時看得到原因、在原地同位置同朝向重建的艙會接管舊外殼、門板十字與控制器燈號與自適應合金外殼的新外觀、生存模式可以取得材料並蓋、拆一座艙。整分支規格、品質兩席審查都沒有 Critical／Important；本機完整回歸 `run-all-cc07f0de…`（`771b1db`，2 時 24 分）自然 `END ALL exit=0`，之後的 `c7ec5b8` 只加人工 smoke 用的測試開關（使用者同意沿用這次完整回歸）；`c7ec5b8` 的同 SHA CI：push run 48989198865 與手動重型 run 48989203642 的 Windows 各 job（重型 10 個）attempt 1 全 success；人工 smoke 於 2026-12-12～13 由 Claude 代操作（使用者授權）：H01～H08 PASS（H05 的 Sodium／Iris 未驗），H09（選做）未做。結案文件 `cbfa710` 的同 SHA CI 49008724014：attempt 1 是已知的熔岩偶發（使用者 2026-11-18 裁示可忽略），重跑失敗的 job 一次後（`--failed` 也重跑了不採計的 Ubuntu `build`），attempt 2 的 Windows `windows-native` success。試玩版在 `C:\Users\Ben\Documents\QC-test-builds\2026-12-12-c7ec5b8\`。玩法見下方「M9 等待提示、原地重建、新外觀與生存取得」，範圍與證據見 [M9 實作紀錄](docs/implementation-notes/2026-12-10-m9-chamber-polish.md) 與 [M9 人工 smoke 清單](docs/manual-acceptance/2026-12-10-m9-manual-smoke.md)。
 
 > **M8（連續穿越）已完成並整合（2026-12-10）：** main 以 `--ff-only` 前進到 `197a132` 並建立 tag `m8`（使用者 2026-12-10 同意）；開發分支 `codex/m8-continuous-travel` 保留，M8 工作樹在整合狀態文件 push 之後退役。T1～T15（含 T12A）已結案（最終 code pin `531cf14`，2026-12-10）：玩家可以從任一站的投影艙再出發、一站接一站往下走，也可以從任一站直接回原艙。整分支規格、品質兩席審查都沒有 Critical／Important；本機完整回歸 `run-all-63cb81bd…`（2 時 22 分）自然 `END ALL exit=0`；同 SHA CI run 48323375571（`531cf14`）attempt 1 的 12 個 job 全 success；人工 smoke 於 2026-12-09 由 Claude 代操作（使用者授權）：H01～H03、H06～H09 PASS，H05 第一次 FAIL（提示被蓋掉），修正後重驗 PASS，H04 未驗（前半做不出來，有自動測試涵蓋）。結案文件 `197a132` 的同 SHA CI 48453800363 attempt 1 的 12 個 job 全 success。玩法見下方「M8 連續穿越」，範圍與證據見 [M8 實作紀錄](docs/implementation-notes/2026-12-06-m8-continuous-travel.md) 與 [M8 人工 smoke 清單](docs/manual-acceptance/2026-12-06-m8-manual-smoke.md)。
@@ -311,7 +318,7 @@ M9 加了五件事：目的地準備太久時的等待提示與 5 分鐘逾時�
 
 ## M10 高階艙體（11×11×11）
 
-M10 加了一種更大的艙：在 7×7×7 的艙外面隔一格、再包一圈外裝甲，就成為 11×11×11 的高階艙；出發到新的宇宙時，那裡會出現 11×11×11 的投影艙。7×7×7 的艙照舊能用，兩種可以並存。M10 在開發分支 `codex/m10-advanced-chamber` 上，還沒合併 main。人工 smoke 在 2026-12-16 由 Claude 代操作（使用者授權），4 項都是 PASS，結果見 [M10 實作紀錄](docs/implementation-notes/2026-12-15-m10-advanced-chamber.md) 文末。本節依規格、自動測試與這次人工 smoke 寫，不是每一點都經人工實測；逐條規則見 [M10 binding spec](docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md)。
+M10 加了一種更大的艙：在 7×7×7 的艙外面隔一格、再包一圈外裝甲，就成為 11×11×11 的高階艙；出發到新的宇宙時，那裡會出現 11×11×11 的投影艙。7×7×7 的艙照舊能用，兩種可以並存。M10 已合併 main（tag `m10`，2026-12-16）。人工 smoke 在 2026-12-16 由 Claude 代操作（使用者授權），4 項都是 PASS，結果見 [M10 實作紀錄](docs/implementation-notes/2026-12-15-m10-advanced-chamber.md) 文末。本節依規格、自動測試與這次人工 smoke 寫，不是每一點都經人工實測；逐條規則見 [M10 binding spec](docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md)。
 
 **怎麼蓋**
 

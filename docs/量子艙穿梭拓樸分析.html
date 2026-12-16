@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>量子艙穿梭拓樸</title>
+<style>
+  :root {
+    --bg: #f7f6f2;
+    --surface: #ffffff;
+    --text: #1f2328;
+    --muted: #5b6168;
+    --line: #d9d6cc;
+    --accent: #1f6f8b;
+    --accent-soft: #e3f0f4;
+    --home: #8a5a00;
+    --home-soft: #fbf0dc;
+    --loop: #7a3e9d;
+    --node: #ffffff;
+    --node-stroke: #1f6f8b;
+    --origin-fill: #1f6f8b;
+    --origin-text: #ffffff;
+    --code-bg: #efede6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #15181c;
+      --surface: #1d2126;
+      --text: #e6e3dc;
+      --muted: #a3a8ae;
+      --line: #343a41;
+      --accent: #6cb8d4;
+      --accent-soft: #1f3540;
+      --home: #e0b25c;
+      --home-soft: #3a2f1a;
+      --loop: #c491e3;
+      --node: #1d2126;
+      --node-stroke: #6cb8d4;
+      --origin-fill: #2f7f9c;
+      --origin-text: #ffffff;
+      --code-bg: #262b31;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #15181c; --surface: #1d2126; --text: #e6e3dc; --muted: #a3a8ae; --line: #343a41;
+    --accent: #6cb8d4; --accent-soft: #1f3540; --home: #e0b25c; --home-soft: #3a2f1a; --loop: #c491e3;
+    --node: #1d2126; --node-stroke: #6cb8d4; --origin-fill: #2f7f9c; --origin-text: #ffffff; --code-bg: #262b31;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif;
+    line-height: 1.75; font-size: 16px;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 32px 16px 64px; }
+  header p.meta { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  h1 { font-size: 28px; line-height: 1.3; margin: 0; }
+  h2 { font-size: 21px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 24px 0 8px; }
+  p, li { margin: 6px 0; }
+  ul { padding-left: 22px; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 0.88em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  .lead {
+    background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent);
+    border-radius: 8px; padding: 16px 18px; margin-top: 24px;
+  }
+  .lead strong { color: var(--accent); }
+  figure { margin: 20px 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  figure svg { display: block; width: 100%; height: auto; }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; color: var(--muted); margin-top: 8px; }
+  .legend span::before { content: ""; display: inline-block; width: 22px; height: 0; border-top: 2px solid currentColor; vertical-align: middle; margin-right: 6px; }
+  .legend .l-out { color: var(--accent); }
+  .legend .l-home { color: var(--home); }
+  .legend .l-home::before { border-top-style: dashed; }
+  .legend .l-loop { color: var(--loop); }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-size: 15px; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--accent-soft); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  .table-wrap { overflow-x: auto; }
+  td.key, th.key { white-space: nowrap; }
+  .svg-scroll { overflow-x: auto; }
+  .svg-scroll svg { min-width: 600px; }
+  .stages { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .stage { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .stage h3 { margin: 0 0 4px; font-size: 15px; }
+  .stage p { font-size: 14px; color: var(--muted); margin: 4px 0 0; }
+  .note { background: var(--home-soft); border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
+  .tag { display: inline-block; font-size: 12px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); margin-left: 6px; vertical-align: middle; }
+  footer { margin-top: 48px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 12px; }
+  @media (max-width: 640px) {
+    h1 { font-size: 23px; }
+    .stages { grid-template-columns: 1fr; }
+  }
+  /* SVG 共用樣式 */
+  .n-origin { fill: var(--origin-fill); }
+  .n-origin-t { fill: var(--origin-text); font-weight: 600; }
+  .n-box { fill: var(--node); stroke: var(--node-stroke); stroke-width: 1.6; }
+  .n-t { fill: var(--text); font-size: 14px; }
+  .n-sub { fill: var(--muted); font-size: 12px; }
+  .e-out { stroke: var(--accent); stroke-width: 2; fill: none; }
+  .e-home { stroke: var(--home); stroke-width: 2; fill: none; stroke-dasharray: 7 5; }
+  .e-loop { stroke: var(--loop); stroke-width: 2; fill: none; }
+  .e-label { fill: var(--muted); font-size: 12px; }
+  .e-label-home { fill: var(--home); font-size: 12px; }
+  .e-label-loop { fill: var(--loop); font-size: 12px; }
+  .m-out { fill: var(--accent); }
+  .m-home { fill: var(--home); }
+  .m-loop { fill: var(--loop); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>量子艙的穿梭拓樸</h1>
+    <p class="meta">2026-12-16 整理（分析寫於 2026-12-15，M10 完成後更新）。依規格與原始碼推得；標「推論」的部分沒有實測。</p>
+  </header>
+
+  <div class="lead">
+    <p><strong>結論：</strong>以一座艙為單位，穿梭的路線是一張以主世界原艙 A 為根、有方向、而且有環的圖。</p>
+    <ul>
+      <li>宇宙只增不減，彼此可以直接互通。</li>
+      <li>目的地由抽籤決定：玩家選的是哪一扇門，看不到門後是哪個宇宙。</li>
+      <li>從任何一站的投影艙都可以回到 A，從 A 出發的那一趟則沒有回家門。</li>
+    </ul>
+  </div>
+
+  <h2>整體形狀</h2>
+  <figure>
+    <div class="svg-scroll">
+    <svg viewBox="0 0 760 380" role="img" aria-labelledby="g1t g1d">
+      <title id="g1t">以原艙 A 為根的穿梭圖</title>
+      <desc id="g1d">原艙 A 出發到宇宙 U1、U2 的投影艙；投影艙之間可以互相出發，形成環；每個投影艙都有虛線的回家門回到 A；A 與投影艙各有 SOURCE 自環。</desc>
+      <defs>
+        <marker id="a-out" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="m-out"/></marker>
+        <marker id="a-home" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="m-home"/></marker>
+        <marker id="a-loop" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="m-loop"/></marker>
+      </defs>
+
+      <!-- SOURCE 自環：A -->
+      <path class="e-loop" d="M95,150 C60,70 170,70 135,150" marker-end="url(#a-loop)"/>
+      <text class="e-label-loop" x="70" y="62">SOURCE 約 5%</text>
+
+      <!-- A -> B1、A -> B2 -->
+      <path class="e-out" d="M180,175 C300,120 420,95 515,92" marker-end="url(#a-out)"/>
+      <text class="e-label" x="232" y="172">新宇宙 75%／已發現 20%</text>
+      <path class="e-out" d="M180,205 C300,250 420,280 515,285" marker-end="url(#a-out)"/>
+      <text class="e-label" x="270" y="282">每一趟重新抽籤</text>
+
+      <!-- B1 <-> B2 環 -->
+      <path class="e-out" d="M590,118 C625,170 625,215 590,258" marker-end="url(#a-out)"/>
+      <path class="e-out" d="M560,258 C525,215 525,170 560,118" marker-end="url(#a-out)"/>
+      <text class="e-label" x="632" y="192">M8 起</text>
+      <text class="e-label" x="632" y="208">可來回</text>
+
+      <!-- B2 -> 下一站 -->
+      <path class="e-out" d="M650,300 L725,330" marker-end="url(#a-out)"/>
+      <text class="e-label" x="690" y="356">下一站…</text>
+
+      <!-- HOME 門 -->
+      <path class="e-home" d="M515,70 C400,30 210,60 150,150" marker-end="url(#a-home)"/>
+      <text class="e-label-home" x="300" y="44">回家門（只在從投影艙出發的走廊）</text>
+      <path class="e-home" d="M515,312 C400,360 220,330 150,232" marker-end="url(#a-home)"/>
+
+      <!-- 節點 A -->
+      <rect class="n-origin" x="60" y="150" width="120" height="82" rx="10"/>
+      <text class="n-origin-t" x="120" y="185" text-anchor="middle">原艙 A</text>
+      <text class="n-origin-t" x="120" y="208" text-anchor="middle" style="font-size:12px;font-weight:400">主世界</text>
+
+      <!-- 節點 B1 -->
+      <rect class="n-box" x="515" y="62" width="135" height="58" rx="10"/>
+      <text class="n-t" x="582" y="87" text-anchor="middle">投影艙 B1</text>
+      <text class="n-sub" x="582" y="106" text-anchor="middle">在宇宙 U1</text>
+
+      <!-- 節點 B2 -->
+      <rect class="n-box" x="515" y="258" width="135" height="58" rx="10"/>
+      <text class="n-t" x="582" y="283" text-anchor="middle">投影艙 B2</text>
+      <text class="n-sub" x="582" y="302" text-anchor="middle">在宇宙 U2</text>
+    </svg>
+    </div>
+    <figcaption>一座艙的穿梭圖。走廊是每一趟的中途站，不畫成節點；SOURCE 在投影艙出發時一樣存在（圖中只畫 A 的）。</figcaption>
+    <div class="legend"><span class="l-out">出發（抽籤決定目的地）</span><span class="l-home">回家門</span><span class="l-loop">自環（回到出發的艙）</span></div>
+  </figure>
+
+  <h2>節點</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th class="key">節點</th><th>性質</th></tr></thead>
+    <tbody>
+      <tr><td class="key">原艙 A</td><td>只能在原版維度登記。只有主世界的原艙選得了宇宙門；地獄與終界的原艙進得了走廊，但選門會被拒絕，所以它們沒有出邊。</td></tr>
+      <tr><td class="key">宇宙</td><td>只有選到「新宇宙」的門才會產生，之後永久存在，不刪除、不回收。開服時全部載入，上限 16384 個。</td></tr>
+      <tr><td class="key">投影艙</td><td>同一座艙在同一個宇宙最多一個，記在投影帳的「(艙, 宇宙)」鍵下，永不刪除。位置和朝向永遠與 A 相同。</td></tr>
+      <tr><td class="key">走廊</td><td>不是常駐節點，是每一趟旅程的中途站。取消、藥效到期、斷線，都回到出發的艙。</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>邊</h2>
+  <h3>每扇門背後是什麼</h3>
+  <p>每扇門由雜湊取 0～99 的值決定類型，權重固定，程式會檢查這組數值：</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>門的類型</th><th class="key">權重</th><th>結果</th></tr></thead>
+    <tbody>
+      <tr><td>新宇宙（NEW）</td><td class="key">75</td><td>配置一個新的宇宙，第一次寫入投影艙。</td></tr>
+      <tr><td>已發現的宇宙（EXISTING）</td><td class="key">20</td><td>從已發現的宇宙裡抽一個，排除當站所在的宇宙。</td></tr>
+      <tr><td>來源（SOURCE）</td><td class="key">5</td><td>只塌縮、讓門一般開啟，不傳送；也就是回到出發的艙。</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>四種邊</h3>
+  <ul>
+    <li><strong>A → 宇宙</strong>：從 A 出發、選門、塌縮、寫投影；量子膜開 60 秒，單向穿過。到達時落在目的宇宙的同一個座標。</li>
+    <li><strong>投影艙 → 宇宙</strong>（M8 起）：已發現宇宙的抽籤排除當站，但前一站可以抽到，所以 U1 → U2 → U1 的環確實存在。</li>
+    <li><strong>投影艙 → A</strong>：每一條從投影艙出發的走廊，固定有一扇回家門（第 1 站正側）。從 A 出發的走廊沒有回家門。回家門要 A 有電、啟用、結構完整才開；回到 A 時，落在穿過量子膜時的同一個座標與朝向。</li>
+    <li><strong>SOURCE</strong>：自環，回到出發的艙。</li>
+  </ul>
+
+  <h2>演進</h2>
+  <div class="stages">
+    <div class="stage">
+      <h3>M5：單向星狀</h3>
+      <svg viewBox="0 0 220 120" role="img" aria-label="M5 單向星狀：A 指向三個宇宙">
+        <defs><marker id="s-out" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="m-out"/></marker></defs>
+        <circle cx="45" cy="60" r="20" class="n-origin"/><text x="45" y="65" text-anchor="middle" class="n-origin-t" style="font-size:13px">A</text>
+        <circle cx="175" cy="20" r="13" class="n-box"/><circle cx="175" cy="60" r="13" class="n-box"/><circle cx="175" cy="100" r="13" class="n-box"/>
+        <path class="e-out" d="M64,52 L159,24" marker-end="url(#s-out)"/><path class="e-out" d="M66,60 L159,60" marker-end="url(#s-out)"/><path class="e-out" d="M64,68 L159,96" marker-end="url(#s-out)"/>
+      </svg>
+      <p>只能出去，沒有回程。</p>
+    </div>
+    <div class="stage">
+      <h3>M7：雙向星狀</h3>
+      <svg viewBox="0 0 220 120" role="img" aria-label="M7 雙向星狀：A 與三個宇宙互通">
+        <defs><marker id="s-home" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="m-home"/></marker></defs>
+        <circle cx="45" cy="60" r="20" class="n-origin"/><text x="45" y="65" text-anchor="middle" class="n-origin-t" style="font-size:13px">A</text>
+        <circle cx="175" cy="20" r="13" class="n-box"/><circle cx="175" cy="60" r="13" class="n-box"/><circle cx="175" cy="100" r="13" class="n-box"/>
+        <path class="e-out" d="M64,50 L159,22" marker-end="url(#s-out)"/><path class="e-out" d="M66,57 L159,57" marker-end="url(#s-out)"/><path class="e-out" d="M64,70 L159,98" marker-end="url(#s-out)"/>
+        <path class="e-home" d="M160,30 L66,58" marker-end="url(#s-home)"/><path class="e-home" d="M160,64 L67,64" marker-end="url(#s-home)"/><path class="e-home" d="M160,92 L66,66" marker-end="url(#s-home)"/>
+      </svg>
+      <p>每個投影艙都能回家。</p>
+    </div>
+    <div class="stage">
+      <h3>M8 起：接近網狀</h3>
+      <svg viewBox="0 0 220 120" role="img" aria-label="M8 起接近網狀：宇宙之間也能互通">
+        <circle cx="45" cy="60" r="20" class="n-origin"/><text x="45" y="65" text-anchor="middle" class="n-origin-t" style="font-size:13px">A</text>
+        <circle cx="135" cy="20" r="13" class="n-box"/><circle cx="195" cy="60" r="13" class="n-box"/><circle cx="135" cy="100" r="13" class="n-box"/>
+        <path class="e-out" d="M64,52 L119,26" marker-end="url(#s-out)"/><path class="e-out" d="M64,68 L119,94" marker-end="url(#s-out)"/>
+        <path class="e-out" d="M147,28 L181,51" marker-end="url(#s-out)"/>
+        <path class="e-out" d="M181,69 L147,92" marker-end="url(#s-out)"/>
+        <path class="e-out" d="M135,84 L135,37" marker-end="url(#s-out)"/>
+      </svg>
+      <p>宇宙之間可以直接互通，也能隨時回家（回家門未畫）。</p>
+    </div>
+  </div>
+
+  <h2>圖的性質</h2>
+  <ul>
+    <li><strong>在已發現宇宙的集合上</strong>：任兩個宇宙之間都可能直接相連，但每一條邊都是抽出來的，玩家無法指定航路（M7、M8 刻意不做「自選航路」）。</li>
+    <li><strong>記憶</strong>：再訪同一個宇宙時，投影艙走修復（REPAIR），艙內的東西保留。別座艙發現過、本艙沒去過的宇宙，第一次到時才寫入投影。</li>
+    <li><strong>不可逆的地方</strong>：
+      <ul>
+        <li>選了門就不能撤銷；</li>
+        <li>新宇宙永久存在；</li>
+        <li>永久封存會讓整座艙一直處於忙碌狀態；</li>
+        <li>拆掉原艙後，它所有的投影艙都變成無主的艙，不能出發；在原地重建可以重新接管。</li>
+      </ul>
+    </li>
+  </ul>
+
+  <h2>M10 高階艙帶來的變化</h2>
+  <p>投影艙的大小（7×7×7 或 11×11×11）是「(艙, 宇宙)」這個節點的屬性，第一次出現時就固定下來，之後再訪維持原尺寸。<strong>它不改變任何一條邊。</strong>間接影響有兩點：</p>
+  <ul>
+    <li>高階艙在主世界佔的範圍比較大，同一塊地能放的艙變少。</li>
+    <li>投影艙的範圍比較大，撞到別座艙的投影而永久封存的機會變多。</li>
+  </ul>
+  <p>2026-12-16 的人工 smoke 實際走過兩種艙：高階艙到新宇宙時出現 11×11×11 的投影艙，夾層與門前通道被清空；一般艙的投影只有 7×7×7，旁邊的地形保留。兩者都能從投影艙回家。</p>
+
+  <h2>推論 <span class="tag">從程式推得，沒有實測</span></h2>
+  <ul>
+    <li><strong>玩家不綁定艙</strong>：在同一個宇宙走到另一座艙的投影艙，就能用那座艙出發，再從那裡回到它的原艙。如果以「世界」當節點，主世界和所有有投影艙的宇宙彼此連通。</li>
+    <li><strong>可能被困住</strong>：原艙被拆、而那個宇宙又沒有別座艙的投影艙時，只能靠原版的地獄門或重生回去。</li>
+  </ul>
+
+  <h2>值得注意</h2>
+  <div class="note">
+    <p>宇宙只增不減，而且開服時全部載入。長期遊玩的存檔，開服負擔會一直變大。這是現行設計的結果，不是 bug。</p>
+  </div>
+
+  <h2>出處</h2>
+  <p>整體形狀與「節點」「邊」的大部分內容來自唯讀研究對規格的整理。下列幾點另外讀原始碼核對過（行號以 2026-12-16 的 <code>codex/m10-advanced-chamber</code> 為準）：</p>
+  <ul>
+    <li>門的權重 5／20／75：<code>candidate/CandidatePolicySnapshot.java</code>（約第 26 行）。</li>
+    <li>非主世界的原艙選門被拒：<code>candidate/CandidateDoorInteraction.java</code>（約第 43～48 行）。</li>
+    <li>宇宙上限 16384：<code>collapse/UniverseAllocationLedger.java</code> 第 41 行。</li>
+    <li>已發現宇宙的抽籤排除當站：<code>candidate/UniverseDiscoveryState.java</code>（約第 137～143 行）。</li>
+    <li>回家門的位置：<code>corridor/HomeDoorLayout.java</code>。</li>
+  </ul>
+
+  <footer>repo 內的文件（<code>docs/</code>），直接用瀏覽器開啟；不發布成網頁。</footer>
+</main>
+</body>
+</html>
