@@ -196,3 +196,14 @@
   - m2：spec 修訂的「分頁在根達成之前不出現」加上例外，並列進 README 已知限制第 14 點；
   - m3：README 已知限制第 9 點補「也不再發放探險成就」。
 - 已知遺留：「不在聊天欄公告」與 toast 只驗 display 旗標，沒有攔封包；capped 觸發 ARRIVAL 沒有 GameTest，JUnit 有驗 events。
+
+## J4 裁示：人工 smoke 與合併發行（2026-12-17 13:0x，AskUserQuestion，題目與選項由 controller 撰寫，2 題都選建議項）
+
+1. 題目：「G2 探險紀錄的遊戲內人工 smoke（單人：穿膜到新宇宙 → 用 /quantumchamber journal 取名 → 回家 → 再去同一個宇宙，看紀錄與三個成就）要怎麼做？自動測試已經涵蓋這些流程；smoke 是在真的 client 裡看一遍畫面。」
+   - 選：「Claude 代操作（建議）」——「我從 G2 工作樹開一個開發 client、新建測試世界，用鍵鼠自動輸入＋截圖走完一輪，結果記進 note。你現在開著的 client（main）我不動；代操作期間請不要碰滑鼠鍵盤。」
+   - 未選：「我自己玩，幫我打包」、「不做人工 smoke」。
+2. 題目：「G2 完成（重型 CI 全綠、人工 smoke 照上題）之後，要不要合併並發行？」
+   - 選：「終稿給我看後發 1.1.0（建議）」——「條件都成立之後，我把版本號 1.1.0、CHANGELOG 與 Release 說明的終稿給你看；你同意了才合併 main（--ff-only）、打 tag v1.1.0、發 GitHub Release，再退役 G2 工作樹（分支保留）。」
+   - 未選：「只合併 main，先不發行」、「先不合併」。
+
+controller 讀法：第 2 題同意的是「看過終稿之後」的動作。合併、tag、Release 與工作樹退役，要等使用者看過終稿再做。
