@@ -3,7 +3,7 @@
 ## 目前的分層與入口（測試分層整理，2026-12-15 起）
 
 - Tier 1（每片）：`.\gradlew.bat test`，加受影響的 GameTest（`gates.ps1 -Mode GameTest|M5GameTest|M6GameTest|M4NormalGameTest`；M7 段用 `m7-ci-gametest.ps1 -Segment <段名>`）。判定看 Gradle exit code 與 JUnit／GameTest XML。
-- Tier 2（開發分支 push）：CI 只跑 `windows-native`（Ubuntu `build` 照跑、不採計）。各 run 是否真的跑到由 `ci-results-check.ps1` 核：通過數不少於下限、0 失敗、同一案例不跨 run；本機只跑了部分 run 時用 `-Only`（例如 `-Only default,m5`）只核那幾項。
+- Tier 2（開發分支 push）：CI 跑 `windows-native` 與 Ubuntu `build`，兩個都擋（2026-12-17 起，Linux spec 6.2；Ubuntu 以步驟 exit code 判定）。Windows 各 run 是否真的跑到由 `ci-results-check.ps1` 核：通過數不少於下限、0 失敗、同一案例不跨 run；本機只跑了部分 run 時用 `-Only`（例如 `-Only default,m5`）只核那幾項。
 - milestone 合併 `main` 之前（取代 Tier 3）：在分支上 dispatch 重型 CI，`gh workflow run build.yml --ref <分支> -f run_heavy_probes=true`。含 `m7-validation`、`m6-native`、`m7-home-native`＋aggregate 與 `cross-restart-native`（M3、M4 恢復、M5 塌縮＋M9 takeover＋M10 advanced，不含 W10）；`cross-restart-check.ps1` 核三條鏈都跑到、失敗 0。
 - W10（m5 舊版存檔 → 現版）只在存檔格式或塌縮流程有改動時本機跑：`pwsh -NoProfile -File scripts/verification/m5-collapse-probe.ps1 -Only w10`（先照「W10 每輪固定 m5 producer → 現版 consumer」核 producer 身分與 UTF-8 console）。
 - 新增或刪除 M5 collapse chain 時，同時改 `build.yml` `cross-restart-native` 的 `-Only` 清單與 `cross-restart-check.ps1` 的預期清單，漏改時 CI 紅燈。
@@ -37,7 +37,7 @@ pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6JUnit -TestClass de
 
 M6 GameTest 用獨立 fresh `run/gametest-m6/world`，原世界可恢復 move／逐檔 hash exact restore。server 必帶唯一 `m6Only`（gate 核 server JVM 的 scope flags）、`minTickMillis=10`，不註冊 M4 boundary 或 M5 suite-end observer；gate 經 `m6-ci-gametest.ps1 -VerifyOnly -GameTestXml` 核 XML 的精確集合與 0 失敗。（測試分層整理 S2a 之前另以當次日誌核 pace 結束列恰一行、`waited>0`、`tps<=100.0` 與 observer 不出現，並寫 M6 summary；這些日誌鑑識已拿掉。）
 
-CI 使用該 checkout wrapper／Gradle 8.8／Java 21，經 `m6-ci-gametest.ps1`（不帶參數）在全新世界跑 legacy 與 M6 GameTest，核兩份 XML 是本次寫出、恰為原始碼宣告的集合、沒有 failure／error／skipped。JUnit 只在同一個 job 的建置步驟跑一次，由 `ci-results-check.ps1` 核通過數（測試分層整理 S2a 起；之前這裡會再跑一次 JUnit，另有 own／終局收據、日誌鑑識與 `-SelfTest`）。Windows `windows-native` 的這個 step 上限 15 分鐘、job 90 分鐘；Ubuntu `build` 也跑這個 step，但不採計。原生 checkpoint 與 native chains 只在 Windows 跑。
+CI 使用該 checkout wrapper／Gradle 8.8／Java 21，經 `m6-ci-gametest.ps1`（不帶參數）在全新世界跑 legacy 與 M6 GameTest，核兩份 XML 是本次寫出、恰為原始碼宣告的集合、沒有 failure／error／skipped。JUnit 只在同一個 job 的建置步驟跑一次，由 `ci-results-check.ps1` 核通過數（測試分層整理 S2a 起；之前這裡會再跑一次 JUnit，另有 own／終局收據、日誌鑑識與 `-SelfTest`）。Windows `windows-native` 的這個 step 上限 15 分鐘、job 90 分鐘；Ubuntu `build` 也跑這個 step（2026-12-17 起擋 workflow，Linux spec 6.2）。原生 checkpoint 與 native chains 只在 Windows 跑。
 
 Windows CI 另以 `m6-ci-main-only.ps1 -Ci` 在獨立 7 分鐘 step 執行既有 Main runner／三層 oracle，自己核同 SHA 的收據（測試分層整理 S2a 起後面的 step 不再重核）；release／sources JAR 不含測試碼由 `m6-ci-gametest.ps1 -VerifyOnly -Artifacts` 核對。Ubuntu 不跑 Main-only。
 

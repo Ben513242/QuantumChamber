@@ -26,8 +26,7 @@ jobs:
           - os: ubuntu-latest
             platform: Ubuntu
     runs-on: ${{ matrix.os }}
-    # 使用者 2026-11-24：先以 Windows 為主、暫時取消雙平台驗證；Ubuntu 照跑但不擋 workflow（結果照錄）。
-    continue-on-error: ${{ matrix.os == 'ubuntu-latest' }}
+    # Linux spec 6.2（使用者 2026-12-16 第 1 題）：Ubuntu 連續綠的條件在 2026-12-17 成立（證據在發行第一版 note），兩個平台的失敗都擋 workflow。
     # M9 T8（使用者第 32 題，選項 1：加 4 段、job 上限改 150 分）：M9 加 ExploreEntry、PrepareWait、PrepareTimeout、SealRelease 四段之後估 97～110 分，超過原本的 90 分；
     # 回報線約 120 分。各執行 step 20 分、驗證 step 10 分的上限不變，真的卡住時仍由 step 上限先擋下。
     timeout-minutes: 150
@@ -649,8 +648,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
-    # 使用者 2026-11-24：先以 Windows 為主、暫時取消雙平台驗證；Ubuntu 照跑但不擋 workflow（結果照錄）。
-    continue-on-error: true
+    # Linux spec 6.2（使用者 2026-12-16 第 1 題）：Ubuntu 連續綠的條件在 2026-12-17 成立（證據在發行第一版 note），Ubuntu 的失敗也擋 workflow。
     # job 層級的上限也涵蓋沒有個別 timeout 的 Build step。
     timeout-minutes: 90
     steps:
@@ -663,15 +661,15 @@ jobs:
       - name: Build
         timeout-minutes: 25
         run: ./gradlew clean build
-      - name: 非 Windows GameTest 平台契約
+      - name: Ubuntu default GameTest
         timeout-minutes: 15
         run: ./gradlew runGameTest --no-daemon
       # default GameTest 失敗時仍跑 M5 GameTest，兩邊的失敗都看得到。
-      - name: 非 Windows M5 GameTest
+      - name: Ubuntu M5 GameTest
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         run: ./gradlew runGameTestM5 --no-daemon
-      # 測試分層整理 S2a：JUnit 已在 Build 跑過，這裡只跑 legacy 與 M6 GameTest；Ubuntu 不採計，不另做結果檢查與 JAR 掃描（Windows 做）。
+      # 測試分層整理 S2a：JUnit 已在 Build 跑過，這裡只跑 legacy 與 M6 GameTest；Ubuntu 以各步驟的 exit code 判定，不另做結果檢查與 JAR 掃描（Windows 做）。
       - name: Ubuntu M6 與 legacy GameTest
         if: ${{ !cancelled() }}
         timeout-minutes: 15

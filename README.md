@@ -74,7 +74,7 @@ MIT，見 [LICENSE](LICENSE)。
 > - 驗證：
 >   - L1～L4 都已結案，重型 CI run 49784591080（`9031835`）13 個 job 全 success，含 Ubuntu 的 `m7-validation`。
 >   - Linux 測試機（aarch64）用 release JAR 開 dedicated server 做人工 smoke，由 Claude 代操作（使用者授權），兩項都 PASS。
->   - Ubuntu CI 目前仍不擋合併；改成必要檢查的條件與進度，見 [Linux 實作紀錄](docs/implementation-notes/2026-12-16-linux-server.md)。
+>   - 2026-12-17 起 Ubuntu CI 也擋合併（Linux spec 6.2 的連續綠條件成立，證據在[發行第一版 note](docs/implementation-notes/2026-12-17-release-1.md)）。
 
 > **M10（高階艙體 11×11×11）已完成並整合（2026-12-16）：** main 以 `--ff-only` 從 `799e169` 前進到 `84818a1`，並建立 tag `m10`（使用者 2026-12-16 同意）。開發分支 `codex/m10-advanced-chamber` 保留，工作樹在整合狀態文件 push 之後退役。
 > - 內容：在 7×7×7 的艙外面隔一格、再包一圈外裝甲，就成為 11×11×11 的高階艙，出發時投影出 11×11×11 的投影艙；7×7×7 的艙照舊能用。

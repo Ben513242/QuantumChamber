@@ -108,3 +108,7 @@ S2 會拿掉 `run-all.ps1` 仍在呼叫的 SelfTest 與自我驗證工具，所�
 - 開發分支 CI 約快 5 分（38 → 約 33 分）。main CI 的關鍵路徑少掉 M7 Main 段的 JUnit 重跑與每段的 SelfTest，估計少幾分鐘。
 - 主要收穫：每個 milestone 省下約 2.5 小時本機回歸；本機環境偶發（AccessDenied、綁埠失敗、Windows Update 重開機、跨午夜 log 輪替）不再擋收尾；腳本約少 3,000 行、`build.yml` 約少 600 行要維護。
 - 風險：三條鏈在較慢的 CI runner 上可能出現新的偶發，照第 7 節處理。刪掉 SelfTest 之後，腳本本身的錯誤改由「CI 紅燈＋案數檢查」發現。
+
+## 修訂（2026-12-17，Linux spec 6.2 落實）
+
+第 92 行「仍有效：只以 Windows 驗證、Ubuntu 不採計」由 [Linux spec](2026-12-16-linux-server-design.md) 第 6.2 節取代：連續綠的條件在 2026-12-17 成立（證據在發行第一版 note `docs/implementation-notes/2026-12-17-release-1.md`）。從那之後，Ubuntu `build` 與 `m7-validation` 的 Ubuntu 也擋合併。正文不動。

@@ -9,7 +9,7 @@
 
 ## 專案基線
 - Minecraft `1.21`、Yarn `1.21+build.9`、Fabric Loader `0.17.2`、Fabric API `0.102.0+1.21`、Fabric Loom `1.7.4`、Java `21`、Gradle 8.8（`gradlew.bat`）。
-- 目前仍只以 Windows 驗證；Ubuntu 的 CI 照跑但不擋（使用者 2026-11-24）。Linux 支援期間改為分階段：Linux 入場打開、Ubuntu CI（含 `m7-validation` 的 Ubuntu）連續綠之後，才把 Ubuntu 改成擋合併的必要檢查，從那之後 Linux 的失敗也要修（使用者 2026-12-16 第 1 題，原文在 Linux note）。
+- 驗證平台是 Windows 與 Ubuntu，兩者的 CI 都擋合併；Linux 的失敗也要修。依使用者 2026-12-16 第 1 題（原文在 Linux note），Linux spec 6.2 的連續綠條件在 2026-12-17 成立之後改成這樣（證據在發行第一版 note）。2026-11-24 起「只以 Windows 驗證、Ubuntu 不擋」的規則到此結束。macOS 沒有 CI，也沒有實測。
 
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
@@ -28,8 +28,8 @@
 
 ## 驗證分級（使用者 2026-12-11 輕量裁示，2026-12-14～15 測試分層整理改寫；原文在 M9 note 與測試分層 note）
 - **Tier 1（一般 Task）**：本機跑 `.\gradlew.bat test`（全套 JUnit），加上受影響的 GameTest 類別或段，通過就可以 commit 與 push。
-- **Tier 2（開發分支 push）**：交給 CI，本機不重複跑。開發分支只跑 `windows-native`（Ubuntu `build` 照跑、不採計）；`ci-results-check.ps1` 核各 run 的通過數下限、0 失敗、案例不跨 run。
-- **milestone 合併 `main` 之前**：在分支上手動 dispatch 重型 CI（`m7-validation`、`m6-native`、`m7-home-native` 與 aggregate、`cross-restart-native`），Windows 各 job 綠燈就是證據。這取代原本的 Tier 3 本機完整回歸（`run-all.ps1` 已刪除，使用者 2026-12-14）。重型 job 在 `main`、tag 也會自動跑。
+- **Tier 2（開發分支 push）**：交給 CI，本機不重複跑。開發分支跑 `windows-native` 與 Ubuntu `build`，兩個都要綠；`ci-results-check.ps1` 核 Windows 各 run 的通過數下限、0 失敗、案例不跨 run（Ubuntu 以步驟 exit code 判定，不加通過數下限）。
+- **milestone 合併 `main` 之前**：在分支上手動 dispatch 重型 CI（`m7-validation`、`m6-native`、`m7-home-native` 與 aggregate、`cross-restart-native`），各 job 綠燈就是證據（含 `m7-validation` 的 Ubuntu 與 Ubuntu `build`）。這取代原本的 Tier 3 本機完整回歸（`run-all.ps1` 已刪除，使用者 2026-12-14）。重型 job 在 `main`、tag 也會自動跑。
 - **W10（m5 舊版存檔 → 現版）**：只在存檔格式或塌縮流程有改動時，本機跑 `m5-collapse-probe.ps1 -Only w10`（綁本機 W10 producer 工作樹，不進 CI）。
 - **偶發失敗**：CI 或本機的紅燈就是失敗，不用重跑把它變成綠燈。確認是偶發之後修掉，或移到不擋合併的隔離 job（建立前先報告）。舊的重跑額度規則（AccessDenied、熔岩、CI 單一 job、變慢逾時）已退場，原文留在 `docs/archive/AGENTS-m0-m8-history.md` 與各 milestone note 當歷史。
 - **審查依風險**：一般 Task 一席審查即可結案，不做人工逐列 mutation。高風險 Task（M9 的 T10～T14：準備逾時、`HomeClosure`、原地重建接管、跨重啟）維持完整的邊界測試與兩席審查，只對可能壞檔、吞物或死鎖的核心分支做少量定向負控。
@@ -82,10 +82,7 @@
   - annotated tag `linux-server` 的 peeled 是 `9031835`；main 再以 `--ff-only` 前進到整合狀態文件 `d495343`。分支 `codex/linux-server` 保留。
   - 工作樹 `.worktrees/linux-server` 已退役；退役結果與 main、tag 的 CI 讀回記在 Linux 收尾 note 的 Step0。
   - 先讀 note `docs/implementation-notes/2026-12-16-linux-server.md`：最上方是整合紀錄與整合裁示 4 題原文，接著是 Step0（6 題裁示原文、M10 收尾紀錄、12-15 分析的重核），各片結案在文末。
-  - **待辦：Ubuntu 改成擋合併的必要檢查**（spec 6.2）。
-    - 還沒成立：`build.yml` 的兩處 `continue-on-error` 仍在；目前連續綠 2 次（`ea52afa`、`319694a`）。
-    - 使用者 2026-12-16 第 2 題裁示：等自然出現的程式 push，不做人為 commit；合併 main 那次 push 不計入。
-    - 下一個任務第一個程式 push 的 Ubuntu `build` 第一次就綠時，在那個 SHA dispatch 重型 CI 並在 Linux 測試機跑 build、default、M5，三項都成立就照 spec 6.2 改。改的範圍：`build.yml`、AGENTS 的「專案基線」與「驗證分級」、測試分層 spec 文末修訂。證據先記進該任務的 note。
+  - **Ubuntu 改成擋合併的必要檢查**（spec 6.2）：2026-12-17 在發行第一版的 `bd168c8` 湊滿第 3 次，三項證據與改動記在發行 note 的「Linux spec 6.2」節。`build.yml` 兩處 `continue-on-error` 已拿掉。spec V4 的後兩項（下一次 push 與再一次重型 CI 的 Ubuntu 綠）也記在那一節。
   - spec v1.0 已採用（2026-12-16，使用者 9 題都選建議項）：`docs/superpowers/specs/2026-12-16-linux-server-design.md`；plan v1.0：`docs/superpowers/plans/2026-12-16-linux-server.md`。依 L1～L4 實作，進度以 note 的各片結案與 git 為準。
   - Linux 測試機是區網的 DGX Spark（aarch64），連線與使用規則只記在 controller 的本機記憶，IP、主機名與帳號不寫進 repo。
 - **M10 高階艙體**（11×11×11 三層同心：本體 7×7×7、夾層、外裝甲；與 7×7×7 並存）已完成並整合（2026-12-16）：
