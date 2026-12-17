@@ -14,7 +14,8 @@
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
 - 工作樹：
-  - G2 探險紀錄工作樹 `.worktrees/g2-exploration-log`，分支 `codex/g2-exploration-log`（2026-12-17 從 main `cf0931f` 開出）：使用者同意在整合紀錄併進 main 之後退役，分支保留。退役結果由下一個任務記錄。
+  - 投影艙電路工作樹 `.worktrees/projection-circuit`，分支 `codex/projection-circuit`（2026-12-17 從 main `8c0ec13` 開出）。
+  - G2 探險紀錄工作樹 `.worktrees/g2-exploration-log` 已在 2026-12-17 整合之後退役（結果由投影艙電路任務的 Step0 記錄，交接檔第 2 節）；分支 `codex/g2-exploration-log` 保留。
   - 公開發行第一版工作樹 `.worktrees/release-1` 已在 2026-12-17 整合紀錄併進 main 之後退役（結果記在 G2 note 的 J1 Step0）；分支 `codex/release-1` 保留。
   - Linux 支援收尾工作樹 `.worktrees/linux-followup` 已在 2026-12-16 併進 main 之後退役（結果記在 G2 note 的 Step0）；分支 `codex/linux-followup` 保留。
   - Linux 支援工作樹 `.worktrees/linux-server` 已在 2026-12-16 整合之後退役（結果記在 Linux 收尾 note 的 Step0）；分支 `codex/linux-server` 保留。
@@ -74,7 +75,8 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **下一個任務：投影艙複製紅石電路＋A 沒電時投影艙不能出發**（2026-12-17 使用者裁示，尚未開工）：
+- **投影艙複製紅石電路＋A 沒電時投影艙不能出發**（2026-12-17 使用者裁示；工作樹 `.worktrees/projection-circuit`、分支 `codex/projection-circuit` 已開，待新對話接手）：
+  - **先讀交接檔 `docs/handoffs/2026-12-17-projection-circuit-handoff.md`**：目前狀態、Step0、範圍要點、讀碼線索、工作方式與踩過的坑。
   - 裁示原文在 G2 note 的「下一個任務的裁示：投影艙複製紅石電路」與「下一個任務的追加裁示：A 沒電時的出發規則」兩節。
   - 投影第一次出現時，複製原艙外圍的紅石元件與支撐方塊（含拉桿狀態）。範圍：高階艙是夾層與門前通道；7×7×7 是本體外 2 格內。泥土、草、容器不複製。
   - 從投影艙出發時檢查 A 的電與啟用，取代 M8 第 9 題。
