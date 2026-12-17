@@ -1,6 +1,10 @@
 # G2 探險紀錄與世界辨認：設計
 
-- 版本：v0.2（2026-12-17）。v0.1 經一席審查（C0／I4／M12），本版全數處理，處理對照見文末「審查處理」；第 11 節待使用者確認。
+- 版本：v0.3（2026-12-17）。
+  - v0.1 經一席審查（C0／I4／M12），v0.2 全數處理；
+  - v0.2 經同一席窄範圍複審（C0／I2／M2），v0.3 全數處理。
+  
+  處理對照見文末「審查處理」。第 11 節待使用者確認。
 - 依據：原始遊戲設計 `docs/QuantumChamber_Gameplay_Core_Design_v0.1.md` 第 9 節（宇宙辨認與探險紀錄）、第 16 節 G2、第 17.2 節。
 - 使用者裁示：G2 note `docs/implementation-notes/2026-12-17-g2-exploration-log.md`「設計裁示」節 5 題（以下記為 [Q1]～[Q5]）。
 
@@ -103,7 +107,13 @@ NBT key `quantumchamber:exploration_journal`，掛在玩家資料上（不放進
 }
 ```
 
-- decode 用 exact keys 白名單；`SchemaVersion` 不是 1、型別不對、`Universe` 重複、數值不合理（次數 < 1、天數 < 1），或名字與備註違反字元規則（含 `§`），都視為損壞（fail-closed，保留原始 NBT）。
+- `FirstDay`／`LastDay` 依第 11 節第 2 題的結果決定保留與否；選 (c) 就拿掉這兩個欄位。
+- decode 用 exact keys 白名單。以下情況都視為損壞（fail-closed，保留原始 NBT）：
+  - `SchemaVersion` 不是 1、型別不對、`Universe` 重複；
+  - 數值不合理：次數 < 1、天數 < 1；
+  - 名字與備註違反字元規則（含 `§`）。
+  
+  decode 不檢查 `FirstDay` 與 `LastDay` 的大小關係：選 (b) 時，`/time set` 可能讓 `LastDay` 小於 `FirstDay`，關掉日夜循環時天數也不會前進，這些都不算損壞。
 - 上限：`Universes` 最多 4096 筆；`Name` 最多 24 個字（code point），`Note` 最多 100 個字。
 - 字元規則（名字與備註，編輯與 decode 都套用）：
   - 頭尾空白去掉；
@@ -143,6 +153,7 @@ NBT key `quantumchamber:exploration_journal`，掛在玩家資料上（不放進
   | 某個宇宙的地獄或終界 | `U-7（地獄）`、`U-7（終界）` |
   | 原版主世界、地獄、終界 | 原本世界（地獄與終界加註） |
   | 走廊 | 量子走廊 |
+  | 其他維度（例如其他 mod 的世界） | 不在平行宇宙 |
 
   這和 `LastFrom=ROOT` 的語意一致：原版的三個世界都算「原本世界」。
 
@@ -157,9 +168,13 @@ NBT key `quantumchamber:exploration_journal`，掛在玩家資料上（不放進
 | `/quantumchamber journal note <代號> <備註…>` | 寫備註；省略備註就清除 |
 
 - **只限玩家本人執行**：
-  - 指令來源的實體必須是玩家，而且輸出對象（`source.getOutput()`）就是同一位玩家；
-  - 所以 op 用 `/execute as <別人> run quantumchamber journal …` 會被拒（[Q2]）；
-  - 指令方塊、主控台也會被拒。
+  - 指令來源的實體必須是玩家（`source.getPlayer()` 不是 null），而且輸出對象就是同一位玩家。
+  - 1.21 Yarn 的 `ServerCommandSource` 沒有公開的 `getOutput()`，只有 private 欄位 `output`，所以要新增一個 `@Accessor("output")` 的小 mixin（不是保護檔）。比對的寫法是 `accessor.output() == source.getPlayer()`，比的是身分，不用 equals。
+  - 讀碼確認的效果：
+    - 玩家自己打指令時，來源是 `player.getCommandSource()`，output 就是那位玩家，會通過；
+    - 玩家自己 `/execute as @s`，以及聊天欄的 clickEvent 執行指令，也都會通過；
+    - op 用 `/execute as <別人> run quantumchamber journal …` 時，`withEntity` 只換實體、沿用原執行者的 output，比對不相等，會被拒（[Q2]）；
+    - 主控台、指令方塊沒有玩家，會被拒。
 - 回覆一律用 `sendFeedback(…, false)`，不廣播給 op。
 - 只能替自己紀錄裡有、而且有代號的宇宙取名、寫備註；找不到就回覆「你的紀錄裡沒有這個代號」。
 - 玩家自取的文字用 `Text.literal` 顯示；`§` 已在字元規則擋掉。
@@ -194,6 +209,7 @@ NBT key `quantumchamber:exploration_journal`，掛在玩家資料上（不放進
 | 原本世界 | 原本世界 | the home world |
 | 地獄／終界加註 | %s（地獄）／%s（終界） | %s (Nether)／%s (End) |
 | 量子走廊 | 量子走廊 | the quantum corridor |
+| 其他維度 | 不在平行宇宙 | not in a parallel universe |
 | 不在目錄 | 已不在宇宙目錄中 | no longer in the universe catalog |
 | 頁碼 | 第 %s／%s 頁 | Page %s of %s |
 | 沒有紀錄 | 你還沒有到過任何平行宇宙。 | You have not visited any parallel universe yet. |
@@ -231,7 +247,12 @@ lang key 用 `message.quantumchamber.journal.*` 與 `advancements.quantumchamber
 - **M5 原艙通道**：加在兩個平台都真跑的到期案 `passage_expires_after_one_of_two_crossed_and_the_chamber_opens_a_new_session_windows`（P 跨越、B 留在艙內）：
   - P 的紀錄有一筆，`Arrivals=1`、`LastFrom=ROOT`，並發放「另一個世界」；
   - **B 的紀錄是空的，也沒有成就**（G2 出口條件與 17.2「未跨越者不被記為到訪」）。
-- **落盤**：跨越之後，用 `writeNbt` 寫出 P 的玩家資料，再交給新的玩家實體 `readNbt` 讀回，斷言紀錄存在而且能解碼。這條證明紀錄和位置走同一條存檔路徑；把 recorder 移到 `saveCrossedPlayerData` 之後時，要改用讀 `playerdata/<uuid>.dat` 的方式。
+- **落盤**（守住 [Q5]「人到了與紀錄寫了一起落盤」）：同樣加在到期案，直接讀磁碟上的玩家檔。
+  1. 跨越前，讀 `server.getSavePath(PLAYERDATA)/<P>.dat` 當基準，這時還沒有 U 這一筆。
+  2. 跨越後立刻讀同一個檔：P 還沒登出，自動存檔每 6000 tick 才一次，所以這時的檔就是 `saveCrossedPlayerData` 寫的那一份。讀法是 `NbtIo.readCompressed(path, NbtSizeTracker.ofUnlimitedBytes())`。
+  3. 斷言同一份檔裡 `Dimension` 已經是 U 的主世界 key，而且紀錄裡有 U、`Arrivals=1`。
+  
+  recorder 若被移到存檔之後，檔案會是「位置已在 U、卻沒有紀錄」，這一案就會紅。另外保留一個 `writeNbt` → 新玩家實體 `readNbt` 的往返，它只驗 mixin 的讀寫。
 - **寫入沒有確認時不記**：用既有的寫入失敗案。
 - **M7 回家**：`Home.Returns=1`，並發放「平安回家」（M7 段，只在 Windows）。
 - **M8 前往另一個宇宙**：`LastFrom` 是出發宇宙的 UUID（M7 段）。
@@ -243,7 +264,7 @@ lang key 用 `message.quantumchamber.journal.*` 與 `advancements.quantumchamber
   - `/execute as` 別人、指令方塊、主控台都被拒；
   - 回覆沒有廣播。
 - **損壞隔離**：兩位玩家在同一個 tick 跨越，第一位的紀錄是壞的。斷言：
-  - 兩人都已跨越，兩人的 playerdata 都已存；
+  - 兩人都已跨越，兩人的 playerdata 都已存（用上一條「落盤」的讀檔做法核對）；
   - 第一位的原始 NBT 不變，指令回覆「損壞」。
   
   這也是 J1 的定向負控：把 recorder 的 try/catch 拿掉時，這一案要紅。
@@ -283,6 +304,7 @@ lang key 用 `message.quantumchamber.journal.*` 與 `advancements.quantumchamber
 8. 取名與備註要等下一次玩家存檔才落盤（3.5）。
 9. 紀錄損壞之後就停止記錄。玩家無法用 `/data` 修改自己的資料，只能由管理員離線編輯 NBT，或照第 11 節第 4 題的結果處理。
 10. 天數的意義見第 11 節第 2 題。
+11. 其他模組如果用 `withOutput` 包裝指令來源（例如擷取或記錄指令輸出的模組），經由它們執行的 `journal` 指令會被「只限本人」擋下（推論）。
 
 ## 10. controller 的決定
 
@@ -329,3 +351,9 @@ lang key 用 `message.quantumchamber.journal.*` 與 `advancements.quantumchamber
 - M10：1.2 列出省略的兩個欄位與理由。
 - M11：行號改成 `CollapseAuthorities:857`、`HomePassage:1137-1152`；第 2 節第 9 點更正訊息參數的說法；W10 統一在 J1。
 - M12：第 7 節補和 Linux spec 6.2 的關係。
+
+窄範圍複審（同一席，v0.2 → v0.3）：
+- Important-1：1.21 沒有公開的 `getOutput()`，3.5 改成用 `@Accessor("output")` mixin、比身分；並寫進讀碼確認的通過與拒絕情境。可能誤擋其他模組的 `withOutput` 包裝，列為第 9 節第 11 點。
+- Important-2：6.2「落盤」改成跨越前後直接讀磁碟上的 `.dat`，同時斷言位置與紀錄；`writeNbt` 往返只驗 mixin。損壞隔離案也用同樣的讀檔做法。
+- M-a：3.2 註明天數欄位依第 11 節第 2 題決定去留，decode 不檢查天數的大小關係。
+- M-b：3.4 與第 4 節補「其他維度」。
