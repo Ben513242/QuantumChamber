@@ -72,7 +72,8 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **G2 探險紀錄與世界辨認**（2026-12-17 開工，寫 spec 中）：
+- **G2 探險紀錄與世界辨認**（2026-12-17 開工；spec v1.0、plan v1.0 已定，J1 等發行第一版併進 main 之後開工）：
+  - plan `docs/superpowers/plans/2026-12-17-g2-exploration-log.md`。J1～J4 依 plan 實作；J3 開工前要先問分頁標題（plan 讀碼勘誤第 5 點）。
   - note `docs/implementation-notes/2026-12-17-g2-exploration-log.md`。Step0 含 Linux 收尾工作樹的退役紀錄，以及 main `cf0931f` 的 CI 讀回（兩個重型 job 疑似環境偶發）。
   - 依據原始遊戲設計 `docs/QuantumChamber_Gameplay_Core_Design_v0.1.md` 第 9、16、17.2 節。使用者要求先寫 spec。
   - 使用者另說之後要建立公開發行第一版（含 LICENSE），細節待問。
