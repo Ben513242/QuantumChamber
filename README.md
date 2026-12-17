@@ -2,7 +2,7 @@
 
 在 Minecraft 裡蓋一座 7×7×7 的量子艙，喝下量子態藥水、關上艙門，就會進入一條量子走廊；選一扇門，世界就塌縮成另一個平行宇宙。到了那裡，你身後會出現一座投影艙，可以從它回家，也可以繼續往下一個宇宙出發。
 
-> **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21. Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (same world seed, fresh terrain). The projection chamber that appears behind you takes you home or on to the next universe. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0+1.21 and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
+> **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21. Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (same world seed, fresh terrain). The projection chamber that appears behind you takes you home or on to the next universe. Since 1.1.0, `/quantumchamber journal` keeps a personal log of the universes you have visited, with names and notes, plus three exploration advancements. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0+1.21 and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
 
 ## 下載與安裝
 
@@ -41,7 +41,7 @@
    - 原艙也要有電，否則回家門會鎖住（一般門不受影響）。
    - 全員帶著藥效進艙、關門。走廊裡會有一扇青色的回家門，點它，再穿過投影艙的膜，就回到原艙。
    - 點其他門則是前往下一個宇宙。
-8. **探險紀錄**（1.0.0 之後的版本）：輸入 `/quantumchamber journal` 查看自己到過哪些宇宙（例如 `U-7`）與回家次數；用 `/quantumchamber journal name U-7 礦坑世界` 取名、`/quantumchamber journal note U-7 北邊有村莊` 寫備註。名字與備註只有自己看得到。
+8. **探險紀錄**（1.1.0 起）：輸入 `/quantumchamber journal` 查看自己到過哪些宇宙（例如 `U-7`）與回家次數；用 `/quantumchamber journal name U-7 礦坑世界` 取名、`/quantumchamber journal note U-7 北邊有村莊` 寫備註。名字與備註只有自己看得到。
 
 各階段的完整規則、提示訊息與限制，見下方各 milestone 段落（M2、M5、M7～M10）與「G2 探險紀錄與成就」。
 
@@ -58,7 +58,7 @@
 - 到達點是目的宇宙的同一個座標，不會替你找安全位置：可能在空中、水裡或地底。
 - 投影艙第一次出現時，會直接蓋過那個宇宙同一位置原本的方塊；站在那裡的玩家會死（掉落物可以撿回），生物與掉落物會消失。
 - 平行宇宙只有主世界；地獄與終界和原本的世界共用。
-- 探險紀錄（1.0.0 之後的版本）從裝上新版之後才開始記；更新前的旅行沒有紀錄。
+- 探險紀錄（1.1.0 起）從裝上 1.1.0 之後才開始記；更新前的旅行沒有紀錄。
 - 遇到問題請到 GitHub Issues 回報，並附上伺服器 log。
 
 ## 授權
