@@ -1,10 +1,11 @@
 # G2 探險紀錄與世界辨認：設計
 
-- 版本：v0.3（2026-12-17）。
+- 版本：v1.0（2026-12-17 採用）。
   - v0.1 經一席審查（C0／I4／M12），v0.2 全數處理；
-  - v0.2 經同一席窄範圍複審（C0／I2／M2），v0.3 全數處理。
+  - v0.2 經同一席窄範圍複審（C0／I2／M2），v0.3 全數處理；
+  - 使用者確認第 11 節 4 題（都選建議項），定為 v1.0。
   
-  處理對照見文末「審查處理」。第 11 節待使用者確認。
+  處理對照見文末「審查處理」。
 - 依據：原始遊戲設計 `docs/QuantumChamber_Gameplay_Core_Design_v0.1.md` 第 9 節（宇宙辨認與探險紀錄）、第 16 節 G2、第 17.2 節。
 - 使用者裁示：G2 note `docs/implementation-notes/2026-12-17-g2-exploration-log.md`「設計裁示」節 5 題（以下記為 [Q1]～[Q5]）。
 
@@ -97,7 +98,7 @@ NBT key `quantumchamber:exploration_journal`，掛在玩家資料上（不放進
   Universes: [                    // 每個到過的宇宙一筆，以 Universe 為鍵、不重複
     { Universe: <UUID>,
       FirstArrival: <long>, LastArrival: <long>,   // 主世界 game time（tick），排序用
-      FirstDay: <int>, LastDay: <int>,             // 顯示用的天數，算法見第 11 節第 2 題
+      FirstDay: <int>, LastDay: <int>,             // 顯示用的天數：主世界 timeOfDay ÷ 24000＋1（第 11 節第 2 題）
       Arrivals: <int>,                             // ≥ 1
       LastSession: <UUID>,                         // 去重用
       LastFrom: <string>,                          // "ROOT"，或出發宇宙 UUID 的標準字串
@@ -107,13 +108,13 @@ NBT key `quantumchamber:exploration_journal`，掛在玩家資料上（不放進
 }
 ```
 
-- `FirstDay`／`LastDay` 依第 11 節第 2 題的結果決定保留與否；選 (c) 就拿掉這兩個欄位。
+- `FirstDay`／`LastDay` 用主世界的 `getTimeOfDay()` ÷ 24000＋1 算，和遊戲內的天數一致（第 11 節第 2 題）；排序用 `FirstArrival`／`LastArrival`（`getTime()`，不會倒退）。
 - decode 用 exact keys 白名單。以下情況都視為損壞（fail-closed，保留原始 NBT）：
   - `SchemaVersion` 不是 1、型別不對、`Universe` 重複；
   - 數值不合理：次數 < 1、天數 < 1；
   - 名字與備註違反字元規則（含 `§`）。
   
-  decode 不檢查 `FirstDay` 與 `LastDay` 的大小關係：選 (b) 時，`/time set` 可能讓 `LastDay` 小於 `FirstDay`，關掉日夜循環時天數也不會前進，這些都不算損壞。
+  decode 不檢查 `FirstDay` 與 `LastDay` 的大小關係：`/time set` 可能讓 `LastDay` 小於 `FirstDay`，關掉日夜循環時天數也不會前進，這些都不算損壞。
 - 上限：`Universes` 最多 4096 筆；`Name` 最多 24 個字（code point），`Note` 最多 100 個字。
 - 字元規則（名字與備註，編輯與 decode 都套用）：
   - 頭尾空白去掉；
@@ -178,7 +179,8 @@ NBT key `quantumchamber:exploration_journal`，掛在玩家資料上（不放進
 - 回覆一律用 `sendFeedback(…, false)`，不廣播給 op。
 - 只能替自己紀錄裡有、而且有代號的宇宙取名、寫備註；找不到就回覆「你的紀錄裡沒有這個代號」。
 - 玩家自取的文字用 `Text.literal` 顯示；`§` 已在字元規則擋掉。
-- 紀錄損壞時，查看與編輯都回覆「探險紀錄資料損壞，無法讀取；旅行不受影響」，不改資料。要不要提供自助重設，見第 11 節第 4 題。
+- 紀錄損壞時，查看與編輯都回覆「探險紀錄資料損壞，無法讀取；旅行不受影響」，不改資料。不提供自助重設，由管理員處理（第 11 節第 4 題）。
+- 不加短別名，只有 `/quantumchamber journal`（第 11 節第 1 題）。
 - 取名與備註改的是記憶體中的紀錄，要等下一次玩家存檔（自動存檔、登出、停服、下一次跨越）才落盤。
 
 ### 3.6 成就 [Q4][D-5]
@@ -194,9 +196,9 @@ NBT key `quantumchamber:exploration_journal`，掛在玩家資料上（不放進
 - 用一個自訂 criterion `quantumchamber:exploration`，條件是事件名稱（`arrival`、`home`、`revisit`），由 `ExplorationRecorder` 在紀錄更新之後觸發。
 - 每次事件都觸發（level trigger），不是只在「第一次」觸發。這樣即使 advancements 檔在 playerdata 之後才寫、中間當機，或成就被 `/advancement revoke` 收回，下一次事件仍會補發。
 - 「量子探險」分頁在根成就達成之前不會出現（原版行為）。
-- 要不要在聊天欄公告給全服，見第 11 節第 3 題。
+- 三個成就都照原版在聊天欄公告（`announce_to_chat` 為 true，第 11 節第 3 題），只說達成了哪個成就，不提是哪個宇宙；伺服器的 `announceAdvancements` 規則關掉時不公告。
 
-## 4. 玩家看得到的字句（草稿，確切字句在第 11 節請使用者確認）
+## 4. 玩家看得到的字句（使用者已確認，第 11 節第 1 題）
 
 | 用途 | zh_tw | en_us |
 |---|---|---|
@@ -302,8 +304,8 @@ lang key 用 `message.quantumchamber.journal.*` 與 `advancements.quantumchamber
 6. 短代號只用於顯示，不是世界身分，也不能拿來傳送（原始設計 9.2、9.3）。
 7. 超過 4096 個宇宙之後，不再新增紀錄。
 8. 取名與備註要等下一次玩家存檔才落盤（3.5）。
-9. 紀錄損壞之後就停止記錄。玩家無法用 `/data` 修改自己的資料，只能由管理員離線編輯 NBT，或照第 11 節第 4 題的結果處理。
-10. 天數的意義見第 11 節第 2 題。
+9. 紀錄損壞之後就停止記錄。玩家無法用 `/data` 修改自己的資料，也沒有自助重設；要由管理員離線編輯 NBT（第 11 節第 4 題）。
+10. 「第 N 天」跟遊戲內的天數一致：管理員用 `/time set` 會讓它跳動，關掉日夜循環時不前進（第 11 節第 2 題）。
 11. 其他模組如果用 `withOutput` 包裝指令來源（例如擷取或記錄指令輸出的模組），經由它們執行的 `journal` 指令會被「只限本人」擋下（推論）。
 
 ## 10. controller 的決定
@@ -321,17 +323,12 @@ lang key 用 `message.quantumchamber.journal.*` 與 `advancements.quantumchamber
   - 成就分頁的根就是「另一個世界」，不另做一個達不到的根。
   - 每次事件都觸發，交給原版去重。
 
-## 11. 待使用者確認
+## 11. 使用者確認紀錄（2026-12-17 09:3x，4 題都選建議項；題目與選項原文在 G2 note「spec 確認」節）
 
-1. 第 4 節的字句（尤其成就名稱）、指令名稱 `/quantumchamber journal`（要不要另加短的別名，例如 `/qc`），以及上限（4096 筆、名字 24 字、備註 100 字）。
-2. 天數怎麼算：
-   - (a) 遊戲時間 ÷ 24000＋1：不受 `/time set` 影響，但睡覺跳過夜晚時不增加，會和遊戲內的天數越差越多；
-   - (b) 主世界的一天時間（`timeOfDay`）÷ 24000＋1：和睡覺、遊戲內的天數一致，但 `/time set` 會讓它跳動；
-   - (c) 不顯示天數，只顯示次數與先後順序。
-   
-   排序一律用遊戲時間，不受這題影響。
-3. 成就達成時，要不要照原版在聊天欄公告給全服（例如「QC_A 達成了〔另一個世界〕」）。
-4. 紀錄損壞時，要不要讓玩家自己用指令清空重來（例如 `/quantumchamber journal reset`，只有損壞時才能用，會先要求再打一次確認）。這是新增的玩法功能。
+1. 第 4 節的字句、指令 `/quantumchamber journal`、上限（4096 筆、名字 24 字、備註 100 字）照草稿，不加短別名。
+2. 「第 N 天」跟遊戲內的天數一致：用主世界的 `timeOfDay`。
+3. 成就照原版在聊天欄公告。
+4. 紀錄損壞時不提供自助重設，由管理員處理。
 
 ## 審查處理（v0.1 → v0.2）
 
