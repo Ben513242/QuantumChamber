@@ -384,7 +384,7 @@ CI（push）：`windows-native` 與 Ubuntu `build` 都綠；`ci-results-check.ps
   - `safe_return.json`：`parent` 是根，條件 `home`。display：icon `{"id": "quantumchamber:quantum_bulkhead"}`，`frame: "task"`，`show_toast`、`announce_to_chat` 為 true；
   - `deja_vu.json`：`parent` 是根，條件 `revisit`。display：icon `{"id": "minecraft:recovery_compass"}`，其餘同上；
   - 都沒有 `rewards`。
-  - 勘誤第 5 點若選甲：多一個 `journal.json` 當分頁的根，標題「量子探險」，條件同樣是 `arrival`，`show_toast` 與 `announce_to_chat` 為 false。「另一個世界」改掛在它底下，`background` 移到新的根。
+  - 勘誤第 5 點：使用者 2026-12-17 選甲（原文在 G2 note「J3 開工前的裁示」）。多一個 `journal.json` 當分頁的根，標題「量子探險」，條件同樣是 `arrival`，`show_toast` 與 `announce_to_chat` 為 false；說明沿用「另一個世界」的字句（獨立 key）。「另一個世界」的 `parent` 是 `journal`，`background` 移到新的根；`safe_return` 與 `deja_vu` 的 `parent` 是 `another_world`。spec 文末加修訂，取代 D-5。
 - lang：`advancements.quantumchamber.exploration.<another_world|safe_return|deja_vu>.title|description`，照 spec 第 4 節；分頁標題依勘誤第 5 點的裁示。
 
 ### 測試
