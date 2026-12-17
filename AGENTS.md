@@ -14,8 +14,8 @@
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
 - 工作樹：
-  - 公開發行第一版工作樹 `.worktrees/release-1`，分支 `codex/release-1`（2026-12-17 從 main `cf0931f` 開出）。
-  - G2 探險紀錄工作樹 `.worktrees/g2-exploration-log`，分支 `codex/g2-exploration-log`（2026-12-17 從 main `cf0931f` 開出，寫 spec 中；它自己的 AGENTS 入口在那條分支上）。
+  - 公開發行第一版工作樹 `.worktrees/release-1`，分支 `codex/release-1`（2026-12-17 從 main `cf0931f` 開出）：使用者同意在整合紀錄併進 main 之後退役，分支保留。
+  - G2 探險紀錄工作樹 `.worktrees/g2-exploration-log`，分支 `codex/g2-exploration-log`（2026-12-17 從 main `cf0931f` 開出；spec 與 plan 已定，它自己的 AGENTS 入口在那條分支上，J1 開工時會 merge main）。
   - Linux 支援收尾工作樹 `.worktrees/linux-followup` 已在 2026-12-16 併進 main 之後退役（結果記在 G2 note 的 Step0）；分支 `codex/linux-followup` 保留。
   - Linux 支援工作樹 `.worktrees/linux-server` 已在 2026-12-16 整合之後退役（結果記在 Linux 收尾 note 的 Step0）；分支 `codex/linux-server` 保留。
   - M10 與 9×9×9 評估的工作樹已在 2026-12-16 退役（結果記在 Linux note 的 Step0）；更早的工作樹（M9、測試分層整理等）也都已退役。分支都在本機與 origin 保留。
@@ -73,7 +73,11 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **公開發行第一版**（2026-12-17 開工，準備中）：note `docs/implementation-notes/2026-12-17-release-1.md`，含使用者 3 題裁示原文（MIT、用目前 main 先發、GitHub Releases）。版本號、LICENSE 的版權人名稱、玩家版 README 與發行說明，要先給使用者看終稿，才合併 main、打 tag、建立 GitHub Release。
+- **公開發行第一版 1.0.0 已發布**（2026-12-17）：
+  - annotated tag `v1.0.0` 的 peeled 是 `0e36822`；GitHub Release 附 `quantumchamber-1.0.0.jar`；main 再以 `--ff-only` 前進到整合紀錄文件。分支 `codex/release-1` 保留。
+  - note `docs/implementation-notes/2026-12-17-release-1.md`：最上方是發布紀錄與終稿裁示 4 題原文，接著是 Step0 的 3 題裁示，以及 Linux spec 6.2 的落實證據。
+  - 工作樹 `.worktrees/release-1` 在整合紀錄併進 main 之後退役。退役結果，以及 main 與 tag 的 CI 讀回，由下一個任務開工時記錄。
+  - 下一版：G2 探險紀錄（計畫在 `codex/g2-exploration-log`），預定 1.1.0，版本號發行時再問。
 - **Linux 支援收尾**（2026-12-16）：
   - note `docs/implementation-notes/2026-12-16-linux-followup.md`。最上方是收尾裁示 4 題原文，接著是 Step0（Linux 工作樹退役與 main、tag 的 CI 讀回），以及 SOURCE 塌縮時 2.5 秒卡頓的調查。卡頓的原因是既有的全伺服器存檔，使用者選只記錄。
   - 只有文件 commit，使用者同意以 `--ff-only` 併進 main。工作樹 `.worktrees/linux-followup` 在 main 跟上之後退役，結果由下一個任務開工時記錄。分支保留。
