@@ -29,7 +29,8 @@
 ## 驗證分級（使用者 2026-12-11 輕量裁示，2026-12-14～15 測試分層整理改寫；原文在 M9 note 與測試分層 note）
 - **Tier 1（一般 Task）**：本機跑 `.\gradlew.bat test`（全套 JUnit），加上受影響的 GameTest 類別或段，通過就可以 commit 與 push。
 - **Tier 2（開發分支 push）**：交給 CI，本機不重複跑。開發分支跑 `windows-native` 與 Ubuntu `build`，兩個都要綠；`ci-results-check.ps1` 核 Windows 各 run 的通過數下限、0 失敗、案例不跨 run（Ubuntu 以步驟 exit code 判定，不加通過數下限）。
-- **milestone 合併 `main` 之前**：在分支上手動 dispatch 重型 CI（`m7-validation`、`m6-native`、`m7-home-native` 與 aggregate、`cross-restart-native`），各 job 綠燈就是證據（含 `m7-validation` 的 Ubuntu 與 Ubuntu `build`）。這取代原本的 Tier 3 本機完整回歸（`run-all.ps1` 已刪除，使用者 2026-12-14）。重型 job 在 `main`、tag 也會自動跑。
+- **milestone 合併 `main` 之前**：在分支上手動 dispatch 重型 CI（`m7-validation`、`m6-native`、`m7-home-native` 與 aggregate、`cross-restart-native`），各 job 綠燈就是證據（含 `m7-validation` 的 Ubuntu 與 Ubuntu `build`）。這取代原本的 Tier 3 本機完整回歸（`run-all.ps1` 已刪除，使用者 2026-12-14）。重型 job 只在手動 dispatch 時跑；`main` 只用快轉，SHA 和分支上驗過的相同，所以 `main` 與 tag 的 push 只跑一般的 Windows＋Ubuntu 檢查（使用者 2026-12-17 CI 精簡裁示，原文在 G2 note）。
+- **只改文件的 push 不跑 CI**：push 只動到 `docs/` 或 `*.md` 時不觸發（`build.yml` 的 paths-ignore；tag 的 push 不套用路徑過濾）。所以只改文件的 commit 沒有 CI 證據，這是預期的（使用者 2026-12-17）。
 - **W10（m5 舊版存檔 → 現版）**：只在存檔格式或塌縮流程有改動時，本機跑 `m5-collapse-probe.ps1 -Only w10`（綁本機 W10 producer 工作樹，不進 CI）。
 - **偶發失敗**：CI 或本機的紅燈就是失敗，不用重跑把它變成綠燈。確認是偶發之後修掉，或移到不擋合併的隔離 job（建立前先報告）。舊的重跑額度規則（AccessDenied、熔岩、CI 單一 job、變慢逾時）已退場，原文留在 `docs/archive/AGENTS-m0-m8-history.md` 與各 milestone note 當歷史。
 - **審查依風險**：一般 Task 一席審查即可結案，不做人工逐列 mutation。高風險 Task（M9 的 T10～T14：準備逾時、`HomeClosure`、原地重建接管、跨重啟）維持完整的邊界測試與兩席審查，只對可能壞檔、吞物或死鎖的核心分支做少量定向負控。

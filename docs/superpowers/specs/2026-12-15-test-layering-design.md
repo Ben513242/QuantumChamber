@@ -112,3 +112,7 @@ S2 會拿掉 `run-all.ps1` 仍在呼叫的 SelfTest 與自我驗證工具，所�
 ## 修訂（2026-12-17，Linux spec 6.2 落實）
 
 第 92 行「仍有效：只以 Windows 驗證、Ubuntu 不採計」由 [Linux spec](2026-12-16-linux-server-design.md) 第 6.2 節取代：連續綠的條件在 2026-12-17 成立（證據在發行第一版 note `docs/implementation-notes/2026-12-17-release-1.md`）。從那之後，Ubuntu `build` 與 `m7-validation` 的 Ubuntu 也擋合併。正文不動。
+
+## 修訂（2026-12-17，CI 精簡）
+
+依使用者 2026-12-17 的 CI 精簡裁示（原文在 G2 note `docs/implementation-notes/2026-12-17-g2-exploration-log.md` 的「CI 精簡裁示」節），本文第 81 行「只在 main、tag 或手動 dispatch 時跑」與其他重型 job 的觸發條件，改成**只在手動 dispatch 時跑**。理由：`main` 只用快轉，SHA 和分支上合併前驗過的相同。另外，只改 `docs/` 或 `*.md` 的 push 不再觸發 CI。正文不動。
