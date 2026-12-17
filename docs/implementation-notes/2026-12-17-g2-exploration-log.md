@@ -1,5 +1,26 @@
 # G2 探險紀錄與世界辨認
 
+## 最新：整合與發布 1.1.0（2026-12-17）
+
+### 終稿裁示（14:1x，AskUserQuestion，題目與選項由 controller 撰寫）
+- 題目：「QuantumChamber 1.1.0（G2 探險紀錄）的終稿可以發布嗎？內容：版本 1.1.0、tag v1.1.0 建在分支最新的 d9c291b（含剛改的 CI 精簡）；CHANGELOG 的 1.1.0 段；README 快速上手加第 8 步「探險紀錄」與接電說明、新增「G2 探險紀錄與成就」段；Release 說明如右側預覽。證據：重型 CI 13 個 job 全綠、各片 push CI 兩平台全綠、人工 smoke 6 項全 PASS。」
+- 選：「照終稿發布（建議）」——「等 d9c291b 的 push CI 綠，核對它建出的 quantumchamber-1.1.0.jar（版本、LICENSE、沒有測試類別、含探險紀錄與成就）後：main 以 --ff-only 前進到 d9c291b、建 annotated tag v1.1.0、gh release create 附這個 JAR；再寫整合紀錄文件進 main，退役 G2 工作樹（分支保留；工作樹裡的 smoke 測試世界 G2-smoke 會一起刪掉，截圖證據在 repo 外保留）。」
+- 未選：「只合併 main 與打 tag，Release 晚點」、「先不發，我要改內容」。
+- controller 讀法：這些授權只用這一次，不外推（比照 M7～M10 與 1.0.0）。
+
+### 執行結果
+- 證據：
+  - 重型 CI run 49979803263（`df9eebe`，dispatch）13 個 job 全 success；
+  - `d9c291b` 的 push run 49988106560 兩平台 success：Ubuntu default 219、M5 111、M6 35、legacy 1、JUnit 1565，都 0 失敗；
+  - 人工 smoke H01～H06 全 PASS（`3129254`）。
+- main 以 `--ff-only` 從 `4b39b4b` 前進到 `d9c291b`，已 push。
+- annotated tag `v1.1.0`（物件 `42a1bb9`）的 peeled 是 `d9c291b`，已 push。
+- GitHub Release：https://github.com/Ben513242/QuantumChamber/releases/tag/v1.1.0（Latest，不是 draft 或 prerelease）。
+  - 附檔是 `quantumchamber-1.1.0.jar`，從 run 49988106560 的 artifact `quantumchamber-jars` 取出，1,692,942 bytes，SHA-256 `9D0B1442B52B515E7153B5D40A5FF4019382270D066B951E74178F9A73950F47`。
+  - 發布前核過 JAR：921 個 entry；`fabric.mod.json` 是 1.1.0、MIT、作者 Ben513242；含 `LICENSE_quantumchamber`、`exploration/*` 類別、兩個新 mixin（mixins json 已登記）與四個成就檔；除了合法的 `ModPresenceProbe` 之外，沒有 gametest、testmod、probe、fault 類別。
+- CI 精簡生效：main（run 49993483309）與 tag（run 49993486560）的 push，五個重型 job 都是 skipped，只跑 `build` 與 `windows-native`。這兩輪的結果，以及這份整合紀錄（只改文件，不應觸發 CI）的核對，由下一個任務讀回。
+- 工作樹 `.worktrees/g2-exploration-log` 在本文件併進 main 之後退役，分支保留。退役結果由下一個任務記錄。
+
 ## Step0（2026-12-17）
 
 ### 開工
