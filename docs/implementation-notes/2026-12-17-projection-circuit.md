@@ -111,3 +111,24 @@ controller 讀法：
   - 其中約 12 案（★）的主題就是 A 沒電、停用或拆除，要改成先出發、再讓 A 失效；
   - 多數 `powerA=false` 的案例只注入 journal 列，不經 `startHome`，不受影響。
   - 清單給 D1。
+
+## C1 結案（2026-12-17）
+- 改動（`5d107bb`）：新增 `collapse/ProjectionCircuit`，是純函式（複製區、8 種元件、支撐位置、寫入計畫）；`ChamberTierGeometry.local`；JUnit `ProjectionCircuitTest` 19 案（V01、V02，含跨等級與四個朝向）。
+- Tier 1：`gradlew test` 1584 案 0 失敗。push CI run 50007755927（`d76c942`）兩平台 success。
+- 一席審查：Approved，C0／I0／M4（Minor 記在 SDD ledger，給最後的整體審查）。
+
+## C2 結案（2026-12-17）
+- 改動（`f7b166c`）：
+  - 新增 `collapse/ProjectionCircuitCopier`；
+  - `DestinationPreparer` 在 FIRST_WRITE 成功後複製，失敗只記一則 WARN，FIRST_WRITE 的 checkpoint 用 11×11×11 的 chunk；
+  - `CollapseTarget.sourceWorld`；
+  - 測試：M5 新案 V03、V04、V07；改 V09、V10（V05）、`:778`、advanced 鏈、ExploreTrip（V06）；testmod 的複製開關只用在 Revisit 的 `deg-setup`。
+- Tier 1：JUnit 1585/0；build＋JAR PASS；default 219/219；M5 114/114。
+- 跨重啟鏈 `advanced,degraded,w4,w6,w6x` 10 個 phase 全 PASS；W10 PASS。
+- 定向負控 4 項都紅在預期的案例：先寫元件、拿掉別座艙判斷、拿掉硬度判斷、拿掉 `Clearable.clear`。
+- 兩席審查：
+  - 技術席 Approved（C0／I0／M6）；
+  - 規格席 I-1：V07 沒測到依附元件。
+  
+  修正第 1 輪處理 I-1 與兩席的 Minor，窄範圍複審 all addressed。
+- 已知遺留：紅石燈穩定時可能讀到 2 格外（記為已知限制）；`failedSupports` 的執行期分支沒有測試走到（保護判斷已先擋下）。C2 受影響的 7 個 M7 段，併進 D1 的 14 段全跑。
