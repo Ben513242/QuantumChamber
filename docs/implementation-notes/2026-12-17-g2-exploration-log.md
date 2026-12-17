@@ -90,3 +90,27 @@
   - `git worktree remove` 因 Filename too long 失敗，但已經從清單移除。改用 `Remove-Item -LiteralPath`（寫死的完整路徑）刪除目錄，再 `git worktree prune`。
   - 結果：目錄不存在；`git worktree list` 只剩主 checkout、G2 與 W10 producer。分支 `codex/release-1` 在本機與 origin 都保留（`4b39b4b`）。
 - **main 與 tag 的 CI 讀回**：run 49961662065（main `0e36822`）與 49961666973（tag `v1.0.0`），以及整合紀錄 `4b39b4b` 的 main run，開工時都還在跑。結果記在 J1 結案。
+
+## J1 結案（2026-12-17）
+
+- 改動（`2781c98`）：
+  - 新增：`exploration/ExplorationJournal`、`ExplorationJournalAccess`、`ExplorationRecorder`，以及 `mixin/ServerPlayerExplorationJournalMixin`；
+  - `PassageService`、`HomePassage` 各在 `COMMITTED` 分支、`saveCrossedPlayerData` 之前加一行呼叫；
+  - 測試：JUnit 13 案；default 2 案；M5 到期案的落盤斷言與損壞隔離新案（`m5_universe_passage_journal_corrupt`）；寫入沒確認不記的四案（M5 兩案、HomeDoor 894、ExploreDoor 710）；ExploreTrip 的 `LastFrom`。
+- Tier 1（本機，實作子代理跑）：
+  - `gradlew test` 1559 案 0 失敗；JAR 檢查 `M6_ARTIFACT PASS`；
+  - default 211/211、M5 111/111，gate 與 oracle 都 PASS；
+  - M7 段 HomeDoor 23、ExploreDoor 15、ExploreTrip 14，都 `M7_VERIFIED PASS`；
+  - W10 在 commit 之後由 controller 跑：exit 0，`PASS w10-restart`。
+- 定向負控（拋棄式，已還原、SHA256 對過）：
+  - 負控 1 同時拿掉 `passageCrossed` 外層與 `read()` 兩處的 catch，損壞隔離案紅；
+  - 負控 2 把呼叫移到存檔之後，到期案的 `.dat` 斷言紅（`journalSavedTogetherWithThePosition=false`）。
+- 一席審查：C0／I1／M3。I-1 指出只拿掉外層 catch 的負控不會紅；負控 1 本來就拿掉了兩處，不用改程式。
+- controller 的決定：
+  - `normalizeText` 先拒控制字元與 §，再去頭尾空白，所以尾端的 `\n` 會被拒、不會被去掉；
+  - `LastFrom` 必須是 UUID 的標準小寫字串；
+  - `Arrivals`／`Returns` 到 int 上限就停住。
+  
+  玩家都碰不到這些差別。
+- plan 行號更正：`PassageService` 照 participants 跑的迴圈在 `:294`，COMMITTED 在 `:355-359`；`gates.ps1` 的 M5 oracle 是 `:418-460`；`HomeSessionRecord` 的 SOURCE 不開通道在 `:244-245`、`EntryEndpoint` 的 requireNonNull 在 `:39`。
+- 已知遺留：W10 不進 CI；main／tag 的 CI 讀回還在等。
