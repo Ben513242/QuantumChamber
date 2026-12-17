@@ -2,7 +2,7 @@
 
 在 Minecraft 裡蓋一座 7×7×7 的量子艙，喝下量子態藥水、關上艙門，就會進入一條量子走廊；選一扇門，世界就塌縮成另一個平行宇宙。到了那裡，你身後會出現一座投影艙，可以從它回家，也可以繼續往下一個宇宙出發。
 
-> **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21. Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (same world seed, fresh terrain). The projection chamber that appears behind you takes you home or on to the next universe. Since 1.1.0, `/quantumchamber journal` keeps a personal log of the universes you have visited, with names and notes, plus three exploration advancements. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0+1.21 and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
+> **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21. Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (same world seed, fresh terrain). The projection chamber that appears behind you takes you home or on to the next universe. Since 1.1.0, `/quantumchamber journal` keeps a personal log of the universes you have visited, with names and notes, plus three exploration advancements. Since 1.2.0, a new projection chamber arrives with a copy of the departure chamber's nearby redstone circuit (levers keep their state, supports become stone), so it is usually powered on arrival; departing from a projection chamber now requires the origin chamber to be powered, enabled and intact. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0+1.21 and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
 
 ## 下載與安裝
 
@@ -145,8 +145,8 @@ M4 當時，完整側門右鍵只會 checked 鎖定候選，門保持關閉、�
 
 **怎麼回家**
 
-1. 在 B 的 Controller 旁接紅石供電。供電後 B 的比較器是 3，表示已認出是這座原艙的合法投影；供電後仍是 0 就是認不出（或原艙已被拆除），不能出發。M8 起出發不看 A，只在點 HOME 門時檢查；投影艙電路起（見下方「投影艙的紅石電路」）又改回出發時檢查 A：A 沒電、停用或結構不完整，B 不能出發（關門被拒、看到提示）；A 所在的區塊沒有載入時，會先暫時載入 A 再檢查（M7 時兩端都要有電，A 也要啟用）。
-2. 全員帶著未到期的量子態藥效，完整進入 B，親手關門（門開著時點 Controller），就進入走廊（B 比較器 11）。A 所在的區塊沒有載入時，會先顯示「正在檢查原艙…」，B 比較器 7，等 A 載入後自動判定、通過就出發（M7 與投影艙電路起如此；M8 時出發不檢查 A，不會出現這句）。
+1. 在 B 的 Controller 旁接紅石供電。供電後 B 的比較器是 3，表示已認出是這座原艙的合法投影；供電後仍是 0 就是認不出（或原艙已被拆除），不能出發。M8 起出發不看 A，只在點 HOME 門時檢查；1.2.0 起（見下方「投影艙的紅石電路」）又改回出發時檢查 A：A 沒電、停用或結構不完整，B 不能出發（關門被拒、看到提示）；A 所在的區塊沒有載入時，會先暫時載入 A 再檢查（M7 時兩端都要有電，A 也要啟用）。
+2. 全員帶著未到期的量子態藥效，完整進入 B，親手關門（門開著時點 Controller），就進入走廊（B 比較器 11）。A 所在的區塊沒有載入時，會先顯示「正在檢查原艙…」，B 比較器 7，等 A 載入後自動判定、通過就出發（M7 與1.2.0 起如此；M8 時出發不檢查 A，不會出現這句）。
 3. 走廊裡有一扇 HOME 門：門板中央是青色（一般艙門是紫色），在入口旁的下一個門位，往左右走或換頁都不會出現第二扇。M8 起其他門位都是一般門，可以前往下一個宇宙或留在 B（見下方「M8 連續穿越」）；M7 時其他門位都是牆。
 4. 點 HOME 門，A 的檢查通過（通常立刻有結果）就開始回程：全員被送回 B 艙內，依整組的出發位置排序，從靠門那一排起分配艙內的地板格（單人時每次是同一格，不一定是出發時站的那一格），朝向沿用出發時的朝向。M8 起，檢查期間其他人點門會看到「已有人在選回家門」；A 不能回家時，點門的人收到原因、人留在走廊，一般門照常可以選。
 5. B 門口先是不可穿過的量子膜（準備中，比較器 11），變成可穿過（比較器 15）就是通道開了，約 60 秒。實測準備通常在同一秒就完成。通道開著時，參與者不要點 B 的門或 Controller，否則會結束這次回程。
@@ -163,8 +163,8 @@ M4 當時，完整側門右鍵只會 checked 鎖定候選，門保持關閉、�
 
 **會看到的提示與常見拒絕原因**
 
-- 「原艙沒有供電，無法回程。」：A 沒電。M8 起只在走廊點 HOME 門時出現：門不開、人仍在走廊，恢復供電後再點一次，或改點一般門。選門之後 A 才斷電，不影響這趟回程。（M7 時關 B 門也會出現，就不進走廊、藥效不扣、人不動；A 修好後要在 B 親手開關一次門。投影艙電路起，從 B 出發時 A 沒電，改看到「原艙沒有供電，投影艙不能出發。」，見下一點。）
-- 從投影艙出發時檢查 A 被拒（投影艙電路起）：全員留在 B，不進走廊、藥效不扣、人不動；艙內參與者與用 Controller 關門的人，會看到下列其中一句（比較器被拒的那一次是 7，之後停在 3）：
+- 「原艙沒有供電，無法回程。」：A 沒電。M8 起只在走廊點 HOME 門時出現：門不開、人仍在走廊，恢復供電後再點一次，或改點一般門。選門之後 A 才斷電，不影響這趟回程。（M7 時關 B 門也會出現，就不進走廊、藥效不扣、人不動；A 修好後要在 B 親手開關一次門。1.2.0 起，從 B 出發時 A 沒電，改看到「原艙沒有供電，投影艙不能出發。」，見下一點。）
+- 從投影艙出發時檢查 A 被拒（1.2.0 起）：全員留在 B，不進走廊、藥效不扣、人不動；艙內參與者與用 Controller 關門的人，會看到下列其中一句（比較器被拒的那一次是 7，之後停在 3）：
   - 「原艙沒有供電，投影艙不能出發。」：A 沒電。
   - 「原艙已停用，投影艙不能出發。」：A 已停用。
   - 「原艙結構不完整，投影艙不能出發。」：A 結構不完整。
@@ -173,10 +173,10 @@ M4 當時，完整側門右鍵只會 checked 鎖定候選，門保持關閉、�
 - 「這座艙已有旅程進行中」：回程期間外人點 B 的門或膜（門不變，外人走過膜也不會被傳送），或在一端關門時，另一端正在旅程中。
 - 「回程已停止，回家的選擇已保留。」：選門之後管理員把 A 停用；還沒過膜的人留在 B，B 的門變成一般開門。管理員會看到「原始艙體已停用；仍供電或返還中會保留保護，斷電返還完成後可拆改。」，收尾還沒完成時則是「原始艙體已登記停用；回程停止仍在收尾中。」。
 - 旅程中 A 受保護、拆不掉：生存模式開始挖就看到「這座艙還有電、正在使用中，或還在核對狀態；斷電並等旅程結束後才挖得動。」（M9 起；M8 以前生存模式顯示「無法拆除：請先斷電完成返還，再使用創造模式。」），創造模式攻擊 Controller 顯示「請先斷電並等待載入協調與返還完成。」。
-- 用 Controller 關門時，拒絕原因的提示（「這座艙已有旅程進行中」，以及 M8 的「原艙已拆除，這座投影艙不能再出發。」「無法確認這座投影艙的身分，不能出發。」）在 M7 與 M8 修正之前，會被 Controller 自己的狀態字句（例如「艙門已切換；…」）蓋掉；M8 起已修正，這三句都看得到（2026-12-09 人工 smoke 發現原艙已拆除的那句被蓋掉，修正後重驗看得到；另外兩句由自動測試確認）。M7 時被蓋掉的「正在檢查原艙…」，M8 起出發時不再出現；投影艙電路起又會出現，而且不會被蓋掉（原艙檢查的原因與 M9 的出發被拒提示走同一條管道，見下方 M9 節）。
+- 用 Controller 關門時，拒絕原因的提示（「這座艙已有旅程進行中」，以及 M8 的「原艙已拆除，這座投影艙不能再出發。」「無法確認這座投影艙的身分，不能出發。」）在 M7 與 M8 修正之前，會被 Controller 自己的狀態字句（例如「艙門已切換；…」）蓋掉；M8 起已修正，這三句都看得到（2026-12-09 人工 smoke 發現原艙已拆除的那句被蓋掉，修正後重驗看得到；另外兩句由自動測試確認）。M7 時被蓋掉的「正在檢查原艙…」，M8 起出發時不再出現；1.2.0 起又會出現，而且不會被蓋掉（原艙檢查的原因與 M9 的出發被拒提示走同一條管道，見下方 M9 節）。
 - 下列提示由程式與自動測試確認，2026-12-04 人工 smoke 沒有遇到：
   - 「原艙檢查逾時，請稍後重試」：A 約 10 秒內載入不了。M8 起只在點 HOME 門時出現，再點一次 HOME 門就是重試（M7 時出發前的檢查也會逾時，停服時正在檢查的人也會收到，要在 B 親手開關一次門重試）。
-    - 投影艙電路起，從投影艙出發時也會出現：A 約 10 秒（200 ticks）仍判定不出來，而且還在要求出發（門關著、全員在艙內）時送出，要親手開關一次門重試。
+    - 1.2.0 起，從投影艙出發時也會出現：A 約 10 秒（200 ticks）仍判定不出來，而且還在要求出發（門關著、全員在艙內）時送出，要親手開關一次門重試。
     - 中途自己開門、斷電或離開，通常不會有這句，也不上鎖；但約在 10 秒到點前 1 秒內才放棄時，仍可能收到這句，並要親手開關一次門才會再檢查。
   - 「原艙已停用，無法回程。」「原艙結構不完整，無法回程。」「原艙已拆除或身分不符，無法回程。」：A 停用、結構不完整、被拆除或身分不符。
   - 「無法確認這座投影艙的身分，不能出發。」（M8 起的字句；M7 是「無法確認這座投影艙的原艙，不能回程。」）：B 認不出（比較器 0），親手關門時出現。
@@ -200,7 +200,7 @@ M4 當時，完整側門右鍵只會 checked 鎖定候選，門保持關閉、�
 **從投影艙出發**
 
 1. 在當站的 Controller 旁接紅石供電（比較器 3）；全員帶著未到期的量子態藥效完整進入、親手關門，就進入走廊。
-2. 出發前檢查 A（投影艙電路起；M8 時不檢查，只有回家門會被擋）：A 要有電、已啟用、結構完整，條件和點回家門相同。A 不合格時 B 不能出發，會看到原因（見上方 M7 節的提示）；A 所在的區塊沒有載入時，先顯示「正在檢查原艙…」並暫時載入它，通常約 0～10 秒。見下方「投影艙的紅石電路」。
+2. 出發前檢查 A（1.2.0 起；M8 時不檢查，只有回家門會被擋）：A 要有電、已啟用、結構完整，條件和點回家門相同。A 不合格時 B 不能出發，會看到原因（見上方 M7 節的提示）；A 所在的區塊沒有載入時，先顯示「正在檢查原艙…」並暫時載入它，通常約 0～10 秒。見下方「投影艙的紅石電路」。
 3. 同一座艙（A 和它在各宇宙的投影艙合計）同時只能有一趟旅程。旅程中 A 和其他投影艙的比較器是 11，在那些艙關門會看到「這座艙已有旅程進行中」，A 也不能出發。
 
 **走廊**
@@ -344,7 +344,7 @@ M9 加了五件事：目的地準備太久時的等待提示與 5 分鐘逾時�
   | 從投影艙出發：原艙結構不完整 | 原艙結構不完整，投影艙不能出發。 |
   | 從投影艙出發：原艙的身分對不上（例如原艙位置上的控制器不在，或換成了別座艙的控制器） | 無法確認這座投影艙的身分，不能出發。 |
 
-- 上表最後五列只在從投影艙出發時出現，是檢查原艙 A 的結果（投影艙電路起）。和其他原因不同：
+- 上表最後五列只在從投影艙出發時出現，是檢查原艙 A 的結果（1.2.0 起）。和其他原因不同：
   - 「正在檢查原艙…」只送一次，等 A 載入之後自動判定，不用再操作。
   - 其餘四類被拒之後，B 停在待機（比較器 3），不會每秒重試：要親手把門打開再關上，或讓 B 斷電再通電，才會再檢查。
   - 其他原因照舊，原因消失後自動出發。
