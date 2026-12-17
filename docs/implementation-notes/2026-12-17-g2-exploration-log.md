@@ -158,3 +158,24 @@
   - 這一題取代 spec D-5「分頁的根就是『另一個世界』」，J3 在 spec 文末加修訂。
   - 根的說明（advancement 的 description 必填）沿用 spec 第 4 節「另一個世界」的說明字句，不新增字句；用獨立的 key，字句相同。
   - 兩個子成就照預覽掛在「另一個世界」底下。
+
+## main 與 tag `v1.0.0` 的 CI 讀回（J1 Step0 的待辦，2026-12-17 12:2x）
+
+- run 49961662065（main `0e36822`）、49961666973（tag `v1.0.0`）、49961801559（main `4b39b4b`）：都是 attempt 1，各 13 個 job 全部 success，含 `m7-validation` 的 Ubuntu。
+- Linux spec V4 的最後一項（改成必要檢查之後，重型 CI 的 `m7-validation` Ubuntu 綠）因此成立；發行 note 說要由下一個任務讀回的就是這一項。
+- J1 的 push run 49968886205（`6588382`）兩平台都綠：Ubuntu default 211、M5 111、JUnit 1559，都 0 失敗。
+
+## J2 結案（2026-12-17）
+
+- 改動（`7498c79`）：
+  - 新增 `exploration/UniverseShortCodes`、`ExplorationCommands`、`mixin/ServerCommandSourceAccessor`；
+  - lang 23 個 key；JUnit 5 案（短代號 4、lang 1）；
+  - default 7 案（每案獨立 batch）；M5 到期案加取名、備註、代號流程（catalog 增量不變）。
+- Tier 1（實作子代理跑）：`gradlew test` 1564 案 0 失敗；JAR 檢查 PASS；default 218/218、M5 111/111，gate 與 oracle 都 PASS。
+- 一席審查：C0／I0／M4。m1（排序案分不出排序欄位）、m2（catalog 有但紀錄沒有的 not_found 沒測）、m3（catalog 讀取失敗沒記 WARN）併進 J3 修；m4（消歧後的代號在極端情況仍撞）列進 J4 的已知限制。
+- controller 的決定：
+  - 失敗用 `sendError`：spec 3.5 字面寫 `sendFeedback`，但「不廣播」的意圖相同；
+  - 編輯的檢查順序：本人 → 損壞 → 字元規則 → catalog → 代號；
+  - 只有 Home、沒有宇宙時照常列出，不回 `empty`；
+  - 新增 `ExplorationLangTest` 固定 spec 第 4 節的字句。
+- 要向使用者報告、J4 寫進 README 的已知限制：gamerule `sendCommandFeedback` 關掉時，列表與成功訊息看不到，錯誤訊息照常。
