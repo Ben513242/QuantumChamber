@@ -709,7 +709,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
      *     原生存檔 checkpoint、再驗不變量 cell、checked 寫入 COMPLETE。以 checkpoint 探針（{@code ChunkSaveCheckpointProbeMixin}，只看 U）記下每一次 checkpoint
      *     當下 ledger 的狀態，並在第一次 checkpoint 存檔之前把一格 shell 改成 AIR（模擬第一次寫入與 checkpoint 之間、PENDING 不受保護時的改動）：checkpoint 之後的
      *     再驗修復這一格（INFO「已修復 1 格」）、不寫 COMPLETE，下一個 tick 重做 checkpoint，之後才寫 COMPLETE。所以 checkpoint 恰好兩次、兩次都看到 PENDING，
-     *     涵蓋的是 volume 的 chunks；最後 343 格都是 spec 的目標（test 自己寫出），COMPLETE 的 site 就是原艙的位置，不變量 cell 受保護、interior 不受保護，
+     *     涵蓋的是外框 11×11×11（local −2..8）的 chunks（電路複製 spec 3.9、D-7：tier 7 的第一次寫入也一樣，複製的格和投影一起存下）；最後 343 格都是 spec 的目標（test 自己寫出），COMPLETE 的 site 就是原艙的位置，不變量 cell 受保護、interior 不受保護，
      *     Controller 辨識為投影。</li>
      * <li>準備完成：INFO「準備完成」一則；F5-1 起同一個 tick 就 checked 提交 PASSAGE_READY（spec §10.2，取代 F4b-2 的停點與「通道尚未實作（F5）」的 WARN）：record 是
      *     PASSAGE_READY、expires＝opened＋1200，INFO「量子通道已開啟」一則；原艙門由 sealed 量子膜改為 passable 量子膜，艙內的參與者 P 收到「量子通道已開啟」；這個 session
@@ -775,7 +775,8 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                     witness.put("everyPreloadChunkFull", area.stream().allMatch(chunk -> universe.getChunkManager().getWorldChunk(chunk.x, chunk.z) != null));
                     var calls = probe.calls();
                     witness.put("checkpointedTwiceBothWhilePending", calls.size() == 2 && calls.stream().allMatch(call -> call.observed().equals("FOUND PENDING")));
-                    witness.put("checkpointCoversTheVolumeChunks", calls.stream().allMatch(call -> call.chunks().equals(volumeChunks(frame))));
+                    // 電路複製 spec 3.9、D-7：第一次寫入那一段的 checkpoint 涵蓋外框 11×11×11（local −2..8）的 chunk，tier 7 也一樣（複製的格和投影一起存下）。
+                    witness.put("checkpointCoversTheOuterRangeChunks", calls.stream().allMatch(call -> call.chunks().equals(outerChunks(frame))));
                     witness.put("windowDamageRepairedBeforeComplete", capture.marked(Level.INFO, CollapseService.LOG_MARKER.getName(), "已修復 1 格",
                             sid.toString()).size() == 1 && universe.getBlockState(damaged).isOf(ModBlocks.ADAPTIVE_ALLOY));
                     witness.put("everyCellIsTheSpecTarget", M5GameTestSupport.projectionMismatches(universe, frame, false).isEmpty());
@@ -795,8 +796,9 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                             && record.collapse().passageExpiresAtGameTime() == record.collapse().passageOpenedAtGameTime() + 1200
                             && passageOpened(capture, sid) == 1);
                     witness.put("openedMessageToTheParticipantInside", M5GameTestSupport.overlayKeys(origin.connection).contains(CollapseService.MESSAGE_PASSAGE_OPENED));
-                    LOGGER.info("M5_PREPARE_NEW tickets={} area={} waited={} checkpoints={} cleared={}", tickets.size(), area.size(), preloadWaitedTicks(capture, sid), calls,
-                            cleared[0]);
+                    // 電路複製 D-7（比照 V09 的 outerChunks／bodyChunks）：只在這次的模板位置讓外框範圍多涵蓋 chunk 時，上面的 checkpointCoversTheOuterRangeChunks 才分得出照 7 還是照 11。
+                    LOGGER.info("M5_PREPARE_NEW tickets={} area={} waited={} checkpoints={} cleared={} outerChunks={} volumeChunks={} outerDiffersFromVolume={}", tickets.size(),
+                            area.size(), preloadWaitedTicks(capture, sid), calls, cleared[0], outerChunks(frame), volumeChunks(frame), !outerChunks(frame).equals(volumeChunks(frame)));
                     witness.put("passableMembraneWhenReady", M5GameTestSupport.doorPassable(world, frame));
                     at(context, ready + 5, hooks, () -> {
                         witness.put("holdsTheTicketWhileReady", prepared(capture, sid).size() == 1 && probe.calls().size() == 2
@@ -2422,6 +2424,13 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
         var bounds = ChamberGeometry.bounds(frame);
         var chunks = new HashSet<ChunkPos>();
         for (int x = bounds.getMinX(); x <= bounds.getMaxX(); x++) for (int z = bounds.getMinZ(); z <= bounds.getMaxZ(); z++) chunks.add(new ChunkPos(new BlockPos(x, 0, z)));
+        return Set.copyOf(chunks);
+    }
+
+    /** 外框 11×11×11（local −2..8）涵蓋的 chunk（test 自己由各格推得，不讀 production；第一次寫入那一段的 checkpoint，電路複製 spec 3.9）。 */
+    private static Set<ChunkPos> outerChunks(ChamberFrame frame) {
+        var chunks = new HashSet<ChunkPos>();
+        for (int x = -2; x <= 8; x++) for (int z = -2; z <= 8; z++) chunks.add(new ChunkPos(outside(frame, x, 0, z)));
         return Set.copyOf(chunks);
     }
 

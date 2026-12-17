@@ -18,10 +18,13 @@ import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.superposition.SessionState;
 import dev.quantumchamber.universe.DimensionRole;
+import dev.quantumchamber.universe.UniverseKeys;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.registry.RegistryKey;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
+import net.minecraft.world.World;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
@@ -39,7 +42,7 @@ class CollapseTargetTest {
             var measured = measured(role, choice);
             var destination = (CollapseDestination.Universe) CollapseService.destination(measured);
             var settled = settled(measured);
-            var expected = new CollapseTarget(SESSION, CHAMBER, frame, destination, measured.selectedCandidate().orElseThrow(), A, role);
+            var expected = new CollapseTarget(SESSION, CHAMBER, frame, destination, measured.selectedCandidate().orElseThrow(), A, role, originWorld(role));
             var ready = settled.withCollapse(SessionState.PASSAGE_READY, settled.collapse().withPassage(50));
             cases.add(() -> assertEquals(expected, CollapseTarget.of(settled), label + "：COLLAPSING"));
             cases.add(() -> assertEquals(expected, CollapseTarget.of(ready), label + "：PASSAGE_READY"));
@@ -64,6 +67,28 @@ class CollapseTargetTest {
                 () -> rejected("全員返還、lease 清空之後", partial, "只有部分返還"),
                 () -> rejected("全員返還、lease 清空之後", leased, "全員返還、lease 未清"),
                 () -> assertDoesNotThrow(() -> CollapseTarget.of(settled), "全員返還、lease 清空"));
+    }
+
+    /**
+     * 電路複製 spec 3.2（讀碼勘誤第 6 點，V06 的 JUnit 部分）：複製的來源世界是出發艙的世界。舊候選列（從原艙出發）是原艙的世界，依原艙的 role 各不相同；M8 一般門列（從投影艙
+     * 出發）是當站的世界，不是原艙的主世界。防的風險：連續穿越時從原艙 A 複製，新投影 C 帶的是 A 的電路而不是出發的 B 改過的電路（[P1]）。
+     */
+    @Test void sourceWorldIsTheDepartingChambersWorld() {
+        var cases = new ArrayList<Executable>();
+        for (var role : DimensionRole.values()) {
+            var target = CollapseTarget.of(settled(measured(role, NEW)));
+            cases.add(() -> assertEquals(originWorld(role), target.sourceWorld(), "舊候選列：原艙 " + role));
+        }
+        var explore = CollapseTarget.ofExplore(M7ExplorePassageDecisionTest.travelling(SessionState.COLLAPSING));
+        var station = UniverseKeys.world(M7ExplorePassageDecisionTest.STATION, DimensionRole.OVERWORLD);
+        cases.add(() -> assertEquals(station, explore.sourceWorld(), "一般門列：當站的世界"));
+        cases.add(() -> assertNotEquals(World.OVERWORLD, explore.sourceWorld(), "一般門列：不是原艙的世界"));
+        assertAll(cases);
+    }
+
+    /** 舊候選列 fixture（{@code CollapseServiceTest.measured}）的原艙世界：依 role 是原版的主世界、地獄或終界。 */
+    private static RegistryKey<World> originWorld(DimensionRole role) {
+        return switch (role) { case OVERWORLD -> World.OVERWORLD; case NETHER -> World.NETHER; case END -> World.END; };
     }
 
     /** 列由呼叫端先建好，並核對是 {@link CollapseTarget#of} 的哪一條規則拒絕：列本身建不出來時不會誤算成拒絕。 */

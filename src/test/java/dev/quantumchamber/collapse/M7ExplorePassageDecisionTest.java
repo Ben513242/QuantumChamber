@@ -59,7 +59,9 @@ import org.junit.jupiter.api.Test;
  */
 class M7ExplorePassageDecisionTest {
     private static final UUID SID = new UUID(0xA0, 1), CHAMBER = new UUID(0xA0, 2), FIRST = new UUID(0xA0, 11), SECOND = new UUID(0xA0, 12);
-    private static final UniverseId STATION = UniverseId.of(new UUID(0xA0, 21)), ELSEWHERE = UniverseId.of(new UUID(0xA0, 22));
+    /** 當站（投影 B）所在的宇宙；{@code CollapseTargetTest} 以它核對一般門列的複製來源世界（電路複製 spec 3.2）。 */
+    static final UniverseId STATION = UniverseId.of(new UUID(0xA0, 21));
+    private static final UniverseId ELSEWHERE = UniverseId.of(new UUID(0xA0, 22));
     private static final BlockPos POS = new BlockPos(7, 70, 9);
     private static final QuantumCandidate TRAVEL = new QuantumCandidate.Existing(new CandidateId(bytes(5)), ELSEWHERE), STAY = new QuantumCandidate.Source(new CandidateId(bytes(7)));
     private static final String MEMBRANE = "膜", AUTHORITY = "權威";
@@ -214,7 +216,13 @@ class M7ExplorePassageDecisionTest {
     }
 
     private static CollapseTarget target() {
-        return new CollapseTarget(SID, CHAMBER, new ChamberFrame(POS, Direction.NORTH), new CollapseDestination.Universe(ELSEWHERE), TRAVEL, SECOND, DimensionRole.OVERWORLD);
+        return new CollapseTarget(SID, CHAMBER, new ChamberFrame(POS, Direction.NORTH), new CollapseDestination.Universe(ELSEWHERE), TRAVEL, SECOND, DimensionRole.OVERWORLD,
+                UniverseKeys.world(STATION, DimensionRole.OVERWORLD));
+    }
+
+    /** 前往另一個宇宙、已寫入 Destination、全員返還、沒有 lease 的一般門列（{@code CollapseTargetTest} 共用）。 */
+    static HomeSessionRecord travelling(SessionState state) {
+        return general(TRAVEL, state, true, List.of());
     }
 
     private static HomeSessionRecord general(QuantumCandidate candidate, SessionState state, boolean returned, List<SpaceLease> leases) {

@@ -129,6 +129,14 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
         return pos;
     }
 
+    /**
+     * 電路複製 V06 在 B 的複製區加的那一格：local (1,7,−1)，7×7×7 外、前面外殼頂邊的斜上方（tier 7 的複製區）。不和 B 的電源（Controller 正前方 local (3,6,−1)）、Controller 或門格相鄰，
+     * 不影響 B 原本的供電。
+     */
+    private static BlockPos addedCircuit(ChamberFrame frame) {
+        return ChamberSpaceCoordinates.block(frame, 1, 7, -1);
+    }
+
     private static NbtCompound contents(ServerWorld world, BlockPos chest) {
         return world.getBlockEntity(chest) instanceof ChestBlockEntity entity ? entity.createNbt(world.getRegistryManager()) : null;
     }
@@ -176,12 +184,17 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
      * <li>乙留在 B。到期以 EXPIRED 收尾，收據 exact，列移除，B 門開。只有乙看到通道已關閉。</li>
      * </ol>
      * 從選門到收尾，每個 tick 都核對沒有取過原艙的票、沒有人到 A、A 的 Controller 沒有上鎖；A 的方塊與箱子內容從頭到尾不變。
+     * <p>電路複製 V06（spec 3.2 [P1]；使用者 2026-12-17 裁示「改在 M7 段＋補 JUnit」）：出發之前在 B 的複製區加一格紅石塊（{@link #addedCircuit}，A 沒有；不碰 B 原本在 Controller
+     * 正前方的供電），甲到 C 之後，C 的同一格是紅石塊。防的風險：連續穿越時從原艙 A 複製，新投影 C 帶的不是出發的 B 改過的電路。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_trip_new_windows", tickLimit = 5000)
     public void b_to_new_c_full_trip(TestContext c) {
         var label = "b_to_new_c_full_trip";
         var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), true);
         e.guard(() -> {
+            var added = addedCircuit(e.frame);
+            c.assertTrue(e.b.setBlockState(added, Blocks.REDSTONE_BLOCK.getDefaultState(), 3) && e.b.isReceivingRedstonePower(e.frame.controllerPos())
+                    && !e.a.getBlockState(added).isOf(Blocks.REDSTONE_BLOCK), "V06_FIXTURE（" + label + "）：B 的複製區加一格紅石塊、B 仍有電，A 的同一格不是紅石塊");
             chest(e.a, e.frame, Items.DIAMOND);
             M7HomePassageSupport.sealSnapshotFloor(e.a, e.frame);
             var origin = M7HomePassageSupport.chamberSnapshot(e.a, e.frame);
@@ -262,6 +275,9 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
         M7ExploreFixture.stepAcross(e, 0, YAW, PITCH, () -> {
             watch.run();
             requireArrived(e, 0, world, ARRIVED_NEW, label);
+            // 電路複製 V06：C 的投影帶著 B 出發之前加上的那一格（從出發的 B 複製，不是從 A）。
+            var copied = world.getBlockState(addedCircuit(e.frame));
+            c.assertTrue(copied.isOf(Blocks.REDSTONE_BLOCK), "CIRCUIT_NOT_FROM_B（" + label + "）：C 的 local (1,7,−1) 是 B 出發前加上的紅石塊：" + copied);
             var crossed = M7ExploreFixture.withCrossed(ready, List.of(first.getUuid()));
             c.assertTrue(crossed.equals(e.homeRow()) && writes.error == null, "CROSSED_WRONG（" + label + "）：Crossed 恰加甲一位，其他欄位不變：" + e.homeRow() + " " + writes.error);
             c.assertTrue(!atWrite[0].equals("沒有寫出") && !atWrite[0].equals(there), "PLAYERDATA_BEFORE_CROSSED（" + label + "）：Crossed 寫出的當下，playerdata 還不在 C：" + atWrite[0]);

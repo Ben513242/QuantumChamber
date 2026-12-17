@@ -10,6 +10,7 @@ import dev.quantumchamber.chamber.ChamberTier;
 import dev.quantumchamber.chamber.ChamberTierGeometry;
 import dev.quantumchamber.collapse.CollapseService.WriteStep;
 import dev.quantumchamber.persistence.ChunkSaveCheckpoint;
+import dev.quantumchamber.persistence.FailureText;
 import dev.quantumchamber.universe.DimensionRole;
 import dev.quantumchamber.universe.UniverseId;
 import dev.quantumchamber.universe.UniverseKeys;
@@ -39,6 +40,8 @@ import org.slf4j.LoggerFactory;
  * <li>只處理目的世界與 M5 的權威，不看、不寫 journal 的列：每個 tick 走一步（{@link #project}），結果以 {@link Step} 回傳；等待的 WARN、進 SEALED 與準備完成之後的事由呼叫端處置。</li>
  * <li>跨 tick 的簿記由呼叫端保管（{@link SessionProgress}、{@link SegmentProgress}），生命週期跟著呼叫端的 session 與 PREPARE 的段落；都不持久化。</li>
  * <li>每個呼叫端一個 instance：預載 ticket 的簿記在這裡，釋放的時機由呼叫端依自己的 journal 列決定（{@link #held}、{@link #release}），所以不同種類的列不共用一份簿記。</li>
+ * <li>投影艙複製紅石電路（電路複製 spec 3.1、3.9）：PENDING 的第一次寫入成功之後，同一個 tick 從出發艙複製電路（{@link #copyCircuit}，盡力而為、不封存）；第一次寫入那一段的
+ *     checkpoint 涵蓋外框 11×11×11 的 chunk，複製的格和投影一起存下。修復不複製。</li>
  * </ul>
  * 只在 server thread 使用。這裡的 log 都帶 {@link CollapseService#LOG_MARKER} 與 {@code session=}。
  */
@@ -106,6 +109,8 @@ final class DestinationPreparer {
         final Set<UUID> killed = new LinkedHashSet<>();
         /** {@link ProjectionArrival#savePlayers} 的 WARN 去重（{@link CollapseService#sideEffect}；成功時清掉鍵）。 */
         final Map<String, String> warnings = new HashMap<>();
+        /** 電路複製的 WARN 已記過（{@link DestinationPreparer#copyCircuit}；spec 3.8：同一個 session 只記一則，不論之後的重做成功或失敗、原因是否相同）。不持久化。 */
+        boolean circuitCopyWarned;
     }
 
     /** 一段 PREPARE 的投影進度：進入 PREPARE 時建立、離開時丟棄。權威的狀態（projection ledger 的 PENDING／COMPLETE）不在這裡，每個 tick 重新查。 */
@@ -169,13 +174,16 @@ final class DestinationPreparer {
      * <li>投影艙第一次出現（M8 T12A，spec 修訂 R-1、D-34）：第一次寫入、而且寫入之前 Controller 不在時，寫之前先等預載範圍的 entity storage（{@link ChunkSaveCheckpoint#ready}；
      *     未就緒時下一個 tick 再試，併入 §9.1 的 600 ticks WARN），這時 {@link ProjectionWriter} 不檢查玩家。寫入之前不在、寫入之後在，就在判斷寫入結果之前交給
      *     {@link ProjectionArrival#arrive}：範圍內的玩家死亡、非玩家實體移除、粒子。Controller 已在（重做）與修復都不等、不經這裡，照舊等人、不致死。</li>
+     * <li>電路複製（電路複製 spec 3.1～3.8）：第一次寫入回 {@code WRITTEN} 時，在第一次出現的處置之後、判斷寫入結果之前，從出發艙複製電路（{@link #copyCircuit}）。
+     *     寫到一半當機之後的重做（PENDING、Controller 已在）也是第一次寫入，會再複製一次；修復、被擋、沒載入、驗證或寫入失敗都不複製。失敗只記 WARN，不影響這一步的結果。</li>
      * <li>寫方塊（{@link ProjectionWriter}）：第一次寫入（PENDING）或修復（COMPLETE）。玩家擋住、volume 的 chunk 不是都 FULL：下一個 tick 再試；
      *     驗證或寫入失敗：{@code PROJECTION_FAILED}，以結果帶的 failure 當 root cause。修復一格都沒有寫，而且這個 session 之前寫過的方塊都已有 checkpoint，而且（本艙, 宇宙）
      *     沒有「接管後還沒 checkpoint」的記號（{@link CollapseAuthorities#takeoverUncheckpointed}，M9 T12 [D-42]；有記號時照樣走下面的 checkpoint），就是準備完成
      *     （方塊沒有改變，不寫 ledger、不做 checkpoint）；修復寫了任何一格時，與第一次寫入一樣要先做下面的 checkpoint 才算準備完成（F5-1，F4b-2 spec S-M2），只是不寫 COMPLETE
      *     （ledger 已是 COMPLETE）。「之前寫過的方塊還沒有 checkpoint」跨 PREPARE 的段落記在 {@link SessionProgress#uncheckpointed}（F5-1 fix round 1，quality Q-m1：上一段修復了
      *     方塊、checkpoint 之前閘門失效時，下一段的修復寫 0 格也要先做 checkpoint）。</li>
-     * <li>寫了方塊之後：目的 volume 的 chunks 先問 {@link ChunkSaveCheckpoint#ready}（未就緒等下一個 tick）。</li>
+     * <li>寫了方塊之後：checkpoint 的相關 chunks 先問 {@link ChunkSaveCheckpoint#ready}（未就緒等下一個 tick）。相關 chunks 在第一次寫入（ledger 是 PENDING）時是外框 11×11×11
+     *     涵蓋的 chunk，tier 7 也一樣（電路複製 spec 3.9、D-7：複製的格可能在 7×7×7 的 chunk 之外）；修復時是投影尺寸的外框範圍。ready 與 save 用同一個集合。</li>
      * <li>checkpoint 之前，以修復模式再驗一次不變量 cell（F4b-1 交下的未保護窗口：PENDING 期間不變量 cell 不受保護，第一次寫入之後可能被改動）。修復了任何一格，
      *     或被擋住（玩家站在要修復的格上、chunk 不是 FULL）：不做 checkpoint，下一個 tick 再驗（F4b-2 fix round 1，quality Q-I1：不變量 cell 一直被改動時不會每個
      *     tick 都存檔；這是等待，併入 §9.1 的 600 ticks WARN，「已修復」的 INFO 每一段 PREPARE 只記一次）。</li>
@@ -189,7 +197,8 @@ final class DestinationPreparer {
      * 這一段回過 {@link Step.Prepared} 之後，同一個 {@code segment} 不得再呼叫：這一段寫過方塊時 {@link SegmentProgress#written} 仍為真，每次呼叫都會再走到
      * {@link ChunkSaveCheckpoint#save}，也就是每個 tick 做一次全伺服器存檔。準備完成之後只重試提交 PASSAGE_READY。
      * <p>M10（spec 6.1～6.5）：接管處理之後、衝突檢查之前，以 {@link ProjectionTierSource} 決定這個宇宙的投影尺寸（既有 entry 優先，否則艙登記 record 的等級）。衝突以這個尺寸的
-     * 外框範圍檢查；PENDING 帶這個尺寸寫入；之後的寫入、第一次出現、checkpoint 的相關 chunks 與再驗都用寫入結果的 entry 的尺寸。上面說的「volume」在 tier 11 時是外框範圍。
+     * 外框範圍檢查；PENDING 帶這個尺寸寫入；之後的寫入、第一次出現、電路複製的複製區、修復那一段 checkpoint 的相關 chunks 與再驗都用寫入結果的 entry 的尺寸（第一次寫入那一段的
+     * checkpoint 一律是外框 11×11×11，見上）。上面說的「volume」在 tier 11 時是外框範圍。
      */
     Step project(CollapseTarget target, SessionProgress session, SegmentProgress segment, ServerWorld world, ProjectionProtectionIndex index) {
         requireDestination(target, world.getRegistryKey());
@@ -260,6 +269,10 @@ final class DestinationPreparer {
             if (arriving && ProjectionWriter.controllerPresence(world, frame) == ProjectionWriter.ControllerPresence.PRESENT) {
                 ProjectionArrival.arrive(target, world, session.killed, size);
             }
+            // 電路複製 spec 3.1：PENDING 的第一次寫入成功之後、同一個 tick、第一次出現的處置之後、checkpoint 之前複製出發艙的電路；修復不複製。盡力而為，不往外丟、不封存。
+            if (mode == ProjectionWriter.Mode.FIRST_WRITE && first.status() == ProjectionWriter.Status.WRITTEN) {
+                copyCircuit(target, session, world, index, size);
+            }
             var firstStop = stopped(first);
             if (firstStop != null) return firstStop;
             if (mode == ProjectionWriter.Mode.REPAIR && first.written() == 0) {
@@ -285,7 +298,9 @@ final class DestinationPreparer {
             segment.writtenCells = first.written();
             session.uncheckpointed = true;
         }
-        var chunks = volumeChunks(frame, size);
+        // 電路複製 spec 3.9、D-7：第一次寫入那一段的 checkpoint 涵蓋外框 11×11×11 的 chunk（tier 7 也一樣），複製的格才和投影一起存下；修復照舊用投影尺寸的外框範圍。
+        // 兩者都是預載範圍的子集。
+        var chunks = mode == ProjectionWriter.Mode.FIRST_WRITE ? volumeChunks(frame, ChamberTier.ADVANCED) : volumeChunks(frame, size);
         if (!ChunkSaveCheckpoint.ready(world, chunks)) {
             return new Step.Waiting(WaitReason.CHECKPOINT_NOT_READY, "目的 chunks 的原生存檔 checkpoint 未就緒（chunk 或 entity storage 尚未完整載入）");
         }
@@ -380,6 +395,40 @@ final class DestinationPreparer {
     static void requireDestination(CollapseTarget target, RegistryKey<World> world) {
         var expected = UniverseKeys.world(target.destination().id(), DimensionRole.OVERWORLD);
         if (!expected.equals(world)) throw new IllegalArgumentException("投影的目的世界不符：應為 " + expected.getValue() + "，實得 " + world.getValue());
+    }
+
+    /**
+     * 電路複製（spec 3.1～3.8）：從出發艙（{@link CollapseTarget#sourceWorld}，同 XYZ、同朝向）把複製區的電路寫進剛完成第一次寫入的投影四周（{@link ProjectionCircuitCopier}），
+     * {@code tier} 是這次寫入的投影尺寸。盡力而為（D-6）：來源世界不在、來源沒有載入、例外或某一格沒寫成，都只記 WARN，不封存、不等待、不往外丟；WARN 同一個 session 只記一則
+     * （{@link SessionProgress#circuitCopyWarned}，spec 3.8），字句固定，原因與明細在例外裡。寫成任何一格時記一則 INFO（新寫幾格、原本就是幾格）。
+     */
+    private void copyCircuit(CollapseTarget target, SessionProgress session, ServerWorld world, ProjectionProtectionIndex index, ChamberTier tier) {
+        var sid = target.sessionUuid();
+        ProjectionCircuitCopier.Result result;
+        RuntimeException failure;
+        try {
+            var source = server.getWorld(target.sourceWorld());
+            if (source == null) {
+                result = new ProjectionCircuitCopier.Result(0, 0, Optional.empty());
+                failure = new IllegalStateException("出發艙的世界沒有載入：" + target.sourceWorld().getValue());
+            } else {
+                result = ProjectionCircuitCopier.copy(source, world, target.frame(), tier, index, target.chamberUuid(), target.destination().id());
+                failure = result.failure().orElse(null);
+            }
+        } catch (RuntimeException unexpected) {
+            // copy 本身不往外丟；這裡只防 getWorld 之類的意外，結果照樣不往外丟。
+            result = new ProjectionCircuitCopier.Result(0, 0, Optional.empty());
+            failure = unexpected;
+        }
+        if (failure != null && !session.circuitCopyWarned) {
+            session.circuitCopyWarned = true;
+            LOGGER.warn(LOG_MARKER, "投影艙複製紅石電路沒有完成：不封存、旅程照常，這座投影艙少了這部分電路（電路複製 spec 3.8、D-6；同一個 session 只記這一則）：session={} chamber={}：{}",
+                    sid, target.chamberUuid(), FailureText.describe(failure), failure);
+        }
+        if (result.placed() > 0) {
+            LOGGER.info(LOG_MARKER, "投影艙複製了出發艙的紅石電路（電路複製 spec 3.1）：session={} chamber={} 新寫 {} 格、原本就是 {} 格", sid, target.chamberUuid(),
+                    result.newlyWritten(), result.alreadyInPlace());
+        }
     }
 
     /**

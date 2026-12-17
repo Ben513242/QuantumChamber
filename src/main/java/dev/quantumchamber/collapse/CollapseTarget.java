@@ -8,6 +8,9 @@ import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.universe.DimensionRole;
 import java.util.Objects;
 import java.util.UUID;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.RegistryKeys;
+import net.minecraft.world.World;
 
 /**
  * 「collapse 目標」（M8 spec D-4）：目的端共用元件（{@link DestinationResolver}、{@link DestinationPreparer}、{@link UniverseCrossing}）看得到的列資料，只有一筆
@@ -19,9 +22,11 @@ import java.util.UUID;
  * @param candidate 被選中的候選：NEW 或 EXISTING 決定 RESOLVE 的做法與到達提示
  * @param selectedBy 選門的玩家（NEW 的 discovery 的 firstObserver，M5 spec §6.4）
  * @param sourceRole 凍結的 {@code SourceFamilyRef} 的 role（EXISTING 的重驗，M5 spec §8.1）
+ * @param sourceWorld 出發艙所在的世界（電路複製 spec 3.2：第一次寫入之後從這裡複製紅石電路）：舊候選列是原艙的世界，M8 一般門列是當站的世界。只在記憶體，由列的既有欄位推導
+ *     （{@code origin().worldKey()}／{@code entryEndpoint().worldKey()}），不寫進任何檔案（電路複製 spec 第 5 節）
  */
 record CollapseTarget(UUID sessionUuid, UUID chamberUuid, ChamberFrame frame, CollapseDestination.Universe destination, QuantumCandidate candidate, UUID selectedBy,
-        DimensionRole sourceRole) {
+        DimensionRole sourceRole, RegistryKey<World> sourceWorld) {
     CollapseTarget {
         Objects.requireNonNull(sessionUuid, "sessionUuid");
         Objects.requireNonNull(chamberUuid, "chamberUuid");
@@ -30,6 +35,7 @@ record CollapseTarget(UUID sessionUuid, UUID chamberUuid, ChamberFrame frame, Co
         Objects.requireNonNull(candidate, "candidate");
         Objects.requireNonNull(selectedBy, "selectedBy");
         Objects.requireNonNull(sourceRole, "sourceRole");
+        Objects.requireNonNull(sourceWorld, "sourceWorld");
     }
 
     /**
@@ -48,7 +54,8 @@ record CollapseTarget(UUID sessionUuid, UUID chamberUuid, ChamberFrame frame, Co
             throw new IllegalArgumentException("塌縮狀態必須是 SELECTED");
         }
         return new CollapseTarget(view.sessionUuid(), view.chamberUuid(), new ChamberFrame(view.origin().controllerPos(), view.origin().facing()), universe,
-                view.selectedCandidate().orElseThrow(), selected.selectedBy(), view.candidateContext().orElseThrow().sourceFamilyRef().role());
+                view.selectedCandidate().orElseThrow(), selected.selectedBy(), view.candidateContext().orElseThrow().sourceFamilyRef().role(),
+                RegistryKey.of(RegistryKeys.WORLD, view.origin().worldKey()));
     }
 
     /**
@@ -70,6 +77,7 @@ record CollapseTarget(UUID sessionUuid, UUID chamberUuid, ChamberFrame frame, Co
         var entry = row.entryEndpoint();
         // 選定之後 ledger 只剩被選中的那一筆（HomeSessionRecord.Explore 的驗證）。
         return new CollapseTarget(row.sessionUuid(), row.chamberUuid(), new ChamberFrame(entry.controllerPos(), entry.facing()), new CollapseDestination.Universe(universe.id()),
-                explore.candidateLedger().getFirst().candidate(), selected.selectedBy(), explore.candidateContext().sourceFamilyRef().role());
+                explore.candidateLedger().getFirst().candidate(), selected.selectedBy(), explore.candidateContext().sourceFamilyRef().role(),
+                RegistryKey.of(RegistryKeys.WORLD, entry.worldKey()));
     }
 }

@@ -33,10 +33,12 @@ import net.minecraft.nbt.NbtElement;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtSizeTracker;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.TestContext;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
 import org.apache.logging.log4j.Level;
 
 /**
@@ -198,6 +200,16 @@ final class M5UniverseSupport {
                 ready.ready(resolved, UniverseLifecycleService.resolveActive(server, id).orElseThrow(), sid, chamber, id);
             }, () -> "RESOLVE 沒有建立宇宙：record=" + M5GameTestSupport.state(journal, sid), hooks);
         });
+    }
+
+    /**
+     * 兩步跨越（F6-3c-2，盤點 #07：原本五處各寫兩行 {@code at}）：{@code tick} 時 {@code player} 站在門口區域座標 ({@code x}, 1, 0.7)（門板中線內側），下一個 tick 站在
+     * ({@code x}, 1, 0.3)（外側），朝向 0、0，速度為零（{@link M5GameTestSupport#standInDoorway}；跨越的定義見那裡）。兩步都經 {@link M5GameTestSupport#at}，例外時先釋放 hooks。
+     * 朝向、速度不同，或兩步之間另有動作的跨越不經這裡。電路複製 C2 由 {@code M5UniversePassageGameTests} 純搬移到這裡（{@link M10UniverseGameTests} 的 V03、V04 也用）。
+     */
+    static void crossMidline(TestContext context, int tick, M2CorridorGameTests.TestHooks hooks, ServerPlayerEntity player, ChamberFrame frame, double x) {
+        at(context, tick, hooks, () -> M5GameTestSupport.standInDoorway(player, frame, x, 1, 0.7, 0, 0, Vec3d.ZERO));
+        at(context, tick + 1, hooks, () -> M5GameTestSupport.standInDoorway(player, frame, x, 1, 0.3, 0, 0, Vec3d.ZERO));
     }
 
     /** 投影在區域座標（0..6）的格。 */

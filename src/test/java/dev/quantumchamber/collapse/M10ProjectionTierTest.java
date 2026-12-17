@@ -113,6 +113,10 @@ class M10ProjectionTierTest {
 
     // ---- 寫入目標（spec 6.2） ----
 
+    /**
+     * 寫入器的模板（{@code ProjectionWriter.targets}）：夾層與門前通道仍是 AIR。投影艙複製紅石電路（電路複製 spec 3.1、9.4）不改模板，是第一次寫入之後另走的一段
+     * （{@code ProjectionCircuitCopier}），所以這裡的斷言不變。
+     */
     @Test void advancedTargetsAreTheOuterRangeWithPlainAlloyArmorAndAirInTheInterlayerAndPassage() {
         var alloy = ModBlocks.ADAPTIVE_ALLOY.getDefaultState();
         var air = Blocks.AIR.getDefaultState();

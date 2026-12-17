@@ -277,7 +277,8 @@ public final class ProjectionWriter {
         return result;
     }
 
-    private static boolean loaded(ServerWorld world, BlockBox bounds) {
+    /** {@code bounds} 水平涵蓋的 chunk 都是 FULL（只查詢，不載入）。{@code ProjectionCircuitCopier} 也用（電路複製 C2）。 */
+    static boolean loaded(ServerWorld world, BlockBox bounds) {
         var manager = world.getChunkManager();
         for (int x = bounds.getMinX() >> 4; x <= bounds.getMaxX() >> 4; x++)
             for (int z = bounds.getMinZ() >> 4; z <= bounds.getMaxZ() >> 4; z++)

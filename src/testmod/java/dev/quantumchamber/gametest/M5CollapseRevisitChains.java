@@ -126,6 +126,8 @@ final class M5CollapseRevisitChains {
      * setup phase（正常停止，不是 crash 窗口）：前半段（{@link #firstPassageSteps}：U 的投影 COMPLETE）→ U 的投影 interior 放金塊標記 → EXISTING 收據、原生存檔 →
      * 參與者由艙外進入 → 看到 flushed COLLAPSING 的同一個 tick 放上 refresh witness（{@link #placeRefreshWitness}）、正常停服（RESOLVE 在下一個 tick，所以停服時
      * 還沒有 RESOLVE）。
+     * <p>電路複製（C2，controller 裁定）：這個 phase 開服之前關掉電路複製（{@link CircuitCopySwitch}）。原艙以 Controller 正上方的紅石塊供電，那一格在複製區裡；照常複製時，U 的投影
+     * 一出現就有電，refresh witness 放不上同一格，restart 也證明不了「這次的 refresh 才讀到電」。restart 不做第一次寫入，不用關。
      */
     Phase degradedSetup() {
         var steps = new ArrayList<>(firstPassageSteps());
@@ -142,7 +144,7 @@ final class M5CollapseRevisitChains {
                     run.recordProof("diskAtStop", M5CollapseDiskEvidence.summary(run.server(), run.saveRoot(), fixture.sid()));
                     return true;
                 })));
-        return Phase.stop(steps).started(fixture::requireFreshWorld);
+        return Phase.stop(steps).beforeStart(CircuitCopySwitch::disableForThisJvm).started(fixture::requireFreshWorld);
     }
 
     /**
@@ -152,6 +154,10 @@ final class M5CollapseRevisitChains {
      */
     private void placeRefreshWitness() {
         var world = fixture.universeWorld().orElseThrow(() -> new AssertionError("universeActive：停服之前 U 不是 ACTIVE"));
+        // 電路複製（C2）：這個 phase 的開關真的攔到了 NEW 那一段第一次寫入之後的那一次複製（恰一次），U 的投影才是沒有電路地出現。
+        int skipped = CircuitCopySwitch.skipped();
+        run.expect("circuitCopySkippedOnce", skipped == 1, () -> "電路複製的開關略過了 " + skipped + " 次（預期恰 1 次）");
+        run.recordProof("circuitCopySkipped", skipped);
         var controller = world.getBlockEntity(FRAME.controllerPos()) instanceof ChamberControllerBlockEntity entity ? entity : null;
         boolean before = controller != null && !controller.wasPowered();
         boolean placed = world.setBlockState(FRAME.controllerPos().up(), Blocks.REDSTONE_BLOCK.getDefaultState(), Block.NOTIFY_LISTENERS | Block.FORCE_STATE);

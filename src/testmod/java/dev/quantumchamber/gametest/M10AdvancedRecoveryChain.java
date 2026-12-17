@@ -43,7 +43,8 @@ import net.minecraft.util.math.BlockPos;
  *     接著在 U 把夾層 337 格與門前通道 98 格放上金磚（代表地形或玩家放的方塊：照 7 重做時不會清掉它們），在門前通道外側 local z=−3 封一面 7×7 的石頭（擋住 U 原有的流體，
  *     重做之後門前通道才一定是空氣；比照 V09 的 {@code clearSite}），再把 U 存到磁碟（比照 W4 的 {@code savedHalfWrittenProjection}，刻意造出的最壞情況）並以 raw MCA 讀回確認。</li>
  * <li>{@link #restart}（{@code advanced-restart}，stop）：開服時磁碟上的 ledger 仍是 schema 3、PENDING、{@code Tier}=11，記憶體也是；登記檔裡這座艙仍是 11；磁碟上的 U 是寫到一半、
- *     夾層與門前通道是金磚 → 參與者 JOIN 在艙外 → RESOLVE → 進入艙內 → PASSAGE_READY：「準備完成」是 FIRST_WRITE；外裝甲 553 格是素面合金、夾層 337 格與門前通道 98 格是 AIR；
+ *     夾層與門前通道是金磚 → 參與者 JOIN 在艙外 → RESOLVE → 進入艙內 → PASSAGE_READY：「準備完成」是 FIRST_WRITE；外裝甲 553 格是素面合金、夾層 337 格與門前通道 98 格是 AIR
+ *     （電路複製之後，夾層 (3,7,0) 是從原艙複製的紅石塊）；
  *     READY 之前的 checkpoint 已把它們存到磁碟（含落在外框範圍才涵蓋的 chunk 的那一格外裝甲）；ledger 是 schema 3、COMPLETE、{@code Tier}=11 → 跨越 → (b) 終局。停服之後磁碟上的 ledger
  *     仍是 COMPLETE、{@code Tier}=11。</li>
  * </ul>
@@ -64,6 +65,8 @@ final class M10AdvancedRecoveryChain extends M5CollapseRestartChains {
     private static final BlockPos BACK_ARMOR = cell(8, 3, 8);
     private static final BlockPos INTERLAYER_BEFORE = cell(-1, 3, 3), INTERLAYER_AFTER = cell(7, 3, 3);
     private static final BlockPos PASSAGE_NEAR = cell(3, 3, -1), PASSAGE_FAR = cell(3, 3, -2);
+    /** 夾層 local (3,7,0)：原艙的電源（Controller 上方的紅石塊）在複製區裡，重做的第一次寫入之後複製到這裡（電路複製 spec 9.4）。 */
+    private static final BlockPos COPIED_POWER = cell(3, 7, 0);
 
     M10AdvancedRecoveryChain(M5CollapseRun run) {
         super(run);
@@ -169,19 +172,22 @@ final class M10AdvancedRecoveryChain extends M5CollapseRestartChains {
     }
 
     /**
-     * PASSAGE_READY 時（{@code passage.ready} 已斷言門、比較器、投影 COMPLETE 與「準備完成」是 FIRST_WRITE）：記憶體裡外裝甲 553 格都是合金預設狀態、夾層 337 格與門前通道 98 格都是 AIR、
-     * Controller 在；READY 之前的 checkpoint 已把重做的格存到磁碟（取樣：兩片外裝甲、外框範圍才涵蓋的 chunk 的那一格外裝甲、夾層、門前通道、Controller）；磁碟上的 ledger 是 schema 3、
-     * COMPLETE、{@code Tier}=11。
+     * PASSAGE_READY 時（{@code passage.ready} 已斷言門、比較器、投影 COMPLETE 與「準備完成」是 FIRST_WRITE）：記憶體裡外裝甲 553 格都是合金預設狀態、夾層除了 (3,7,0) 的 336 格與門前通道
+     * 98 格都是 AIR、(3,7,0) 是紅石塊（電路複製：重做的第一次寫入之後，從原艙複製 Controller 上方的電源，spec 3.1、9.4）、Controller 在；READY 之前的 checkpoint 已把重做的格存到磁碟
+     * （取樣：兩片外裝甲、外框範圍才涵蓋的 chunk 的那一格外裝甲、夾層、門前通道、Controller）；磁碟上的 ledger 是 schema 3、COMPLETE、{@code Tier}=11。
      */
     private void redoneAsEleven() throws Exception {
         var world = fixture.universeWorld().orElseThrow();
         var alloy = ModBlocks.ADAPTIVE_ALLOY.getDefaultState();
-        int armor = count(world, AdvancedZone.ARMOR, alloy::equals), interlayer = count(world, AdvancedZone.INTERLAYER, BlockState::isAir);
+        int armor = count(world, AdvancedZone.ARMOR, alloy::equals);
+        int interlayer = (int) cells(AdvancedZone.INTERLAYER).stream().filter(pos -> !pos.equals(COPIED_POWER) && world.getBlockState(pos).isAir()).count();
         int passageAir = count(world, AdvancedZone.PASSAGE, BlockState::isAir);
-        run.recordProof("zonesAtReady", Map.of("armorAlloy", armor, "interlayerAir", interlayer, "passageAir", passageAir));
+        var copiedPower = world.getBlockState(COPIED_POWER);
+        run.recordProof("zonesAtReady", Map.of("armorAlloy", armor, "interlayerAirExceptPower", interlayer, "passageAir", passageAir, "copiedPower", copiedPower.toString()));
         run.expect("armorAllAlloyAtReady", cells(AdvancedZone.ARMOR).size() == ARMOR_CELLS && armor == ARMOR_CELLS, () -> "外裝甲是合金的格數 " + armor + "／" + ARMOR_CELLS);
-        run.expect("interlayerAllAirAtReady", cells(AdvancedZone.INTERLAYER).size() == INTERLAYER_CELLS && interlayer == INTERLAYER_CELLS,
-                () -> "夾層是 AIR 的格數 " + interlayer + "／" + INTERLAYER_CELLS);
+        run.expect("interlayerAllAirAtReady", cells(AdvancedZone.INTERLAYER).size() == INTERLAYER_CELLS && cells(AdvancedZone.INTERLAYER).contains(COPIED_POWER)
+                && interlayer == INTERLAYER_CELLS - 1, () -> "夾層除了 (3,7,0) 是 AIR 的格數 " + interlayer + "／" + (INTERLAYER_CELLS - 1));
+        run.expect("originPowerCopiedAtReady", copiedPower.isOf(Blocks.REDSTONE_BLOCK), () -> "U 的夾層 (3,7,0) 是 " + copiedPower + "（應是從原艙複製的紅石塊）");
         run.expect("passageAllAirAtReady", cells(AdvancedZone.PASSAGE).size() == PASSAGE_CELLS && passageAir == PASSAGE_CELLS,
                 () -> "門前通道是 AIR 的格數 " + passageAir + "／" + PASSAGE_CELLS);
         run.expect("controllerPresentAtReady", world.getBlockState(FRAME.controllerPos()).isOf(ModBlocks.CHAMBER_CONTROLLER),
@@ -192,6 +198,8 @@ final class M10AdvancedRecoveryChain extends M5CollapseRestartChains {
         boolean clearedOnDisk = List.of("interlayerBefore", "interlayerAfter", "passageNear", "passageFar").stream().allMatch(name -> AIR.equals(disk.get(name)));
         run.expect("checkpointedElevenBeforeReady", armorOnDisk && clearedOnDisk && M5CollapseFixture.controllerBlock(fixture.diskBlock(world, FRAME.controllerPos())),
                 () -> "READY 時磁碟上：" + disk);
+        // 電路複製 spec 3.9、D-7：第一次寫入那一段的 checkpoint 也存下了複製的格（磁碟上 (3,7,0) 是紅石塊，不是 crash phase 留下的金磚）。
+        run.expect("copiedPowerCheckpointedBeforeReady", "minecraft:redstone_block".equals(disk.get("copiedPower")), () -> "READY 時磁碟上的 (3,7,0)：" + disk);
         expectElevenOnDisk("completeElevenOnDiskAtReady", run.data(), ProjectionLedger.Entry.Status.COMPLETE);
     }
 
@@ -261,6 +269,8 @@ final class M10AdvancedRecoveryChain extends M5CollapseRestartChains {
         result.put("passageNear", fixture.diskBlock(world, PASSAGE_NEAR).name());
         result.put("passageFar", fixture.diskBlock(world, PASSAGE_FAR).name());
         result.put("frontSeal", fixture.diskBlock(world, cell(3, 3, -3)).name());
+        // 電路複製 D-7：夾層 (3,7,0)（重做之後是從原艙複製的紅石塊；開服時是 crash phase 放的金磚）。
+        result.put("copiedPower", fixture.diskBlock(world, COPIED_POWER).name());
         return result;
     }
 
