@@ -92,3 +92,22 @@ controller 讀法：
   - 選：「改在 M7 段＋補 JUnit（建議）」——「端到端放進既有的 M7 ExploreTrip 案（B→C 完整旅程）：從 B 出發前改 B 的電路，到 C 後確認 C 是改過的。另加 JUnit 驗「從投影出發時，複製來源是 B 的世界」，這部分每次 push 都在兩個平台跑。端到端只在 Windows 與合併前的重型 CI 跑。」
   - 未選：「維持在 M5 run」——「在 M5 run 新建一套「從投影艙出發」的旅程 fixture，兩個平台的一般 push CI 都跑。代價：要搬移或重寫走廊、選門等測試基礎設施，工作量大，也會拉長 M5 run 的時間。」
 - F1 在 spec 文末加修訂記這一題。
+- plan v0.2 `ed02eab` push（16:02）。
+
+## plan Step0（2026-12-17 16:1x，唯讀子代理盤點，controller 核對）
+- 行號：plan 審查已逐一核過（`DestinationPreparer:258-264`、`:288`、`:461-470`，`SSM.startHome:567-570`，`StartRejection:28` 等），沒有偏差。
+- 推論：plan 審查以 javap 核過，`onBlockAdded` 一定被呼叫、紅石粉通知到外擴 2 格、預載 min 側 −3／max 側 +4、load-sync 在 END_SERVER_TICK。
+- 原艙電源的位置：
+  - 多數 fixture 在 Controller 正上方 (3,7,0)：`M5GameTestSupport:584`、`M5CollapseFixture:213`、`ChamberGameTestBuilder:105`；
+  - 其他在 Controller 前方 (3,6,−1)：`M2CorridorGameTests:2552-2556`、`M7HomePassageSupport:684`。
+  - 兩者都在複製區裡。
+- 會因電路複製而壞：
+  - `M10AdvancedRecoveryChain:183-186`（plan 已列）；
+  - M5 跨重啟鏈 `M5CollapseRevisitChains:151-159`、`:233-257`（W6 的 witness 放在投影 `controller.up()`，而且要求剛載入時沒電），以及 `M5CollapseDormantChains:96`（`inertProjection` 要求 INVALID／比較器 0）。
+  - plan 沒有列到這兩條鏈，C2 要處理（ledger 有 controller 的裁定）。
+- 會走到 FIRST_WRITE 的 M7 段有 7 段：ExploreTrip、EntryTrip、ExploreSelect、ExploreDoor、PrepareWait、Corridor（`M7RearmGameTests`）、SealRelease。C2 本機要跑這 7 段。
+- 出發時 A 沒電的案例：
+  - 真正經 `startHome` 出發、要改 fixture 的，約 15 案；
+  - 其中約 12 案（★）的主題就是 A 沒電、停用或拆除，要改成先出發、再讓 A 失效；
+  - 多數 `powerA=false` 的案例只注入 journal 列，不經 `startHome`，不受影響。
+  - 清單給 D1。
