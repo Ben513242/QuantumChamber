@@ -1,0 +1,25 @@
+{
+  "parent": "quantumchamber:exploration/another_world",
+  "criteria": {
+    "revisit": {
+      "trigger": "quantumchamber:exploration",
+      "conditions": {
+        "event": "revisit"
+      }
+    }
+  },
+  "display": {
+    "icon": {
+      "id": "minecraft:recovery_compass"
+    },
+    "title": {
+      "translate": "advancements.quantumchamber.exploration.deja_vu.title"
+    },
+    "description": {
+      "translate": "advancements.quantumchamber.exploration.deja_vu.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true
+  }
+}

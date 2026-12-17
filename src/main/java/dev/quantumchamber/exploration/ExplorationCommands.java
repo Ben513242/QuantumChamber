@@ -12,11 +12,16 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * {@code /quantumchamber journal}（G2 spec 3.5、第 4 節）：查看自己的探險紀錄、替紀錄裡的宇宙取名與寫備註。
@@ -39,6 +44,9 @@ public final class ExplorationCommands {
             CORRUPT = PREFIX + "corrupt";
     /** 一頁 8 筆，配合聊天欄的高度（spec D-4）。 */
     static final int PAGE_SIZE = 8;
+    private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
+    /** 讀不到旅行資料的 WARN 去重：每位玩家第一次才記（比照 {@link ExplorationRecorder}）。 */
+    private static final Set<UUID> WARNED = ConcurrentHashMap.newKeySet();
 
     private enum Field {
         NAME(ExplorationJournal.MAX_NAME), NOTE(ExplorationJournal.MAX_NOTE);
@@ -51,6 +59,7 @@ public final class ExplorationCommands {
 
     public static void initialize() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registries, environment) -> register(dispatcher));
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> WARNED.clear());
     }
 
     static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
@@ -84,9 +93,8 @@ public final class ExplorationCommands {
         try {
             codes = UniverseShortCodes.codes(UniverseShortCodes.catalogOrdinals(player.getServer()));
             location = UniverseShortCodes.location(player, codes);
-        } catch (RuntimeException unavailable) {
-            source.sendError(Text.translatable(UNAVAILABLE));
-            return 0;
+        } catch (RuntimeException failure) {
+            return unavailable(source, player, failure);
         }
         var entries = new ArrayList<>(journal.universes());
         entries.sort(Comparator.comparingLong(ExplorationJournal.UniverseEntry::lastArrival).reversed());
@@ -132,9 +140,8 @@ public final class ExplorationCommands {
         Map<UUID, String> codes;
         try {
             codes = UniverseShortCodes.codes(UniverseShortCodes.catalogOrdinals(player.getServer()));
-        } catch (RuntimeException unavailable) {
-            source.sendError(Text.translatable(UNAVAILABLE));
-            return 0;
+        } catch (RuntimeException failure) {
+            return unavailable(source, player, failure);
         }
         var input = StringArgumentType.getString(context, "code");
         var universe = UniverseShortCodes.resolve(input, codes).filter(id -> journal.find(id).isPresent());
@@ -160,6 +167,18 @@ public final class ExplorationCommands {
         if (player != null && ((ServerCommandSourceAccessor) source).quantumchamber$output() == player) return player;
         source.sendError(Text.translatable(OWNER_ONLY));
         return null;
+    }
+
+    /**
+     * 讀不到 catalog（或目前位置）：回覆「旅行資料暫時無法讀取」（字句不變），並記一則帶例外的 WARN。比照 {@link ExplorationRecorder}：同一位玩家只記一次，
+     * {@code SERVER_STOPPED} 清空，玩家重複執行不會洗版。
+     */
+    private static int unavailable(ServerCommandSource source, ServerPlayerEntity player, RuntimeException failure) {
+        if (WARNED.add(player.getUuid())) {
+            LOGGER.warn("探險紀錄指令讀不到旅行資料，回覆暫時無法讀取；同一位玩家只記一次：玩家={} 原因={}", player.getUuid(), failure.toString(), failure);
+        }
+        source.sendError(Text.translatable(UNAVAILABLE));
+        return 0;
     }
 
     /** 自己的紀錄；損壞時回覆損壞、回 null（不改資料）。 */

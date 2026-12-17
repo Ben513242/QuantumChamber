@@ -260,8 +260,19 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                             witness.put("noJournalForTheOneWhoStayed", ExplorationGameTestSupport.journalOf(b).equals(ExplorationJournal.EMPTY));
                             // G2 J2（spec 3.4、3.5；plan I1：代號與目前位置需要 catalog 列，default run 不能新增，所以放在這裡）：P 在 U 查看、取名、寫備註。
                             // 同一個 tick、緊接在上面的 hud 之後執行，指令的聊天回覆不會吃掉到期時要看的 actionbar。
-                            witness.putAll(ExplorationGameTestSupport.journalCommandWalkthrough(origin.connection, id.value(),
-                                    UniverseRegistryState.get(server).find(id).map(row -> row.definition().allocationOrdinal()).orElse(-1L)));
+                            long ordinal = UniverseRegistryState.get(server).find(id).map(row -> row.definition().allocationOrdinal()).orElse(-1L);
+                            witness.putAll(ExplorationGameTestSupport.journalCommandWalkthrough(origin.connection, id.value(), ordinal));
+                            // G2 J2 審查 m2（spec 3.5「只能替自己紀錄裡有的宇宙取名」）：U 在 catalog 裡、B 的紀錄是空的，B 用 U-n 取名回「你的紀錄裡沒有」，紀錄仍是空的。
+                            // 同樣緊接在 B 的 hud 之後，回覆不會吃掉到期時 B 要收到的 actionbar。
+                            String code = "U-" + (ordinal + 1);
+                            var stayedNames = ExplorationGameTestSupport.journal(second, "name " + code + " x");
+                            witness.put("journalNotFoundForTheOneWhoStayed", ordinal >= 0 && stayedNames.equals(List.of(ExplorationGameTestSupport.j("not_found", code)))
+                                    && ExplorationGameTestSupport.journalOf(b).equals(ExplorationJournal.EMPTY));
+                            // G2 J3（spec 6.2）：跨越的 P 達成根「量子探險」與「另一個世界」（只到過一次，沒有似曾相識，也還沒回家）；留下的 B 一個也沒有。
+                            witness.put("arrivalAdvancementOnlyForTheOneWhoCrossed", ExplorationGameTestSupport.advancementsDone(p).equals(List.of("journal", "another_world"))
+                                    && ExplorationGameTestSupport.advancementsDone(b).isEmpty());
+                            LOGGER.info("G2_JOURNAL_STAYED code={} replies={} advancements P={} B={}", code, stayedNames, ExplorationGameTestSupport.advancementsDone(p),
+                                    ExplorationGameTestSupport.advancementsDone(b));
                         });
                         whenTicks(context, appliedAt + 5, 1300, () -> !journal.flushedRecords().containsKey(sid), ended -> {
                             witness.put("endedByExpiry", passageEnded(capture, sid, "(c) game time 已到 PassageExpiresAtGameTime") == 1

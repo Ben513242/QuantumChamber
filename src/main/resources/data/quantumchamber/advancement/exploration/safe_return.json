@@ -1,0 +1,25 @@
+{
+  "parent": "quantumchamber:exploration/another_world",
+  "criteria": {
+    "home": {
+      "trigger": "quantumchamber:exploration",
+      "conditions": {
+        "event": "home"
+      }
+    }
+  },
+  "display": {
+    "icon": {
+      "id": "quantumchamber:quantum_bulkhead"
+    },
+    "title": {
+      "translate": "advancements.quantumchamber.exploration.safe_return.title"
+    },
+    "description": {
+      "translate": "advancements.quantumchamber.exploration.safe_return.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true
+  }
+}

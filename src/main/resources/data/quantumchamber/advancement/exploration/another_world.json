@@ -1,0 +1,25 @@
+{
+  "parent": "quantumchamber:exploration/journal",
+  "criteria": {
+    "arrival": {
+      "trigger": "quantumchamber:exploration",
+      "conditions": {
+        "event": "arrival"
+      }
+    }
+  },
+  "display": {
+    "icon": {
+      "id": "quantumchamber:chamber_controller"
+    },
+    "title": {
+      "translate": "advancements.quantumchamber.exploration.another_world.title"
+    },
+    "description": {
+      "translate": "advancements.quantumchamber.exploration.another_world.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true
+  }
+}

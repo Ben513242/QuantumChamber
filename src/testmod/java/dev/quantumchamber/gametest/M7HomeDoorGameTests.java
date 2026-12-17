@@ -763,6 +763,9 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 // G2 J1（spec 6.2「M7 回家」）：穿膜回家記一次，Returns=1、LastSession 是這一趟。
                 var home = ExplorationGameTestSupport.journalOf(player).home();
                 c.assertTrue(home.filter(entry -> entry.returns() == 1 && entry.lastSession().equals(t.sid)).isPresent(), "JOURNAL_HOME_NOT_RECORDED：回家之後 Returns=1：" + home);
+                // G2 J3（spec 6.2「M7 回家」）：穿膜回家發放「平安回家」。
+                c.assertTrue(ExplorationGameTestSupport.advancementDone(player, "safe_return"), "JOURNAL_SAFE_RETURN_NOT_GRANTED：回家之後達成平安回家："
+                        + ExplorationGameTestSupport.advancementsDone(player));
                 t.moveInside(0, a, "到達者移到 A 艙內（有藥效、A 供電、門關著）");
                 t.awaitRemoved(label, () -> {
                     var receipt = t.receipt();

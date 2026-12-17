@@ -1,4 +1,12 @@
 {
+  "advancements.quantumchamber.exploration.journal.title": "Quantum Exploration",
+  "advancements.quantumchamber.exploration.journal.description": "Cross a quantum membrane into a parallel universe for the first time.",
+  "advancements.quantumchamber.exploration.another_world.title": "Another World",
+  "advancements.quantumchamber.exploration.another_world.description": "Cross a quantum membrane into a parallel universe for the first time.",
+  "advancements.quantumchamber.exploration.safe_return.title": "Safe Return",
+  "advancements.quantumchamber.exploration.safe_return.description": "Return home from a projection chamber.",
+  "advancements.quantumchamber.exploration.deja_vu.title": "Déjà Vu",
+  "advancements.quantumchamber.exploration.deja_vu.description": "Arrive in the same parallel universe again.",
   "block.quantumchamber.adaptive_alloy": "Adaptive Alloy",
   "block.quantumchamber.chamber_controller": "Chamber Controller",
   "block.quantumchamber.quantum_bulkhead": "Quantum Bulkhead",

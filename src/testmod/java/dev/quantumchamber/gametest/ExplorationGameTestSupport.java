@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
+import net.minecraft.advancement.AdvancementEntry;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
 import net.minecraft.nbt.NbtIo;
@@ -25,12 +26,14 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.PlainTextContent;
 import net.minecraft.text.Text;
 import net.minecraft.text.TranslatableTextContent;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.WorldSavePath;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * G2 探險紀錄的 GameTest 小工具：讀磁碟上的玩家檔、讀記憶體中的紀錄、只給損壞案用的原始 NBT 注入（J1），以及執行 {@code /quantumchamber journal} 並讀回覆（J2）。
+ * G2 探險紀錄的 GameTest 小工具：讀磁碟上的玩家檔、讀記憶體中的紀錄、只給損壞案用的原始 NBT 注入（J1），執行 {@code /quantumchamber journal} 並讀回覆（J2），以及讀探險成就的
+ * 進度（J3）。
  */
 final class ExplorationGameTestSupport {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber-testmod");
@@ -84,6 +87,28 @@ final class ExplorationGameTestSupport {
         nbt.put(ExplorationJournal.NBT_KEY, raw.copy());
         player.readNbt(nbt);
         if (!player.getPos().equals(before)) throw new IllegalStateException("注入原始紀錄之後玩家位置改變：" + before + " → " + player.getPos());
+    }
+
+    // ---------------------------------------------------------------- J3：成就
+
+    /** 探險成就的 id（{@code quantumchamber:exploration/<name>}）：根 {@code journal}、{@code another_world}、{@code safe_return}、{@code deja_vu}。測試以字面值寫，不讀 production 常數。 */
+    static final List<String> ADVANCEMENTS = List.of("journal", "another_world", "safe_return", "deja_vu");
+
+    /** 已載入的探險成就；沒有載入（JSON 壞了、criterion 沒註冊或父成就不在）時丟 {@link IllegalStateException}，免得「沒達成」的斷言在成就根本不存在時成立。 */
+    static AdvancementEntry advancement(MinecraftServer server, String name) {
+        var entry = server.getAdvancementLoader().get(Identifier.of("quantumchamber", "exploration/" + name));
+        if (entry == null) throw new IllegalStateException("探險成就沒有載入：quantumchamber:exploration/" + name);
+        return entry;
+    }
+
+    /** {@code player} 已達成探險成就 {@code name}。 */
+    static boolean advancementDone(ServerPlayerEntity player, String name) {
+        return player.getAdvancementTracker().getProgress(advancement(player.getServer(), name)).isDone();
+    }
+
+    /** {@code player} 已達成的探險成就（依 {@link #ADVANCEMENTS} 的順序），供斷言與失敗訊息用。 */
+    static List<String> advancementsDone(ServerPlayerEntity player) {
+        return ADVANCEMENTS.stream().filter(name -> advancementDone(player, name)).toList();
     }
 
     // ---------------------------------------------------------------- J2：/quantumchamber journal 的回覆

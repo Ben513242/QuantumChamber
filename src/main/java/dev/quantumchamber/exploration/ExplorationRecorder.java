@@ -19,8 +19,9 @@ import org.slf4j.LoggerFactory;
  * <li>M5 原艙通道（{@code PassageService}）：{@link #passageCrossed}；</li>
  * <li>M7 回家與 M8 前往下一個宇宙（{@code HomePassage.commitCrossed}）：{@link #homeCrossed}。</li>
  * </ul>
- * 目的地與出發地都從 session 列取得，不讀 catalog。任何失敗（紀錄損壞、超過上限、取不到目的地、其他例外）只記一則 WARN（依玩家與原因去重，{@code SERVER_STOPPED}
- * 清空），不往外丟：旅行、存檔與同一個 tick 的其他參與者都照常。J1 不觸發成就：{@link ExplorationJournal.Update#events()} 留給 J3。
+ * 目的地與出發地都從 session 列取得，不讀 catalog。任何失敗（紀錄損壞、超過上限、取不到目的地、其他例外，含觸發成就時的例外）只記一則 WARN（依玩家與原因去重，
+ * {@code SERVER_STOPPED} 清空），不往外丟：旅行、存檔與同一個 tick 的其他參與者都照常。紀錄更新之後對 {@link ExplorationJournal.Update#events()} 的每個事件觸發
+ * {@link ExplorationCriterion}（J3）。
  */
 public final class ExplorationRecorder {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
@@ -104,7 +105,7 @@ public final class ExplorationRecorder {
         var overworld = player.getServer().getOverworld();
         var update = journal.recordArrival(destination.value(), session, from, overworld.getTime(), ExplorationJournal.dayOf(overworld.getTimeOfDay()));
         if (update.capped()) warn(player, session, Reason.CAPPED, null);
-        if (!update.journal().equals(journal)) access.quantumchamber$setExplorationJournal(update.journal());
+        apply(player, access, journal, update);
     }
 
     private static void returnHome(ServerPlayerEntity player, UUID session) {
@@ -112,8 +113,18 @@ public final class ExplorationRecorder {
         var journal = read(player, session, access);
         if (journal == null) return;
         var overworld = player.getServer().getOverworld();
-        var update = journal.recordHome(session, overworld.getTime(), ExplorationJournal.dayOf(overworld.getTimeOfDay()));
+        apply(player, access, journal, journal.recordHome(session, overworld.getTime(), ExplorationJournal.dayOf(overworld.getTimeOfDay())));
+    }
+
+    /**
+     * journal 有變才 set；之後對每個事件觸發成就（spec 3.6，依 enum 順序，讓同時達成時的公告順序固定）。同一 session 重放時 events 是空的，不觸發；capped 時 journal 沒變，
+     * 但照樣觸發 {@code ARRIVAL}。
+     */
+    private static void apply(ServerPlayerEntity player, ExplorationJournalAccess access, ExplorationJournal journal, ExplorationJournal.Update update) {
         if (!update.journal().equals(journal)) access.quantumchamber$setExplorationJournal(update.journal());
+        for (var event : ExplorationJournal.Event.values()) {
+            if (update.events().contains(event)) ExplorationCriterion.INSTANCE.trigger(player, event);
+        }
     }
 
     /** 讀紀錄；損壞時記 WARN、回 null（不覆寫）。 */

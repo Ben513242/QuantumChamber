@@ -47,6 +47,8 @@ public final class QuantumSuperpositionMod implements ModInitializer {
         dev.quantumchamber.exploration.ExplorationRecorder.initialize();
         // G2 spec 3.5：/quantumchamber journal。
         dev.quantumchamber.exploration.ExplorationCommands.initialize();
+        // G2 spec 3.6：成就的自訂 criterion quantumchamber:exploration。
+        dev.quantumchamber.exploration.ExplorationCriterion.register();
         ServerLifecycleEvents.SERVER_STARTED.register(server -> SessionRecoveryState.get(server).requireHealthy());
         dev.quantumchamber.corridor.SessionSpaceProtection.initialize();
         dev.quantumchamber.superposition.SuperpositionSessionManager.initialize();

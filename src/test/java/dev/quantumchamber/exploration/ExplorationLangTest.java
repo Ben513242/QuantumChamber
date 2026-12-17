@@ -17,8 +17,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
 /**
- * G2 J2（spec 第 4 節）：{@code /quantumchamber journal} 的字句。兩份 locale 都逐字等於 spec（使用者已確認的字句），而且 {@code message.quantumchamber.journal.*} 恰是這些 key。
- * 防的是之後的片（J3 的成就字句也改同兩個檔）改壞或漏掉字句：GameTest 只比對翻譯 key，看不到 lang 檔的內容。
+ * G2 J2、J3（spec 第 4 節）：{@code /quantumchamber journal} 與成就的字句。兩份 locale 都逐字等於 spec（使用者已確認的字句），而且
+ * {@code message.quantumchamber.journal.*}、{@code advancements.quantumchamber.exploration.*} 恰是這些 key。
+ * 防的是之後改同兩個檔時改壞或漏掉字句：GameTest 只比對翻譯 key，看不到 lang 檔的內容。
  */
 class ExplorationLangTest {
     private static final String P = "message.quantumchamber.journal.";
@@ -48,20 +49,46 @@ class ExplorationLangTest {
             List.of("unavailable", "旅行資料暫時無法讀取，請稍後再試。", "Travel data is temporarily unavailable. Try again later."),
             List.of("corrupt", "探險紀錄資料損壞，無法讀取；旅行不受影響。", "Your journal data is damaged and cannot be read; travel is not affected."));
 
+    /**
+     * J3：成就的標題與說明（spec 第 4 節「另一個世界：第一次穿過量子膜，抵達平行宇宙。」這種寫法以第一個冒號分成標題與說明）。分頁的根 {@code journal} 的標題是「成就分頁」那一列；
+     * 說明沿用「另一個世界」的字句，用獨立的 key（使用者 2026-12-17 選甲，原文在 G2 note「J3 開工前的裁示」）。
+     */
+    private static final String A = "advancements.quantumchamber.exploration.";
+    private static final String ANOTHER_WORLD_ZH = "第一次穿過量子膜，抵達平行宇宙。", ANOTHER_WORLD_EN = "Cross a quantum membrane into a parallel universe for the first time.";
+    private static final List<List<String>> ADVANCEMENTS = List.of(
+            List.of("journal.title", "量子探險", "Quantum Exploration"),
+            List.of("journal.description", ANOTHER_WORLD_ZH, ANOTHER_WORLD_EN),
+            List.of("another_world.title", "另一個世界", "Another World"),
+            List.of("another_world.description", ANOTHER_WORLD_ZH, ANOTHER_WORLD_EN),
+            List.of("safe_return.title", "平安回家", "Safe Return"),
+            List.of("safe_return.description", "從投影艙回到原本的世界。", "Return home from a projection chamber."),
+            List.of("deja_vu.title", "似曾相識", "Déjà Vu"),
+            List.of("deja_vu.description", "再次抵達同一個平行宇宙。", "Arrive in the same parallel universe again."));
+
     @Test
     void journalMessagesMatchTheSpecInBothLocales() throws IOException {
+        assertAll(checks(P, TEXTS, "journal"));
+    }
+
+    @Test
+    void advancementTextsMatchTheSpecInBothLocales() throws IOException {
+        assertAll(checks(A, ADVANCEMENTS, "advancement"));
+    }
+
+    /** 兩份 locale 的 {@code prefix + 第 0 欄} 逐字等於第 1 欄（zh_tw）與第 2 欄（en_us），而且以 {@code prefix} 開頭的 key 恰是這些。 */
+    private static List<Executable> checks(String prefix, List<List<String>> texts, String what) throws IOException {
         JsonObject zh = lang("zh_tw");
         JsonObject en = lang("en_us");
         var checks = new ArrayList<Executable>();
-        for (var text : TEXTS) {
-            String key = P + text.get(0);
+        for (var text : texts) {
+            String key = prefix + text.get(0);
             checks.add(() -> assertEquals(text.get(1), zh.has(key) ? zh.get(key).getAsString() : null, "zh_tw 逐字等於 spec 第 4 節：" + key));
             checks.add(() -> assertEquals(text.get(2), en.has(key) ? en.get(key).getAsString() : null, "en_us 逐字等於 spec 第 4 節：" + key));
         }
-        var expectedKeys = TEXTS.stream().map(text -> P + text.get(0)).collect(Collectors.toSet());
-        checks.add(() -> assertEquals(expectedKeys, zh.keySet().stream().filter(key -> key.startsWith(P)).collect(Collectors.toSet()), "zh_tw 沒有多餘或缺少的 journal key"));
-        checks.add(() -> assertEquals(expectedKeys, en.keySet().stream().filter(key -> key.startsWith(P)).collect(Collectors.toSet()), "en_us 沒有多餘或缺少的 journal key"));
-        assertAll(checks);
+        var expectedKeys = texts.stream().map(text -> prefix + text.get(0)).collect(Collectors.toSet());
+        checks.add(() -> assertEquals(expectedKeys, zh.keySet().stream().filter(key -> key.startsWith(prefix)).collect(Collectors.toSet()), "zh_tw 沒有多餘或缺少的 " + what + " key"));
+        checks.add(() -> assertEquals(expectedKeys, en.keySet().stream().filter(key -> key.startsWith(prefix)).collect(Collectors.toSet()), "en_us 沒有多餘或缺少的 " + what + " key"));
+        return checks;
     }
 
     private static JsonObject lang(String locale) throws IOException {

@@ -58,11 +58,12 @@ public final class ExplorationCommandGameTests implements FabricGameTest {
     public void journal_command_pages_newest_first(TestContext context) {
         var connection = new ConnectedGameTestPlayer(context.getWorld());
         try {
-            // 第 i 筆：最近抵達 i*100、到過 i 次、最近第 i 天；偶數從原本世界出發。插入順序打亂，驗排序。
+            // 第 i 筆：最近抵達 i*100（排序欄位）；初次抵達、到過幾次、最近第幾天都是 other(i)，和 i 的順序無關；偶數從原本世界出發。插入順序打亂，驗排序。
+            // 改用 lastArrival 以外的欄位（不論由大到小或由小到大）、或保持插入順序，第 1 頁的順序都會不同（J2 審查 m1）。
             var entries = new ArrayList<UniverseEntry>();
             for (int i : new int[] {5, 1, 9, 3, 7, 2, 8, 4, 6}) {
-                entries.add(new UniverseEntry(UUID.randomUUID(), i, i * 100L, 1, i, i, UUID.randomUUID(), i % 2 == 0 ? ExplorationJournal.FROM_ROOT : UUID.randomUUID().toString(),
-                        Optional.empty(), Optional.empty()));
+                entries.add(new UniverseEntry(UUID.randomUUID(), other(i), i * 100L, 1, other(i), other(i), UUID.randomUUID(),
+                        i % 2 == 0 ? ExplorationJournal.FROM_ROOT : UUID.randomUUID().toString(), Optional.empty(), Optional.empty()));
             }
             set(connection.player(), new ExplorationJournal(entries, Optional.of(new HomeEntry(2, 50, 60, 1, 3, UUID.randomUUID()))));
             var head = List.of(j("header", 9, 2), j("location", HOME_WORLD));
@@ -87,7 +88,12 @@ public final class ExplorationCommandGameTests implements FabricGameTest {
     }
 
     private static String entry(int i) {
-        return j("entry", UNCATALOGED, i, 1, i, i % 2 == 0 ? HOME_WORLD : UNCATALOGED);
+        return j("entry", UNCATALOGED, other(i), 1, other(i), i % 2 == 0 ? HOME_WORLD : UNCATALOGED);
+    }
+
+    /** 1～9 的打散排列（i＝1…9 → 6、2、7、3、8、4、9、5、1）：既不和 i 同向、也不反向，用來填排序欄位以外的數值欄位。 */
+    private static int other(int i) {
+        return i * 5 % 9 + 1;
     }
 
     /** spec 3.5、第 4 節：代號不在自己的紀錄裡（或解析不到）回「你的紀錄裡沒有 %s」，紀錄不變。 */

@@ -1,4 +1,12 @@
 {
+  "advancements.quantumchamber.exploration.journal.title": "量子探險",
+  "advancements.quantumchamber.exploration.journal.description": "第一次穿過量子膜，抵達平行宇宙。",
+  "advancements.quantumchamber.exploration.another_world.title": "另一個世界",
+  "advancements.quantumchamber.exploration.another_world.description": "第一次穿過量子膜，抵達平行宇宙。",
+  "advancements.quantumchamber.exploration.safe_return.title": "平安回家",
+  "advancements.quantumchamber.exploration.safe_return.description": "從投影艙回到原本的世界。",
+  "advancements.quantumchamber.exploration.deja_vu.title": "似曾相識",
+  "advancements.quantumchamber.exploration.deja_vu.description": "再次抵達同一個平行宇宙。",
   "block.quantumchamber.adaptive_alloy": "自適應合金",
   "block.quantumchamber.chamber_controller": "腔室控制器",
   "block.quantumchamber.quantum_bulkhead": "量子艙門",

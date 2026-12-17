@@ -1,0 +1,25 @@
+{
+  "criteria": {
+    "arrival": {
+      "trigger": "quantumchamber:exploration",
+      "conditions": {
+        "event": "arrival"
+      }
+    }
+  },
+  "display": {
+    "icon": {
+      "id": "quantumchamber:chamber_controller"
+    },
+    "title": {
+      "translate": "advancements.quantumchamber.exploration.journal.title"
+    },
+    "description": {
+      "translate": "advancements.quantumchamber.exploration.journal.description"
+    },
+    "background": "minecraft:textures/gui/advancements/backgrounds/end.png",
+    "frame": "task",
+    "show_toast": false,
+    "announce_to_chat": false
+  }
+}
