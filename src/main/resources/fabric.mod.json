@@ -4,6 +4,15 @@
   "version": "${version}",
   "name": "QuantumChamber",
   "description": "A server-authoritative quantum superposition chamber for persistent parallel universes.",
+  "authors": [
+    "Ben513242"
+  ],
+  "contact": {
+    "homepage": "https://github.com/Ben513242/QuantumChamber",
+    "sources": "https://github.com/Ben513242/QuantumChamber",
+    "issues": "https://github.com/Ben513242/QuantumChamber/issues"
+  },
+  "license": "MIT",
   "environment": "*",
   "entrypoints": {
     "main": [

@@ -1,11 +1,80 @@
 # QuantumChamber
 
+在 Minecraft 裡蓋一座 7×7×7 的量子艙，喝下量子態藥水、關上艙門，就會進入一條量子走廊；選一扇門，世界就塌縮成另一個平行宇宙。到了那裡，你身後會出現一座投影艙，可以從它回家，也可以繼續往下一個宇宙出發。
+
+> **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21. Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (same world seed, fresh terrain). The projection chamber that appears behind you takes you home or on to the next universe. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0+1.21 and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
+
+## 下載與安裝
+
+- 需求：Minecraft 1.21、Fabric Loader 0.17.2 以上、Fabric API 0.102.0+1.21 以上、Java 21。
+- 從 GitHub Releases 下載 `quantumchamber-<版本>.jar`，放進 `mods` 資料夾。**client 與伺服器都要裝，而且版本要相同**：兩端版本不同時，方塊狀態對不上。
+- 先備份世界。這個 mod 會在存檔裡寫自己的資料，開過之後不能退回舊版本（見下方「不可降版與存檔檔案」）。
+
+## 快速上手
+
+1. **材料**：在工作台合成。
+   - 自適應合金：4 鐵錠＋4 黑曜石＋1 紫水晶碎片，做出 8 塊。
+   - 量子艙門：4 合金＋4 紫水晶碎片＋1 終界珍珠，做出 5 扇。
+   - 腔室控制器：4 合金＋1 終界之眼＋2 回響碎片＋1 紅石比較器＋1 紅石方塊。
+   
+   一座艙要 192 塊合金、25 扇艙門、1 個控制器。擺法見下方 M9 節。
+2. **蓋艙**：
+   - 蓋一個 7×7×7 的空心立方體，外殼用合金；
+   - 正面中央 5×5 放艙門；
+   - 控制器放在門的正上方中央，要站在艙外、面向門放下，它才會朝外。
+   
+   艙只能蓋在主世界、地獄、終界。
+3. **藥水**：在釀造台把粗製藥水加回響碎片，得到量子態藥水，效果 3 分鐘。
+4. **供電**：在控制器旁接紅石電源，例如拉桿或紅石方塊。控制器旁放比較器可以讀狀態：
+   - 0：沒電或結構不對；
+   - 3：待機；
+   - 7：條件都齊；
+   - 11：旅程進行中；
+   - 15：通道可以穿過。
+5. **出發**：全員帶著量子態效果進艙，從艙內對控制器右鍵關門，就會進入量子走廊。
+6. **選門**：
+   - 在走廊兩側選一扇門右鍵。大家會先安全回到原艙，原艙門口變成量子膜。
+   - 膜可以穿過時（比較器 15）走出去，就到了另一個宇宙的同一個座標。
+   - 還沒選門之前喝牛奶，全組會一起回到原艙。
+7. **回家或繼續**：
+   - 在身後的投影艙旁接電，全員帶著藥效進去關門。
+   - 走廊裡會有一扇青色的回家門，點它，再穿過投影艙的膜，就回到原艙。
+   - 點其他門則是前往下一個宇宙。
+
+各階段的完整規則、提示訊息與限制，見下方各 milestone 段落（M2、M5、M7～M10）。
+
+## 支援平台
+
+- 存檔要放在 Windows 的本機 NTFS 磁碟，或 Linux／macOS 的本機檔案系統。網路磁碟與 FAT／exFAT 會拒絕出發。
+- Linux 在 x86_64 與 aarch64 都實際驗過；macOS 沒有實際執行過。
+- 單人與專用伺服器都能用。
+
+細節見 M1.2 節的「支援平台」。
+
+## 出發前要知道
+
+- 到達點是目的宇宙的同一個座標，不會替你找安全位置：可能在空中、水裡或地底。
+- 投影艙第一次出現時，會直接蓋過那個宇宙同一位置原本的方塊；站在那裡的玩家會死（掉落物可以撿回），生物與掉落物會消失。
+- 平行宇宙只有主世界；地獄與終界和原本的世界共用。
+- 目前沒有到訪紀錄，宇宙也沒有名稱；這會在下一版加入。
+- 這是第一個公開版本。遇到問題請到 GitHub Issues 回報，並附上伺服器 log。
+
+## 授權
+
+MIT，見 [LICENSE](LICENSE)。
+
+---
+
+## 開發狀態與詳細紀錄
+
+以下是開發過程的狀態紀錄，以及各 milestone 的詳細規則，內容照原樣保留。
+
 > **Linux dedicated server 支援已整合（2026-12-16）：** 存檔放在 Linux 本機檔案系統就能出發，x86_64 與 aarch64 都實際驗過；macOS 沿用同一套檢查，但沒有實際執行。細節見 M1.2 節的「支援平台」。
 > - main 以 `--ff-only` 從 `8002b6e` 前進到 `9031835`，並建立 tag `linux-server`（使用者 2026-12-16 同意）。開發分支 `codex/linux-server` 保留，工作樹在整合狀態文件 push 之後退役。
 > - 驗證：
 >   - L1～L4 都已結案，重型 CI run 49784591080（`9031835`）13 個 job 全 success，含 Ubuntu 的 `m7-validation`。
 >   - Linux 測試機（aarch64）用 release JAR 開 dedicated server 做人工 smoke，由 Claude 代操作（使用者授權），兩項都 PASS。
->   - Ubuntu CI 目前仍不擋合併；改成必要檢查的條件與進度，見 [Linux 實作紀錄](docs/implementation-notes/2026-12-16-linux-server.md)。
+>   - 2026-12-17 起 Ubuntu CI 也擋合併（Linux spec 6.2 的連續綠條件成立，證據在[發行第一版 note](docs/implementation-notes/2026-12-17-release-1.md)）。
 
 > **M10（高階艙體 11×11×11）已完成並整合（2026-12-16）：** main 以 `--ff-only` 從 `799e169` 前進到 `84818a1`，並建立 tag `m10`（使用者 2026-12-16 同意）。開發分支 `codex/m10-advanced-chamber` 保留，工作樹在整合狀態文件 push 之後退役。
 > - 內容：在 7×7×7 的艙外面隔一格、再包一圈外裝甲，就成為 11×11×11 的高階艙，出發時投影出 11×11×11 的投影艙；7×7×7 的艙照舊能用。

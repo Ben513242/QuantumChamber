@@ -81,3 +81,12 @@
 - plan `docs/superpowers/plans/2026-12-17-g2-exploration-log.md`：v0.1 經一席審查（C0／I5／M9），全數處理，定為 v1.0。處理對照在 plan 文末。
 - 寫 plan 時重核的讀碼勘誤有 5 點，都不改規則，記在 plan 的「讀碼勘誤」節。其中第 5 點是玩家看得到的字：原版成就分頁的標題就是根成就的標題，spec 的「量子探險」分頁名稱和 D-5 不能同時成立。J3 開工前要問使用者。
 - J1 等發行第一版併進 main 之後才開工。開工時先把 main merge 進本分支（plan Step 0）。
+
+## J1 Step0（2026-12-17 10:4x）
+
+- **跟上 main**：`git merge --no-ff origin/main`（main `4b39b4b`），把發行第一版帶進本分支：MIT `LICENSE`、`mod_version=1.0.0`、CHANGELOG，以及 Ubuntu 必要檢查（`0e36822`）。衝突只在 AGENTS 的工作樹清單與入口段，已手動合併兩邊。從這個 merge 起，本分支的 Ubuntu `build` 與 `m7-validation` Ubuntu 也擋合併。
+- **發行工作樹退役**（使用者 2026-12-17 終稿裁示第 4 題同意，原文在發行 note）：
+  - 退役前核對：工作樹沒有未 commit 的改動，也沒有沒 push 的 commit；只剩 ignored 的 `.gradle`、`build`、`run/testworlds`（GameTest 產生）、`.superpowers`。找不到 junction 或 symlink，也沒有 Java 程序在用。
+  - `git worktree remove` 因 Filename too long 失敗，但已經從清單移除。改用 `Remove-Item -LiteralPath`（寫死的完整路徑）刪除目錄，再 `git worktree prune`。
+  - 結果：目錄不存在；`git worktree list` 只剩主 checkout、G2 與 W10 producer。分支 `codex/release-1` 在本機與 origin 都保留（`4b39b4b`）。
+- **main 與 tag 的 CI 讀回**：run 49961662065（main `0e36822`）與 49961666973（tag `v1.0.0`），以及整合紀錄 `4b39b4b` 的 main run，開工時都還在跑。結果記在 J1 結案。
