@@ -1,6 +1,6 @@
 # G2 探險紀錄與世界辨認：設計
 
-- 版本：v0.1（2026-12-17，草稿，待審查與使用者確認字句）
+- 版本：v0.2（2026-12-17）。v0.1 經一席審查（C0／I4／M12），本版全數處理，處理對照見文末「審查處理」；第 11 節待使用者確認。
 - 依據：原始遊戲設計 `docs/QuantumChamber_Gameplay_Core_Design_v0.1.md` 第 9 節（宇宙辨認與探險紀錄）、第 16 節 G2、第 17.2 節。
 - 使用者裁示：G2 note `docs/implementation-notes/2026-12-17-g2-exploration-log.md`「設計裁示」節 5 題（以下記為 [Q1]～[Q5]）。
 
@@ -17,7 +17,9 @@
 ## 1. 範圍
 
 ### 1.1 要做
-1. 每位玩家的探險紀錄：到過哪些宇宙、各自的初次與最近抵達、抵達次數、最近從哪裡出發；回家的次數與時間。
+1. 每位玩家的探險紀錄：
+   - 到過哪些宇宙，以及各自的初次與最近抵達、抵達次數、最近從哪裡出發；
+   - 回家的次數與時間。
 2. 每個宇宙的短代號（`U-7` 這種），全服一致，只用來顯示與在指令裡指名。
 3. 玩家替自己紀錄裡的宇宙取名、寫備註。
 4. 指令 `/quantumchamber journal` 查看與編輯。
@@ -29,20 +31,42 @@
 - 書、物品、自製畫面、client 端程式與網路封包（[Q1]）。
 - 回填舊紀錄：既有存檔沒有可用的到訪歷史（第 2 節第 4 點），從更新之後開始記。
 - 改變旅行流程、journal、catalog、discovery、收據的任何寫法。
-- 讓其他玩家或 op 看到或修改別人的紀錄（[Q2]）。
+- 讓其他玩家或 op 經由指令看到或修改別人的紀錄（[Q2]）。
+- 原始設計 9.2 列出、這次省略的兩個欄位：
+  - 「經過哪座艙」：艙沒有名稱可以顯示，改用「最近從哪裡出發」（原本世界或 `U-x`）表達。
+  - 「已知能力」：這個版本裡每座投影艙都能回家，也都能再出發，每一筆都一樣，存了沒有資訊量。
 
 ## 2. 現況（讀碼事實）[T]
 
-1. **沒有任何玩家介面**：main 裡沒有指令；client 端只設定門的 render layer（`QuantumSuperpositionClient:15-21`）；沒有自訂封包、書或 screen。
-2. **宇宙身分**：`UniverseId` 只包一個 UUID（`universe/UniverseId:6`）。catalog 每一列有 `AllocationOrdinal`（`UniverseRecord:70,129`），配發時是 flushed 最大值＋1（`collapse/CollapseAuthorities:778`）。沒有名稱、沒有建立時間；提示文字刻意不顯示宇宙 ID（`collapse/UniverseCrossing:75`、`chamber/M9Feedback:9`）。
-3. **discovery 不是到訪紀錄**：`quantumchamber_universe_discovery.dat` 只在 NEW 宇宙 RESOLVE 時寫一筆，`FirstObserver` 是選門的人（`candidate/UniverseDiscoveryState:131`），EXISTING 不寫，沒有人跨越也會有。
+1. **沒有任何玩家介面**：main 裡沒有指令；client 端只設定門的 render layer（`QuantumSuperpositionClient:15-21`）；沒有自訂封包、書或 screen。`/quantumchamber` 沒有和其他指令撞名（testmod 只有 `qcprobe`）。
+2. **宇宙身分**：
+   - `UniverseId` 只包一個 UUID（`universe/UniverseId:6`）。
+   - catalog 每一列有 `AllocationOrdinal`（`UniverseRecord:70,129`）。配發時取 flushed 的最大值＋1，catalog 空的時候從 0 開始（`collapse/CollapseAuthorities:857`）。catalog 不刪列；`MIGRATED_SCHEMA1` 在載入時就被拒（`UniverseRecord:23-25`）。
+   - 沒有名稱，也沒有建立時間。提示文字刻意不顯示宇宙 ID（`collapse/UniverseCrossing:75`、`chamber/M9Feedback:9`）。
+   - schema2 的宇宙有 OVERWORLD、NETHER、END 三個世界（`universe/UniverseDefinition:30`）。從原版地獄的原艙出發，會抵達那個宇宙的地獄（`collapse/CollapseTarget:51`）。
+3. **discovery 不是到訪紀錄**：`quantumchamber_universe_discovery.dat` 只在 NEW 宇宙 RESOLVE 時寫一筆，`FirstObserver` 是選門的人（`candidate/UniverseDiscoveryState:131`）。EXISTING 不寫；沒有人跨越也會有這筆。
 4. **沒有可回填的歷史**：M5 通道結束時整列移除（`collapse/PassageService:185-193`）；M7／M8 的 HomeReceipt 規定不能列舉（`persistence/HomeReceiptStore:13-18`）。
-5. **跨越的確認點**（記錄的時點）：
-   - M5 原艙通道：`PassageService.crossed` 的 `COMMITTED` 分支（`PassageService:355-358`），之後立即 `saveCrossedPlayerData`（`:387-391`）。目的地是 `collapse().destination()` 的 `UniverseId`。
-   - M7 回家與 M8 前往下一個宇宙：`HomePassage.commitCrossed` 的 `COMMITTED` 分支（`HomePassage:1149-1152`），之後立即 `saveCrossedPlayerData`（`:1170-1174`）。`state.general` 為真是前往下一個宇宙（目的地是 explore 的 destination），為假是回到原艙 A 所在的原本世界（`:1134`）。
-   - 寫入沒有確認（`ROLL_FORWARD_PENDING`、被拒、guard 被占）時不存 playerdata、只記 WARN（`PassageService:360-369`、`HomePassage:1143-1147,1154-1162`）。
-6. **玩家資料掛載的前例**：`ServerPlayerRecoveryCheckpointMixin` 在 `readCustomDataFromNbt`／`writeCustomDataToNbt` 的 TAIL 保存原始 NBT，`copyFrom` 時不論 `alive` 都帶過去，壞資料保留原樣、拒絕交易（`mixin/ServerPlayerRecoveryCheckpointMixin:20-56`）。
-7. **成就**：只有三個配方解鎖的 advancement，沒有自訂 criterion。
+5. **跨越的確認點**（記錄的時點；`withCrossed`／`crossed.add` 在全 repo 只出現在這兩處）：
+   - **M5 原艙通道**：`PassageService.crossed` 的 `COMMITTED` 分支（`PassageService:352-358`），之後立即 `saveCrossedPlayerData`（`:387-391`）。
+     - 目的地是 `collapse().destination()` 的 `UniverseId`。
+     - M5 的原艙只能在原版世界（`persistence/SessionRecoveryRecord:81-85`），所以出發地一定是原本世界。
+   - **M7 回家與 M8 前往下一個宇宙**：`HomePassage.commitCrossed` 的 `COMMITTED` 分支（`HomePassage:1137-1152`），之後立即 `saveCrossedPlayerData`（`:1170-1174`）。
+     - `state.general` 為真：前往下一個宇宙。目的地是 `explore().destination()`，PASSAGE_READY 時一定是 `Universe(id)`；出發地是 `entryEndpoint().universeId()`（`:1117-1118`）。
+     - `state.general` 為假：回到原艙 A 所在的原本世界（`:1134`）。
+   - **寫入沒有確認的情況**：不存 playerdata、只記 WARN。包括：
+     - `ROLL_FORWARD_PENDING`（磁碟寫入未確認）；
+     - session operation guard 被占或列已改變（`HomePassage:1143-1147`）；
+     - 前置檢查被拒（`PassageService:365-369`、`HomePassage:1159-1162`）。
+   - **重放**：重啟後不會對同一位玩家再走一次確認點，因為已經在 Crossed 裡的人不會再被傳送。
+6. **玩家資料掛載的前例**：`ServerPlayerRecoveryCheckpointMixin` 的做法：
+   - 在 `readCustomDataFromNbt`／`writeCustomDataToNbt` 的 TAIL 保存原始 NBT；
+   - `copyFrom` 時不論 `alive` 都帶過去，所以死亡與離開終界都保得住；
+   - 壞資料保留原樣、拒絕交易（`mixin/ServerPlayerRecoveryCheckpointMixin:20-56`）。
+   
+   mixin 設定 `defaultRequire: 1`，注入失敗會在開服時就報錯。
+7. **checkpoint 不衝突**：`PlayerCheckpointStore:92-97` 在同一個 server thread 呼叫裡先存檔、再拍快照，中間不會插入紀錄的修改。checkpoint 的 64 MiB 是壓縮後的上限。
+8. **成就**：只有三個配方解鎖的 advancement，沒有自訂 criterion。`savePlayerData` 會一起存 advancements（`PassageService:379` 的說明），順序是先 playerdata、再 advancements。
+9. **訊息參數**：M5～M10 的提示訊息都不帶參數，只有死亡訊息 `death.attack.quantumchamber.projection` 帶 `%1$s`。
 
 ## 3. 設計
 
@@ -52,10 +76,10 @@
 
 | 元件 | 套件（建議） | 責任 |
 |---|---|---|
-| `ExplorationJournal` | `exploration` | 一位玩家的紀錄（不可變的值）、NBT 讀寫、上限與去重規則；純邏輯，JUnit 可測 |
+| `ExplorationJournal` | `exploration` | 一位玩家的紀錄（不可變的值）、NBT 讀寫、上限、字元規則與去重；純邏輯，JUnit 可測 |
 | `ExplorationJournalAccess`＋`ServerPlayerExplorationJournalMixin` | `exploration`、`mixin` | 掛在玩家資料上，比照 2.6 的前例 |
-| `ExplorationRecorder` | `exploration` | 兩個確認點呼叫：更新紀錄、觸發成就；任何例外只記 WARN |
-| `UniverseShortCodes` | `exploration` | 由 catalog 算短代號、由短代號找宇宙、由玩家所在世界找目前位置 |
+| `ExplorationRecorder` | `exploration` | 兩個確認點呼叫：更新紀錄、觸發成就；不讀 catalog；任何例外只記 WARN |
+| `UniverseShortCodes` | `exploration` | 由 catalog 算短代號、由短代號找宇宙、由玩家所在世界找目前位置（只給指令用） |
 | `ExplorationCommands` | `exploration` | 註冊 `/quantumchamber journal`、輸出與編輯 |
 | `ExplorationCriterion` | `exploration` | 自訂 advancement criterion，三種事件 |
 
@@ -66,47 +90,65 @@ NBT key `quantumchamber:exploration_journal`，掛在玩家資料上（不放進
 ```
 {
   SchemaVersion: 1,
-  Universes: [            // 每個到過的宇宙一筆，順序不代表意義
+  Universes: [                    // 每個到過的宇宙一筆，以 Universe 為鍵、不重複
     { Universe: <UUID>,
-      FirstArrival: <long>, LastArrival: <long>,   // 主世界的 game time（tick）
-      Arrivals: <int>,                              // ≥ 1
-      LastSession: <UUID>,                          // 去重用
-      LastFrom: "ROOT" 或 <UUID>,                   // 最近一次是從原本世界，還是從哪個宇宙出發
-      Name: <string>?, Note: <string>? }            // 玩家自取，可省略
+      FirstArrival: <long>, LastArrival: <long>,   // 主世界 game time（tick），排序用
+      FirstDay: <int>, LastDay: <int>,             // 顯示用的天數，算法見第 11 節第 2 題
+      Arrivals: <int>,                             // ≥ 1
+      LastSession: <UUID>,                         // 去重用
+      LastFrom: <string>,                          // "ROOT"，或出發宇宙 UUID 的標準字串
+      Name: <string>?, Note: <string>? }           // 玩家自取，可省略
   ],
-  Home: { Returns: <int>, FirstReturn: <long>, LastReturn: <long>, LastSession: <UUID> }?  // 第一次回家之前不存在
+  Home: { Returns: <int>, FirstReturn: <long>, LastReturn: <long>, FirstDay: <int>, LastDay: <int>, LastSession: <UUID> }?
 }
 ```
 
-- decode 用 exact keys 白名單；`SchemaVersion` 不是 1 就視為損壞（fail-closed）。
+- decode 用 exact keys 白名單；`SchemaVersion` 不是 1、型別不對、`Universe` 重複、數值不合理（次數 < 1、天數 < 1），或名字與備註違反字元規則（含 `§`），都視為損壞（fail-closed，保留原始 NBT）。
 - 上限：`Universes` 最多 4096 筆；`Name` 最多 24 個字（code point），`Note` 最多 100 個字。
-- 字元規則（名字與備註）：頭尾空白去掉；拒絕控制字元（`Character.isISOControl`）與 `§`；去掉空白之後是空字串就等於清除。
-- 時間用 `server.getOverworld().getTime()`（不受 `/time set` 影響），顯示成「第 N 天」，N＝時間 ÷ 24000＋1。
+- 字元規則（名字與備註，編輯與 decode 都套用）：
+  - 頭尾空白去掉；
+  - 拒絕控制字元（`Character.isISOControl`）與 `§`。這是防格式碼的真正防線，`Text.literal` 本身擋不住 client 解析 `§`；
+  - 去掉空白之後是空字串，就等於清除。
+- 大小：4096 筆在最壞情況下未壓縮約 4 MB，對玩家檔與 checkpoint 的上限影響不大。
 
 ### 3.3 記錄規則 [Q3][D-2]
 
 - **時點**：第 2 節第 5 點的兩個 `COMMITTED` 分支裡，在 `saveCrossedPlayerData` **之前**呼叫 `ExplorationRecorder`。這樣紀錄和玩家位置寫在同一次存檔裡。
 - **到達宇宙**（M5 通道、M8 一般門）：
   - 對目的地宇宙那一筆：沒有就新增（`Arrivals=1`、初次＝最近＝現在）；有就 `Arrivals+1`、更新最近抵達。
-  - `LastSession` 寫入本次 session；`LastFrom` 寫出發地，取出發艙所在的世界，是原本世界就寫 `ROOT`，否則寫該宇宙的 UUID。
+  - `LastSession` 寫入本次 session。`LastFrom` 寫出發地：M5 一律是 `ROOT`；M8 寫 `entryEndpoint().universeId()`。
+  - 宇宙以 `UniverseId` 為單位，不分抵達的是它的主世界、地獄或終界。
 - **回家**（M7）：`Home` 沒有就建立（`Returns=1`），有就 `Returns+1`、更新最近回家。
-- **去重**：同一筆的 `LastSession` 等於本次 session 時什麼都不做。同一位玩家在同一個 session 只會被加進 Crossed 一次，這條防的是重放。
+- **去重**：同一筆的 `LastSession` 等於本次 session 時什麼都不做。照第 2 節第 5 點，正常流程沒有重放路徑；這條只是防禦。
 - **不記**：
-  - 跨越寫入沒有確認的情況（第 2 節第 5 點最後一項），列已知限制；
-  - SOURCE 塌縮（沒有跨越）、死亡重生、`/tp` 與其他傳送。
-- **失敗隔離**：紀錄損壞、超過上限或任何例外時，只記一則 WARN（依玩家去重），不往外丟，旅行與存檔照常。超過 4096 筆時不新增，已有的照樣更新。
+  - 跨越寫入沒有確認的情況（第 2 節第 5 點）；
+  - SOURCE 塌縮（沒有跨越）；
+  - 死亡重生、`/tp` 與其他傳送；
+  - 在通道前沒有跨越、留在原地的參與者。
+- **失敗隔離**：紀錄損壞、超過上限，或發生任何例外時，只記一則 WARN（依玩家去重），不往外丟。旅行、`saveCrossedPlayerData` 與同一個 tick 的其他參與者都照常。超過 4096 筆時不新增，已有的照樣更新。
+- **recorder 不讀 catalog**：目的地與出發地都從 session 列取得，縮小失敗面。
 
-### 3.4 短代號 [Q2][D-3]
+### 3.4 短代號與目前位置 [Q2][D-3]
 
 - 格式 `U-<n>`，n＝catalog 的 `AllocationOrdinal`＋1。全服一致，不另存資料。
-- catalog 裡兩個宇宙的 n 相同時（照第 2 節第 2 點不應發生，但不靠這個假設），兩者都改顯示 `U-<n>-<UUID 前 4 個十六進位字元>`。
-- 指令接受 `U-7`、`u-7` 或 `7`。
+- 兩個宇宙的 n 相同時（照第 2 節第 2 點不應發生，但不靠這個假設），兩者都顯示成 `U-<n>-<UUID 前 4 個十六進位字元>`。
+- 指令接受 `U-7`、`u-7`、`7`，以及消歧後的 `U-7-ab12`（不分大小寫）。
 - catalog 讀不到（`requireHealthy` 失敗）時，指令回覆「旅行資料暫時無法讀取」，不顯示 UUID。
-- 目前位置：玩家所在世界的 key 屬於某個宇宙，就顯示該宇宙的代號；是原本世界就顯示「原本世界」；其他（走廊、地獄、終界）顯示「不在平行宇宙」。
+- 紀錄裡的宇宙在 catalog 找不到時（catalog 不刪列，不應發生）：顯示「已不在宇宙目錄中」，沒有代號，不能取名或寫備註，次數照常顯示。
+- 目前位置，依玩家所在世界：
+
+  | 所在世界 | 顯示 |
+  |---|---|
+  | 某個宇宙的主世界 | `U-7` |
+  | 某個宇宙的地獄或終界 | `U-7（地獄）`、`U-7（終界）` |
+  | 原版主世界、地獄、終界 | 原本世界（地獄與終界加註） |
+  | 走廊 | 量子走廊 |
+
+  這和 `LastFrom=ROOT` 的語意一致：原版的三個世界都算「原本世界」。
 
 ### 3.5 指令 [Q1][D-4]
 
-所有玩家都能用（permission level 0），只能由玩家執行，只讀寫自己的紀錄：
+所有玩家都能用（permission level 0），只讀寫自己的紀錄：
 
 | 指令 | 作用 |
 |---|---|
@@ -114,22 +156,30 @@ NBT key `quantumchamber:exploration_journal`，掛在玩家資料上（不放進
 | `/quantumchamber journal name <代號> <名字…>` | 取名；省略名字就清除 |
 | `/quantumchamber journal note <代號> <備註…>` | 寫備註；省略備註就清除 |
 
-- 只能替自己紀錄裡有的宇宙取名、寫備註；找不到就回覆「你的紀錄裡沒有這個代號」。
-- 玩家自取的文字用 `Text.literal` 原樣顯示，不解析格式碼。
-- 紀錄損壞時，查看與編輯都回覆「探險紀錄資料損壞，無法讀取；旅行不受影響」，不改資料。
+- **只限玩家本人執行**：
+  - 指令來源的實體必須是玩家，而且輸出對象（`source.getOutput()`）就是同一位玩家；
+  - 所以 op 用 `/execute as <別人> run quantumchamber journal …` 會被拒（[Q2]）；
+  - 指令方塊、主控台也會被拒。
+- 回覆一律用 `sendFeedback(…, false)`，不廣播給 op。
+- 只能替自己紀錄裡有、而且有代號的宇宙取名、寫備註；找不到就回覆「你的紀錄裡沒有這個代號」。
+- 玩家自取的文字用 `Text.literal` 顯示；`§` 已在字元規則擋掉。
+- 紀錄損壞時，查看與編輯都回覆「探險紀錄資料損壞，無法讀取；旅行不受影響」，不改資料。要不要提供自助重設，見第 11 節第 4 題。
+- 取名與備註改的是記憶體中的紀錄，要等下一次玩家存檔（自動存檔、登出、停服、下一次跨越）才落盤。
 
 ### 3.6 成就 [Q4][D-5]
 
 - 新增成就分頁「量子探險」，三個成就（只提示進度，不發獎勵）：
 
-  | 成就 | 觸發 |
+  | 成就 | 觸發（每次事件都送，原版負責不重複發放） |
   |---|---|
-  | 第一次抵達平行宇宙（分頁根） | 第一次有 `Universes` 新增 |
-  | 第一次平安回家 | 第一次建立 `Home` |
-  | 重訪同一個宇宙 | 某一筆的 `Arrivals` 從 1 變成 2 |
+  | 另一個世界（分頁根） | 每次到達宇宙 |
+  | 平安回家 | 每次回家 |
+  | 似曾相識 | 到達之後該筆 `Arrivals` ≥ 2 |
 
-- 用一個自訂 criterion `quantumchamber:exploration`，條件是事件名稱。由 `ExplorationRecorder` 在紀錄更新成功之後觸發。原版 advancement 本身不會重複發放。
-- 成就的發放由原版的 advancement 存檔保存，和 `savePlayerData` 一起寫（`PassageService:379` 的說明）。
+- 用一個自訂 criterion `quantumchamber:exploration`，條件是事件名稱（`arrival`、`home`、`revisit`），由 `ExplorationRecorder` 在紀錄更新之後觸發。
+- 每次事件都觸發（level trigger），不是只在「第一次」觸發。這樣即使 advancements 檔在 playerdata 之後才寫、中間當機，或成就被 `/advancement revoke` 收回，下一次事件仍會補發。
+- 「量子探險」分頁在根成就達成之前不會出現（原版行為）。
+- 要不要在聊天欄公告給全服，見第 11 節第 3 題。
 
 ## 4. 玩家看得到的字句（草稿，確切字句在第 11 節請使用者確認）
 
@@ -138,47 +188,65 @@ NBT key `quantumchamber:exploration_journal`，掛在玩家資料上（不放進
 | 列表標題 | 量子探險紀錄：到過 %s 個宇宙，回家 %s 次 | Quantum journal: %s universes visited, %s returns home |
 | 目前位置 | 你現在在：%s | You are in: %s |
 | 一筆宇宙 | %s「%s」：到過 %s 次，初次第 %s 天，最近第 %s 天，最近從 %s 出發 | %s "%s": %s visits, first on day %s, last on day %s, last from %s |
+| 沒有名字的一筆 | %s：到過 %s 次，初次第 %s 天，最近第 %s 天，最近從 %s 出發 | %s: %s visits, first on day %s, last on day %s, last from %s |
 | 備註 | 　備註：%s | 　Note: %s |
 | 回家 | 原本世界：回家 %s 次，最近第 %s 天 | Home world: %s returns, last on day %s |
 | 原本世界 | 原本世界 | the home world |
-| 不在宇宙 | 不在平行宇宙 | not in a parallel universe |
+| 地獄／終界加註 | %s（地獄）／%s（終界） | %s (Nether)／%s (End) |
+| 量子走廊 | 量子走廊 | the quantum corridor |
+| 不在目錄 | 已不在宇宙目錄中 | no longer in the universe catalog |
+| 頁碼 | 第 %s／%s 頁 | Page %s of %s |
 | 沒有紀錄 | 你還沒有到過任何平行宇宙。 | You have not visited any parallel universe yet. |
 | 取名成功／清除 | 已把 %s 取名為「%s」。／已清除 %s 的名字。 | Named %s "%s". ／Cleared the name of %s. |
 | 備註成功／清除 | 已更新 %s 的備註。／已清除 %s 的備註。 | Updated the note for %s. ／Cleared the note for %s. |
 | 找不到 | 你的紀錄裡沒有 %s。 | %s is not in your journal. |
 | 字太長或不合法 | 名字最多 24 個字、備註最多 100 個字，而且不能有格式碼或控制字元。 | Names are up to 24 characters and notes up to 100, without formatting codes or control characters. |
+| 只限本人 | 只能由玩家本人查看或修改自己的探險紀錄。 | Only you can view or change your own journal. |
 | 讀不到 | 旅行資料暫時無法讀取，請稍後再試。 | Travel data is temporarily unavailable. Try again later. |
 | 損壞 | 探險紀錄資料損壞，無法讀取；旅行不受影響。 | Your journal data is damaged and cannot be read; travel is not affected. |
-| 成就分頁／第一次抵達 | 量子探險／另一個世界：第一次穿過量子膜，抵達平行宇宙。 | Quantum Exploration／Another World: Cross a quantum membrane into a parallel universe for the first time. |
-| 第一次回家 | 平安回家：從投影艙回到原本的世界。 | Safe Return: Return home from a projection chamber. |
-| 重訪 | 似曾相識：再次抵達同一個平行宇宙。 | Déjà Vu: Arrive in the same parallel universe again. |
+| 成就分頁 | 量子探險 | Quantum Exploration |
+| 另一個世界 | 另一個世界：第一次穿過量子膜，抵達平行宇宙。 | Another World: Cross a quantum membrane into a parallel universe for the first time. |
+| 平安回家 | 平安回家：從投影艙回到原本的世界。 | Safe Return: Return home from a projection chamber. |
+| 似曾相識 | 似曾相識：再次抵達同一個平行宇宙。 | Déjà Vu: Arrive in the same parallel universe again. |
 
-lang key 用 `message.quantumchamber.journal.*` 與 `advancements.quantumchamber.exploration.*`。列表與回覆帶參數，是本專案第一批帶參數的訊息（現有訊息都不帶參數）。
+lang key 用 `message.quantumchamber.journal.*` 與 `advancements.quantumchamber.exploration.*`。
 
 ## 5. 存檔與相容 [Q5]
 
-- **新增**：玩家資料多一個 NBT key（3.2）。沒有新檔案，不改 journal、catalog、discovery、收據、chamber registry 的 schema。這是使用者 [Q5] 同意的存檔變更。
-- **既有存檔**：玩家資料沒有這個 key，就當成空紀錄；不做遷移、不回填。
-- **降版**：舊版 mod 讀檔時不認得這個 key；原版不保留不認得的玩家欄位，下次存檔時紀錄會無聲消失，不會壞檔。這點寫進 README。
-- **玩家 checkpoint**：`PlayerCheckpointStore` 比對完整 NBT，紀錄是快照的一部分，不影響比對（推論，J1 以既有 GameTest 驗證）。
-- **原地重建、接管、W10**：紀錄只掛在玩家身上，和艙體與宇宙的存檔無關。J1 動到塌縮流程的呼叫點，依 AGENTS 跑一次 W10。
+- **新增**：玩家資料多一個 NBT key（3.2）。沒有新檔案，也不改 journal、catalog、discovery、收據、chamber registry 的 schema。這是使用者 [Q5] 同意的存檔變更。
+- **既有存檔**：玩家資料沒有這個 key，就當成空紀錄；不遷移、不回填。
+- **降版**：舊版 mod 不認得這個 key；原版不保留不認得的玩家欄位，下次存檔時紀錄會無聲消失，不會壞檔。這點寫進 README。
+- **玩家 checkpoint**：不衝突（第 2 節第 7 點）。
+- **原地重建、接管、W10**：紀錄只掛在玩家身上，和艙體與宇宙的存檔無關。J1 動到塌縮流程的呼叫點，依 AGENTS 在 J1 跑一次 W10。
 
 ## 6. 測試
 
 ### 6.1 JUnit（`ExplorationJournal`、`UniverseShortCodes` 純邏輯）
-- NBT 往返；exact keys；不認得的版本拒讀；上限（4096 筆、24／100 字）；字元規則。
-- 到達與回家的更新規則；同一 session 重放不改變；`Arrivals` 從 1 變成 2 時回報「重訪」事件。
-- 短代號格式、解析（`U-7`／`u-7`／`7`）、n 重複時的消歧。
+- NBT 往返；exact keys；不認得的版本、型別錯、重複宇宙、含 `§` 的名字都拒讀。
+- 上限（4096 筆、24／100 字）與字元規則。
+- 到達與回家的更新規則；同一 session 重放不改變；`Arrivals` ≥ 2 時回報 `revisit` 事件。
+- 短代號格式、解析（`U-7`／`u-7`／`7`／`U-7-ab12`）、n 重複時的消歧。
 
-### 6.2 GameTest
-- M5 原艙通道真跨越之後：紀錄有一筆，`Arrivals=1`、`LastFrom=ROOT`，並發放「第一次抵達」。這一項加在 Linux 也真跑的到期案（`passage_expires_after_one_of_two_crossed_and_the_chamber_opens_a_new_session_windows`），所以兩個平台都覆蓋到。
-- 跨越寫入沒有確認時（既有的寫入失敗案）沒有紀錄。
-- M7 回家：`Home.Returns=1` 並發放「第一次回家」（M7 段，只在 Windows）。
-- M8 從投影艙前往另一個宇宙：`LastFrom` 是出發宇宙的 UUID（M7 段）。
-- 重訪：同一位玩家第二次到同一個宇宙，`Arrivals=2` 並發放「重訪」。
-- 死亡重生（`copyFrom` 的 `alive=false`）之後紀錄還在。
-- 指令：查看、取名、清除、備註、找不到、超長、`§`、非玩家執行、分頁；permission level 0 的玩家也能用。
-- 損壞的紀錄：穿膜照常成功、只有一則 WARN、指令回覆「損壞」、原始資料不變。
+### 6.2 GameTest（測行為）
+- **M5 原艙通道**：加在兩個平台都真跑的到期案 `passage_expires_after_one_of_two_crossed_and_the_chamber_opens_a_new_session_windows`（P 跨越、B 留在艙內）：
+  - P 的紀錄有一筆，`Arrivals=1`、`LastFrom=ROOT`，並發放「另一個世界」；
+  - **B 的紀錄是空的，也沒有成就**（G2 出口條件與 17.2「未跨越者不被記為到訪」）。
+- **落盤**：跨越之後，用 `writeNbt` 寫出 P 的玩家資料，再交給新的玩家實體 `readNbt` 讀回，斷言紀錄存在而且能解碼。這條證明紀錄和位置走同一條存檔路徑；把 recorder 移到 `saveCrossedPlayerData` 之後時，要改用讀 `playerdata/<uuid>.dat` 的方式。
+- **寫入沒有確認時不記**：用既有的寫入失敗案。
+- **M7 回家**：`Home.Returns=1`，並發放「平安回家」（M7 段，只在 Windows）。
+- **M8 前往另一個宇宙**：`LastFrom` 是出發宇宙的 UUID（M7 段）。
+- **重訪**：規則由 JUnit 驗；GameTest 只核 `revisit` 事件確實接到成就。做法：直接對同一位玩家呼叫兩次 recorder，用兩個不同的 session。
+- **死亡重生**（`copyFrom` 的 `alive=false`）之後紀錄還在。
+- **指令**：
+  - 查看、取名、清除、備註、找不到、超長、含 `§`、分頁；
+  - permission level 0 的玩家可以用；
+  - `/execute as` 別人、指令方塊、主控台都被拒；
+  - 回覆沒有廣播。
+- **損壞隔離**：兩位玩家在同一個 tick 跨越，第一位的紀錄是壞的。斷言：
+  - 兩人都已跨越，兩人的 playerdata 都已存；
+  - 第一位的原始 NBT 不變，指令回覆「損壞」。
+  
+  這也是 J1 的定向負控：把 recorder 的 try/catch 拿掉時，這一案要紅。
 
 ### 6.3 人工 smoke（要另外問使用者是否代操作）
 單人：穿膜到新宇宙、取名、回家、再去同一個宇宙，看紀錄與三個成就。
@@ -187,40 +255,77 @@ lang key 用 `message.quantumchamber.journal.*` 與 `advancements.quantumchamber
 
 | 片 | 內容 | 風險與審查 |
 |---|---|---|
-| J1 | `ExplorationJournal`、mixin、`ExplorationRecorder` 與兩個呼叫點、對應的 JUnit 與 GameTest | 中：動到跨越的確認點，但只多一個不會往外丟例外的呼叫。一席審查，加一項定向負控：拿掉 try/catch 讓紀錄丟出例外，旅行測試要紅 |
+| J1 | `ExplorationJournal`、mixin、`ExplorationRecorder` 與兩個呼叫點、對應的 JUnit 與 GameTest、W10 | 中：動到跨越的確認點，但只多一個不會往外丟例外的呼叫。一席審查，加 6.2 的定向負控 |
 | J2 | `UniverseShortCodes`、`ExplorationCommands`、lang | 低：一席審查 |
 | J3 | `ExplorationCriterion`、三個 advancement、lang | 低：一席審查 |
-| J4 | README 玩法段與已知限制、W10、合併前的重型 CI、人工 smoke（另問） | 一席審查 |
+| J4 | README 玩法段與已知限制、合併前的重型 CI、人工 smoke（另問） | 一席審查 |
+
+**和 Linux spec 6.2 的關係**：Ubuntu 改成擋合併的必要檢查還在等第 3 次自然的程式 push。發行第一版的 `bd168c8` 可能已經補上；若還沒成立，J1 的第一個程式 push 就照 AGENTS 待辦處理（在那個 SHA dispatch 重型 CI，並在 Linux 測試機跑）。
 
 ## 8. 驗收
 
-- V1：穿膜到達宇宙與回家都有紀錄，欄位正確；重放不重複計數；寫入沒有確認的不記。
-- V2：指令可以查看、取名、寫備註，限制與錯誤回覆照第 4 節；只能改自己的紀錄。
-- V3：三個成就各自在正確事件發放一次。
-- V4：紀錄壞掉或記錄失敗不影響旅行。
+- V1：穿膜到達宇宙與回家都有紀錄，欄位正確；沒跨越的人沒有紀錄；重放不重複計數；寫入沒有確認的不記；紀錄和玩家位置走同一次存檔。
+- V2：指令可以查看、取名、寫備註，限制與錯誤回覆照第 4 節；只能由本人改自己的紀錄，不能經由 `/execute as` 存取別人的紀錄。
+- V3：三個成就各自在正確事件發放。
+- V4：紀錄壞掉或記錄失敗，不影響旅行、存檔與其他參與者。
 - V5：既有 GameTest、M7 各段、W10 與重型 CI 都綠（Windows）；Ubuntu 照 Linux spec 6.2 的現行規則。
 - V6：release JAR 不含 testmod 類別。
 
 ## 9. 已知限制
 
-1. 更新之前的旅行沒有紀錄（第 2 節第 4 點）。
-2. 跨越寫入沒有確認的少數情況（磁碟寫入失敗時）不記這次到訪。
+1. 更新之前的旅行沒有紀錄（第 2 節第 4 點）。更新前就旅行過的玩家，下一次旅行才會拿到「第一次」的成就。
+2. 跨越寫入沒有確認時不記這次到訪，包括：磁碟寫入未確認、session guard 被占或列已改變、前置檢查被拒。
 3. 用舊版 mod 開檔，紀錄會無聲消失（第 5 節）。
 4. 紀錄是個人的：隊友之間只能用短代號溝通，名字與備註不共享（[Q2]）。
-5. 短代號只用於顯示，不是世界身分，也不能拿來傳送（原始設計 9.2、9.3）。
-6. 時間以伺服器主世界的遊戲時間計，不是現實時間。
+5. op 用 `/data get entity` 本來就看得到玩家的 NBT，包括紀錄；這是原版行為，不另外擋。
+6. 短代號只用於顯示，不是世界身分，也不能拿來傳送（原始設計 9.2、9.3）。
+7. 超過 4096 個宇宙之後，不再新增紀錄。
+8. 取名與備註要等下一次玩家存檔才落盤（3.5）。
+9. 紀錄損壞之後就停止記錄。玩家無法用 `/data` 修改自己的資料，只能由管理員離線編輯 NBT，或照第 11 節第 4 題的結果處理。
+10. 天數的意義見第 11 節第 2 題。
 
 ## 10. controller 的決定
 
 - **D-1**：元件拆成小類別，大檔只加呼叫（AGENTS「程式碼健康」）。
-- **D-2**：記錄放在 `COMMITTED` 之後、`saveCrossedPlayerData` 之前，和玩家位置同一次落盤；沒有確認的不記。替代方案是在 roll-forward 收斂之後補記，要新的 hook 進 recovery，複雜度高，不做。
-- **D-3**：短代號用 `AllocationOrdinal`＋1，不另存資料。替代方案是隨機詞組，好記但要另存、要處理碰撞，不做。
-- **D-4**：指令只有一個根 `/quantumchamber`，`journal` 是第一個子指令，留給之後的其他子指令。一頁 8 筆，配合聊天欄高度。
-- **D-5**：成就分頁的根就是「第一次抵達」，不另做一個不可達的根。
+- **D-2**：記錄放在 `COMMITTED` 之後、`saveCrossedPlayerData` 之前，和玩家位置同一次落盤；沒有確認的不記。
+  - 替代方案是在 roll-forward 收斂之後補記，但要在 recovery 加新的 hook，複雜度高，不做。
+- **D-3**：短代號用 `AllocationOrdinal`＋1，不另存資料。
+  - 替代方案是隨機詞組，好記，但要另外存，也要處理碰撞，不做。
+- **D-4**：
+  - 指令只有一個根 `/quantumchamber`，`journal` 是第一個子指令，其他名稱留給之後的子指令。
+  - 一頁 8 筆，配合聊天欄的高度。
+  - 只限本人：輸出對象必須是同一位玩家（3.5），這是為了守住 [Q2]。
+- **D-5**：
+  - 成就分頁的根就是「另一個世界」，不另做一個達不到的根。
+  - 每次事件都觸發，交給原版去重。
 
-## 11. 待使用者確認（審查之後再問）
+## 11. 待使用者確認
 
-1. 第 4 節的字句（尤其是成就名稱）。
-2. 指令名稱：`/quantumchamber journal`，要不要另外加短的別名（例如 `/qc`）。
-3. 時間顯示用「第 N 天」可以嗎，還是不顯示時間、只顯示次數。
-4. 上限（4096 筆、名字 24 字、備註 100 字）。
+1. 第 4 節的字句（尤其成就名稱）、指令名稱 `/quantumchamber journal`（要不要另加短的別名，例如 `/qc`），以及上限（4096 筆、名字 24 字、備註 100 字）。
+2. 天數怎麼算：
+   - (a) 遊戲時間 ÷ 24000＋1：不受 `/time set` 影響，但睡覺跳過夜晚時不增加，會和遊戲內的天數越差越多；
+   - (b) 主世界的一天時間（`timeOfDay`）÷ 24000＋1：和睡覺、遊戲內的天數一致，但 `/time set` 會讓它跳動；
+   - (c) 不顯示天數，只顯示次數與先後順序。
+   
+   排序一律用遊戲時間，不受這題影響。
+3. 成就達成時，要不要照原版在聊天欄公告給全服（例如「QC_A 達成了〔另一個世界〕」）。
+4. 紀錄損壞時，要不要讓玩家自己用指令清空重來（例如 `/quantumchamber journal reset`，只有損壞時才能用，會先要求再打一次確認）。這是新增的玩法功能。
+
+## 審查處理（v0.1 → v0.2）
+
+- I1：6.2 在到期案加 B 沒有紀錄、沒有成就的斷言。
+- I2：6.2 加「落盤」測試。
+- I3：3.5 改成只限本人（輸出對象必須是同一位玩家）、回覆不廣播；9-5 加 `/data`。
+- I4：第 11 節第 2 題列出三種天數算法交使用者決定；資料加 `FirstDay`／`LastDay`。
+- M1：成就改成每次事件都觸發（3.6）。
+- M2：3.6 寫明分頁在根成就達成前不出現；公告交第 11 節第 3 題。
+- M3：3.4 改寫目前位置的表，原版三個世界都算「原本世界」，宇宙的地獄與終界加註。
+- M4：`LastFrom` 固定是字串；3.3 寫明兩個呼叫點的出發地來源；recorder 不讀 catalog。
+- M5：第 2 節第 5 點與 9-2 照實列出三種沒有確認的情況。
+- M6：第 9 節補 4 條；自助重設交第 11 節第 4 題。
+- M7：6.2 的損壞案改成兩人同 tick、驗行為，並作為 J1 的負控。
+- M8：3.4 補消歧代號的解析與「不在目錄」的顯示。
+- M9：字元規則同時套用在 decode。
+- M10：1.2 列出省略的兩個欄位與理由。
+- M11：行號改成 `CollapseAuthorities:857`、`HomePassage:1137-1152`；第 2 節第 9 點更正訊息參數的說法；W10 統一在 J1。
+- M12：第 7 節補和 Linux spec 6.2 的關係。
