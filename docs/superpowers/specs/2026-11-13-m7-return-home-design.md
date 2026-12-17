@@ -555,3 +555,10 @@ W10 preflight前照verification README重建producer並用UTF-8 console；不是
    - 就算開門類目標套到新艙：PREPARE 中只會有一個 tick 的一般開門，而且 `applyTarget` 不經攔截，不會取消新艙的 PREPARE；通道中 passable 膜會換成一般開門，跨越依位置判定，不會關住人；SEALED 或閒置時只是門開著，不會出發。
    - 全部擋掉要改 default 既有案例 `startup_passage_ready_ends_and_normalizes_the_door_next_tick` 的斷言（它的艙沒有登記，開服結束通道之後以 `OPEN_AFTER_TERMINAL` 正規化門）。
    - 審查判定接受：目前不可達，也沒有遊玩傷害；要記成 controller 讀法，並把 `claimsDoor` 的 Javadoc 理由改成上述不變量。可選的加固（開門類目標只在 registry 於該 frame 有一筆不同 UUID、或非 ORIGIN、或已拆除的紀錄時才丟棄，完全沒有紀錄時照舊）與 Javadoc 修正，都由 controller 交 T4B Step 0。
+
+## 修訂（2026-12-17，投影艙複製紅石電路＋A 沒電時投影艙不能出發）
+
+正文不動，以下取代對應字句。規則與編號見 [投影艙電路 spec](2026-12-17-projection-circuit-design.md)（下稱「本文」）。使用者裁示原文在 G2 note `docs/implementation-notes/2026-12-17-g2-exploration-log.md` 的「下一個任務的裁示：投影艙複製紅石電路」與「下一個任務的追加裁示：A 沒電時的出發規則」兩節，設計裁示在本任務 note `docs/implementation-notes/2026-12-17-projection-circuit.md` 的「設計裁示」節。實作後的補充見本文文末「實作後修訂」。
+- **PC-1**（§4.1 第 5 步，`M7:83`；原文已被 M8 取代）：恢復「A 未載入先顯示「正在檢查原艙…」、讀 A 的身分、enabled、結構與即時電位，失敗按原因拒絕」。載入方式與字句改用本文第 4 節：等待段與只載入 A 的票（不是 START_CHECK），三句新字句見本文 4.3。
+- **PC-2**（M7 2026-12-01 第 2 題「要玩家重新開關門才重試」）：觸發點恢復，只用在從投影艙出發時 A 不合格或檢查逾時（本文 4.4、D-9）；START_CHECK 與它的逾時拒絕仍不恢復。
+- 不變：點回家門時的檢查（SELECT_CHECK）。「原艙沒有供電，無法回程。」等 M7 字句只用在點回家門（本文 4.3）。

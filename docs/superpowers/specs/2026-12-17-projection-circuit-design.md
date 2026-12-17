@@ -5,6 +5,7 @@
   - v0.2 經同一席窄範圍複審（C0／I2／M11），v0.3 全數處理。
   - 使用者確認 v0.3（含第 12 節的 10 項決定），定為 v1.0，內容與 v0.3 相同。
   - 處理對照見文末「審查處理」。
+  - 文末另有「實作後修訂（2026-12-17）」：實作時讀碼勘誤、驗收落點與規則補充，正文與版本號不動。
 - 依據：
   - 使用者裁示原文在 G2 note `docs/implementation-notes/2026-12-17-g2-exploration-log.md` 的兩節：「下一個任務的裁示：投影艙複製紅石電路」與「下一個任務的追加裁示：A 沒電時的出發規則」。
   - 本任務的設計裁示原文在本任務 note `docs/implementation-notes/2026-12-17-projection-circuit.md` 的「設計裁示」節。
@@ -465,3 +466,75 @@ M9 節的「出發被拒的提示」（`:319-329`）：表格加 A 檢查的幾�
 | m9 | 9.2 清單不完整 | 接受。改成在 fixture 層統一「出發前讓 A 有電」，補上第二次盤點的案例，plan Step0 以 grep 重新盤點 |
 | m10 | :1220 案要等 A 卸載 | 接受，9.1 |
 | m11 | README 行號偏了 | 接受，`:319-329` |
+
+## 實作後修訂（2026-12-17）
+
+正文不動，以下取代或補充對應字句；版本號仍是 v1.0。程式在 C1 `5d107bb`、C2 `f7b166c`、D1 `940a817`。出處是 plan `docs/superpowers/plans/2026-12-17-projection-circuit.md` 的「讀碼勘誤」、本任務 note `docs/implementation-notes/2026-12-17-projection-circuit.md` 的各片結案，以及下面各點列的程式位置（`P/` 是 `src/main/java/dev/quantumchamber/`）。plan 讀碼勘誤第 1～5 點不改規則，只記在 plan。
+
+### A. 驗收與做法的修訂（plan 讀碼勘誤第 6～9 點、V05）
+
+- **R-1　V06 的層**（第 8.1 節 V06 的「層」欄）：
+  - 原文：層是 M5，連續穿越時在投影 B 改電路、從 B 出發到新宇宙 C，C 是 B 改過的電路。
+  - 改成：端到端放進 M7 ExploreTrip 段的既有案 `M7ExploreTripGameTests.b_to_new_c_full_trip`（出發之前在 B 的複製區加一格紅石塊，A 沒有；到 C 之後 C 帶著那一格）。另加 JUnit `CollapseTargetTest.sourceWorldIsTheDepartingChambersWorld`，驗 `CollapseTarget.ofExplore` 的來源世界是當站的世界。
+  - 為什麼：「從投影艙出發」的完整旅程只有 M7 段的測試基礎設施做得到；在 M5 run 另建一套 fixture 工作量大。ExploreTrip 段只在 Windows、而且只在手動重型 CI 跑，所以另加 JUnit，讓這個性質每次 push 在兩個平台都驗到。
+  - 出處：使用者 2026-12-17 15:59 AskUserQuestion，選「改在 M7 段＋補 JUnit」；原文在本任務 note「plan 審查與 V06 的層」。
+- **R-2　票 FULL 之後不排 `scheduleBlockTick`**（第 4.1 節「等待段」第 4 點）：
+  - 原文：「票 FULL 時，以 `scheduleBlockTick(B, Controller, 1)` 讓 B 在下一個 tick 刷新」。
+  - 改成：不做這一步，靠 B 的定期刷新：A 載入之後最多 20 ticks 由 B 再呼叫一次 `startHome` 判定。玩家看得到的規則不變。
+  - 為什麼：同一位置、同一種方塊的排程 tick 只排一次（`ChunkTickScheduler.scheduleTick`）；B 的 Controller 隨時都排著 20 ticks 的定期刷新（`P/chamber/ChamberControllerBlock.java:45` 的間隔、`:164-169` 的 `scheduledTick` 每次刷新之後重排、`:191-192` 的 `scheduleRefresh`），所以 1 tick 的那個會被丟掉。
+  - 實作：`P/collapse/DepartureRootCheck.java` 類別說明「不主動刷新 B」。
+- **R-3　載入票的等級**（第 4.1 節「等待段」第 2 點）：
+  - 原文：「等級讓它們成為 FULL」。
+  - 補充：用 radius 0（level 33，只到 FULL、不 tick），比照 `DestinationPreparer.DESTINATION_TICKET`；不用 `HomeRootTickets` 的 radius 2。ticket type 是新的 `quantumchamber_root_check`（`P/collapse/DepartureRootCheck.java:59`、`:68`）。
+  - 為什麼：radius 2 會讓 A 一直 tick，A 的 Controller 每 20 ticks 協調一次；A 的 load-sync 在 END_SERVER_TICK 處理（`P/chamber/ChamberControllerLoadSyncQueue.java:32`），不需要 A 的 chunk tick。
+- **R-4　`/reload` 之後的提示**（第 4.5 節「`/reload`」）：
+  - 原文：「B 仍在要求出發時，下一次呼叫開新的一段（會再看到一次「正在檢查原艙…」）」。
+  - 改成：開新的一段照舊，但「會再看到一次」不一定成立。
+  - 為什麼：同一類提示在 200 ticks 內會被 `StartRejectionNotices.shouldSend` 去重。V10 不斷言這一句。
+- **R-5　V05 的等價改法**（第 8.1 節 V05）：
+  - 原文：在投影把拉桿關掉、加一個紅石塊，再到同一個宇宙（REPAIR），拉桿仍是關的、紅石塊還在。
+  - 改成：在 `M10UniverseGameTests.m10_old_projection_stays_seven_after_upgrade`（M10 spec V10 的舊投影重訪）加斷言。第一次出現之後，在投影把複製來的紅石塊（Controller 上方 local (3,7,0)）拿掉，在另一個複製格 (5,7,1) 放一支關著的拉桿；重訪（REPAIR）之後兩格都維持改過的樣子。
+  - 為什麼：兩者都在驗 [R3]「玩家在投影改的電路保留、修復不複製」。這個案本來就有第一次出現與重訪兩段，不必另建 fixture。
+
+### B. 規則的補充
+
+補 spec 字面沒涵蓋、或不精確的地方。以下是程式現行的行為。R-6～R-8 與 R-12 玩家看得到或縮小驗收，**待使用者確認**（合併前的終稿問題一起問；答覆記在本任務 note，答覆之後再把這裡改成「使用者同意」或依答覆改程式）；R-9～R-11、R-16～R-19 是實作細節，不改玩家看得到的規則。出處是 SDD ledger（`.superpowers/sdd/2026-12-17-projection-circuit/progress.md`，不進 git）的 `Ruling:` 各行。
+
+- **R-6　停止要求之後第 41 tick 才釋放**（第 4.5 節「B 停止要求」；**待使用者確認**）：
+  - 原文：「最後一次呼叫之後 40 ticks 內沒有再呼叫，就釋放」。
+  - 實作：B 最後一次要求之後超過 40 ticks 才釋放，也就是第 41 tick（`P/collapse/DepartureRootCheck.java:125` `next`，`now - lastRequestTick > STOP_TICKS`）。B 每 20 ticks 要求一次，所以玩家放棄之後約 21～41 ticks（約 1～2 秒）才釋放。
+- **R-7　逾時要 B 仍在要求**（第 4.3 節表最後一列、第 4.4 節、D-9；**待使用者確認**）：
+  - 原文：「開段起 200 ticks 內 A 仍沒判定出來…而 B 仍在要求出發」。
+  - 實作：開段滿 200 ticks 還沒判定，**而且** B 最後一次要求在 20 ticks 內，才逾時（送「原艙檢查逾時，請稍後重試」、設重試記號）。B 最後一次要求已超過 20 ticks（玩家開了門、放棄）時不逾時，交給 R-6 的靜默釋放。
+  - 邊界：B 每 20 ticks 才要求一次，所以在 10 秒到點前約 1 秒內放棄，最後一次要求仍在 20 ticks 內，仍會逾時、送提示並設記號。
+  - 為什麼：D-9 的本意是只有「A 不合格」與「檢查逾時」才設記號；玩家自己放棄不該收到逾時提示。
+- **R-8　判定過又失效時重新起算**（第 4.3 節；**待使用者確認**）：A 判定 READY 之後又變回沒載入（UNKNOWN，例如沒取到票、A 只靠別人載入）時，等待段重新起算 200 ticks（`P/collapse/DepartureRootCheck.java:141`、`:202` 的 `RESTART`）。spec 字面「開段起 200 ticks 仍沒判定」沒涵蓋這種情況；不重算，這一段會永不逾時。
+- **R-9　同一個 B 位置換了 A**（第 4.1 節「等待段」第 1 點）：key 是 B 的（世界、位置）；等待段若屬於另一座 A（同位置換成另一座艙的投影），先釋放再重開（`P/collapse/DepartureRootCheck.java:143` `stale`）。這是防禦分支，由 JUnit `DepartureRootCheckTest.checkBranchesIncludingTheDefensiveOnes` 涵蓋。
+- **R-10　艙忙碌的預檢經協調器走不到**（第 4.1 節第 1 步）：
+  - 實作照做（`P/superposition/SuperpositionSessionManager.java:574`）。
+  - 但經 Controller 的供電協調器時，艙忙碌（presence BUSY）就不會呼叫 `startHome`，所以這一步實際走不到。玩家看得到的效果（等待段結束、不再取票）由 R-6 的靜默釋放做到。
+  - V10 第 6 輪改用直接呼叫 `startHome` 驗這一步。
+- **R-11　「寫成」的判斷**（第 3.6 節、plan 讀碼勘誤第 5 點）：目的地那一格寫入前已經是要寫的狀態，也算寫成（`P/collapse/ProjectionCircuitCopier.java:126`、`:131`）。否則目的地本來就是石頭的支撐，會讓依附它的元件被誤擋。INFO 記錄分開報「新寫 N 格、原本就是 M 格」。
+- **R-16　受保護的格在計畫階段先排除**（第 3.6 節第 3 點）：
+  - 原文：「受保護的格本來就寫不進去，寫入被拒只算那一格沒寫成」。
+  - 實作：算計畫時就以 `mayMutate` 排除（`P/collapse/ProjectionCircuitCopier.java:139`），和第 3.6 節第 1 點其他不寫的格同樣處理：不清容器、不算沒寫成、不記 WARN；依附它的元件同樣不寫（`P/collapse/ProjectionCircuit.java:134`、`:148`）。玩家看到的結果相同，也不會先清了受保護的容器才被拒。
+- **R-17　目的地那一格的 chunk 不是 FULL 也不寫**（第 3.6 節第 1 點、D-11）：除了四種元件外擴 2 格的檢查，每一格（含支撐、拉桿、按鈕、紅石塊、紅石燈）都先看自己所在的 chunk（`P/collapse/ProjectionCircuitCopier.java:137`），即 D-11 的「chunk 不在」。第一次出現時，寫入之前已等預載範圍就緒（`P/collapse/DestinationPreparer.java:264`），所以只有重做（Controller 已在、不等預載）時才可能擋到。
+- **R-18　來源的載入檢查範圍**（第 3.2 節最後一點）：實作檢查外框 11×11×11（local −2..8）涵蓋的 chunk，兩個等級都一樣（`P/collapse/ProjectionCircuitCopier.java:76`），是複製區的超集。寫投影的那一刻出發艙一定已載入（第 2 節第 4 點），推論不可達，不影響行為。
+- **R-19　`startHome` 有三個呼叫點**（第 6 節）：第 6 節寫「`startHome` 只加一個呼叫點」；實際是艙忙碌時釋放等待段、核 A、checked ARMING 之後釋放等待段三處（`P/superposition/SuperpositionSessionManager.java:574`、`:575`、`:594`）。邏輯仍在 `DepartureRootCheck`。
+
+### C. 驗收落點的修訂（第 8、9 節）
+
+- **R-12　V03、V04 的掉落物**（第 8.1 節；**待使用者確認**，AGENTS 紅線：縮小驗收）：
+  - 原文：「預載範圍內沒有新產生的掉落物」。
+  - 提案（測試已照這個寫）：準備完成（READY）時檢查整個預載範圍；玩家抵達之後只檢查清場範圍（測試先清空的外框外擴 3 格，複製區整個在裡面，`M10UniverseGameTests.siteDrops`）。
+  - 為什麼：chunk 開始 tick 之後天然地形會自己產生物品（例如雞下蛋、水流沖掉花），抵達後再看整個預載範圍會偶發紅燈。元件都在清場範圍內。
+  - 這縮小了抵達之後的斷言範圍。使用者不同意時，要補一個「抵達後只計元件物品、範圍是整個預載範圍」的斷言。合併前的終稿問題一起問；答覆記在本任務 note。
+- **R-13　V12 的落點**（第 8.1 節 V12「A 已載入時不取票」）：`M7ExploreDepartureGameTests.projection_departure_rejects_unready_root` 以記錄型 backend 斷言成功出發時沒有加過載入票。
+- **R-14　M10 stripped／removed 兩案**（第 9.1 節）：`m7_home_m10_stripped_root_trip_windows`、`m7_home_m10_removed_root_trip_windows` 的 A 斷電（`rootOff`）移到出發之後、選門之前（出發時 A 要有電）；斷言由 OFF 改成 RETURNING（旅程中 A 被占用）；尺寸斷言照舊。
+- **R-15　M5 跨重啟鏈 Revisit 的 `deg-setup`**（第 9.4 節沒列到）：這條鏈的主題是「投影剛出現沒電」，會被電路複製破壞。testmod 加了只供測試的複製關閉開關（mixin `ProjectionCircuitCopySwitchMixin`、`CircuitCopySwitch`），只用在這一處；複製本身由本文 V03、V04、V07 與 M10 spec 的 V09、V15 驗。開關不進正式版。
+
+### D. 已知限制的補充（第 10 節加第 13～15 點）
+
+13. **紅石燈**：紅石燈穩定時可能讀到 2 格外的方塊；那個 chunk 沒載入時會同步載入一次，造成短暫卡頓。D-11 只要求四種會通知鄰格的元件（紅石粉、紅石火把、中繼器、比較器）外擴 2 格全 FULL，紅石燈不在內；要擋住就得縮小複製規則，不值得。
+14. **等待中再關門**：只有開段那一次記下「正在檢查原艙…」；同一段裡之後的 REJECTED 不帶原因（第 4.1 節），所以把門打開之後、等待段靜默釋放之前（最後一次要求之後 40 ticks 內）用 Controller 再關門，會看到艙體字句「條件已齊，等待啟動。」，不會再看到「正在檢查原艙…」。照 spec。
+15. **`failedSupports` 的執行期分支沒有測試走到**（`P/collapse/ProjectionCircuitCopier.java:82`、`:98`）：目前只有保護拒寫才走得到，而保護判斷已在計畫階段先擋下（`blocked`）。日後新增別的拒寫路徑時，這個分支要補測試。

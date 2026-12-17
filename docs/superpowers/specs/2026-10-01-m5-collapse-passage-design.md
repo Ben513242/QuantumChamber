@@ -1229,3 +1229,12 @@ v5.1 的輕量確認：Critical 0、Important 0、Minor 5（p1–p5），control
 - 追加（同日，H8 的盤點）：原版 `StrongholdGenerator` 把可抽的 piece 清單、總權重、目前的 piece 類型，以及各 piece 已生成的數量放在 static 欄位，`StrongholdStructure.addPieces` 每次生成都先重設再修改。這屬於 H6 的類別（共用、在 worker 上被修改），不是 H8 的 lazy init。M5 的 U 也是 Overworld 類型、也有 stronghold；兩個世界同時生成任一座 stronghold（不必是同一座）時會互相干擾，可能 crash 並卡在停服，或生成走樣的 stronghold。原版只有 Overworld 有 stronghold，平常不會發生，但 server thread 的 `/place` 或 datapack 讓其他維度生成 stronghold 時也會。還沒以 run 重現。
   - 裁示：使用者經 AskUserQuestion 選「延到 M6 一起修」。其他選項是「一樣修正」（controller 推薦）與「列為已知限制」。
   - 作法：M5 不改程式；F7 寫進已知問題；M6 處理多宇宙時，連同 `NetherFortressGenerator`、`EndCityGenerator` 的同類 static 狀態一起修（M5 只有一個 Nether、一個 End，不會在兩個世界同時執行）。
+
+## 修訂（2026-12-17，投影艙複製紅石電路＋A 沒電時投影艙不能出發）
+
+正文不動，以下取代對應字句。規則與編號見 [投影艙電路 spec](2026-12-17-projection-circuit-design.md)（下稱「本文」）。使用者裁示原文在 G2 note `docs/implementation-notes/2026-12-17-g2-exploration-log.md` 的「下一個任務的裁示：投影艙複製紅石電路」與「下一個任務的追加裁示：A 沒電時的出發規則」兩節，設計裁示在本任務 note `docs/implementation-notes/2026-12-17-projection-circuit.md` 的「設計裁示」節。實作後的補充見本文文末「實作後修訂」。
+- **PC-1**（§9.2「寫完整的 7×7×7」，`M5:543`；M8 5.3、M10 第 13 節對它的改讀同）：
+  - 原文：投影第一次出現時只寫 7×7×7。
+  - 讀為：另外寫複製區裡實際複製的格（本文第 3 節）。7×7×7 的複製區是本體外 2 格內，會蓋掉目的地那幾格原本的方塊（本文 3.6 第 4 點）；FIRST_WRITE 那一段的 checkpoint 涵蓋的 chunk 改成外框 11×11×11，複製的格才和投影一起存下（本文 3.9、D-7）。
+- **PC-2**（PREPARE 讀來源艙）：從原艙 A 出發的舊候選列，寫投影的那一刻會讀來源艙 A 的複製區（本文 3.2）。M5 本來就在 PREPARE 讀來源艙的訊號；不寫 A。
+- 不變：狀態機、權威、journal、第一次出現的致死與移除範圍（本文 3.9）。複製失敗只記 WARN，不封存（本文 3.8、D-6）。

@@ -132,3 +132,41 @@ controller 讀法：
   
   修正第 1 輪處理 I-1 與兩席的 Minor，窄範圍複審 all addressed。
 - 已知遺留：紅石燈穩定時可能讀到 2 格外（記為已知限制）；`failedSupports` 的執行期分支沒有測試走到（保護判斷已先擋下）。C2 受影響的 7 個 M7 段，併進 D1 的 14 段全跑。
+
+## D1 結案（2026-12-17）
+- 改動（`940a817`）：
+  - 新增 `collapse/DepartureRootCheck`：等待段、票種 `quantumchamber_root_check`、逾時與靜默釋放；
+  - `startHome` 依序做忙碌預檢、檢查 A：READY 當場出發，不合格就拒絕並設重試記號；
+  - `StartRejection` 新增 6 類，加 3 則新 lang；
+  - 測試：JUnit `DepartureRootCheckTest`、`DepartureLangTest`；GameTest 兩案取代 `projection_departure_skips_root_check`；M7 的出發 fixture 改成先替 A 供電。
+- Tier 1：JUnit 1591/0；build＋JAR PASS；default 219/219；ExploreEntry 19、Entry 15 PASS。
+- 其餘 12 個 M7 段全 PASS（含 C2 受影響的 7 段）：Main 36、Corridor 28、Select 28、Passage 24、HomeDoor 23、EntryTrip 17、ExploreSelect 22、ExploreDoor 15、ExploreTrip 14、PrepareWait 10、PrepareTimeout 8、SealRelease 13。
+- 定向負控 4 項（ExploreEntry）都紅在預期的案例：檢查永遠放行、拿掉重試記號、拿掉忙碌預檢、直接送 actionbar 不經 M9 管道。
+- 兩席審查 Approved；修正第 1 輪處理 6 項 Minor，窄範圍複審 all addressed。push 19:52。
+- 已知遺留：
+  - 忙碌預檢經協調器走不到（presence 先擋），玩家效果由 40 ticks 靜默釋放做到，V10 用直接呼叫驗到；
+  - 跨重啟 `M7HomeEntryPhases` 的 reopen 列假設 A 在 2 ticks 內載入完成，要靠合併前的重型 CI 確認；
+  - 第 41 tick 才釋放、READY 後 A 又卸載就重新起算 200 ticks，這兩點寫進 F1 的 spec 修訂。
+
+## F1 裁示：版本與人工 smoke（2026-12-17 20:4x，AskUserQuestion，題目與選項由 controller 撰寫）
+1. 題目：「投影艙電路（投影一出現就帶著原艙的紅石電路；從投影艙出發時原艙要有電）這一版要用什麼版本號、要不要發 GitHub Release？（目前是 1.1.0。合併 main、打 tag、發 Release 的實際執行，等合併前重型 CI 綠了，我會附終稿再問一次。）」
+   - 選：「1.2.0，要發 Release（建議）」——「新增玩法，也改了出發規則，所以升次版號。CHANGELOG 新增 1.2.0 段，gradle.properties 改成 1.2.0；合併後打 tag v1.2.0、發 Release 附 JAR（執行前仍會再確認）。」
+   - 未選：「1.2.0，先不發 Release」、「版本不動，只合併」。
+2. 題目：spec 8.2 的 3 項人工 smoke 要怎麼做（選項：「我自己玩，給我白話步驟（建議）」「Claude 代操作」「這次不做」）。
+   - 使用者打字回答：「現在沒人給你操作」。
+   - controller 讀法：現在沒有人在用電腦，交給 Claude 代操作。「Claude 代操作」選項寫明代操作期間不要動電腦，這句回應的就是這一點。
+- 合併 main、tag、Release、工作樹退役仍要在重型 CI 綠了之後附終稿另問（AGENTS 紅線）。
+
+## F1 進度（2026-12-17）
+- 最終整體審查（opus，`8c0ec13..940a817`）：
+  - 結論 Ready to merge: Yes，C0／I0／M5，不需要改程式。
+  - 合併前要做兩件事：重型 CI 全綠；V03、V04 抵達後的掉落物範圍變窄，要使用者確認（spec 文末 R-12）。
+- 文件：
+  - 5 份舊 spec 在文末加修訂；本 spec 文末加「實作後修訂」R-1～R-19，其中 R-6～R-8、R-12 標「待使用者確認」；
+  - README 新增「投影艙的紅石電路」一節，並改 M7～M10 各段。
+  - 一席審查 Needs fixes（C0／I1／M13）；修正第 1 輪之後，窄範圍複審 all addressed。
+- 人工 smoke（Claude 代操作，20:54～21:22，`940a817`）：
+  - S1～S6 都 PASS；
+  - 「原艙沒載入時先顯示『正在檢查原艙…』」沒有實測到，原艙在 spawn chunk 內一直是載入狀態；
+  - 清單在 `docs/manual-acceptance/2026-12-17-projection-circuit-manual-smoke.md`。
+- 重型 CI run 50056484885（`940a817`）：20:48 dispatch。

@@ -1825,3 +1825,11 @@ M9 的整分支規格席審查（M9 SDD `t15/review-branch-spec.md` 的 4.3 節�
 第 1010 行平台訊息的中英文字句由 [Linux spec](2026-12-16-linux-server-design.md) 第 4.1 節取代，key 不變；正文不動。
 - zh_tw：「存檔所在的磁碟或系統不支援量子旅行，不能出發。」
 - en_us：「This save's drive or system does not support quantum travel.」
+
+## 修訂（2026-12-17，投影艙複製紅石電路＋A 沒電時投影艙不能出發）
+
+正文不動，以下取代對應字句。規則與編號見 [投影艙電路 spec](2026-12-17-projection-circuit-design.md)（下稱「本文」）。使用者裁示原文在 G2 note `docs/implementation-notes/2026-12-17-g2-exploration-log.md` 的「下一個任務的裁示：投影艙複製紅石電路」與「下一個任務的追加裁示：A 沒電時的出發規則」兩節，設計裁示在本任務 note `docs/implementation-notes/2026-12-17-projection-circuit.md` 的「設計裁示」節。實作後的補充見本文文末「實作後修訂」。
+- **PC-1**（3.2 原因分類，`M9:405` 起；3.3 送出規則，`M9:418` 起）：
+  - 原文：出發被拒的原因五類。
+  - 讀為：加上 A 檢查的類別，共十一類：檢查中、A 沒電、停用、結構不完整、身分不符，以及防禦用的已拆除（本文 4.3、D-13）。`StartRejection` 每一類改帶完整的 translatable key，既有五類的 key 與字句不變。
+  - 差別：新類別被拒之後設重試記號，要親手開關門才再試（本文 4.4）；既有五類仍是原因消失後自動出發。送出規則照 3.3（約每 10 秒一則、同 tick 壓住艙體字句）。逾時提示不在任何一次呼叫之內，由等待段直接送。
