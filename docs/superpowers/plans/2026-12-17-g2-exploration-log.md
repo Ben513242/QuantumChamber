@@ -39,7 +39,7 @@
      - `crossed_write_rejected_still_shows_the_arrival_title_and_the_closed_message_at_the_expiry`（`:1187`，REJECTED）。
    - M7 回家：`M7HomeDoorGameTests.two_players_one_crosses_one_stays_riding_and_outsiders_never_cross`（`:894`）。HOME 列的 Crossed 寫入在 `:917` 被拒、在 `:940` 是 ROLL_FORWARD_PENDING。
    - M8 一般門：`M7ExploreDoorGameTests.general_transfer_rollback_sends_transfer_failed`（`:710`）。`failCrossed=1` 在 `:731`。
-4. Yarn 1.21 的 `Criteria.register` 是 private。自訂 criterion 用 `Registry.register(Registries.CRITERION, id, criterion)` 註冊。
+4. 原版 Yarn 1.21 的 `Criteria.register` 是 private；Fabric API 的 transitive access widener 把它開成 public，所以編譯時看得到（J3 審查 m1 更正）。自訂 criterion 仍用 `Registry.register(Registries.CRITERION, id, criterion)` 註冊：效果相同，也不依賴 access widener。
 5. **J3 開工前要問使用者（玩家看得到的字）**：原版的成就分頁，標題就是根成就的標題（client `AdvancementTab` 取根的 `display.getTitle()`）。spec 第 4 節有「成就分頁：量子探險」，D-5 又定「分頁的根就是另一個世界」，兩者不能同時成立：分頁會顯示成「另一個世界」。J3 開工前用 AskUserQuestion 問：
    - 甲（建議）：根「量子探險」用同一個 `arrival` 條件，和「另一個世界」同時達成。根不跳通知、不公告，分頁標題是「量子探險」，根也不是達不到的。這仍是 spec 第 4 節的字，只是多一個 advancement 檔。
    - 乙：分頁標題就是「另一個世界」，不用「量子探險」這個 key。

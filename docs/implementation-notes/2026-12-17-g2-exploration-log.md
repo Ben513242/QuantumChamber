@@ -179,3 +179,20 @@
   - 只有 Home、沒有宇宙時照常列出，不回 `empty`；
   - 新增 `ExplorationLangTest` 固定 spec 第 4 節的字句。
 - 要向使用者報告、J4 寫進 README 的已知限制：gamerule `sendCommandFeedback` 關掉時，列表與成功訊息看不到，錯誤訊息照常。
+
+## J3 結案（2026-12-17）
+
+- 改動（`73455c4`）：
+  - 新增 `exploration/ExplorationCriterion`（`quantumchamber:exploration`，事件 arrival／home／revisit）；recorder 在紀錄更新之後依 `Event.values()` 的順序觸發；
+  - 四個 advancement（根「量子探險」→ 另一個世界 → 平安回家、似曾相識），依使用者裁示甲；lang 8 個 key；spec 文末加修訂；
+  - J2 審查的 m1（排序案改用打散的排列）、m2（catalog 有但紀錄沒有的 not_found）、m3（catalog 讀取失敗記 WARN，依玩家去重）。
+- Tier 1（實作子代理跑）：
+  - `gradlew test` 1565 案 0 失敗；JAR 檢查 PASS；
+  - default 第一輪 219 案紅 1 案：測試裡 `/advancement revoke` 用 UUID 指定玩家，被原版拒絕。改用名字之後重跑 219/219，舊 root 保留；
+  - M5 111/111；HomeDoor 23/23。
+- J2 push CI 49973852739（`b35b60b`）兩平台都綠：Ubuntu default 218、M5 111、JUnit 1564。
+- 一席審查：C0／I0／M3，三條都是文件：
+  - m1：plan 勘誤第 4 點更正。原版是 private，Fabric API 的 access widener 開成 public；
+  - m2：spec 修訂的「分頁在根達成之前不出現」加上例外，並列進 README 已知限制第 14 點；
+  - m3：README 已知限制第 9 點補「也不再發放探險成就」。
+- 已知遺留：「不在聊天欄公告」與 toast 只驗 display 旗標，沒有攔封包；capped 觸發 ARRIVAL 沒有 GameTest，JUnit 有驗 events。
