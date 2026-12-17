@@ -73,6 +73,8 @@ MIT，見 [LICENSE](LICENSE)。
 
 以下是開發過程的狀態紀錄，以及各 milestone 的詳細規則，內容照原樣保留。
 
+> **投影艙電路已完成並發布 1.2.0（2026-12-17）：** main 以 `--ff-only` 從 `8c0ec13` 前進到 `6c966ba`，建立 tag `v1.2.0` 與 GitHub Release（使用者 2026-12-17 看過終稿後同意）。投影艙第一次出現時會帶著出發艙的紅石電路，從投影艙出發前要先檢查原艙；玩法見下方「投影艙的紅石電路」。重型 CI 13 個 job 全綠；人工 smoke 由 Claude 代操作（使用者授權），6 項都 PASS，見 [投影艙電路人工 smoke](docs/manual-acceptance/2026-12-17-projection-circuit-manual-smoke.md)。
+
 > **G2 探險紀錄已完成並發布 1.1.0（2026-12-17）：** main 以 `--ff-only` 從 `4b39b4b` 前進到 `d9c291b`，建立 tag `v1.1.0` 與 GitHub Release（使用者 2026-12-17 看過終稿後同意）。玩法見下方「G2 探險紀錄與成就」。重型 CI 13 個 job 全綠；人工 smoke 由 Claude 代操作（使用者授權），6 項都 PASS，見 [G2 人工 smoke](docs/manual-acceptance/2026-12-17-g2-manual-smoke.md)。同一批起，只改文件的 push 不跑 CI，重型 CI 只在合併前手動跑。
 
 > **Linux dedicated server 支援已整合（2026-12-16）：** 存檔放在 Linux 本機檔案系統就能出發，x86_64 與 aarch64 都實際驗過；macOS 沿用同一套檢查，但沒有實際執行。細節見 M1.2 節的「支援平台」。

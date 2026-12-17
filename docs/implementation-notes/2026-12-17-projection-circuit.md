@@ -3,6 +3,20 @@
 - 使用者裁示原文：G2 note `docs/implementation-notes/2026-12-17-g2-exploration-log.md` 的「下一個任務的裁示：投影艙複製紅石電路」（4 題）與「下一個任務的追加裁示：A 沒電時的出發規則」（1 題）。本 note 不改寫，只引用。
 - spec：`docs/superpowers/specs/2026-12-17-projection-circuit-design.md`。
 
+## 最新：整合與發布 1.2.0（2026-12-17）
+- 使用者 22:1x 四題都選建議項，原文在下方「整合裁示」節：照終稿發布、同意 V03／V04 的範圍、同意三條規則補充、整合後退役工作樹。
+- main：以 `--ff-only` 從 `8c0ec13` 前進到 `6c966ba`（22:23 push），再前進到這份整合紀錄。
+- tag：annotated tag `v1.2.0`（物件 `fc4bcaf`）的 peeled 是 `5c275f3`（升版 commit），22:23 push。
+- GitHub Release：https://github.com/Ben513242/QuantumChamber/releases/tag/v1.2.0（Latest，不是 draft 或 prerelease）。
+  - 附檔 `quantumchamber-1.2.0.jar`：從 run 50063471317 的 artifact `quantumchamber-jars` 取出，1,729,741 bytes，SHA-256 `6B7EA84A2AD72EF8D9482FBE47E94A2FAEFD3CFBCAD0140206A0035EDF4B27F2`。
+  - 說明：CHANGELOG 1.2.0 段的內容加英文摘要。
+- 發布前的證據：
+  - 重型 CI run 50056484885（`940a817`）13 個 job 全 success；
+  - `5c275f3` 的 push CI run 50063471317 success；
+  - 人工 smoke S1～S6 PASS。
+- main（run 50074963721）與 tag（run 50075026581）的 push CI：兩輪都 success（`build`、`windows-native`；五個重型 job 照 CI 精簡規則 skipped）。這份整合紀錄只改文件，push 不跑 CI。
+- 工作樹 `.worktrees/projection-circuit`：在這份整合紀錄併進 main 之後退役，分支 `codex/projection-circuit` 保留；退役結果由下一個任務記錄。
+
 ## Step0（2026-12-17）
 
 ### 開工
@@ -212,3 +226,13 @@ controller 讀法：
 
    選：「退役，分支保留（建議）」——「比照 G2：整合紀錄併進 main 後，以文字紀錄取代備份，刪除工作樹；退役結果由下一個任務的 Step0 記錄。」未選：「先保留工作樹」。
 - controller 讀法：這些授權只用這一次，不外推為其他 main 前進、tag、Release 或刪除的授權（比照 M7～G2）。
+
+## F1 結案（2026-12-17）
+- 文件 `191f6d6`：5 份舊 spec 文末修訂、本 spec 實作後修訂 R-1～R-19、README「投影艙的紅石電路」一節與 M7～M10 各段、人工 smoke 清單；升版 `5c275f3`：1.2.0；整合裁示與讀回 `6c966ba`。
+- 一席審查 Needs fixes（C0／I1／M13）；修正第 1 輪之後窄範圍複審 all addressed。最終整體審查 Ready to merge（C0／I0／M5）。
+- 合併前：重型 CI 13 個 job 全綠；人工 smoke S1～S6 PASS（Claude 代操作）；JAR 核對通過。
+- 已知遺留（都記在 spec 文末修訂或 README 已知限制）：
+  - 「原艙沒載入時先顯示『正在檢查原艙…』」只有自動測試，人工沒實測到；
+  - 紅石燈可能同步載入 2 格外的 chunk；
+  - 等待中再關門看到「條件已齊，等待啟動。」；
+  - 最終審查的 5 項 Minor 不改（`last` 命名、`startHome` 三個呼叫點已記成 R-19 等）。

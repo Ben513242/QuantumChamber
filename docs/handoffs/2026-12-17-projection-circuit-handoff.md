@@ -86,3 +86,10 @@ controller 曾說錯「M8 一般門也檢查 A」，已向使用者更正：現�
 （接手的對話在這裡記開工時間、Step0 的結果，以及之後的交接。）
 
 - 2026-12-17 14:48 新對話（Claude Code，controller）接手。Step0 的結果與設計裁示記在本任務 note `docs/implementation-notes/2026-12-17-projection-circuit.md`；spec 是 `docs/superpowers/specs/2026-12-17-projection-circuit-design.md`。
+- 2026-12-17 22:2x 結案：
+  - C1、C2、D1、F1 都完成；
+  - 1.2.0 已發布：tag `v1.2.0`（peeled `5c275f3`）、GitHub Release；main 前進到整合紀錄；
+  - 經過與證據記在本任務 note 最上方的「最新：整合與發布 1.2.0」節；
+  - 工作樹在整合紀錄併進 main 之後退役（使用者同意，分支保留），退役結果由下一個任務記錄。
+
+  本交接檔到此結束。

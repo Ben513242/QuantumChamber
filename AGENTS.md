@@ -14,8 +14,8 @@
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
 - 工作樹：
-  - 投影艙電路工作樹 `.worktrees/projection-circuit`，分支 `codex/projection-circuit`（2026-12-17 從 main `8c0ec13` 開出）。
-  - G2 探險紀錄工作樹 `.worktrees/g2-exploration-log` 已在 2026-12-17 整合之後退役（結果由投影艙電路任務的 Step0 記錄，交接檔第 2 節）；分支 `codex/g2-exploration-log` 保留。
+  - 投影艙電路工作樹 `.worktrees/projection-circuit`，分支 `codex/projection-circuit`（2026-12-17 從 main `8c0ec13` 開出）：使用者同意在整合紀錄併進 main 之後退役，分支保留（原文在投影艙電路 note「整合裁示」節第 4 題）。退役結果由下一個任務記錄。
+  - G2 探險紀錄工作樹 `.worktrees/g2-exploration-log` 已在 2026-12-17 整合之後退役（結果記在投影艙電路 note 的 Step0）；分支 `codex/g2-exploration-log` 保留。
   - 公開發行第一版工作樹 `.worktrees/release-1` 已在 2026-12-17 整合紀錄併進 main 之後退役（結果記在 G2 note 的 J1 Step0）；分支 `codex/release-1` 保留。
   - Linux 支援收尾工作樹 `.worktrees/linux-followup` 已在 2026-12-16 併進 main 之後退役（結果記在 G2 note 的 Step0）；分支 `codex/linux-followup` 保留。
   - Linux 支援工作樹 `.worktrees/linux-server` 已在 2026-12-16 整合之後退役（結果記在 Linux 收尾 note 的 Step0）；分支 `codex/linux-server` 保留。
@@ -75,17 +75,18 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **投影艙複製紅石電路＋A 沒電時投影艙不能出發**（2026-12-17 使用者裁示；工作樹 `.worktrees/projection-circuit`、分支 `codex/projection-circuit` 已開，待新對話接手）：
-  - **先讀交接檔 `docs/handoffs/2026-12-17-projection-circuit-handoff.md`**：目前狀態、Step0、範圍要點、讀碼線索、工作方式與踩過的坑。
-  - 裁示原文在 G2 note 的「下一個任務的裁示：投影艙複製紅石電路」與「下一個任務的追加裁示：A 沒電時的出發規則」兩節。
-  - 投影第一次出現時，複製原艙外圍的紅石元件與支撐方塊（含拉桿狀態）。範圍：高階艙是夾層與門前通道；7×7×7 是本體外 2 格內。泥土、草、容器不複製。
-  - 從投影艙出發時檢查 A 的電與啟用，取代 M8 第 9 題。
-  - 改的是玩家看得到的規則，要走 brainstorming → spec → plan；開新工作樹。
+- **下一個任務**：尚未指定。開工時先在新任務 note 的 Step0 記錄投影艙電路工作樹的退役結果。
+- **投影艙電路（投影艙複製紅石電路＋從投影艙出發前檢查 A）已完成並發布 1.2.0**（2026-12-17）：
+  - annotated tag `v1.2.0` 的 peeled 是 `5c275f3`；GitHub Release 附 `quantumchamber-1.2.0.jar`；main 以 `--ff-only` 從 `8c0ec13` 前進到 `6c966ba`，再前進到整合紀錄文件。分支 `codex/projection-circuit` 保留。
+  - note `docs/implementation-notes/2026-12-17-projection-circuit.md`：最上方是整合紀錄，接著是 Step0、設計裁示、各片結案與 F1 的裁示原文。
+  - spec `docs/superpowers/specs/2026-12-17-projection-circuit-design.md`（v1.0，文末是實作後修訂 R-1～R-19）；plan `docs/superpowers/plans/2026-12-17-projection-circuit.md`；人工 smoke `docs/manual-acceptance/2026-12-17-projection-circuit-manual-smoke.md`；交接檔 `docs/handoffs/2026-12-17-projection-circuit-handoff.md`。
+  - 取代 M8 第 9 題：從投影艙出發時檢查 A 的電、啟用與結構。M5、M7～M10 spec 的文末都有指向本 spec 的修訂。
+  - 工作樹在整合紀錄併進 main 之後退役，結果由下一個任務記錄。
 - **G2 探險紀錄與世界辨認已完成並發布 1.1.0**（2026-12-17）：
   - annotated tag `v1.1.0` 的 peeled 是 `d9c291b`；GitHub Release 附 `quantumchamber-1.1.0.jar`；main 以 `--ff-only` 從 `4b39b4b` 前進到 `d9c291b`，再前進到整合紀錄文件。分支 `codex/g2-exploration-log` 保留。
   - note `docs/implementation-notes/2026-12-17-g2-exploration-log.md`：最上方是整合紀錄，接著是各片結案、裁示與 CI 讀回。spec `docs/superpowers/specs/2026-12-17-g2-exploration-log-design.md`（含文末修訂），plan `docs/superpowers/plans/2026-12-17-g2-exploration-log.md`，人工 smoke `docs/manual-acceptance/2026-12-17-g2-manual-smoke.md`。
   - 同一批也落實了 CI 精簡：只改文件的 push 不跑 CI，重型 CI 只在合併前手動跑。
-  - 工作樹 `.worktrees/g2-exploration-log` 在整合紀錄併進 main 之後退役。退役結果，以及 main 與 `v1.1.0` 的 CI 讀回（新規則下只跑一般檢查），由下一個任務開工時記錄。
+  - 工作樹 `.worktrees/g2-exploration-log` 在整合紀錄併進 main 之後退役。退役結果，以及 main 與 `v1.1.0` 的 CI 讀回（新規則下只跑一般檢查），記在投影艙電路 note 的 Step0。
 - **公開發行第一版 1.0.0 已發布**（2026-12-17）：
   - annotated tag `v1.0.0` 的 peeled 是 `0e36822`；GitHub Release 附 `quantumchamber-1.0.0.jar`；main 再以 `--ff-only` 前進到整合紀錄文件 `4b39b4b`。分支 `codex/release-1` 保留。
   - note `docs/implementation-notes/2026-12-17-release-1.md`：最上方是發布紀錄與終稿裁示 4 題原文，接著是 Step0 的 3 題裁示，以及 Linux spec 6.2 的落實證據。
