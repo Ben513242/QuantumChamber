@@ -41,7 +41,10 @@ import dev.quantumchamber.collapse.CollapseAuthorities;
 import dev.quantumchamber.collapse.CollapseService;
 import dev.quantumchamber.collapse.ProjectionLedger;
 import dev.quantumchamber.collapse.SealedReason;
+import dev.quantumchamber.exploration.ExplorationJournal;
+import dev.quantumchamber.exploration.ExplorationJournalAccess;
 import dev.quantumchamber.gametest.M5GameTestSupport.DormantOrigin;
+import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.registry.ModBlocks;
 import dev.quantumchamber.registry.ModEffects;
@@ -59,6 +62,7 @@ import net.minecraft.block.Blocks;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.vehicle.MinecartEntity;
+import net.minecraft.nbt.NbtCompound;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTest;
@@ -227,6 +231,10 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                     whenTicks(context, queuedAt + 1, 5, () -> !reappliedTicks(capture, sid).isEmpty(), appliedAt -> {
                         witness.put("passableReappliedOnTheQueuedTick", M5GameTestSupport.doorPassable(world, frame)
                                 && reappliedTicks(capture, sid).equals(reapplyQueuedTicks(capture, sid)) && reapplyCauses(capture, sid).equals(List.of("重啟之後第一次載入")));
+                        // G2 J1（spec 6.2「落盤」）：跨越之前，P 的記憶體紀錄與磁碟上的玩家檔（可能還不存在）都還沒有 U。
+                        var fileBefore = ExplorationGameTestSupport.readPlayerFile(server, p.getUuid());
+                        witness.put("journalWithoutUBeforeCrossing", ExplorationGameTestSupport.journalOf(p).find(id.value()).isEmpty()
+                                && (fileBefore == null || ExplorationGameTestSupport.journalIn(fileBefore).find(id.value()).isEmpty()));
                         crossMidline(context, appliedAt + 1, hooks, p, frame, 3.5);
                         at(context, appliedAt + 4, hooks, () -> {
                             var record = journal.flushedRecords().get(sid);
@@ -238,6 +246,17 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                             var stayedHud = M5GameTestSupport.hud(second);
                             witness.put("arrivalTitleOnlyForTheOneWhoCrossed", crossedHud.titles().equals(M5GameTestSupport.arrivalTitle(ARRIVED_NEW_KEY))
                                     && stayedHud.titles().isEmpty());
+                            // G2 J1（spec 6.2）：P 的紀錄恰一筆 U（Arrivals=1、LastFrom=ROOT、LastSession 是這個 session）；同一份磁碟上的玩家檔裡 Dimension 已是 U 的主世界，
+                            // 紀錄也有 U（「落盤」：紀錄和位置走同一次存檔）；沒有跨越的 B 沒有紀錄。
+                            var crossedJournal = ExplorationGameTestSupport.journalOf(p);
+                            witness.put("journalRecordsTheArrival", crossedJournal.universes().size() == 1 && crossedJournal.home().isEmpty()
+                                    && crossedJournal.find(id.value()).filter(entry -> entry.arrivals() == 1 && entry.lastFrom().equals(ExplorationJournal.FROM_ROOT)
+                                            && entry.lastSession().equals(sid)).isPresent());
+                            var fileAfter = ExplorationGameTestSupport.readPlayerFile(server, p.getUuid());
+                            witness.put("journalSavedTogetherWithThePosition", fileAfter != null
+                                    && universe.getRegistryKey().getValue().toString().equals(fileAfter.getString("Dimension"))
+                                    && ExplorationGameTestSupport.hasUniverse(ExplorationGameTestSupport.journalIn(fileAfter), id.value(), 1));
+                            witness.put("noJournalForTheOneWhoStayed", ExplorationGameTestSupport.journalOf(b).equals(ExplorationJournal.EMPTY));
                         });
                         whenTicks(context, appliedAt + 5, 1300, () -> !journal.flushedRecords().containsKey(sid), ended -> {
                             witness.put("endedByExpiry", passageEnded(capture, sid, "(c) game time 已到 PassageExpiresAtGameTime") == 1
@@ -789,6 +808,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                             witness.put("crossedPendingInTheCollapseView", journal.rollForwardPending(sid) && view.collapse().crossed().equals(List.of(p1.getUuid()))
                                     && journal.flushedRecords().get(sid).collapse().crossed().isEmpty() && flush.failures() == 1);
                             witness.put("oneCrossedWriteWarn", capture.marked(Level.WARN, CollapseService.LOG_MARKER.getName(), "寫入 Crossed", sid.toString()).size() == 1);
+                            // G2 J1（spec 6.2、3.3「不記」）：Crossed 的寫入沒有確認，不記這次到達。
+                            witness.put("noJournalWhileTheCrossedWriteIsPending", ExplorationGameTestSupport.journalOf(p1).find(id.value()).isEmpty());
                             // F5-3（spec §20.9 邊界情況）：Crossed 的寫入沒有確認，P1 仍已在目的世界，照常收到 NEW 的到達提示。
                             witness.put("arrivalTitleWhileTheCrossedWriteIsPending", M5GameTestSupport.hud(origin.connection).titles()
                                     .equals(M5GameTestSupport.arrivalTitle(ARRIVED_NEW_KEY)));
@@ -815,6 +836,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                                 witness.put("closedMessageOnlyToTheOneWhoStayed", p1AtEnd.overlays().isEmpty()
                                         && p2AtEnd.overlays().equals(List.of(CollapseService.MESSAGE_PASSAGE_CLOSED)));
                                 witness.put("plainOpenAfterTheEnd", doorAll(world, frame, true, MembraneState.NONE));
+                                // G2 J1（spec 9-2 的已知限制）：收斂之後也不補記。
+                                witness.put("noJournalAfterTheConvergence", ExplorationGameTestSupport.journalOf(p1).find(id.value()).isEmpty());
                                 var writes = window.journalWrites(server, flush.ticks(), List.of(sid));
                                 witness.put("onlyProbedJournalWrites", writes.onlyProbed());
                                 LOGGER.info("M5_PASSAGE_CROSSED_PENDING held={} start={} expires={} ended={} flushes={} problems={}", held, start, expires, ended, flush.ticks(),
@@ -1212,6 +1235,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                             var arrival = M5GameTestSupport.hud(origin.connection);
                             witness.put("arrivalTitleForTheRejectedCrossing", arrival.titles().equals(M5GameTestSupport.arrivalTitle(ARRIVED_NEW_KEY)));
                             witness.put("nothingOnTheActionbarAtTheCrossing", arrival.overlays().isEmpty());
+                            // G2 J1（spec 6.2、3.3「不記」）：Crossed 的寫入被拒，不記這次到達。
+                            witness.put("noJournalForTheRejectedCrossing", ExplorationGameTestSupport.journalOf(p).find(id.value()).isEmpty());
                         }));
                 at(context, readyAt + 100, hooks, () -> {
                     var record = journal.flushedRecords().get(sid);
@@ -1234,6 +1259,75 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                     releaseThenComplete(context, hooks, witness, "Crossed 的寫入被拒：" + witness, 20, () -> true);
                 }, () -> "到期之後通道沒有結束：record=" + M5GameTestSupport.state(journal, sid) + " time=" + server.getOverworld().getTime() + " expires=" + expires
                         + " witness=" + witness, hooks);
+            }, () -> "沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid), hooks);
+        });
+    }
+
+    /**
+     * G2 J1（G2 spec 3.3「失敗隔離」、6.2「損壞隔離」、V4）：參與者 P、Q。P 的探險紀錄在入艙之前就是壞的（{@code SchemaVersion: 99}，以
+     * {@link ExplorationGameTestSupport#injectRawJournal} 注入），而且 P 排在 participants 的第一位（{@code PassageService} 依這個順序逐一處理，才驗得到「其他參與者照常」）。
+     * PASSAGE_READY 之後兩人在同一個 tick 越過中線：
+     * <ul>
+     * <li>兩人都到 U、Crossed＝[P, Q]；兩人磁碟上的玩家檔都已存，{@code Dimension} 都是 U 的主世界；</li>
+     * <li>P 的原始紀錄（記憶體與玩家檔）等於注入的 NBT、仍是壞的；探險紀錄的 WARN（紀錄損壞）對 P 恰一則，對 Q 沒有；</li>
+     * <li>Q 的紀錄（記憶體與玩家檔）有 U、Arrivals=1；</li>
+     * <li>下一個 tick (b) 全員都已跨過而結束；塌縮流程沒有 WARN／ERROR。</li>
+     * </ul>
+     * J1 的定向負控對象：recorder 拿掉 try/catch 時這一案要紅。不是 {@code _windows}：跨越的存檔走 {@code PlayerManager.savePlayerData}，不需要原生 checkpoint。
+     * 有界等待的總長度：{@code resolved}（最多 65，見 {@code crossed_write_failure_pauses_the_passage_until_it_converges_then_expires}）＋提交 1＋400＋跨越 4＋結束 10＋完成 20＝500，
+     * 小於 tickLimit 900。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_passage_journal_corrupt", tickLimit = 900)
+    public void passage_journal_failure_does_not_block_other_crossers_or_the_save(TestContext context) {
+        begin(context, "passage_journal_failure_does_not_block_other_crossers_or_the_save");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame; var capture = origin.capture;
+        var p = origin.player();
+        var q = extraPlayer(context, hooks, frame).player();
+        var corrupt = new NbtCompound();
+        corrupt.putInt("SchemaVersion", 99);
+        try {
+            ExplorationGameTestSupport.injectRawJournal(p, corrupt);
+        } catch (RuntimeException failure) { throw asTestFailure(context, "fixture", failure); }
+        passageToUniverse(context, origin, hooks, List.of(q.getUuid()), (resolved, universe, sid, chamber, id) -> {
+            var witness = new LinkedHashMap<String, Boolean>();
+            witness.put("pJournalCorruptBeforeCrossing", ExplorationGameTestSupport.corrupt(p));
+            moveInside(q, frame);
+            whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                witness.put("pFirstAmongTheParticipants", journal.flushedRecords().get(sid).participants().stream().map(SessionRecoveryRecord.Participant::playerUuid).toList()
+                        .equals(List.of(p.getUuid(), q.getUuid())));
+                at(context, readyAt + 1, hooks, () -> {
+                    M5GameTestSupport.standInDoorway(p, frame, 2.5, 1, 0.7, 0, 0, Vec3d.ZERO);
+                    M5GameTestSupport.standInDoorway(q, frame, 4.5, 1, 0.7, 0, 0, Vec3d.ZERO);
+                });
+                at(context, readyAt + 2, hooks, () -> {
+                    M5GameTestSupport.standInDoorway(p, frame, 2.5, 1, 0.3, 0, 0, Vec3d.ZERO);
+                    M5GameTestSupport.standInDoorway(q, frame, 4.5, 1, 0.3, 0, 0, Vec3d.ZERO);
+                });
+                at(context, readyAt + 3, hooks, () -> {
+                    var record = journal.flushedRecords().get(sid);
+                    var there = universe.getRegistryKey().getValue().toString();
+                    witness.put("bothCrossedInTheSameTick", p.getServerWorld() == universe && q.getServerWorld() == universe && record != null
+                            && record.collapse().crossed().equals(List.of(p.getUuid(), q.getUuid())));
+                    var pFile = ExplorationGameTestSupport.readPlayerFile(server, p.getUuid());
+                    var qFile = ExplorationGameTestSupport.readPlayerFile(server, q.getUuid());
+                    witness.put("bothPlayerFilesSavedInTheUniverse", pFile != null && qFile != null && there.equals(pFile.getString("Dimension"))
+                            && there.equals(qFile.getString("Dimension")));
+                    witness.put("pRawJournalUnchanged", pFile != null && corrupt.equals(pFile.get(ExplorationJournal.NBT_KEY))
+                            && ((ExplorationJournalAccess) p).quantumchamber$copyExplorationJournalRaw().equals(Optional.of(corrupt)) && ExplorationGameTestSupport.corrupt(p));
+                    witness.put("qJournalRecordsTheUniverse", ExplorationGameTestSupport.hasUniverse(ExplorationGameTestSupport.journalOf(q), id.value(), 1)
+                            && qFile != null && ExplorationGameTestSupport.hasUniverse(ExplorationGameTestSupport.journalIn(qFile), id.value(), 1));
+                    witness.put("oneCorruptJournalWarnOnlyForP", capture.matching(Level.WARN, "探險紀錄沒有更新", "紀錄損壞", p.getUuid().toString()).size() == 1
+                            && capture.matching(Level.WARN, "探險紀錄沒有更新", q.getUuid().toString()).isEmpty());
+                });
+                whenTicks(context, readyAt + 4, 10, () -> !journal.flushedRecords().containsKey(sid) && !journal.records().containsKey(sid), ended -> {
+                    witness.put("endedWhenEveryoneCrossed", passageEnded(capture, sid, "(b) 全員都已跨過") == 1);
+                    witness.put("collapseFlowNeverWarned", M5GameTestSupport.collapseFlowNeverWarned(capture, sid));
+                    LOGGER.info("M5_PASSAGE_JOURNAL_CORRUPT ready={} ended={} witness={}", readyAt, ended, witness);
+                    releaseThenComplete(context, hooks, witness, "探險紀錄損壞的隔離：" + witness, 20, () -> true);
+                }, () -> "兩人都跨過之後通道沒有結束：record=" + M5GameTestSupport.state(journal, sid) + " witness=" + witness, hooks);
             }, () -> "沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid), hooks);
         });
     }

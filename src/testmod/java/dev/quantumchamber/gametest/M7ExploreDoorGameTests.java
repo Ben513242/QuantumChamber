@@ -734,6 +734,10 @@ public final class M7ExploreDoorGameTests implements FabricGameTest {
             c.assertTrue(M7ExploreFixture.arrived(e, 0, station.destination()) && seen.titles().equals(M5GameTestSupport.arrivalTitle(ARRIVED_NEW)), "ROLLBACK_NOT_RETRIED：甲再走一次就到目的宇宙："
                     + e.player(0).getServerWorld().getRegistryKey().getValue() + " " + seen);
             c.assertTrue(writes.crossedAttempts >= 1 && station.row().equals(e.homeRow()), "M8_T10_PRECONDITION：甲的 Crossed 寫出失敗、待確認：" + writes.crossedAttempts + " " + e.homeRow());
+            // G2 J1（spec 6.2「寫入沒有確認時不記」）：甲已在目的宇宙，但 Crossed 待確認，紀錄裡沒有目的宇宙。
+            var destination = M7ExploreFixture.destination(station.row()).value();
+            c.assertTrue(ExplorationGameTestSupport.journalOf(e.player(0)).find(destination).isEmpty(), "JOURNAL_RECORDED_A_PENDING_CROSSING：Crossed 待確認時不記到達："
+                    + ExplorationGameTestSupport.journalOf(e.player(0)));
             c.assertTrue(M7HomePassageSupport.inWorld(e.player(1), e.b), "CROSSED_UNCONFIRMED_CONTINUED：甲的 Crossed 確認之前，乙不傳送：" + e.player(1).getServerWorld().getRegistryKey().getValue());
             M7HomePassageSupport.moveLive(e, 1, e.b, M7HomePassageSupport.INSIDE_B, "乙回到當站艙內");
             M7HomeClosureGameTests.until(c, label + "/crossed_converged", 400, () -> M7ExploreFixture.withCrossed(station.row(), List.of(first)).equals(e.homeRow()) && !e.journal.rollForwardPending(station.sid()),

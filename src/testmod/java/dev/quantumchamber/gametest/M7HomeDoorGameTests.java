@@ -760,6 +760,9 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 c.assertTrue(M7HomePassageSupport.arrivedAt(t.server, player, t.frame, M7HomePassageSupport.column(0), 1, OUT), "ARRIVAL_NOT_MOVED：參與者越過中線之後在 A 的同 XYZ："
                         + player.getServerWorld().getRegistryKey().getValue() + " " + player.getPos() + " row=" + t.row());
                 c.assertTrue(t.f.controller().rearmRequiresPlayerClose(), "ARRIVAL_A_NOT_LATCHED：對 A 發起跨越之前要在同一步驟設定 A 的 latch（v1.6 A 事件 3）");
+                // G2 J1（spec 6.2「M7 回家」）：穿膜回家記一次，Returns=1、LastSession 是這一趟。
+                var home = ExplorationGameTestSupport.journalOf(player).home();
+                c.assertTrue(home.filter(entry -> entry.returns() == 1 && entry.lastSession().equals(t.sid)).isPresent(), "JOURNAL_HOME_NOT_RECORDED：回家之後 Returns=1：" + home);
                 t.moveInside(0, a, "到達者移到 A 艙內（有藥效、A 供電、門關著）");
                 t.awaitRemoved(label, () -> {
                     var receipt = t.receipt();
@@ -920,6 +923,9 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                             "M7_T65_PRECONDITION：前提：同步呼叫推進一次、第一位已傳到 A、Crossed 的寫入被拒（列不變）：row=" + t.row() + " " + first.getPos());
                     c.assertTrue(M7HomePassageSupport.inWorld(second, t.b), "CROSSED_REJECTED_CONTINUED：Crossed 的寫入被拒時，同一個 tick 其他參與者不得傳送：world="
                             + second.getServerWorld().getRegistryKey().getValue());
+                    // G2 J1（spec 6.2「寫入沒有確認時不記」）：Crossed 的寫入被拒，第一位已在 A，但不記回家。
+                    c.assertTrue(ExplorationGameTestSupport.journalOf(first).home().isEmpty(), "JOURNAL_RECORDED_A_REJECTED_CROSSING：Crossed 被拒時不記回家："
+                            + ExplorationGameTestSupport.journalOf(first));
                     t.moveInside(0, t.b, "第一位回到 B 艙內（Crossed 沒有記下）");
                     t.moveInside(1, t.b, "第二位回到 B 艙內");
                     t.nextTick(() -> twoPlayersCrossedPending(c, t, label, capture, outsider, rootBefore, storesBefore));
@@ -948,11 +954,17 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                                 "M7_T65_PRECONDITION：前提：第一位已傳到 A、Crossed 的寫出受控失敗：attempts=" + t.writes.crossedAttempts + " " + first.getPos());
                         c.assertTrue(M7HomePassageSupport.inWorld(second, t.b), "CROSSED_UNCONFIRMED_CONTINUED：Crossed 尚未確認時，同一個 tick 其他參與者不得傳送：world="
                                 + second.getServerWorld().getRegistryKey().getValue());
+                        // G2 J1（spec 6.2「寫入沒有確認時不記」）：Crossed 寫出待確認（ROLL_FORWARD_PENDING），第一位已在 A，但不記回家。
+                        c.assertTrue(ExplorationGameTestSupport.journalOf(first).home().isEmpty(), "JOURNAL_RECORDED_A_PENDING_CROSSING：Crossed 待確認時不記回家："
+                                + ExplorationGameTestSupport.journalOf(first));
                         t.moveInside(0, a, "第一位移到 A 艙內");
                         t.moveInside(1, t.b, "第二位回到 B 艙內");
                         M7HomeClosureGameTests.until(c, label + "/converged", 400, () -> !t.journal.rollForwardPending(t.sid) && t.row() != null
                                 && t.row().home().crossed().equals(List.of(first.getUuid())), t.step(() -> {
                             c.assertTrue(M7HomePassageSupport.inWorld(second, t.b), "CROSSED_UNCONFIRMED_CONTINUED：收斂期間第二位仍在 B");
+                            // G2 J1（spec 9-2 的已知限制）：Crossed 收斂之後也不補記第一位的回家。
+                            c.assertTrue(ExplorationGameTestSupport.journalOf(first).home().isEmpty(), "JOURNAL_BACKFILLED_AFTER_CONVERGENCE：收斂之後不補記："
+                                    + ExplorationGameTestSupport.journalOf(first));
                             var stand = new ArmorStandEntity(EntityType.ARMOR_STAND, t.b);
                             stand.setNoGravity(true);
                             var seat = dev.quantumchamber.chamber.ChamberSpaceCoordinates.position(t.frame, M7HomePassageSupport.column(1), 1, OUT);
@@ -986,6 +998,11 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                                     move(c, outsider.player(), outsider, a, frontOf(t.frame), "非參與者回到 A");
                                     t.stepAcross(1, () -> {
                                         c.assertTrue(M7HomePassageSupport.arrivedAt(t.server, second, t.frame, M7HomePassageSupport.column(1), 1, OUT), "SECOND_NOT_CROSSED：下來之後第二位照常跨越");
+                                        // G2 J1（spec 6.2「M7 回家」）：寫入確認的第二位記一次回家；第一位始終沒有。
+                                        var secondHome = ExplorationGameTestSupport.journalOf(second).home();
+                                        c.assertTrue(secondHome.filter(entry -> entry.returns() == 1 && entry.lastSession().equals(t.sid)).isPresent()
+                                                && ExplorationGameTestSupport.journalOf(first).home().isEmpty(), "JOURNAL_HOME_WRONG：第二位 Returns=1、第一位沒有回家紀錄："
+                                                + secondHome + " " + ExplorationGameTestSupport.journalOf(first));
                                         t.moveInside(1, a, "第二位移到 A 艙內");
                                         t.awaitRemoved(label, () -> {
                                             var receipt = t.receipt();

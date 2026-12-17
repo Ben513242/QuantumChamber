@@ -12,6 +12,7 @@
     "DataPackContentsRefreshSealMixin",
     "WorldSetBlockStateMixin",
     "ServerPlayerRecoveryCheckpointMixin",
+    "ServerPlayerExplorationJournalMixin",
     "ServerPlayerUniverseRespawnMixin",
     "ServerPlayNetworkHandlerRecoveryMixin",
     "PlayerManagerSaveInvoker",

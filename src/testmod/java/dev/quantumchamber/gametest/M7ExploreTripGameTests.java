@@ -23,6 +23,7 @@ import dev.quantumchamber.collapse.CollapseAuthorities;
 import dev.quantumchamber.collapse.CollapseBackoff;
 import dev.quantumchamber.collapse.CollapseService;
 import dev.quantumchamber.collapse.HomeEndpointAuthority;
+import dev.quantumchamber.exploration.ExplorationJournal;
 import dev.quantumchamber.collapse.HomeEndpointAuthority.EntryStatus;
 import dev.quantumchamber.collapse.HomeRootFence;
 import dev.quantumchamber.collapse.ProjectionLedger;
@@ -265,6 +266,15 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
             c.assertTrue(crossed.equals(e.homeRow()) && writes.error == null, "CROSSED_WRONG（" + label + "）：Crossed 恰加甲一位，其他欄位不變：" + e.homeRow() + " " + writes.error);
             c.assertTrue(!atWrite[0].equals("沒有寫出") && !atWrite[0].equals(there), "PLAYERDATA_BEFORE_CROSSED（" + label + "）：Crossed 寫出的當下，playerdata 還不在 C：" + atWrite[0]);
             c.assertTrue(savedWorld(e, first.getUuid()).equals(there), "PLAYERDATA_NOT_SAVED（" + label + "）：Crossed 確認之後存下甲的 playerdata：" + savedWorld(e, first.getUuid()));
+            // G2 J1（spec 6.2「M8 前往另一個宇宙」與「落盤」）：甲的紀錄有 C 一筆，LastFrom 是當站 B 所在宇宙的 UUID；磁碟上已在 C 的那份玩家檔裡，紀錄也有 C。
+            var destination = M7ExploreFixture.destination(ready).value();
+            var station = e.entry.universeId().value().toString();
+            var recorded = ExplorationGameTestSupport.journalOf(first).find(destination);
+            c.assertTrue(recorded.filter(entry -> entry.arrivals() == 1 && entry.lastFrom().equals(station) && entry.lastSession().equals(ready.sessionUuid())).isPresent(),
+                    "JOURNAL_ARRIVAL_WRONG（" + label + "）：甲的紀錄有 C、LastFrom 是 B 的宇宙 " + station + "：" + recorded);
+            var file = ExplorationGameTestSupport.readPlayerFile(e.server, first.getUuid());
+            c.assertTrue(file != null && there.equals(file.getString("Dimension")) && ExplorationGameTestSupport.hasUniverse(ExplorationGameTestSupport.journalIn(file), destination, 1),
+                    "JOURNAL_NOT_SAVED_WITH_THE_POSITION（" + label + "）：玩家檔已在 C 時，紀錄也有 C：" + (file == null ? "（沒有檔）" : file.get(ExplorationJournal.NBT_KEY)));
             c.assertTrue(e.inB(e.player(1)), "STAYED_PLAYER_MOVED（" + label + "）：沒有跨越的乙留在 B");
             M7ExploreFixture.requireNotTold(e, 1, label + "（甲跨越之後的乙）");
             M7HomePassageSupport.unwatch(writes);

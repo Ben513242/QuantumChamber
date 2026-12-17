@@ -1148,6 +1148,7 @@ public final class HomePassage {
         switch (result.status()) {
             case COMMITTED -> {
                 state.warnings.remove(CROSSED_WRITE);
+                dev.quantumchamber.exploration.ExplorationRecorder.homeCrossed(player, current, state.general);
                 saveCrossedPlayerData(sid, state, player);
                 return next;
             }

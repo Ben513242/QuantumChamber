@@ -354,6 +354,7 @@ final class PassageService {
         switch (commit.status()) {
             case COMMITTED -> {
                 track.warnings.remove(CROSSED_WRITE);
+                dev.quantumchamber.exploration.ExplorationRecorder.passageCrossed(player, current);
                 saveCrossedPlayerData(sid, track, player);
                 return next;
             }
