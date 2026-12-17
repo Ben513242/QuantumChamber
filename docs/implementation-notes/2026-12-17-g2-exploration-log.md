@@ -218,3 +218,17 @@ controller 讀法：第 2 題同意的是「看過終稿之後」的動作。合
 - controller 讀法：
   - 這一題取代 M8 第 9 題，但不在 G2 做，G2 維持現行行為；下一個任務的 spec 要寫出對 M8 spec 與 README 的影響；
   - 上一輪第 1 題「兩端供電不變，複製電路」的「複製電路」部分不受這次更正影響。
+
+## CI 精簡裁示（2026-12-17 13:3x，下一個任務落實）
+
+- 使用者問：「ci流程有必要這麼多嗎」。controller 讀回當天 21 輪 CI：
+  - 約 10 輪是只改文件的 push，照樣跑完整 push CI，每輪約 35 分；
+  - 3 輪是 main 與 tag push 之後自動重跑的重型 CI（`0e36822` 的 main 與 tag、`4b39b4b` 的 main），每輪約 80 分。main 只用快轉，和分支上手動跑過重型的 SHA 相同。
+- AskUserQuestion（multiSelect，題目與選項由 controller 撰寫）：題目「今天 21 輪 CI 裡約一半是重複的。要改 build.yml 的哪些觸發條件？（不刪任何測試；合併前手動跑重型 CI 的規則不變）」
+  - 選：「只改文件的 push 不跑 CI（建議）」——「push 只動到 docs/ 或 *.md（spec、plan、note、README、CHANGELOG、AGENTS）時不觸發。程式、測試、scripts、build.yml 有改就照跑。今天可省約 10 輪（每輪約 35 分）。」
+  - 選：「重型 CI 只在合併前手動跑（建議）」——「main 與 tag 的 push 不再自動重跑 13 個重型 job，只跑一般的 Windows＋Ubuntu 檢查。理由：main 只用快轉，SHA 和分支上已驗過的重型 CI 一樣。今天可省 3 輪（每輪約 80 分）。」
+  - 未選：「現在就改，用在這次 1.1.0」——選項說明「……沒選這項就留到下一個任務。」
+- controller 讀法：
+  - G2 與 1.1.0 不改 CI；1.1.0 合併之後，main 與 tag 照舊自動跑重型。
+  - 下一個任務第一個 commit 落實：`build.yml` 的 push 觸發加 paths-ignore（`docs/**`、`**/*.md`）；重型 job 的條件去掉 main 與 tag，只留 workflow_dispatch。同時改 AGENTS「驗證分級」與測試分層 spec 文末修訂。
+  - 這不是新增 CI 段，也不刪測試。
