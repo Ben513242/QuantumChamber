@@ -130,8 +130,9 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
                     M7HomePassageSupport.entryWindow(c, u.b, u.frame, 21, 1, 100, "原艙不在", u::nextTick, inert, () -> {
                         requireCloseHint(c, u.b, u.frame, connection, DEAD_CHAMBER, "原艙不在");
                         inert.run();
-                        // 正向對照：還原 A 的紀錄（已核實）→ 同一次刷新就出發；B 斷電取消。
+                        // 正向對照：還原 A 的紀錄（已核實）→ 同一次刷新就出發；B 斷電取消。投影艙電路 spec 第 4 節：出發時 A 要有電（這個 fixture 的 A 起初沒電）。
                         u.restoreRoot();
+                        u.f.power();
                         ChamberControllerBlock.refreshState(u.b, pos);
                         var sid = M7HomeCorridorGameTests.requireArming(c, u.server, u.chamber, "VERIFIED_CONTROL_NOT_STARTED（還原原艙之後已核實的 B）").sessionUuid();
                         u.settleOnFailure();
@@ -373,6 +374,8 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
                         M7HomePassageSupport.entryWindow(c, t.b, t.frame, 21, 1, 100, "斷電再供電、系統改門、/reload 之後", t::nextTick, noStart, () -> {
                             c.assertTrue(useDoor(t.b, t.frame, player) && plainDoor(t.b, t.frame, true) && controller.rearmRequiresPlayerClose(), "LATCH_CLEARED_BY_OPEN：玩家親手開門：latch 不清");
                             noStart.run();
+                            // 投影艙電路 spec 第 4 節：出發時 A 要有電（Trip 的 A 起初沒電）。
+                            t.f.power();
                             c.assertTrue(useDoor(t.b, t.frame, player) && plainDoor(t.b, t.frame, false), "玩家親手關門");
                             var next = M7HomeCorridorGameTests.requireArming(c, t.server, t.chamber, "RECLOSE_NOT_STARTED（玩家親手開關一次之後）").sessionUuid();
                             t.settleOnFailure();
@@ -446,10 +449,10 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
     private static final String RETURN_STOPPED = M7HomeFeedback.key(M7HomeFeedback.Reason.RETURN_STOPPED);
 
     /**
-     * M8 spec 第 13 節、勘誤 E-1（改寫 M7 T7-2 的 START 提示）。一位有藥效的參與者在 B 艙內，A 起初沒有供電，協調器的 B 分支依 B 端點開放：
+     * M8 spec 第 13 節、勘誤 E-1（改寫 M7 T7-2 的 START 提示）；投影艙電路 spec 9.1 再改寫。一位有藥效的參與者在 B 艙內，A 起初沒有供電，協調器的 B 分支依 B 端點開放：
      * <ol>
-     * <li>A 依序是 LOW、DISABLED、INVALID_STRUCTURE（側牆拆一格）：每次都照樣出發（同一次刷新 checked ARMING、7），到走廊為止沒有任何提示；點 HOME 門時才收到對應的原因
-     *     （{@link #selectAttempt}：先「正在檢查原艙…」、FULL 之後原因恰一則、零 selection）。之後 B 斷電返還；</li>
+     * <li>A 依序是 LOW、DISABLED、INVALID_STRUCTURE（側牆拆一格）：B 上電的那一次刷新都被拒（投影艙電路 spec 4.3 的出發字句恰一則，不是點回家門的「無法回程」）、沒有暫占或列、
+     *     沒有 A 的票，B 設重試記號，下一次刷新起 B 3；之後 B 斷電清記號；</li>
      * <li>DESTROYED（A 的 registry 紀錄暫時移除）是 Dead Chamber：不出發、比較器 0、沒有暫占、票、reservation 與 journal 變動，構成出發嘗試的關門收到 dead_chamber 恰一則；</li>
      * <li>未核實（A 的紀錄還在但身分不符）：開門、艙內沒有人時關門都不提示；艙內有全員藥效的玩家時關門才收到 entry_unverified 恰一則，不出發、比較器 0。</li>
      * </ol>
@@ -473,14 +476,14 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
                 power(e.b, e.frame, false);
                 M7HomePassageSupport.enableEntry(e.b, e.frame, hooks);
                 c.assertTrue(!e.a.isReceivingRedstonePower(e.frame.controllerPos()), "M7_T72_PRECONDITION：A 起初沒有供電");
-                departAttempt(c, e, connection, "LOW", HomeEndpointAuthority.RootStatus.LOW, ROOT_UNPOWERED, () -> {
+                departAttempt(c, e, connection, "LOW", HomeEndpointAuthority.RootStatus.LOW, DEPART_UNPOWERED, () -> {
                     e.f.power();
                     c.assertTrue(e.a.isReceivingRedstonePower(e.frame.controllerPos()), "M7_T72_PRECONDITION：A 恢復供電");
                     c.assertTrue(lifecycle.setEnabled(e.chamber, false), "M7_T72_PRECONDITION：A 停用（registry）");
-                    departAttempt(c, e, connection, "DISABLED", HomeEndpointAuthority.RootStatus.DISABLED, ROOT_DISABLED, () -> {
+                    departAttempt(c, e, connection, "DISABLED", HomeEndpointAuthority.RootStatus.DISABLED, DEPART_DISABLED, () -> {
                         c.assertTrue(lifecycle.setEnabled(e.chamber, true), "M7_T72_PRECONDITION：A 重新啟用");
                         root.breakWall();
-                        departAttempt(c, e, connection, "INVALID_STRUCTURE", HomeEndpointAuthority.RootStatus.INVALID_STRUCTURE, ROOT_INVALID, () -> {
+                        departAttempt(c, e, connection, "INVALID_STRUCTURE", HomeEndpointAuthority.RootStatus.INVALID_STRUCTURE, DEPART_INVALID, () -> {
                             root.restoreWall();
                             deadAttempt(c, e, connection, root);
                             unverifiedAttempts(c, e, connection, root);
@@ -492,22 +495,36 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
         });
     }
 
+    /** 投影艙電路 spec 4.3：從投影艙出發時 A 不合格的字句（不是點回家門的「無法回程」）。 */
+    private static final String DEPART_UNPOWERED = "message.quantumchamber.depart.root_unpowered";
+    private static final String DEPART_DISABLED = "message.quantumchamber.depart.root_disabled";
+    private static final String DEPART_INVALID = "message.quantumchamber.depart.root_invalid";
+
     /**
-     * 一次出發（B 起初沒有電、A 已處於 {@code status}）：B 上電，同一次刷新 checked ARMING、7 → SUPERPOSITION，期間沒有提示 → 走到 HOME 門選門，收到 {@code expected}
-     * （{@link #selectAttempt}）→ B 斷電返還 → {@code then}。
+     * 一次出發嘗試（B 起初沒有電、門關著，A 已處於 {@code status}）：B 上電的同一次刷新被拒，參與者恰收到 {@code expected} 一則（新 key 不是 {@code m9.} 開頭，在
+     * {@code overlays()}）；沒有暫占、列或 A 的票，B 設重試記號、這一次 7 → 下一次刷新起 B 3、不再提示 → B 斷電清記號（0）→ {@code then}。
      */
     private static void departAttempt(TestContext c, M7HomeCorridorGameTests.HomeEntry e, ConnectedGameTestPlayer connection, String step, HomeEndpointAuthority.RootStatus status,
             String expected, Runnable then) {
         c.assertTrue(HomeEndpointAuthority.checkRoot(e.server, e.root, true) == status, "M8_T6_PRECONDITION：A 是 " + status + "：" + HomeEndpointAuthority.checkRoot(e.server, e.root, true));
         hud(c, connection, step + "（之前）");
         power(e.b, e.frame, true);
-        var sid = e.requireArming("DEPARTURE_BLOCKED_BY_ROOT（" + step + "）").sessionUuid();
-        c.assertTrue(comparator(e.b, e.frame) == 7 && HomeTicketFaultFixture.count(e.a, sid) == 0, "DEPARTURE_BLOCKED_BY_ROOT（" + step + "）：出發之後 B 7、沒有取 A 的票");
-        e.awaitSuperposition("entry_start_messages/" + step, row -> {
-            var departed = hud(c, connection, step + "（出發到走廊）");
-            c.assertTrue(row.sessionUuid().equals(sid) && departed.overlays().isEmpty() && departed.titles().isEmpty(), "DEPARTURE_MESSAGE（" + step + "）：出發不檢查 A，到走廊為止沒有提示：" + departed);
-            e.walkHome(sid, connection.player(), 11.5);
-            selectAttempt(c, e, connection, sid, step, () -> { }, expected, () -> { }, () -> e.lowCancel(sid, "entry_start_messages/" + step, then));
+        var shown = hud(c, connection, step + "（被拒）");
+        c.assertTrue(shown.overlays().equals(List.of(expected)) && shown.m9Overlays().isEmpty() && shown.titles().isEmpty(),
+                "DEPARTURE_REASON_WRONG（" + step + "）：出發被拒，恰收到一則 " + expected + "：" + shown);
+        c.assertTrue(e.homeRow() == null && M7HomeCorridorGameTests.provisionalSid(e.chamber) == null && e.homeRootTickets() == 0 && e.bController.candidateRetryRequiresLow()
+                && comparator(e.b, e.frame) == 7, "DEPARTED_WITH_ROOT_" + status + "：A 不合格時不出發、不暫占、不取 A 的票，B 設重試記號、這一次 7：comparator=" + comparator(e.b, e.frame)
+                + " row=" + e.homeRow() + " retry=" + e.bController.candidateRetryRequiresLow());
+        Runnable held = () -> {
+            if (e.homeRow() != null || !e.bController.candidateRetryRequiresLow())
+                throw new GameTestException("RETRY_NOT_HELD（" + step + "）：被拒之後不出發、記號保留：row=" + e.homeRow());
+        };
+        M7HomePassageSupport.entryWindow(c, e.b, e.frame, 1, 1, 100, "entry_start_messages/" + step, e::nextTick, held, () -> {
+            var later = hud(c, connection, step + "（之後的刷新）");
+            c.assertTrue(comparator(e.b, e.frame) == 3 && later.overlays().isEmpty(), "RETRY_COMPARATOR（" + step + "）：下一次刷新起 B 3、不再提示：" + comparator(e.b, e.frame) + " " + later);
+            power(e.b, e.frame, false);
+            c.assertTrue(!e.bController.candidateRetryRequiresLow() && comparator(e.b, e.frame) == 0, "LOW_KEPT_RETRY（" + step + "）：B 斷電清記號、0");
+            then.run();
         });
     }
 

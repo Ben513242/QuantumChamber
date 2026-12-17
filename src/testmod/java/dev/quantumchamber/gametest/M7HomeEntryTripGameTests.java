@@ -906,6 +906,8 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                     M7HomePassageSupport.entryWindow(c, t.b, t.frame, 61, 3, 250, window, t::nextTick, afterLoad, () -> {
                         c.assertTrue(comparator(t.b, t.frame) == 3, "B 重新載入之後 B 3：" + comparator(t.b, t.frame));
                         var player = t.player(0);
+                        // 投影艙電路 spec 第 4 節：出發時 A 要有電（Trip 的 A 起初沒電）。
+                        t.f.power();
                         c.assertTrue(useDoor(t.b, t.frame, player) && plainDoor(t.b, t.frame, true), "原玩家親手開 B 門");
                         c.assertTrue(useDoor(t.b, t.frame, player) && plainDoor(t.b, t.frame, false), "原玩家親手關 B 門");
                         var next = M7HomeCorridorGameTests.requireArming(c, t.server, t.chamber, "RECLOSE_NOT_STARTED（親手開關一次之後）").sessionUuid();

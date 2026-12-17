@@ -21,6 +21,7 @@ import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.chamber.M7HomeFeedback;
 import dev.quantumchamber.collapse.CollapseBackoff;
 import dev.quantumchamber.collapse.CollapseService;
+import dev.quantumchamber.collapse.DepartureRootCheck;
 import dev.quantumchamber.collapse.HomeEndpointAuthority;
 import dev.quantumchamber.collapse.HomeEndpointAuthority.RootStatus;
 import dev.quantumchamber.collapse.HomeTicketFaultFixture;
@@ -88,8 +89,17 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
 
     // ---------------------------------------------------------------- 共用
 
-    /** 當站斷電、開門、復電（門開著不出發），再由玩家親手關門：真實協調器在同一次互動同步出發。SUPERPOSITION 就緒之後把 SID 交給 {@code then}。 */
-    private static void depart(HomeEntry e, String label, Consumer<UUID> then) {
+    /**
+     * 當站斷電、開門、復電（門開著不出發），再由玩家親手關門：真實協調器在同一次互動同步出發。SUPERPOSITION 就緒之後把 SID 交給 {@code then}。
+     * 投影艙電路 spec 第 4 節（D1）：出發時 A 要有電；A 本來沒電的 fixture 只在出發的這一步供電，checked ARMING 之後扳回去（{@link HomeEntry#powerAForDeparture}）。
+     */
+    private static void depart(HomeEntry e, String label, Consumer<UUID> then) { depart(e, label, false, then); }
+
+    /**
+     * 同上。{@code rootUnloaded}：A 在遠處沒有載入（spec 4.1 的等待段）：關門的那一次不出發、開一段等待，A 載入之後由 B 的下一次定期刷新出發；等 checked ARMING 至多
+     * 240 tick（等待段 200 tick 逾時，加上一次定期刷新）。
+     */
+    private static void depart(HomeEntry e, String label, boolean rootUnloaded, Consumer<UUID> then) {
         M7HomePassageSupport.holdBTicking(e.b, e.frame, e.hooks);
         // 等 load-sync：下面「門開著時復電不出發」的復電是一次 neighbor update，載入同步之前會被略過，那個負向斷言就恆真。
         M7HomeClosureGameTests.until(e.c, label + "/b_ready", 400, () -> M7HomePassageSupport.entryTicking(e.b, e.frame) && M7HomePassageSupport.loadSynced(e.bController), e.step(() -> {
@@ -99,14 +109,31 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
             if (!plainDoor(e.b, e.frame, true)) e.c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, true), "玩家親手開 B 門");
             power(e.b, e.frame, true);
             e.c.assertTrue(e.homeRow() == null, "門開著時復電不出發：" + e.homeRow());
+            boolean lit = e.powerAForDeparture();
             e.c.assertTrue(useDoor(e.b, e.frame, player) && plainDoor(e.b, e.frame, false), "玩家親手關 B 門");
-            var sid = e.requireArming("DEPARTURE_REJECTED（" + label + "）").sessionUuid();
-            M7HomeClosureGameTests.until(e.c, label + "/superposition", 400, () -> {
-                var row = e.homeRow();
-                if (row == null || row.state() != SessionState.ARMING) requireInCorridor(e, sid, label);
-                return e.superpositionReady();
-            }, e.step(() -> then.accept(sid)), e.step(() -> { throw new GameTestException("CORRIDOR_NOT_READY（" + label + "）：row=" + e.homeRow() + " " + e.spaceDiagnostics(sid)); }));
+            if (!rootUnloaded) {
+                var sid = e.requireArming("DEPARTURE_REJECTED（" + label + "）").sessionUuid();
+                e.restoreAAfterDeparture(lit);
+                awaitCorridor(e, sid, label, then);
+                return;
+            }
+            e.c.assertTrue(e.homeRow() == null && DepartureRootCheck.waiting(e.server, e.b.getRegistryKey(), e.frame.controllerPos()),
+                    "ROOT_NOT_WAITING（" + label + "）：A 沒有載入時關門先開等待段、不出發：row=" + e.homeRow());
+            M7HomeClosureGameTests.until(e.c, label + "/root_loaded", 240, () -> e.homeRow() != null, e.step(() -> {
+                var sid = e.requireArming("DEPARTURE_REJECTED（" + label + "，A 載入之後）").sessionUuid();
+                awaitCorridor(e, sid, label, then);
+            }), e.step(() -> { throw new GameTestException("ROOT_LOAD_NOT_DEPARTED（" + label + "）：A 載入之後沒有出發：waiting="
+                    + DepartureRootCheck.waiting(e.server, e.b.getRegistryKey(), e.frame.controllerPos()) + " retry=" + e.bController.candidateRetryRequiresLow()); }));
         }), e.timeout(label + "/b_ready"));
+    }
+
+    /** 出發（checked ARMING）之後：等 SUPERPOSITION 就緒，期間列離開 ARMING 之後就必須一直在走廊；之後把 SID 交給 {@code then}。 */
+    private static void awaitCorridor(HomeEntry e, UUID sid, String label, Consumer<UUID> then) {
+        M7HomeClosureGameTests.until(e.c, label + "/superposition", 400, () -> {
+            var row = e.homeRow();
+            if (row == null || row.state() != SessionState.ARMING) requireInCorridor(e, sid, label);
+            return e.superpositionReady();
+        }, e.step(() -> then.accept(sid)), e.step(() -> { throw new GameTestException("CORRIDOR_NOT_READY（" + label + "）：row=" + e.homeRow() + " " + e.spaceDiagnostics(sid)); }));
     }
 
     /** 等 checked ledger 恰好涵蓋 {@code expected}（而且都可選）；走廊中途離開 SUPERPOSITION 就立刻失敗。 */
@@ -592,9 +619,12 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
     private static DoorKey nextDoor(UUID sid) { return new DoorKey(sid, 3, DoorKey.DoorWallSide.NEGATIVE_LATERAL); }
 
     /** 出發到走廊、候選都已發佈，參與者各就定位，HUD 清空，再把 SID 交給 {@code then}。失敗時先收掉已選一般門的列（{@link #abandonGeneral}）。 */
-    static void corridor(HomeEntry e, String label, Consumer<UUID> then) {
+    static void corridor(HomeEntry e, String label, Consumer<UUID> then) { corridor(e, label, false, then); }
+
+    /** 同上；{@code rootUnloaded} 見 {@link #depart(HomeEntry, String, boolean, Consumer)}。 */
+    static void corridor(HomeEntry e, String label, boolean rootUnloaded, Consumer<UUID> then) {
         e.beforeClose(() -> abandonGeneral(e));
-        depart(e, label, sid -> awaitPublished(e, sid, e.candidateKeys(sid), label, () -> {
+        depart(e, label, rootUnloaded, sid -> awaitPublished(e, sid, e.candidateKeys(sid), label, () -> {
             for (int i = 0; i < e.f.players.size(); i++) {
                 e.walkHome(sid, e.player(i), i == 0 ? AT_HOME : AT_DOOR);
                 shown(e, i, label + "（就定位）");
@@ -1175,7 +1205,10 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
         }, e.step(then), e.step(() -> { throw new GameTestException("HOME_NOT_SELECTED（" + label + "）：HOME 門沒有選定：" + state(e) + " hud=" + shown(e, 0, label)); }));
     }
 
-    /** V13：A 斷電、停用、側牆缺一格，都只鎖住 HOME 門：甲看到對應的原因恰一則、占住解除；乙接著點一般門就選定。三種各出發一次。 */
+    /**
+     * V13：A 斷電、停用、側牆缺一格，都只鎖住 HOME 門：甲看到對應的原因恰一則、占住解除；乙接著點一般門就選定。三種各出發一次。
+     * 投影艙電路 spec 9.1：出發時 A 要正常，所以每一趟都是出發（A 有電）之後才讓 A 變成該狀態；斷電由 {@link #depart} 在出發之後扳回拉桿。
+     */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_root_off_windows", tickLimit = 6000)
     public void root_off_locks_home_only(TestContext c) {
         var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), false);
@@ -1184,25 +1217,24 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
             e.hooks.add(root::restoreAll);
             var lifecycle = new ChamberLifecycleService(ChamberRegistryState.get(e.server).registry());
             e.hooks.add(() -> lifecycle.setEnabled(e.chamber, true));
-            rootOff(e, RootStatus.LOW, ROOT_UNPOWERED, () -> {
-                c.assertTrue(lifecycle.setEnabled(e.chamber, false), "M8_T8_PRECONDITION：A 停用");
-                rootOff(e, RootStatus.DISABLED, ROOT_DISABLED, () -> {
-                    c.assertTrue(lifecycle.setEnabled(e.chamber, true), "M8_T8_PRECONDITION：A 重新啟用");
-                    root.breakWall();
-                    rootOff(e, RootStatus.INVALID_STRUCTURE, ROOT_INVALID, () -> {
-                        root.restoreWall();
-                        e.finish();
-                    });
+            rootOff(e, RootStatus.LOW, ROOT_UNPOWERED, () -> { }, () -> rootOff(e, RootStatus.DISABLED, ROOT_DISABLED,
+                    () -> c.assertTrue(lifecycle.setEnabled(e.chamber, false), "M8_T8_PRECONDITION：出發之後 A 停用"), () -> {
+                c.assertTrue(lifecycle.setEnabled(e.chamber, true), "M8_T8_PRECONDITION：A 重新啟用");
+                rootOff(e, RootStatus.INVALID_STRUCTURE, ROOT_INVALID, root::breakWall, () -> {
+                    root.restoreWall();
+                    e.finish();
                 });
-            });
+            }));
         });
     }
 
-    /** A 已處於 {@code status}：出發、甲點 HOME 門被鎖住並看到 {@code reason}、乙選定一般門、返還收尾。 */
-    private static void rootOff(HomeEntry e, RootStatus status, String reason, Runnable then) {
+    /** 出發（A 正常）→ 在走廊時 {@code fault} 讓 A 處於 {@code status} → 甲點 HOME 門被鎖住並看到 {@code reason}、乙選定一般門、返還收尾。 */
+    private static void rootOff(HomeEntry e, RootStatus status, String reason, Runnable fault, Runnable then) {
         var label = "root_off_locks_home_only/" + status;
-        e.c.assertTrue(HomeEndpointAuthority.checkRoot(e.server, e.root, true) == status, "M8_T8_PRECONDITION：A 是 " + status + "：" + HomeEndpointAuthority.checkRoot(e.server, e.root, true));
         corridor(e, label, sid -> {
+            fault.run();
+            e.c.assertTrue(HomeEndpointAuthority.checkRoot(e.server, e.root, true) == status, "M8_T8_PRECONDITION：出發之後 A 是 " + status + "："
+                    + HomeEndpointAuthority.checkRoot(e.server, e.root, true));
             M7HomeSelectGameTests.requireAccepted(e, sid, clickHome(e, sid, 0));
             awaitHoldReleased(e, sid, 220, label, () -> {
                 var overlays = shown(e, 0, label).stream().filter(key -> !key.equals(CHECKING_ROOT)).toList();
@@ -1214,7 +1246,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
 
     /**
      * V13：點 HOME 門時 A 沒有載入：以不超過 4 個 chunk 的 SELECT_CHECK 票載入 A，檢查通過就選定，選定之後釋票。這座艙離測試區 4096 格；A 的地形先生成、存檔、卸載，票期內只從
-     * 磁碟讀，不現場生成（正式遊玩時 A 一定去過）。A 以紅石塊供電，不受附近流體影響。
+     * 磁碟讀，不現場生成（正式遊玩時 A 一定去過）。A 以紅石塊供電，不受附近流體影響。出發時 A 也沒有載入，由出發的等待段載入（{@link #selectUnloadedRoot}）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_root_unloaded_windows", tickLimit = 3000)
     public void root_unloaded_home_check_within_four_refs(TestContext c) {
@@ -1232,9 +1264,14 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
         });
     }
 
+    /**
+     * 投影艙電路 spec 9.1：出發時 A 沒有載入，先經等待段載入 A 再出發（{@code corridor(…, true, …)}）；出發之後等 A 卸載（等待段的載入票已在 checked ARMING 時釋放），
+     * 再照舊測 HOME 檢查。{@code rootAcquires} 只算 {@code HomeRootTickets}，出發的載入票不經它，所以斷言照舊。
+     */
     private static void selectUnloadedRoot(HomeEntry e, Set<ChunkPos> chunks, String label) {
-        corridor(e, label, sid -> {
-            e.c.assertTrue(!M7HomeEntryTicketGameTests.anyLoaded(e.a, chunks) && M7HomeProbe.rootAcquires(e.chamber) == 0, "M8_T8_PRECONDITION：點門之前 A 沒有載入、沒有借過票");
+        corridor(e, label, true, sid -> M7HomeClosureGameTests.until(e.c, label + "/a_unloaded_after_departure", 300, () -> !M7HomeEntryTicketGameTests.anyLoaded(e.a, chunks), e.step(() -> {
+            e.c.assertTrue(!M7HomeEntryTicketGameTests.anyLoaded(e.a, chunks) && M7HomeProbe.rootAcquires(e.chamber) == 0 && DepartureRootCheck.tickets(e.server) == 0,
+                    "M8_T8_PRECONDITION：點門之前 A 沒有載入、沒有借過票，出發的載入票已釋放");
             withoutPassage(e);
             int[] refs = {0};
             Runnable sample = () -> refs[0] = Math.max(refs[0], HomeTicketFaultFixture.count(e.a, sid));
@@ -1245,6 +1282,6 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
                         + refs[0] + " chunks=" + chunks.size() + " acquires=" + M7HomeProbe.rootAcquires(e.chamber));
                 M7HomeSelectGameTests.awaitDormant(e, sid, label, () -> M7HomeSelectGameTests.closeOut(e, sid, label, e::finish));
             });
-        });
+        }), e.step(() -> { throw new GameTestException("ENV_A_NOT_UNLOADED：出發之後 300 tick 內 A 沒有卸載：loaded=" + M7HomeEntryTicketGameTests.loaded(e.a, chunks)); })));
     }
 }

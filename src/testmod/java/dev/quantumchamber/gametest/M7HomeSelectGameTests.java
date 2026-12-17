@@ -1558,10 +1558,14 @@ public final class M7HomeSelectGameTests implements FabricGameTest {
     }
 
     private static void requireNoRetryFlag(M7HomeCorridorGameTests.HomeEntry e, String when) {
-        e.c.assertTrue(!e.bController.candidateRetryRequiresLow(), "RETRY_FLAG_SET（" + when + "）：從投影艙出發被拒不設重試記號，條件恢復就能再試（M8 spec 7.8）");
+        e.c.assertTrue(!e.bController.candidateRetryRequiresLow(), "RETRY_FLAG_SET（" + when + "）：從投影艙出發時非原艙原因的被拒不設重試記號，條件恢復就能再試（M8 spec 7.8；"
+                + "投影艙電路 [D-9] 只在原艙不合格或檢查逾時時設）");
     }
 
-    /** 從投影艙出發不取 A 的票（M8 spec 2.2、勘誤 E-2）：整段連取了又放的都沒有，A 世界現在也沒有 {@code quantumchamber_home_root} 票。 */
+    /**
+     * 從投影艙出發不取 A 的票（M8 spec 2.2、勘誤 E-2）：整段連取了又放的都沒有，A 世界現在也沒有 {@code quantumchamber_home_root} 票。投影艙電路 D1 的載入票是另一種 ticket type，
+     * 而且 A 已載入時不取（V12）。
+     */
     private static void requireNoRootAcquire(M7HomeCorridorGameTests.HomeEntry e) {
         e.c.assertTrue(M7HomeProbe.rootAcquires(e.chamber) == 0 && e.homeRootTickets() == 0,
                 "ROOT_TICKET_TAKEN：出發不得取 A 的票：acquires=" + M7HomeProbe.rootAcquires(e.chamber) + " tickets=" + e.homeRootTickets());

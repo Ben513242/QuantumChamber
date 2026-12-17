@@ -189,7 +189,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         return controller.chamberUuid()==null ? Presence.NONE : presence(owner,controller.chamberUuid());
     }
     /**
-     * checked ARMING 之後清當站的舊重試記號（M8 spec 7.8）：M7 在出發檢查時設下，M8 不再設定；其他清除點是當站實際斷電與玩家親手關門。記號只擋協調器再試，不是權威，
+     * checked ARMING 之後清當站的重試記號（M8 spec 7.8）：出發時 A 不合格或檢查逾時設下（投影艙電路 spec 4.4）；其他清除點是當站實際斷電與玩家親手關門。記號只擋協調器再試，不是權威，
      * 所以寫入丟出時只記 WARN，不影響已入場的旅程。
      */
     private void clearEntryRetry(ChamberControllerBlockEntity controller) {
@@ -252,6 +252,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         var manager=new SuperpositionSessionManager();
         ChamberSessions.install(manager);
         dev.quantumchamber.collapse.HomeRootTickets.initialize();
+        // 投影艙電路 spec 第 4 節：從投影艙出發時核 A 的等待段與載入票（不經 HomeRootTickets）。
+        dev.quantumchamber.collapse.DepartureRootCheck.initialize();
         // M7 spec v1.6 C：回程收尾的 B 收尾票（與 A 票共用份數、refs 與 coverage 上限）。
         dev.quantumchamber.collapse.HomeEntryTickets.initialize();
         ServerLifecycleEvents.START_DATA_PACK_RELOAD.register((owner,resources) -> { manager.cancelAllProvisional(owner); manager.cancelHomeSelects(owner); });
@@ -452,7 +454,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
     @Override public Optional<StartRejection> consumeStartRejection(ServerWorld world,ChamberControllerBlockEntity controller) {
         return startRejection.consume(world.getRegistryKey(),controller.getPos());
     }
-    /** 記下被拒原因、回 REJECTED（M9 spec 3.2 的五類；回傳值與副作用同原本的 {@code return StartResult.REJECTED}）。 */
+    /** 記下被拒原因、回 REJECTED（M9 spec 3.2 的五類與投影艙電路 spec 4.3 的原艙檢查；回傳值與副作用同原本的 {@code return StartResult.REJECTED}）。 */
     private StartResult rejected(ServerWorld world,ChamberControllerBlockEntity controller,StartRejection reason) {
         startRejection.put(world.getRegistryKey(),controller.getPos(),reason);
         return StartResult.REJECTED;
@@ -540,20 +542,23 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         runtime.controller.requireCandidateRetryLow();
     }
     /**
-     * 從投影艙（當站）出發（M8 spec 第 2 節、D-6）。次序比照 A 的 {@link #startClaimed}，全部在 server thread 的同一步完成。不取 A 的票、不載入 A，也不看 A 的電位、停用或結構；
-     * A 到點 HOME 門時才檢查（{@link #requestHomeSelect}）。
+     * 從投影艙（當站）出發（M8 spec 第 2 節、D-6；投影艙電路 spec 第 4 節）。次序比照 A 的 {@link #startClaimed}，出發仍是同步的：A 有電而且已載入時，在 server thread 的同一步
+     * 走到 checked ARMING。出發時檢查 A，條件和點回家門相同（{@code checkRoot(…, true)}）。
      * <ol>
      * <li>任何暫占之前依序：當站的 latch（M7 spec v1.6 A）→ 平台的原生玩家 checkpoint 能力（{@link PlayerCheckpointStore#unsupportedReason}）→ 當站的資格與權威
      *     （{@link #homeEntryCheck}；原艙已拆除或身分無法確認也在這裡拒絕）。</li>
-     * <li>暫占（{@link #claimProvisional}，從這一刻起 A 也 busy），再於該 SID 的 operation guard 內走到 checked ARMING（{@link #admitHomeStart}）。</li>
+     * <li>艙忙碌（同艙另一端正在旅程中）就靜默拒絕、不碰 A，並釋放這個 B 的等待段。</li>
+     * <li>核 A（{@code DepartureRootCheck.check}）：A 沒載入時開一段等待、只取載入 A 的票（不暫占），這次拒絕，開段那一次記下「檢查中」；A 不合格時記下原因、B 設重試記號
+     *     （要玩家親手開關門才再試），拒絕；READY 才往下。</li>
+     * <li>暫占（{@link #claimProvisional}，從這一刻起 A 也 busy），再於該 SID 的 operation guard 內走到 checked ARMING（{@link #admitHomeStart}）；checked ARMING 之後釋放等待段。</li>
      * <li>checked ARMING 之後才取當站的來源票、排入走廊幾何；之後由 {@link #tickHomeRuntimes} 入場。</li>
      * </ol>
      * 回傳值：
      * <ul>
      * <li>{@link StartResult#STAGING}：checked ARMING 已在 journal，暫占已由 runtime 取代。ARMING 的寫出結果不明時也回它，這時沒有 checked 列，暫占與 reservation 保留到
      *     {@link #finishHomeAbandoned} 確認沒有殘留（spec 2.2）。</li>
-     * <li>{@link StartResult#REJECTED}：沒有暫占、票、reservation、journal 或玩家移動；條件仍成立時，協調器下一次刷新會再試。唯一的保守副作用：暫占之後才被拒時，A 的斷電協調結果
-     *     已撤銷，A 維持受保護到下一次協調（與 A 的 {@link #start} 相同，fail-closed）。</li>
+     * <li>{@link StartResult#REJECTED}：沒有暫占、reservation、journal 或玩家移動；等 A 載入時只有等待段的載入票。條件仍成立時，協調器下一次刷新會再試（A 不合格與逾時設了重試記號時
+     *     不再試）。唯一的保守副作用：暫占之後才被拒時，A 的斷電協調結果已撤銷，A 維持受保護到下一次協調（與 A 的 {@link #start} 相同，fail-closed）。</li>
      * </ul>
      */
     public StartResult startHome(ServerWorld entry,ChamberControllerBlockEntity controller,List<UUID> requested) {
@@ -565,6 +570,20 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         var check=homeEntryCheck(entry,controller,requested);
         if(check==null) return StartResult.REJECTED;
         var chamber=check.endpoint().chamberUuid();
+        // 投影艙電路 spec 4.1（[D-10]）：暫占之前，先看艙忙碌（不碰 A），再核 A（DepartureRootCheck）。
+        if(globalChamberBusy(owner,chamber)) { dev.quantumchamber.collapse.DepartureRootCheck.release(owner,entry,controller.getPos()); return StartResult.REJECTED; }
+        var verdict=dev.quantumchamber.collapse.DepartureRootCheck.check(owner,entry,controller.getPos(),check.root(),requested);
+        switch(verdict.outcome()) {
+            case WAIT -> {
+                verdict.reason().ifPresent(reason -> startRejection.put(entry.getRegistryKey(),controller.getPos(),reason));
+                return StartResult.REJECTED;
+            }
+            case REJECT -> {
+                controller.requireCandidateRetryLow();
+                return verdict.reason().map(reason -> rejected(entry,controller,reason)).orElse(StartResult.REJECTED);
+            }
+            case PROCEED -> { }
+        }
         var sid=UUID.randomUUID();
         if(!claimProvisional(owner,chamber,sid)) return StartResult.REJECTED;
         var pages=CorridorPageManager.forServer(owner);
@@ -572,6 +591,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         try { admitted=pages.exclusiveOperation(sid,() -> admitHomeStart(owner,entry,controller,requested,check,sid)); }
         catch(RuntimeException failure) { return settleFailedHomeStart(owner,chamber,sid,failure); }
         if(admitted==null) return homeAbandons.containsKey(sid) ? StartResult.STAGING : StartResult.REJECTED;
+        dev.quantumchamber.collapse.DepartureRootCheck.release(owner,entry,controller.getPos());
         try { homeSourceTicket(admitted); pages.prepareHome(admitted.prepared); }
         catch(RuntimeException failure) { failHome(admitted,failure); }
         return StartResult.STAGING;

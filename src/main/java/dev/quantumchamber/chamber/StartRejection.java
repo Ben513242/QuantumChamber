@@ -4,26 +4,37 @@ package dev.quantumchamber.chamber;
  * M9 出發被拒的提示類別（spec 3.2、[D-7]）。session manager 在 {@code start}／{@code startHome} 回 REJECTED 的同一步記下其中一類（{@link StartRejectionHandoff}），
  * 協調器讀到之後依 {@link StartRejectionNotices} 的規則送給艙內參與者。spec 3.2 的「其餘」拒絕點（暫占、預覽不符、latch、即時電位、端點未核實等同一 tick 的競態）不記，
  * 也就不提示。
+ * <p>投影艙電路 spec 4.3、[D-13]：從投影艙出發時檢查原艙 A 的同步原因（檢查中、沒電、停用、結構不完整、身分不符，以及防禦用的已拆除）也是這裡的類別，走同一條管道。
+ * 它們沿用 M7、M8 的字句或新增 {@code message.quantumchamber.depart.*}，不是 {@code m9.} 開頭，所以每一類帶完整的 translatable key。
  */
 public enum StartRejection {
     /** 艙內有參與者仍被另一座艙的旅程佔用（{@code participantsAvailable}）。 */
-    PARTICIPANT_BUSY(M9Feedback.Message.START_REJECTED_PARTICIPANT_BUSY),
+    PARTICIPANT_BUSY(M9Feedback.Message.START_REJECTED_PARTICIPANT_BUSY.key()),
     /** 平台或存檔所在的磁碟不支援原生玩家 checkpoint（{@code checkpointCapable}）。 */
-    PLATFORM_UNSUPPORTED(M9Feedback.Message.START_REJECTED_PLATFORM_UNSUPPORTED),
+    PLATFORM_UNSUPPORTED(M9Feedback.Message.START_REJECTED_PLATFORM_UNSUPPORTED.key()),
     /** 凍結候選 context 失敗（{@code /reload}、discovery／entropy 讀不到、legacy 列待清理）。 */
-    DATA_UNAVAILABLE(M9Feedback.Message.START_REJECTED_DATA_UNAVAILABLE),
+    DATA_UNAVAILABLE(M9Feedback.Message.START_REJECTED_DATA_UNAVAILABLE.key()),
     /** 走廊容量（{@code reserveInitial}／{@code reserveHomeInitial} 被拒）。 */
-    CORRIDOR_FULL(M9Feedback.Message.START_REJECTED_CORRIDOR_FULL),
+    CORRIDOR_FULL(M9Feedback.Message.START_REJECTED_CORRIDOR_FULL.key()),
     /** journal 不健康，或初始 ARMING 沒能 checked 落盤而放棄（沒有殘留）。 */
-    JOURNAL_UNAVAILABLE(M9Feedback.Message.START_REJECTED_JOURNAL_UNAVAILABLE);
+    JOURNAL_UNAVAILABLE(M9Feedback.Message.START_REJECTED_JOURNAL_UNAVAILABLE.key()),
+    /** 從投影艙出發：A 沒載入，開始等它載入（「正在檢查原艙…」，只在開段的那一次）。 */
+    ROOT_CHECKING("message.quantumchamber.m7.checking_root"),
+    /** 從投影艙出發：A 沒有供電（RootStatus.LOW）。 */
+    ROOT_UNPOWERED("message.quantumchamber.depart.root_unpowered"),
+    /** 從投影艙出發：A 已停用（RootStatus.DISABLED）。 */
+    ROOT_DISABLED("message.quantumchamber.depart.root_disabled"),
+    /** 從投影艙出發：A 結構不完整（RootStatus.INVALID_STRUCTURE）。 */
+    ROOT_INVALID("message.quantumchamber.depart.root_invalid"),
+    /** 從投影艙出發：A 的身分不符（RootStatus.IDENTITY_MISMATCH）。 */
+    ROOT_UNVERIFIED("message.quantumchamber.m7.entry_unverified"),
+    /** 從投影艙出發：A 已拆除（RootStatus.DESTROYED）。防禦：Dead Chamber 在當站權威那一步就先擋下，推論不可達。 */
+    ROOT_DESTROYED("message.quantumchamber.m8.dead_chamber");
 
-    private final M9Feedback.Message message;
+    private final String key;
 
-    StartRejection(M9Feedback.Message message) { this.message = message; }
-
-    /** 這一類的提示（spec 第 10 節）。 */
-    public M9Feedback.Message message() { return message; }
+    StartRejection(String key) { this.key = key; }
 
     /** 這一類的 translatable key。 */
-    public String key() { return message.key(); }
+    public String key() { return key; }
 }

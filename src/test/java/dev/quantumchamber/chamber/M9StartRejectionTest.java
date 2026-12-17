@@ -28,7 +28,9 @@ class M9StartRejectionTest {
     private static final UUID B = UUID.fromString("00000000-0000-0000-0000-00000000000b");
     private static final UUID C = UUID.fromString("00000000-0000-0000-0000-00000000000c");
 
-    /** spec 3.2 的五類，依序對到 spec 第 10 節的 key（不多不少；M9Feedback 的 message 與 key 一致）。 */
+    /**
+     * M9 spec 3.2 的五類依序對到 spec 第 10 節的 key（key 不變），接著是投影艙電路 spec 4.3、[D-13] 的六類原艙檢查（沿用 M7、M8 的 key 或新增 {@code depart.*}）；不多不少。
+     */
     @Test
     void categoryToKey() {
         var expected = List.of(
@@ -36,16 +38,21 @@ class M9StartRejectionTest {
                 List.of("PLATFORM_UNSUPPORTED", "message.quantumchamber.m9.start_rejected.platform_unsupported"),
                 List.of("DATA_UNAVAILABLE", "message.quantumchamber.m9.start_rejected.data_unavailable"),
                 List.of("CORRIDOR_FULL", "message.quantumchamber.m9.start_rejected.corridor_full"),
-                List.of("JOURNAL_UNAVAILABLE", "message.quantumchamber.m9.start_rejected.journal_unavailable"));
+                List.of("JOURNAL_UNAVAILABLE", "message.quantumchamber.m9.start_rejected.journal_unavailable"),
+                List.of("ROOT_CHECKING", "message.quantumchamber.m7.checking_root"),
+                List.of("ROOT_UNPOWERED", "message.quantumchamber.depart.root_unpowered"),
+                List.of("ROOT_DISABLED", "message.quantumchamber.depart.root_disabled"),
+                List.of("ROOT_INVALID", "message.quantumchamber.depart.root_invalid"),
+                List.of("ROOT_UNVERIFIED", "message.quantumchamber.m7.entry_unverified"),
+                List.of("ROOT_DESTROYED", "message.quantumchamber.m8.dead_chamber"));
         var values = StartRejection.values();
-        assertEquals(expected.size(), values.length, "M9_REJECT_CATEGORIES：只有 spec 3.2 的五類");
+        assertEquals(expected.size(), values.length, "M9_REJECT_CATEGORIES：只有 M9 spec 3.2 的五類與原艙檢查的六類，共十一類");
         var checks = new java.util.ArrayList<org.junit.jupiter.api.function.Executable>();
         for (int i = 0; i < values.length; i++) {
             var value = values[i];
             var want = expected.get(i);
             checks.add(() -> assertEquals(want.get(0), value.name(), "第 " + value.ordinal() + " 類的名稱"));
             checks.add(() -> assertEquals(want.get(1), value.key(), "M9_REJECT_KEY：" + value + " 的 key"));
-            checks.add(() -> assertEquals(value.key(), value.message().key(), "M9_REJECT_MESSAGE：" + value + " 的 M9Feedback message 與 key 一致"));
         }
         assertAll(checks);
     }

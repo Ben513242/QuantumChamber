@@ -234,7 +234,8 @@ public final class M7HomeProbe implements ModInitializer {
     private static final Map<UUID, Consumer<dev.quantumchamber.persistence.HomeSessionRecord>> ADMIT = new ConcurrentHashMap<>();
 
     /**
-     * 這座艙下一次 HOME 入場在 {@code SessionRecoveryState.admitHome} 寫出之前執行一次 {@code hook}（參數是要寫出的 ARMING 列）。出發是同步的，SID 在 {@code startHome} 內產生，
+     * 這座艙下一次 HOME 入場在 {@code SessionRecoveryState.admitHome} 寫出之前執行一次 {@code hook}（參數是要寫出的 ARMING 列）。出發是同步的（A 已載入、有電時；投影艙電路 spec
+     * 第 4 節），SID 在 {@code startHome} 內產生，
      * 受理之後已來不及注入故障。{@code hook} 不得丟出例外（{@code HomeEntry.onAdmit} 會接住並在事後斷言）。
      */
     static void onNextAdmit(UUID chamber, Consumer<dev.quantumchamber.persistence.HomeSessionRecord> hook) { ADMIT.put(Objects.requireNonNull(chamber, "chamber"), Objects.requireNonNull(hook, "hook")); }

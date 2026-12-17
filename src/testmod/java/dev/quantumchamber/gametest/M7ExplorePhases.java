@@ -398,7 +398,8 @@ final class M7ExplorePhases {
                     () -> "inspectEntry=" + HomeEndpointAuthority.inspectEntry(server, entry));
             var closed = new ChamberDoorService().applyTarget(b, FRAME, ChamberDoorService.DoorState.CLOSED);
             expect("bDoorClosed", closed.succeeded() && CLOSED_DOOR.equals(doorSummary(b)), () -> closed + " door=" + doorSummary(b));
-            // 第 1～4 列另供電 A（第 3 列點 HOME 門要借 A 的 SELECT_CHECK 票；沿 corridor 族）；其他列 A 不供電（一般門旅程不看 A）。
+            // 第 1～4 列另供電 A（以正式 startHome 出發，投影艙電路 spec 第 4 節出發時要 A 有電；第 3 列點 HOME 門也要借 A 的 SELECT_CHECK 票；沿 corridor 族）；
+            // 其他列 A 不供電（列注入、不經出發；一般門旅程不看 A）。
             var power = FRAME.controllerPos().offset(FRAME.outwardFacing());
             boolean corridor = row.start == Start.CORRIDOR;
             ChamberProtectionService.get().authorizedMutation(() -> {

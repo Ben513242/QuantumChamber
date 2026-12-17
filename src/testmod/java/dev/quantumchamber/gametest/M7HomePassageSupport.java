@@ -700,7 +700,7 @@ final class M7HomePassageSupport {
     /**
      * 擋住這個 SID 的 START_CHECK 票：把票的 backend 換成 200 tick 內不會 FULL 的 {@link HomeTicketFaultFixture.DelayedFull}（加票與移除仍是原生），回傳還原原本 backend 的動作
      * （還原之後下一個 END tick 照原生判斷 FULL）。只在 START_CHECK 受理的同一個 callback 內呼叫。
-     * M8 起出發不取這張票，出發的案例不再使用；依 M8 spec 第 13 節保留。
+     * M8 起出發不取這張票，出發的案例不再使用；依 M8 spec 第 13 節保留。投影艙電路 D1 的出發另用 {@code DepartureRootCheck} 自己的載入票，也不取這張。
      */
     static Runnable holdStartCheck(MinecraftServer server, UUID sid) {
         var owner = ((Map<?, ?>) M4CandidateTestAccess.get(dev.quantumchamber.collapse.HomeRootTickets.class, "servers")).get(server);

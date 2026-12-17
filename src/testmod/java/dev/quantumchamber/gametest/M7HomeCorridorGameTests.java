@@ -1190,6 +1190,8 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
     /**
      * A 原艙（正式登記；{@code powerA} 時供電，艙內沒有人、不會出發）、同艙已確認 COMPLETE 的 B 投影（關門封艙、以紅石塊供電、測試票保持區塊），
      * {@code count} 位帶 QuantumState 的參與者站在 B 艙內。比照 {@code M7HomeClosureGameTests.Projection}，另支援多人與 B 的入場前提。
+     * <p>投影艙電路 spec 第 4 節（D1）：從 B 出發時 A 要有電。{@code powerA=false} 的案在出發的那一步以 {@link #powerAForDeparture}／{@link #restoreAAfterDeparture}
+     * 讓 A 只在出發時有電，出發之後的 A 和以前一樣沒電。
      */
     static final class HomeEntry implements AutoCloseable {
         final TestContext c;
@@ -1317,6 +1319,26 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         List<UUID> ids() { return f.players.stream().map(connection -> connection.player().getUuid()).toList(); }
         ServerWorld corridor() { return server.getWorld(SuperpositionWorld.KEY); }
 
+        /**
+         * 投影艙電路 spec 第 4 節（D1）：從投影艙出發時 A 要通過點回家門的檢查（含有電）。A 沒電時（{@code powerA=false}）在出發之前扳拉桿供電、回 true；出發之後由
+         * {@link #restoreAAfterDeparture} 扳回去，A 在旅程中和以前一樣沒電（鎖 HOME 門、原艙停止等以 A 沒電為前提的斷言照舊）。A 已經有電，或 A 的 Controller chunk
+         * 沒有載入（遠處的 A，出發時由等待段載入）時不動、回 false，也不為了讀電位而載入 A。
+         */
+        boolean powerAForDeparture() {
+            var pos = frame.controllerPos();
+            if (a.getChunkManager().getWorldChunk(pos.getX() >> 4, pos.getZ() >> 4) == null || a.isReceivingRedstonePower(pos)) return false;
+            f.power();
+            c.assertTrue(a.isReceivingRedstonePower(pos), "D1_FIXTURE：出發之前 A 已供電");
+            return true;
+        }
+
+        /** {@link #powerAForDeparture} 回 true 時，出發（checked ARMING）之後扳回拉桿，A 回到沒電。 */
+        void restoreAAfterDeparture(boolean powered) {
+            if (!powered) return;
+            f.power();
+            c.assertTrue(!a.isReceivingRedstonePower(frame.controllerPos()), "D1_FIXTURE：出發之後 A 回到沒電");
+        }
+
         boolean inB(ServerPlayerEntity player) {
             return player != null && player.getServerWorld() == b && ChamberOccupantService.contains(ChamberGeometry.interiorBox(frame), player.getBoundingBox());
         }
@@ -1370,7 +1392,7 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
 
         /**
          * 把這座艙的 START_CHECK 票換成 200 tick 內不會 FULL 的 backend（加票與移除仍是原生），回傳暫占的 SID。只在 startHome 受理的同一個 callback 內呼叫。
-         * M8 起出發不取這張票，出發的案例不再使用；依 M8 spec 第 13 節保留。
+         * M8 起出發不取這張票，出發的案例不再使用；依 M8 spec 第 13 節保留。投影艙電路 D1 的出發另用 {@code DepartureRootCheck} 自己的載入票，也不取這張。
          */
         UUID delayRootTicket() {
             var sid = provisionalSid(chamber);
@@ -1416,7 +1438,8 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         }
 
         /**
-         * 暫占的釋放（{@code finishProvisional}、{@code cancelProvisional}）第一次丟出例外，之後照常。出發不再取 A 的票（M8），所以由這裡以暫占的資格取一張 START_CHECK 票，
+         * 暫占的釋放（{@code finishProvisional}、{@code cancelProvisional}）第一次丟出例外，之後照常。出發不取 A 的 START_CHECK 票（M8；投影艙電路 D1 只在 A 沒載入時取自己的載入票），
+         * 所以由這裡以暫占的資格取一張 START_CHECK 票，
          * 再把它的 backend 換成第一次原生移除丟出例外的代理（加票與之後的移除照原生）：兩個釋放方法都會釋放同 SID 的原艙票，例外因此從它們丟出。FULL 判斷改為
          * 「該 chunk 已載入為 WorldChunk」。回傳丟出次數的計數格。只在 {@link #onAdmit} 內呼叫（暫占仍有效）；票 owner 的租約是 package-private 介面，以
          * {@link java.lang.reflect.Proxy} 在同一個 package 建立代理。

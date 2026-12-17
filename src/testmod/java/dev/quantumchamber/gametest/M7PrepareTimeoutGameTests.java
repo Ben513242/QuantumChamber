@@ -94,7 +94,8 @@ public final class M7PrepareTimeoutGameTests implements FabricGameTest {
                             witness.put("stillLatched", latched(e));
                             witness.put("destinationTicketReleased", M5GameTestSupport.destinationTickets(held.destination(), sid).isEmpty());
                             witness.put("noSecondPrompt", m9(e.f.players.get(0)).isEmpty() && m9(e.f.players.get(1)).isEmpty());
-                            // 參與者親手關門 → 以新 SID 出發。
+                            // 參與者親手關門 → 以新 SID 出發。投影艙電路 spec 第 4 節：出發時 A 要有電（A 的快照已在上面比過）。
+                            e.f.power();
                             witness.put("participantClosesAPlainDoor", M7HomePassageSupport.useDoor(e.b, e.frame, e.player(0)) && M7HomePassageSupport.plainDoor(e.b, e.frame, false));
                             witness.put("latchClearedByTheHandClose", !latched(e));
                             ChamberControllerBlock.refreshState(e.b, e.frame.controllerPos());
@@ -258,6 +259,8 @@ public final class M7PrepareTimeoutGameTests implements FabricGameTest {
                 UUID[] next = {null};
                 afterCollapse(e, expiry, label, () -> {
                     witness.putAll(timedOut(e, capture, held));
+                    // 投影艙電路 spec 第 4 節：出發時 A 要有電（這個 fixture 的 A 起初沒電）。
+                    e.f.power();
                     witness.put("participantClosesAPlainDoor", M7HomePassageSupport.useDoor(e.b, e.frame, e.player(0)) && M7HomePassageSupport.plainDoor(e.b, e.frame, false));
                     witness.put("latchClearedByTheHandClose", !latched(e));
                     ChamberControllerBlock.refreshState(e.b, e.frame.controllerPos());

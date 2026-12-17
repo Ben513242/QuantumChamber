@@ -15,6 +15,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import org.slf4j.Logger;
@@ -183,8 +184,13 @@ public final class StartRejectionNotices {
         }
     }
 
-    /** 送一則被拒提示（所有送出都經這裡；testmod 的 {@code StartRejectionPromptSwitchMixin} 在開頭依開關取消，見證「只讀」）。 */
+    /**
+     * 送一則被拒提示（所有送出都經這裡；testmod 的 {@code StartRejectionPromptSwitchMixin} 在開頭依開關取消，見證「只讀」）。以類別的完整 key 送 actionbar（投影艙電路 spec 4.3：
+     * 原艙檢查的類別不是 {@code m9.} 開頭）；比照 {@link M9Feedback#actionbar}，玩家是 null 或送出丟出時不做事（只記 DEBUG）。
+     */
     private static void send(PlayerEntity player, StartRejection category) {
-        M9Feedback.actionbar(player, category.message());
+        if (player == null) return;
+        try { player.sendMessage(Text.translatable(category.key()), true); }
+        catch (RuntimeException failure) { LOGGER.debug("出發被拒的提示沒有送出（{}）：{}", category, failure.toString()); }
     }
 }

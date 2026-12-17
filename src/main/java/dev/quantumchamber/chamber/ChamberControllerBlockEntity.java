@@ -24,7 +24,7 @@ public final class ChamberControllerBlockEntity extends BlockEntity implements C
     public boolean candidateRetryRequiresLow() { return candidateRetryRequiresLow; }
     /**
      * ORIGIN（A）：只供已核exact session owner的未知preset拒絕；不替代一般故障旗標。
-     * PROJECTION（入口 B）：M7 的「要玩家重新開關門才重試」記號，在出發檢查時設。M8 的出發不檢查 A，所以不再設定；舊存檔的記號仍照 M7 規則清除（M8 spec 7.8）。
+     * PROJECTION（入口 B）：「要玩家重新開關門才重試」記號，從投影艙出發時 A 不合格或檢查逾時設下（投影艙電路 spec 4.4、[D-9]）；照 M7 規則清除（M8 spec 7.8）。
      */
     public void requireCandidateRetryLow() {
         if(!candidateRetryRequiresLow){candidateRetryRequiresLow=true;markDirty();}

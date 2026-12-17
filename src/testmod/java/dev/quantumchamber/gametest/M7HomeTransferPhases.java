@@ -483,7 +483,8 @@ final class M7HomeTransferPhases {
             var closed = new ChamberDoorService().applyTarget(b, FRAME, ChamberDoorService.DoorState.CLOSED);
             expect("bDoorClosed", closed.succeeded() && CLOSED_DOOR.equals(doorSummary(b)), () -> closed + " door=" + doorSummary(b));
             var power = FRAME.controllerPos().offset(FRAME.outwardFacing());
-            // 第 1～3 列比照 corridor 族同時供電 A（出發不看 A；點 HOME 門的 SELECT_CHECK 要 A 有電）；第 4～7 列 A 不供電（參與者在 A 艙內等待，不會出發；HomePassage 不查 A 電位）。
+            // 第 1～3 列比照 corridor 族同時供電 A（投影艙電路 spec 第 4 節：出發時要 A 有電；點 HOME 門的 SELECT_CHECK 也要）；第 4～7 列 A 不供電（參與者在 A 艙內等待，不會出發；
+            // HomePassage 不查 A 電位）。
             ChamberProtectionService.get().authorizedMutation(() -> {
                 b.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState(), 3);
                 if (row.formalEntry()) overworld.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState(), 3);

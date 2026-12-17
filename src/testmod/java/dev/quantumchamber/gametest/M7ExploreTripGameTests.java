@@ -454,7 +454,10 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
 
     // ---------------------------------------------------------------- V13
 
-    /** V13：A 沒有供電、側牆缺一格、已停用，從 B 照樣出發、選 NEW 的門、走完到 C 並收尾。全程不取原艙的票，A 維持原樣。 */
+    /**
+     * V13：A 沒有供電、側牆缺一格、已停用，B 的一般門旅程照樣選 NEW 的門、走完到 C 並收尾。全程不取原艙的票，A 維持原樣。
+     * 投影艙電路 spec 9.1：出發時 A 要正常，所以 A 在出發（checked ARMING）之後才斷電（出發的 helper 扳回拉桿）、拆側牆、停用；快照在這之後才拍。
+     */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_trip_root_off_windows", tickLimit = 3400)
     public void root_off_general_trip_completes(TestContext c) {
         var label = "root_off_general_trip_completes";
@@ -464,11 +467,11 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
             e.hooks.add(root::restoreAll);
             var lifecycle = new ChamberLifecycleService(ChamberRegistryState.get(e.server).registry());
             e.hooks.add(() -> lifecycle.setEnabled(e.chamber, true));
-            root.breakWall();
-            c.assertTrue(lifecycle.setEnabled(e.chamber, false) && !e.a.isReceivingRedstonePower(e.frame.controllerPos()), "M8_T10_PRECONDITION：A 停用、沒有供電");
             M7HomePassageSupport.sealSnapshotFloor(e.a, e.frame);
-            var origin = M7HomePassageSupport.chamberSnapshot(e.a, e.frame);
             departTo(e, 0, QuantumCandidate.New.class, label, (sid, door) -> {
+                root.breakWall();
+                c.assertTrue(lifecycle.setEnabled(e.chamber, false) && !e.a.isReceivingRedstonePower(e.frame.controllerPos()), "M8_T10_PRECONDITION：出發之後 A 停用、沒有供電");
+                var origin = M7HomePassageSupport.chamberSnapshot(e.a, e.frame);
                 var selected = M7ExploreCorridorGameTests.select(e, sid, 0, door, label);
                 Runnable watch = () -> M7ExploreFixture.requireRootUntouched(e, label);
                 M7ExploreFixture.awaitCommitted(e, selected, label, watch, id -> M7ExploreFixture.awaitDestination(e, id, 800, label, watch, world -> {
@@ -762,6 +765,8 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
                     requireDead(e, world, label + "/C");
                     requireDead(e, e.b, label + "/B");
                     root.restoreRecord();
+                    // 投影艙電路 spec 第 4 節：對照的出發要 A 有電（這個 fixture 的 A 起初沒電）。
+                    e.f.power();
                     ChamberControllerBlock.refreshState(e.b, e.frame.controllerPos());
                     var sid = e.requireArming("RESTORED_ROOT_NOT_DEPARTED（" + label + "）").sessionUuid();
                     e.lowCancel(sid, label, e::finish);
@@ -807,8 +812,9 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
     }
 
     /**
-     * M10 V11（spec 3.4 的已知行為，固定實際行為）：A 登記成 ADVANCED 之後斷電、協調到 OFF，再拆掉整圈外裝甲：登記紀錄仍是 ADVANCED（只在轉成通電時判定）。這時從 B 出發到新的 C，C 仍是尺寸 11。
+     * M10 V11（spec 3.4 的已知行為，固定實際行為）：A 登記成 ADVANCED 之後斷電，再拆掉整圈外裝甲：登記紀錄仍是 ADVANCED（只在轉成通電時判定）。這時從 B 出發到新的 C，C 仍是尺寸 11。
      * 防的風險：尺寸來源偷讀 A 的方塊（違反 M8 5.3「目的端不讀 A」），或行為悄悄改變而沒有人知道。
+     * 投影艙電路 spec 9.1：出發時 A 要有電，所以斷電、拆外裝甲改在出發之後、選門之前（旅程中 A 被占用，協調到 RETURNING 而不是 OFF）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m10_stripped_root_trip_windows", tickLimit = 3400)
     public void m7_home_m10_stripped_root_trip_windows(TestContext c) {
@@ -816,11 +822,12 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
         var e = advancedHomeEntry(c);
         e.guard(() -> {
             advancedRoot(e, label);
-            rootOff(e, label);
-            ChamberGameTestBuilder.advancedArmor(e.a, e.frame, net.minecraft.block.Blocks.AIR.getDefaultState());
-            var record = ChamberRegistryState.get(e.server).registry().records().get(e.chamber);
-            c.assertTrue(record != null && record.tier() == ChamberTier.ADVANCED, "M10_FIXTURE（" + label + "）：A 斷電、拆掉外裝甲之後登記仍是 ADVANCED：" + record);
-            tierTrip(e, label, ChamberTier.ADVANCED, () -> { });
+            tierTrip(e, label, ChamberTier.ADVANCED, () -> {
+                rootOff(e, label);
+                ChamberGameTestBuilder.advancedArmor(e.a, e.frame, net.minecraft.block.Blocks.AIR.getDefaultState());
+                var record = ChamberRegistryState.get(e.server).registry().records().get(e.chamber);
+                c.assertTrue(record != null && record.tier() == ChamberTier.ADVANCED, "M10_FIXTURE（" + label + "）：A 斷電、拆掉外裝甲之後登記仍是 ADVANCED：" + record);
+            });
         });
     }
 
@@ -828,6 +835,7 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
      * M10 V11（spec 6.1 第 2 點「record 不存在時用 7」）：A 登記成 ADVANCED、斷電之後，B 出發到走廊、還沒選門時 A 的紀錄就不在了（比照 V14(b) 的 {@link #loseRoot}）。選 NEW 的門到 C：
      * C 是尺寸 7 的 COMPLETE，外裝甲的位置沒有素面合金。從原艙出發走不到這一點（M5 的閘門要原艙在 registry），所以放在這一段（spec 10.1 寫在 M5 層，實作的偏離）。
      * 防的風險：讀不到登記時卡住或亂猜尺寸（M8 D-7：拆除當下已在進行的旅程照常走完）。
+     * 投影艙電路 spec 9.1：出發時 A 要有電，所以斷電改在出發之後、拿掉紀錄之前。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m10_removed_root_trip_windows", tickLimit = 3800)
     public void m7_home_m10_removed_root_trip_windows(TestContext c) {
@@ -835,10 +843,12 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
         var e = advancedHomeEntry(c);
         e.guard(() -> {
             advancedRoot(e, label);
-            rootOff(e, label);
             var root = new M7HomeEntryGameTests.RootFaults(e);
             e.hooks.add(root::restoreAll);
-            tierTrip(e, label, ChamberTier.STANDARD, () -> loseRoot(e, root, label));
+            tierTrip(e, label, ChamberTier.STANDARD, () -> {
+                rootOff(e, label);
+                loseRoot(e, root, label);
+            });
         });
     }
 
@@ -864,13 +874,13 @@ public final class M7ExploreTripGameTests implements FabricGameTest {
                 "M10_FIXTURE（" + label + "）：A 補上外裝甲、供電之後登記成 ADVANCED：" + record);
     }
 
-    /** M10：A 斷電（扳回拉桿），刷新之後協調到 OFF。 */
+    /** M10：出發之後 A 斷電（扳回拉桿），刷新之後協調到 RETURNING（旅程中 A 被占用；出發之前斷電才會是 OFF）。 */
     private static void rootOff(HomeEntry e, String label) {
         e.f.power();
         ChamberControllerBlock.refreshState(e.a, e.frame.controllerPos());
         var record = ChamberRegistryState.get(e.server).registry().records().get(e.chamber);
-        e.c.assertTrue(!e.a.isReceivingRedstonePower(e.frame.controllerPos()) && record != null && record.powerState() == dev.quantumchamber.chamber.ChamberPowerState.OFF,
-                "M10_FIXTURE（" + label + "）：A 斷電、協調到 OFF：" + record);
+        e.c.assertTrue(!e.a.isReceivingRedstonePower(e.frame.controllerPos()) && record != null && record.powerState() == dev.quantumchamber.chamber.ChamberPowerState.RETURNING,
+                "M10_FIXTURE（" + label + "）：出發之後 A 斷電、協調到 RETURNING：" + record);
     }
 
     /**

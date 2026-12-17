@@ -443,8 +443,8 @@ public final class ChamberPowerCoordinator {
      * M7 T7-1（T7 設計稿第 2 節）：已確認投影 B 的 Controller 的協調（{@link #refreshNow} 在投影索引認得這個位置時呼叫）。組 {@link EntryActions} 交給純函式
      * {@link #reconcileEntry}；不呼叫 {@link #reconcile}、不讀寫 registry、不 registerOrigin、不寫 B 的 chamber UUID、不做 ORIGIN 尾段的量子膜正規化。
      * 協調丟出例外時回 ARMED（比較器 11），以這座 B 的位置加原因去重記一則 WARN；正常路徑不記 log（M5 的 recognition 與 W4／W6 斷言沒有提到投影 Controller 的 log）。
-     * <p>重試記號是 B 的 Controller block entity 的 {@code candidateRetryRequiresLow}（NBT {@code CandidateRetryRequiresLow}）：M7 在出發檢查時設，M8 的出發不檢查 A，所以不再設定
-     * （M8 spec 7.8）。M7 時期設下的記號仍照原規則清：checked ARMING 時由 {@link #releaseEntryRetry}、B 斷電時由這裡（{@link #reconcileEntry} 開頭）、玩家親手關門時由門 adapter
+     * <p>重試記號是 B 的 Controller block entity 的 {@code candidateRetryRequiresLow}（NBT {@code CandidateRetryRequiresLow}）：出發時 A 不合格或檢查逾時由 session 端設下
+     * （投影艙電路 spec 4.4）。照原規則清：checked ARMING 時由 {@link #releaseEntryRetry}、B 斷電時由這裡（{@link #reconcileEntry} 開頭）、玩家親手關門時由門 adapter
      * （只限 PROJECTION）。A 的候選旗標語意不變。
      */
     private static ChamberState refreshEntry(ServerWorld world, ChamberControllerBlockEntity controller, boolean powered) {
