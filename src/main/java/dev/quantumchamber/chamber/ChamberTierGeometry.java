@@ -79,6 +79,11 @@ public final class ChamberTierGeometry {
         };
     }
 
+    /** 世界座標轉成 local 座標（{@link ChamberSpaceCoordinates#block} 的反運算，不限範圍）；電路複製用它判斷門格。 */
+    public static BlockPos local(ChamberFrame frame, BlockPos pos) {
+        return toLocal(frame, pos);
+    }
+
     /** 外框範圍每邊比本體多出的格數：tier 7 是 0，tier 11 是 2。 */
     private static int margin(ChamberTier tier) {
         return (tier.size() - ChamberGeometry.OUTER_SIZE) / 2;
