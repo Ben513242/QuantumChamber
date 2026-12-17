@@ -13,6 +13,7 @@
     "WorldSetBlockStateMixin",
     "ServerPlayerRecoveryCheckpointMixin",
     "ServerPlayerExplorationJournalMixin",
+    "ServerCommandSourceAccessor",
     "ServerPlayerUniverseRespawnMixin",
     "ServerPlayNetworkHandlerRecoveryMixin",
     "PlayerManagerSaveInvoker",

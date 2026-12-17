@@ -50,6 +50,7 @@ import dev.quantumchamber.registry.ModBlocks;
 import dev.quantumchamber.registry.ModEffects;
 import dev.quantumchamber.superposition.SessionState;
 import dev.quantumchamber.universe.DesiredAvailability;
+import dev.quantumchamber.universe.UniverseRegistryState;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -257,6 +258,10 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                                     && universe.getRegistryKey().getValue().toString().equals(fileAfter.getString("Dimension"))
                                     && ExplorationGameTestSupport.hasUniverse(ExplorationGameTestSupport.journalIn(fileAfter), id.value(), 1));
                             witness.put("noJournalForTheOneWhoStayed", ExplorationGameTestSupport.journalOf(b).equals(ExplorationJournal.EMPTY));
+                            // G2 J2（spec 3.4、3.5；plan I1：代號與目前位置需要 catalog 列，default run 不能新增，所以放在這裡）：P 在 U 查看、取名、寫備註。
+                            // 同一個 tick、緊接在上面的 hud 之後執行，指令的聊天回覆不會吃掉到期時要看的 actionbar。
+                            witness.putAll(ExplorationGameTestSupport.journalCommandWalkthrough(origin.connection, id.value(),
+                                    UniverseRegistryState.get(server).find(id).map(row -> row.definition().allocationOrdinal()).orElse(-1L)));
                         });
                         whenTicks(context, appliedAt + 5, 1300, () -> !journal.flushedRecords().containsKey(sid), ended -> {
                             witness.put("endedByExpiry", passageEnded(capture, sid, "(c) game time 已到 PassageExpiresAtGameTime") == 1

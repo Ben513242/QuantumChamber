@@ -45,6 +45,8 @@ public final class QuantumSuperpositionMod implements ModInitializer {
         dev.quantumchamber.chamber.StartRejectionNotices.initialize();
         // G2 spec 3.3：探險紀錄的 WARN 去重不持久化，SERVER_STOPPED 時清空。
         dev.quantumchamber.exploration.ExplorationRecorder.initialize();
+        // G2 spec 3.5：/quantumchamber journal。
+        dev.quantumchamber.exploration.ExplorationCommands.initialize();
         ServerLifecycleEvents.SERVER_STARTED.register(server -> SessionRecoveryState.get(server).requireHealthy());
         dev.quantumchamber.corridor.SessionSpaceProtection.initialize();
         dev.quantumchamber.superposition.SuperpositionSessionManager.initialize();
