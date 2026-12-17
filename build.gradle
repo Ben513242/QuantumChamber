@@ -423,6 +423,13 @@ tasks.withType(JavaCompile).configureEach {
     it.options.release = 21
 }
 
+// 發行第一版（使用者 2026-12-17 選 MIT）：LICENSE 一併放進 release JAR（檔名加上 mod id，避免和其他 mod 的 LICENSE 撞名）。
+jar {
+    from('LICENSE') {
+        rename { "${it}_${project.archives_base_name}" }
+    }
+}
+
 java {
     withSourcesJar()
     sourceCompatibility = JavaVersion.VERSION_21
