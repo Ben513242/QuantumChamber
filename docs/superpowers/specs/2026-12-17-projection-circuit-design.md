@@ -498,17 +498,17 @@ M9 節的「出發被拒的提示」（`:319-329`）：表格加 A 檢查的幾�
 
 ### B. 規則的補充
 
-補 spec 字面沒涵蓋、或不精確的地方。以下是程式現行的行為。R-6～R-8 與 R-12 玩家看得到或縮小驗收，**待使用者確認**（合併前的終稿問題一起問；答覆記在本任務 note，答覆之後再把這裡改成「使用者同意」或依答覆改程式）；R-9～R-11、R-16～R-19 是實作細節，不改玩家看得到的規則。出處是 SDD ledger（`.superpowers/sdd/2026-12-17-projection-circuit/progress.md`，不進 git）的 `Ruling:` 各行。
+補 spec 字面沒涵蓋、或不精確的地方。以下是程式現行的行為。R-6～R-8 與 R-12 玩家看得到或縮小驗收，**使用者 2026-12-17 已同意**（合併前的終稿問題第 2、3 題，原文在本任務 note「整合裁示」節）；R-9～R-11、R-16～R-19 是實作細節，不改玩家看得到的規則。出處是 SDD ledger（`.superpowers/sdd/2026-12-17-projection-circuit/progress.md`，不進 git）的 `Ruling:` 各行。
 
-- **R-6　停止要求之後第 41 tick 才釋放**（第 4.5 節「B 停止要求」；**待使用者確認**）：
+- **R-6　停止要求之後第 41 tick 才釋放**（第 4.5 節「B 停止要求」；**使用者 2026-12-17 同意**）：
   - 原文：「最後一次呼叫之後 40 ticks 內沒有再呼叫，就釋放」。
   - 實作：B 最後一次要求之後超過 40 ticks 才釋放，也就是第 41 tick（`P/collapse/DepartureRootCheck.java:125` `next`，`now - lastRequestTick > STOP_TICKS`）。B 每 20 ticks 要求一次，所以玩家放棄之後約 21～41 ticks（約 1～2 秒）才釋放。
-- **R-7　逾時要 B 仍在要求**（第 4.3 節表最後一列、第 4.4 節、D-9；**待使用者確認**）：
+- **R-7　逾時要 B 仍在要求**（第 4.3 節表最後一列、第 4.4 節、D-9；**使用者 2026-12-17 同意**）：
   - 原文：「開段起 200 ticks 內 A 仍沒判定出來…而 B 仍在要求出發」。
   - 實作：開段滿 200 ticks 還沒判定，**而且** B 最後一次要求在 20 ticks 內，才逾時（送「原艙檢查逾時，請稍後重試」、設重試記號）。B 最後一次要求已超過 20 ticks（玩家開了門、放棄）時不逾時，交給 R-6 的靜默釋放。
   - 邊界：B 每 20 ticks 才要求一次，所以在 10 秒到點前約 1 秒內放棄，最後一次要求仍在 20 ticks 內，仍會逾時、送提示並設記號。
   - 為什麼：D-9 的本意是只有「A 不合格」與「檢查逾時」才設記號；玩家自己放棄不該收到逾時提示。
-- **R-8　判定過又失效時重新起算**（第 4.3 節；**待使用者確認**）：A 判定 READY 之後又變回沒載入（UNKNOWN，例如沒取到票、A 只靠別人載入）時，等待段重新起算 200 ticks（`P/collapse/DepartureRootCheck.java:141`、`:202` 的 `RESTART`）。spec 字面「開段起 200 ticks 仍沒判定」沒涵蓋這種情況；不重算，這一段會永不逾時。
+- **R-8　判定過又失效時重新起算**（第 4.3 節；**使用者 2026-12-17 同意**）：A 判定 READY 之後又變回沒載入（UNKNOWN，例如沒取到票、A 只靠別人載入）時，等待段重新起算 200 ticks（`P/collapse/DepartureRootCheck.java:141`、`:202` 的 `RESTART`）。spec 字面「開段起 200 ticks 仍沒判定」沒涵蓋這種情況；不重算，這一段會永不逾時。
 - **R-9　同一個 B 位置換了 A**（第 4.1 節「等待段」第 1 點）：key 是 B 的（世界、位置）；等待段若屬於另一座 A（同位置換成另一座艙的投影），先釋放再重開（`P/collapse/DepartureRootCheck.java:143` `stale`）。這是防禦分支，由 JUnit `DepartureRootCheckTest.checkBranchesIncludingTheDefensiveOnes` 涵蓋。
 - **R-10　艙忙碌的預檢經協調器走不到**（第 4.1 節第 1 步）：
   - 實作照做（`P/superposition/SuperpositionSessionManager.java:574`）。
@@ -524,11 +524,11 @@ M9 節的「出發被拒的提示」（`:319-329`）：表格加 A 檢查的幾�
 
 ### C. 驗收落點的修訂（第 8、9 節）
 
-- **R-12　V03、V04 的掉落物**（第 8.1 節；**待使用者確認**，AGENTS 紅線：縮小驗收）：
+- **R-12　V03、V04 的掉落物**（第 8.1 節；AGENTS 紅線：縮小驗收；**使用者 2026-12-17 同意**）：
   - 原文：「預載範圍內沒有新產生的掉落物」。
-  - 提案（測試已照這個寫）：準備完成（READY）時檢查整個預載範圍；玩家抵達之後只檢查清場範圍（測試先清空的外框外擴 3 格，複製區整個在裡面，`M10UniverseGameTests.siteDrops`）。
+  - 改成（測試照這個寫）：準備完成（READY）時檢查整個預載範圍；玩家抵達之後只檢查清場範圍（測試先清空的外框外擴 3 格，複製區整個在裡面，`M10UniverseGameTests.siteDrops`）。
   - 為什麼：chunk 開始 tick 之後天然地形會自己產生物品（例如雞下蛋、水流沖掉花），抵達後再看整個預載範圍會偶發紅燈。元件都在清場範圍內。
-  - 這縮小了抵達之後的斷言範圍。使用者不同意時，要補一個「抵達後只計元件物品、範圍是整個預載範圍」的斷言。合併前的終稿問題一起問；答覆記在本任務 note。
+  - 這縮小了抵達之後的斷言範圍。使用者在合併前的終稿問題第 2 題選「同意這個範圍（建議）」，原文在本任務 note「整合裁示」節。
 - **R-13　V12 的落點**（第 8.1 節 V12「A 已載入時不取票」）：`M7ExploreDepartureGameTests.projection_departure_rejects_unready_root` 以記錄型 backend 斷言成功出發時沒有加過載入票。
 - **R-14　M10 stripped／removed 兩案**（第 9.1 節）：`m7_home_m10_stripped_root_trip_windows`、`m7_home_m10_removed_root_trip_windows` 的 A 斷電（`rootOff`）移到出發之後、選門之前（出發時 A 要有電）；斷言由 OFF 改成 RETURNING（旅程中 A 被占用）；尺寸斷言照舊。
 - **R-15　M5 跨重啟鏈 Revisit 的 `deg-setup`**（第 9.4 節沒列到）：這條鏈的主題是「投影剛出現沒電」，會被電路複製破壞。testmod 加了只供測試的複製關閉開關（mixin `ProjectionCircuitCopySwitchMixin`、`CircuitCopySwitch`），只用在這一處；複製本身由本文 V03、V04、V07 與 M10 spec 的 V09、V15 驗。開關不進正式版。

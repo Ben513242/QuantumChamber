@@ -162,11 +162,53 @@ controller 讀法：
   - 結論 Ready to merge: Yes，C0／I0／M5，不需要改程式。
   - 合併前要做兩件事：重型 CI 全綠；V03、V04 抵達後的掉落物範圍變窄，要使用者確認（spec 文末 R-12）。
 - 文件：
-  - 5 份舊 spec 在文末加修訂；本 spec 文末加「實作後修訂」R-1～R-19，其中 R-6～R-8、R-12 標「待使用者確認」；
+  - 5 份舊 spec 在文末加修訂；本 spec 文末加「實作後修訂」R-1～R-19，其中 R-6～R-8、R-12 原本標「待使用者確認」，22:1x 使用者同意（見「整合裁示」節）；
   - README 新增「投影艙的紅石電路」一節，並改 M7～M10 各段。
   - 一席審查 Needs fixes（C0／I1／M13）；修正第 1 輪之後，窄範圍複審 all addressed。
 - 人工 smoke（Claude 代操作，20:54～21:22，`940a817`）：
   - S1～S6 都 PASS；
   - 「原艙沒載入時先顯示『正在檢查原艙…』」沒有實測到，原艙在 spawn chunk 內一直是載入狀態；
   - 清單在 `docs/manual-acceptance/2026-12-17-projection-circuit-manual-smoke.md`。
-- 重型 CI run 50056484885（`940a817`）：20:48 dispatch。
+- 重型 CI run 50056484885（`940a817`，20:48 dispatch）：13 個 job 全 success。
+  - 含 m7-validation（Windows、Ubuntu）、m6-native、cross-restart-native、m7-home-native 6 組與 aggregate。
+  - restart-receipt 組（含 entry）也綠，D1 留下的「`M7HomeEntryPhases` reopen 列」確認沒問題。
+- 文件 `191f6d6`（只改文件，不跑 CI）；升版 `5c275f3`：`mod_version=1.2.0`、CHANGELOG 1.2.0 段、README 版本標示。
+- 升版的 push CI run 50063471317 success（build、windows-native）。它建出的 `quantumchamber-1.2.0.jar`：
+  - 1,729,741 bytes，SHA-256 `6B7EA84A2AD72EF8D9482FBE47E94A2FAEFD3CFBCAD0140206A0035EDF4B27F2`，941 個 entry；
+  - `fabric.mod.json` 是 1.2.0、MIT、作者 Ben513242，含 `LICENSE_quantumchamber` 與新類別；
+  - 名稱含 Probe 的只有合法的 `ModPresenceProbe`，沒有 testmod、gametest 類別。
+- 21:44 兩個 `gh run watch` 同時每 3 秒輪詢，撞到 GitHub API 額度上限（HTTP 403），不是 CI 失敗；改成每 5 分鐘查一次。
+
+## 整合裁示（2026-12-17 22:1x，AskUserQuestion，題目與選項由 controller 撰寫，4 題都選建議項）
+1. 題目：「QuantumChamber 1.2.0（投影艙電路）的終稿可以發布嗎？」題目內附的終稿：
+   - tag v1.2.0 建在 5c275f3（升版 commit，push CI 綠）；程式碼和 940a817 相同，重型 CI 13 個 job 全綠。
+   - main 以 --ff-only 從 8c0ec13 前進到分支最新。
+   - GitHub Release 附 quantumchamber-1.2.0.jar：從 CI run 50063471317 取出，1,729,741 bytes，SHA-256 6B7EA84A…27F2；已核版本 1.2.0、MIT，不含測試類別。
+   - Release 說明照 CHANGELOG 1.2.0 段：
+     - 新增：投影艙帶著出發艙的紅石電路出現，到了通常就有電；
+     - 改變：從投影艙出發前先檢查原艙有沒有電、是否啟用、結構完不完整；
+     - 注意：舊投影艙不補上電路；附英文摘要。
+   - 人工 smoke S1～S6 都 PASS（Claude 代操作）。
+
+   選：「照終稿發布（建議）」——「先把結案與 CI 讀回的文件 commit 進分支，main --ff-only 前進到分支最新，建 annotated tag v1.2.0（指向 5c275f3）並 push，發 Release 附 JAR；之後寫整合紀錄，再讀回 main 與 tag 的 CI。」未選：「先合併 main，不打 tag、不發 Release」、「先不合併」。
+2. 題目：「有一條自動驗收比 spec 字面窄，要你確認（AGENTS 紅線：縮小驗收要先問）。」
+   - spec 的 V03、V04 寫「玩家抵達之後，預載範圍內沒有掉落物」。
+   - 實作改成兩段：
+     - 投影準備完成時，檢查整個預載範圍；
+     - 玩家抵達之後，只檢查清場範圍（測試先清空的外框外擴 3 格）。
+   - 原因：chunk 開始運作之後，天然地形會自己產生物品，抵達後看整個預載範圍會偶發紅燈；複製的元件都在清場範圍內。
+
+   題目最後問「同意嗎？」。選：「同意這個範圍（建議）」——「spec 文末 R-12 的「待使用者確認」改成使用者已同意，附這題的原文；測試不改。」未選：「不同意，補一個斷言」。
+3. 題目：「從投影艙出發時檢查原艙，有三條 spec 沒寫清楚、由我補上的規則，程式已經這樣做，README 也這樣寫：」
+   1. 等待中放棄（開門、離開艙等），約 1～2 秒後釋放暫時載入的原艙；實際是第 41 tick，spec 寫「40 ticks 內」。
+   2. 只有投影艙還在要求出發時，才算檢查逾時；逾時會提示，並要親手開關一次門。快到 10 秒前約 1 秒內才放棄，仍可能收到逾時；其他時候放棄，不提示、不上鎖。
+   3. 原艙判定合格之後又沒載入，10 秒重新起算，否則會永遠停在檢查中。這樣會多出一種可能收到逾時的情況。
+
+   題目最後問「同意這三條嗎？」。選：「同意三條（建議）」——「spec 文末 R-6～R-8 的「待使用者確認」改成使用者已同意，附這題的原文；程式不改。」未選：「先討論再發布」。
+4. 題目：「整合紀錄併進 main 之後，投影艙電路的工作樹 .worktrees/projection-circuit 要不要退役？」
+   - 分支 codex/projection-circuit 在本機與 origin 都保留。
+   - 退役會一起刪掉工作樹 run/ 裡的測試世界 Circuit-smoke 與 GameTest 暫存。
+   - repo 外的 smoke 證據夾 QC-acceptance-evidence\2026-12-17-circuit（72 張截圖）保留。
+
+   選：「退役，分支保留（建議）」——「比照 G2：整合紀錄併進 main 後，以文字紀錄取代備份，刪除工作樹；退役結果由下一個任務的 Step0 記錄。」未選：「先保留工作樹」。
+- controller 讀法：這些授權只用這一次，不外推為其他 main 前進、tag、Release 或刪除的授權（比照 M7～G2）。
