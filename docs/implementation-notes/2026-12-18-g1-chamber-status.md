@@ -188,3 +188,26 @@
   - 第 1 條：快照加不變式，結構「不完整」時缺項不能是空的；違反時丟例外，由上層改送「無法讀取」。已修，不另複審（Minor）。
   - 第 2 條：投影艙的原艙沒載入時，旅程中也附「關門出發時會先檢查原艙」，這是 spec 4.2 第 8 點的字面。F1 問使用者要不要改 spec。
   - 第 3 條：走廊入口艙、認不出的艙的快照怎麼填，連同 `CONTROLLER_MISSING` 歸到外殼，寫進 R1a 的 brief。
+
+## R1a 結案（2026-12-18）
+- 改動：
+  - `P/status/` 的讀取（只讀已載入的 chunk 與快取，方塊與 block entity 直接從 chunk 讀）、`ChamberStatusService.report`（整段接住例外，讀不到時回一行紅字）、指令與 `StatusRaycast`（遇到沒載入的區塊就停）；
+  - 純讀方法 `overlappingStandard`、`lastCategory`、`UniverseCodeLookup.codeOf`；
+  - 測試：`G1StatusGameTests` 8 案。
+- controller 採用實作者三個和 brief 字面不同的決定，F1 寫進 spec 修訂：
+  - 原版世界的控制器資料不是原艙時，算身分不符（協調器 `:114` 一律判無效）；
+  - 登記檔讀不到時，只顯示沒有大小的原艙句；
+  - 方塊改從 chunk 直接讀。
+- Tier 1（修正第 1 輪之後，controller 讀 XML 核過）：`gradlew test` 1648 案、0 失敗；`r1a-default-fix1` PASS，230 案、0 失敗；JAR 檢查 PASS。
+- 兩席審查（opus）：規格 ✅ Minor 6、技術核可 Minor 3。修正第 1 輪做了三項：
+  - V04 補回 spec 的「`DepartureRootCheck` 票數是 0」；
+  - 讀不到時的錯誤行改紅字；
+  - V04 比對完整報告，順便驗到「電用快取」。
+  - 其餘 Minor 交給 R1b 或 F1。
+- NC2：拿掉 try／catch 之後，230 案只有 `status_command_survives_reader_failure` 變紅；還原後 PASS。`-Batch` 只給 M6／M4 選門用，所以兩次都跑整套 default。
+- 遺留：「本體有區塊沒載入」與「射線停在沒載入的區塊」這兩個分支沒有自動測試，只靠兩席讀碼核過。
+
+## R1b Step0（2026-12-18 12:5x，controller，唯讀）
+- 讀碼勘誤第 20、21 點引用的位置，在 HEAD `31c1cc27` 全部相符：`newCollapse`、`openOrigin`、`RemoteOrigin`、`forceProjectionChunks`、`completeProjection`、`awaitConvergedThenComplete`、`$M5RunClasses`。
+- 已用掉的遠處座標只有 (30003,100,30003) 與 (30203,100,30203)，30403 沒人用。
+- fixture 照勘誤第 20、21 點；不需要 M7 段 fallback。
