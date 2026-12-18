@@ -3,7 +3,10 @@
 - 依據：spec v1.0 `docs/superpowers/specs/2026-12-18-g1-chamber-status-design.md`（下稱 spec）。範圍、字句、裁示與決定都以 spec 為準，本計畫只寫做法與驗證。
   - 例外一：讀碼勘誤第 1、2 點是使用者 2026-12-18 的裁示，原文在 note「寫 plan 前的事實收集與兩題裁示」節。
   - 例外二：讀碼勘誤第 14 點補了兩句字句，是 spec 原句拿掉大小。F1 寫進 spec 修訂並請使用者確認。
-- 狀態：v0.2（2026-12-18）。v0.1 經一席審查（C1／I4／M20），全數處理，見文末「審查處理」。
+- 狀態：v0.3（2026-12-18）。
+  - v0.1 經一席審查（C1／I4／M20），v0.2 全數處理。
+  - v0.2 經同一席窄範圍複審（C0／I1／M4），v0.3 全數處理。
+  - 處理對照見文末「審查處理」。
 - 工作樹 `C:/Users/Ben/Documents/minecraft QuantumChamber/.worktrees/g1-chamber-status`，分支 `codex/g1-chamber-status`。git 指令加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，在工作樹目錄執行。
 - 寫 plan 用的事實在 `.superpowers/sdd/2026-12-18-g1-chamber-status/plan-facts.md`（不進 git），本計畫寫「事實 §n」。審查報告在同一個資料夾的 `plan-review-1.md`。
 - 路徑記號：
@@ -65,9 +68,9 @@
        - fixture 的收尾要在 `complete` 之前完成。
      - gates.ps1 逐 test 要求恰一行 PASS 的 `M5_UNIVERSE_CATALOG_DELTA`（`:440-452`）。
      - 需要原生 checkpoint 的 test（例如含 `NativeEntry` 的 fixture）：
-       - 方法名稱以 `_windows` 結尾；
-       - 在 `begin` 之前呼叫 `if (!NativeCheckpointCases.begin(context)) return;`（`G/M5UniverseGameTests.java:85-88`）；
-       - Ubuntu 會略過這種 test，只在 Windows 跑。
+       - 照 M5 的慣例，方法名稱以 `_windows` 結尾，並在 `begin` 之前呼叫 `if (!NativeCheckpointCases.begin(context)) return;`（`G/M5UniverseGameTests.java:85-88`）；
+       - **`NativeCheckpointCases.begin` 在 Windows 與 Linux 都會真的跑**（`S/README.md:215`），M5 run 的篩選也不看 `_windows` 字尾。所以這種 test 也會在擋合併的 Ubuntu M5 run 上跑。
+       - `HomeEntry` 目前只在 Windows 的 M7 段跑過；放進 M5 run 就是第一次在 Linux 上跑（R1b Step0 要核）。
    - fixture 由 R1b 的 Step0 決定。不行時改放既有 M7 段（第 1b 點）。
    - **1b. fallback（M7 段）**：
      - 方法加在 `G/M7ExploreDepartureGameTests.java`（段 `ExploreEntry`），batch 是 `m7_home_<名稱>_windows`；
@@ -76,7 +79,7 @@
      - 在 note 記錄，並告訴使用者。
 2. **附錄 A.3「艙門混用」的下一步**（使用者裁示第 2 題，選「改成請管理員處理（建議）」）：
    - 改成「這座艙的艙門有的開、有的關，玩家無法自己修好，請管理員處理。」
-   - 結構同時有艙門混用與其他缺項時，下一步也用這一句（玩家修不了混用）。
+   - **2b（controller 的決定，不是使用者裁示）**：結構同時有艙門混用與其他缺項時，下一步也用這一句。理由是玩家修不了混用，補齊外殼也修不好。plan 確認時一併告訴使用者。
 3. **lang 的 zh_tw 與 en_us 要在同一個 commit**：有 5 處 JUnit 斷言兩份語言檔的 key 集合完全相同（`J/chamber/ChamberStatusSignalTest.java:43`、`J/collapse/CollapseServiceTest.java:365`、`:384`、`:549`、`J/collapse/M7ExploreArrivalTest.java:72`）。
 4. **成就要明寫 `"announce_to_chat": false` 與 `"show_toast": true`**：1.21 的 `announce_to_chat` 預設是 true（事實 §2.2）。G1 第 4 步和 G2 的「另一個世界」同時達成時，只有 G2 那一則會公告，這是預期行為。
 5. **GameTest 的右鍵要走 `player.interactionManager.interactBlock`**（照 `G/M1ChamberGameTests.java:754-758` 的 `nativeUse`）。直接呼叫 `onUse` 的 helper 會繞過新的 `onUseWithItem`：
@@ -104,7 +107,7 @@
 13. **raycast**：
     - 寫法是 `player.raycast(player.getBlockInteractionRange(), 1.0f, false)`：tickDelta 用 1.0f 才是目前的朝向，第三個參數 false 表示不看流體；
     - 命中型別要是 `HitResult.Type.BLOCK`，方塊要是控制器。
-14. **兩句沒有大小的「這座」字句**（spec 附錄 A.1 沒有涵蓋；F1 寫進 spec 修訂並請使用者確認）：
+14. **兩句沒有大小的「這座」字句**（spec 附錄 A.1 沒有涵蓋；**plan 確認時先問使用者**，F1 再寫進 spec 修訂）：
     - 原艙的身分和登記不符（協調器的規則見第 15 點）時，沒有可用的大小：「這座：原艙，在{地方}」。
     - 投影艙同一位置有兩筆投影紀錄、讀不到等級時：「這座：投影艙，在 {宇宙代號}」。
 15. **原艙身分規則照協調器**（`P/chamber/ChamberPowerCoordinator.java:123-125`）。下列任一成立就是身分不符（乙 3）：
@@ -368,7 +371,8 @@ GameTest `G/G1StatusGameTests.java`（default run，每案獨立 batch；在 tes
      - 它含 `NativeEntry`，所以方法名稱以 `_windows` 結尾，並呼叫 `NativeCheckpointCases.begin`；
      - 它的 `fixtureSource` 配置 1 個宇宙，expectedDelta 是 1；
      - 它的 `close` 與失敗收尾要能在 `complete` 之前收完；
-     - 在 Ubuntu 會被略過。
+     - **它在 Linux 能不能跑**：讀碼核原生 checkpoint 與 `NativeEntry` 在 Linux 的路徑。必要時在 Linux 測試機（連線方式見 controller 記憶）本機跑一次 M5 run，或以分支 push 之後的 Ubuntu M5 結果為準。
+     - **Ubuntu M5 步驟的 15 分鐘時限**（`.github/workflows/build.yml:674`）：看最近幾次 CI 的 Ubuntu M5 步驟耗時，加上兩案（含等 A 卸載最多 300 ticks）之後的餘裕。不夠就改用候選 (ii) 或 fallback，不放寬時限。
    - 候選 (ii)：M5／M10 現成的投影艙 fixture（例如 `G/M10UniverseGameTests.java` 的 `openAdvanced`），把原艙放遠讓它卸載。看能不能不靠原生 checkpoint。
    - 都不行：改用讀碼勘誤第 1b 點的 M7 段 fallback，在 note 記錄並告訴使用者。
 3. gamerule 的切換寫法（R1a 用）：`world.getGameRules().get(GameRules.SEND_COMMAND_FEEDBACK).set(false, server)`，finally 還原。
@@ -410,6 +414,7 @@ fixture 由 Step0 第 2 點決定。建好之後**立刻打開 B 的門**，避�
   - 斷言照讀碼勘誤第 17 點：`DepartureRootCheck.tickets(server) == 0`、root_check 票前後相同、A 的 `homeChunks` 前後都沒有載入。
 - V07 `projection_status_reports_root_unpowered`：
   - A 已載入但沒電，B 的門開著；
+  - 查看之前確認 A 的 `homeChunks`（含 ±2 chunk 與供電鄰域）都已載入，也就是 `rootChunksLoaded` 為真；不然讀取會走「沒載入」那條；
   - 報告有「原艙：沒有供電」與乙 9 的「原艙沒有供電」；
   - B 的重試記號不變，`StartRejectionNotices.lastCategory` 不變。
 
@@ -723,10 +728,10 @@ zh_tw 的對應：
 | `page.5` | "Going home: the projection arrives with your chamber's redstone circuit, so it is usually powered. Drink, close the door from inside, pick the cyan home door, and walk through. The origin must be powered, enabled and complete." |
 | `page.6` | "Status: hold a spyglass and right-click a controller without sneaking, or look at it and type /quantumchamber status. Chat shows its state, whether it can depart, and why. Checking changes nothing." |
 | `page.7` | "Advanced chamber: leave a one-block gap around a 7×7×7 chamber and wrap it in armor (553 alloy) to make 11×11×11. Departing from it creates an 11×11×11 projection. Its doors sit 2 blocks deep behind a front passage." |
-| `page.8` | "Warning: you arrive at the same coordinates, maybe in the air, water or underground. A new projection replaces the blocks there and kills anyone inside. Only Overworld chambers reach parallel universes." |
+| `page.8` | "Warning: you arrive at the same coordinates, maybe in the air, water or underground. A new projection replaces the blocks there and kills anyone inside. Only Overworld chambers reach parallel universes. /quantumchamber journal lists your travels." |
 
 - zh_tw 的 `title` 是「量子艙手冊」；`page.1`～`page.8` 照 spec 附錄 A.6，每頁內文以「標題：」開頭，例如「量子艙：量子艙能帶你到平行宇宙…」。
-- 第 8 頁的 en_us 為了留 1 行餘裕，拿掉 `/quantumchamber journal` 那一句。zh_tw 照 spec 保留。
+- 複審重算：v0.2 的 en_us 各頁都在 13 行以內，第 8 頁加回 journal 那一句之後也是。D1 照樣重新模擬並記進報告。
 
 ## 審查處理（v0.1 → v0.2，一席：C1／I4／M20）
 
@@ -757,3 +762,15 @@ zh_tw 的對應：
 | M-18 | F1 漏了兩件事 | F1 第 2 點寫明要先問使用者；第 3 點記錄設計文件不改 |
 | M-19 | R1 太大 | 拆成 R1a（原艙、指令）與 R1b（投影艙、M5 run） |
 | M-20 | `UNRECOGNIZED` 行數；乙 5 混合時用哪句 | C1 寫明「標題加三行」；有 MIXED 時用 `advice.mixed` |
+
+## 審查處理（v0.2 → v0.3，同一席窄範圍複審：C0／I1／M4）
+
+C-1、I-1～I-4 的主體都處理到位。
+
+| 編號 | 審查意見（摘要） | 處理 |
+|---|---|---|
+| N-1 | 「`_windows` 的 test 在 Ubuntu 會略過」是錯的：`NativeCheckpointCases.begin` 在兩個平台都真跑 | 讀碼勘誤第 1 點改寫；R1b Step0 加兩項：HomeEntry 在 Linux 能不能跑、Ubuntu M5 步驟 15 分鐘時限的餘裕（不夠就換候選，不放寬時限） |
+| M-1 | 兩句新字句應在 plan 確認時問使用者 | 讀碼勘誤第 14 點改成 plan 確認時先問 |
+| M-2 | 「混用加其他缺項也用這句」是 controller 的決定 | 改成第 2b 點，標明是 controller 的決定，plan 確認時一併告訴使用者 |
+| M-3 | 手冊 en_us 第 8 頁拿掉 journal 句和意思一致的要求相衝 | 加回；複審重算各頁都在 13 行以內 |
+| M-4 | V07 要確保 A 的 `homeChunks` 都已載入 | V07 加這一項前置確認 |
