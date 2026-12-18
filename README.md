@@ -2,7 +2,7 @@
 
 在 Minecraft 裡蓋一座 7×7×7 的量子艙，喝下量子態藥水、關上艙門，就會進入一條量子走廊；選一扇門，世界就塌縮成另一個平行宇宙。到了那裡，你身後會出現一座投影艙，可以從它回家，也可以繼續往下一個宇宙出發。
 
-> **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21. Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (same world seed, fresh terrain). The projection chamber that appears behind you takes you home or on to the next universe. Since 1.1.0, `/quantumchamber journal` keeps a personal log of the universes you have visited, with names and notes, plus three exploration advancements. Since 1.2.0, a new projection chamber arrives with a copy of the departure chamber's nearby redstone circuit (levers keep their state, supports become stone), so it is usually powered on arrival; departing from a projection chamber now requires the origin chamber to be powered, enabled and intact. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0+1.21 and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
+> **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21. Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (same world seed, fresh terrain). The projection chamber that appears behind you takes you home or on to the next universe. Since 1.1.0, `/quantumchamber journal` keeps a personal log of the universes you have visited, with names and notes, plus three exploration advancements. Since 1.2.0, a new projection chamber arrives with a copy of the departure chamber's nearby redstone circuit (levers keep their state, supports become stone), so it is usually powered on arrival; departing from a projection chamber now requires the origin chamber to be powered, enabled and intact. Since 1.3.0, right-clicking a chamber controller with a spyglass in the main hand (or looking at it and running `/quantumchamber status`) prints a private status report in chat (powered or not, whether it can depart and why, what to do next) without changing anything, and a four-step "量子艙入門" (Quantum Chamber Basics) advancement tab hands out an in-game manual. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0+1.21 and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
 
 ## 下載與安裝
 
@@ -31,19 +31,24 @@
    - 7：條件都齊；
    - 11：旅程進行中；
    - 15：通道可以穿過。
-5. **出發**：全員帶著量子態效果進艙，從艙內對控制器右鍵關門，就會進入量子走廊。
-6. **選門**：
+5. **出發**：全員帶著量子態效果進艙，從艙內對控制器右鍵關門，就會進入量子走廊。手上拿著望遠鏡（主手、不蹲下）時，右鍵控制器是查看狀態、不是開關門，見下一步。
+6. **查看狀態**（1.3.0 起）：
+   - 主手拿望遠鏡、不蹲下，右鍵控制器；或看著控制器輸入 `/quantumchamber status`。
+   - 聊天欄會列出這座艙的狀態、現在能不能出發、不能的話為什麼與下一步，只有你看得到。
+   - 查看不會開關門，也不會改變艙的任何狀態。
+   - 規則見下方「G1 查看艙的狀態與新手指引」。
+7. **選門**：
    - 在走廊兩側選一扇門右鍵。大家會先安全回到原艙，原艙門口變成量子膜。
    - 膜可以穿過時（比較器 15）走出去，就到了另一個宇宙的同一個座標。
    - 還沒選門之前喝牛奶，全組會一起回到原艙。
-7. **回家或繼續**：
+8. **回家或繼續**：
    - 投影艙第一次出現時，會把原艙外圍的紅石元件與支撐複製過來（見下方「投影艙的紅石電路」）。電源與通往控制器的線路都在複製範圍內時，到達就有電；在範圍外的，要自己在投影艙補上電源。
    - 原艙要一直有電、已啟用、結構完整：否則從投影艙關門出發會被拒（畫面下方有提示），走廊裡的回家門也會鎖住。出發之後原艙才斷電，這趟照常走完，只有回家門會鎖（一般門不受影響）。
    - 全員帶著藥效進艙、關門。走廊裡會有一扇青色的回家門，點它，再穿過投影艙的膜，就回到原艙。
    - 點其他門則是前往下一個宇宙。
-8. **探險紀錄**（1.1.0 起）：輸入 `/quantumchamber journal` 查看自己到過哪些宇宙（例如 `U-7`）與回家次數；用 `/quantumchamber journal name U-7 礦坑世界` 取名、`/quantumchamber journal note U-7 北邊有村莊` 寫備註。名字與備註只有自己看得到。
+9. **探險紀錄**（1.1.0 起）：輸入 `/quantumchamber journal` 查看自己到過哪些宇宙（例如 `U-7`）與回家次數；用 `/quantumchamber journal name U-7 礦坑世界` 取名、`/quantumchamber journal note U-7 北邊有村莊` 寫備註。名字與備註只有自己看得到。
 
-各階段的完整規則、提示訊息與限制，見下方各 milestone 段落（M2、M5、M7～M10）與「G2 探險紀錄與成就」。
+各階段的完整規則、提示訊息與限制，見下方各 milestone 段落（M2、M5、M7～M10）、「G2 探險紀錄與成就」與「G1 查看艙的狀態與新手指引」。
 
 ## 支援平台
 
@@ -148,10 +153,10 @@ M4 當時，完整側門右鍵只會 checked 鎖定候選，門保持關閉、�
 **怎麼回家**
 
 1. 在 B 的 Controller 旁接紅石供電。供電後 B 的比較器是 3，表示已認出是這座原艙的合法投影；供電後仍是 0 就是認不出（或原艙已被拆除），不能出發。M8 起出發不看 A，只在點 HOME 門時檢查；1.2.0 起（見下方「投影艙的紅石電路」）又改回出發時檢查 A：A 沒電、停用或結構不完整，B 不能出發（關門被拒、看到提示）；A 所在的區塊沒有載入時，會先暫時載入 A 再檢查（M7 時兩端都要有電，A 也要啟用）。
-2. 全員帶著未到期的量子態藥效，完整進入 B，親手關門（門開著時點 Controller），就進入走廊（B 比較器 11）。A 所在的區塊沒有載入時，會先顯示「正在檢查原艙…」，B 比較器 7，等 A 載入後自動判定、通過就出發（M7 與1.2.0 起如此；M8 時出發不檢查 A，不會出現這句）。
+2. 全員帶著未到期的量子態藥效，完整進入 B，親手關門（門開著時點 Controller；拿望遠鏡查看不算，見下方「G1 查看艙的狀態與新手指引」），就進入走廊（B 比較器 11）。A 所在的區塊沒有載入時，會先顯示「正在檢查原艙…」，B 比較器 7，等 A 載入後自動判定、通過就出發（M7 與1.2.0 起如此；M8 時出發不檢查 A，不會出現這句）。
 3. 走廊裡有一扇 HOME 門：門板中央是青色（一般艙門是紫色），在入口旁的下一個門位，往左右走或換頁都不會出現第二扇。M8 起其他門位都是一般門，可以前往下一個宇宙或留在 B（見下方「M8 連續穿越」）；M7 時其他門位都是牆。
 4. 點 HOME 門，A 的檢查通過（通常立刻有結果）就開始回程：全員被送回 B 艙內，依整組的出發位置排序，從靠門那一排起分配艙內的地板格（單人時每次是同一格，不一定是出發時站的那一格），朝向沿用出發時的朝向。M8 起，檢查期間其他人點門會看到「已有人在選回家門」；A 不能回家時，點門的人收到原因、人留在走廊，一般門照常可以選。
-5. B 門口先是不可穿過的量子膜（準備中，比較器 11），變成可穿過（比較器 15）就是通道開了，約 60 秒。實測準備通常在同一秒就完成。通道開著時，參與者不要點 B 的門或 Controller，否則會結束這次回程。
+5. B 門口先是不可穿過的量子膜（準備中，比較器 11），變成可穿過（比較器 15）就是通道開了，約 60 秒。實測準備通常在同一秒就完成。通道開著時，參與者不要點 B 的門或 Controller，否則會結束這次回程（拿望遠鏡查看不算）。
 6. 走過量子膜，回到 A 的同一個 XYZ 與朝向，畫面中央顯示「已回到原本世界。」。回程不寫入、不清空 A 的方塊與容器（M9 起的例外：供電協調會更新 A 的外觀，也就是 Controller 的燈號、門板的拼圖位置，以及 A 閒置時把外殼換成自適應合金並加上裝飾；這些不屬於回程的寫入，旅程進行中 A 的外殼不變）。A 的門關著時，系統不替你開門，也不找安全落點；實測落在門格內，被原版推進艙內約一格，沒有受傷。
 7. 收尾：全員過膜，或約 60 秒到期。沒過膜的人留在 B，收到「量子通道已關閉。」；已到 A 的人不會被拉回，也不再收到這句。B 的門變成一般開門，世界的 `data/quantumchamber_home_receipts/` 多一個收據檔。
 
@@ -222,7 +227,7 @@ M4 當時，完整側門右鍵只會 checked 鎖定候選，門保持關閉、�
 - 選了「已去過的宇宙」或「新的宇宙」：全員被送回當站艙內；當站門口先是不可穿過的量子膜（準備中，比較器 11），變成可穿過（比較器 15）就是通道開了，約 60 秒。
 - 走過膜，到下一個宇宙的同一個座標與朝向，畫面中央顯示「你已進入新的宇宙。」或「你已進入另一個宇宙。」。身後是這座艙在那個宇宙的投影艙，之後可以從它再出發。
 - 到的是這座艙去過的宇宙：只補外殼、Controller 與門，艙內的箱子與東西保留。到的是新的宇宙，或別座艙發現、這座艙沒去過的宇宙：投影艙第一次在那裡出現（見下方「投影艙第一次出現」），那個位置原本的方塊與容器會被清掉。
-- 通道開著時，參與者不要點當站的門或 Controller：點了都會結束這次旅程，之後要親手開關一次門才會再出發。其他人點當站的門被拒，看到「這座艙已有旅程進行中」；其他人按當站的 Controller，看到「艙體的量子通道已開啟，這座艙維持封鎖。」。
+- 通道開著時，參與者不要點當站的門或 Controller：點了都會結束這次旅程，之後要親手開關一次門才會再出發（拿望遠鏡查看不算）。其他人點當站的門被拒，看到「這座艙已有旅程進行中」；其他人按當站的 Controller，看到「艙體的量子通道已開啟，這座艙維持封鎖。」。
 - 收尾：全員過膜，或約 60 秒到期。沒過膜的人留在當站，收到「量子通道已關閉。」；當站的門變成一般開門。之後要從當站再出發，要有人親手把門打開、再關上一次（同 M7）。
 - 過膜的傳送失敗時，看到「傳送失敗，你仍在投影艙。」，人留在當站。
 
@@ -609,6 +614,78 @@ M10 加了一種更大的艙：在 7×7×7 的艙外面隔一格、再包一圈�
 13. 兩個宇宙號碼相同，而且識別碼的前 4 個字元也相同時（幾乎不會發生），兩邊顯示一樣的代號，都無法用代號指名。
 14. 更新前出發、更新後才回家的玩家，會先拿到「平安回家」。這時「量子探險」分頁就會出現，但「量子探險」與「另一個世界」顯示成未達成，要等下一次抵達平行宇宙才補上（原版的成就顯示規則）。
 
+## G1 查看艙的狀態與新手指引
+
+1.3.0 起，可以不看 log、不動任何東西，直接查看一座艙現在是什麼狀況；另外有一組新手成就帶新玩家走完第一趟。規格見 [G1 spec](docs/superpowers/specs/2026-12-18-g1-chamber-status-design.md)。
+
+**怎麼查看**（兩個入口，結果相同）
+
+- 主手拿望遠鏡、不蹲下，右鍵控制器。
+- 看著控制器（準星指著、在你的觸及距離內），輸入 `/quantumchamber status`。所有玩家都能用，只能由玩家自己執行（不能用 `/execute as`、指令方塊或主控台代跑）；旁觀者不能查看。
+- 報告只有查看的人看得到，出現在聊天欄，不受遊戲規則 `sendCommandFeedback` 影響。不顯示座標、UUID 與其他玩家的名字，人數只用計數。有繁體中文與英文兩種語言。
+- 準星沒對著控制器時，指令回「請看著量子艙的控制器再查看。」。
+
+**報告長什麼樣**
+
+最多 8 行，常見是 5～7 行：
+
+- **這座**：原艙或投影艙、大小（7×7×7 或高階 11×11×11）與所在的地方（原本世界、地獄、終界，投影艙寫宇宙代號 `U-7`）。原艙還沒登記時寫「還沒登記」。
+- **供電**：有電或沒電；原艙另外寫「啟用：是／否」；結構完整、不完整（外殼不完整、艙門不完整、艙門混用），或「無法確認（有區塊沒載入）」。
+- **燈號**：控制器的燈號名稱與比較器的值（0、3、7、11、15）。
+- **原艙**（只有投影艙有）：出發那座原艙現在正常、沒有供電、已停用、結構不完整、已拆除、身分對不上或無法確認。原艙所在的區塊沒載入時，不會去載入它，只寫「最後記錄」。
+- **出發**：現在能不能出發。
+  - 旅程進行中、通道開著、這座艙有旅程已永久封存、同一座艙的另一端忙碌時，直接寫這個狀態。
+  - 條件都齊時寫「條件都齊」。
+  - 還不行時列出原因，最多 3 個，並多一行「下一步」，告訴你第一個原因怎麼處理；有的原因玩家處理不了（例如艙的資料讀不到、艙門有開有關），下一步會寫請管理員處理。
+  - 只差進艙、喝藥或關門時寫「可以出發，還差：…」，附還差幾個人沒有量子態效果。
+- **註**（0 或 1 行）：投影艙的原艙沒載入時，提醒關門出發會先檢查原艙（最多約 10 秒；「出發」行已經是旅程進行中、通道開著、已封存或另一端忙碌時不加）；原艙在地獄或終界時，提醒只有原版主世界的艙能前往平行宇宙。
+- 量子走廊的入口艙只回一行「這是量子走廊的入口艙，由旅程管理。」。平行宇宙裡認不出是哪座原艙的投影艙，只顯示「這座」、供電與燈號。
+- 讀不到資料時只回一行「讀不到這座艙的資料，請稍後再試。」，不會讓伺服器出錯。
+
+**查看不會改變任何東西**
+
+- 不開關門、不切換啟用、不強制載入區塊、不寫方塊或存檔，也不會讓艙開始旅程或結束旅程。
+- 報告是查看那一刻的快照：燈號與有沒有電是最近一次刷新的結果，最多落後約 1 秒。
+
+**望遠鏡的規則**
+
+- 只認主手的望遠鏡，而且不能蹲下。其他情況照原本的規則：
+  - 主手拿別的東西或空手、副手拿望遠鏡：右鍵照舊開關門；
+  - 雙手空手蹲下右鍵：照舊切換啟用；
+  - 蹲下拿望遠鏡：就是原版的望遠鏡，控制器收不到。
+- 代價：拿著望遠鏡右鍵控制器不再開關門；旅程進行中或通道開著時也一樣，不會結束旅程。要開關門請換手上的東西。
+- 防連點：按住右鍵只會收到第一份報告；放開 1 秒以上再點，才有下一份。指令不限次數，每次都回覆。
+
+**新手指引**
+
+新分頁「量子艙入門」，四步依序是：
+
+1. 拿到自適應合金；
+2. 放下腔室控制器；
+3. 得到量子態效果；
+4. 第一次抵達平行宇宙。
+
+- 每一步的說明都寫「下一步要做什麼」。每一步都跳通知，不在聊天欄公告；第 4 步和 G2 的「另一個世界」同時達成時，只有 G2 那則會公告。
+- 第 1 步的獎勵是一本《量子艙手冊》（蓋艙、供電、出發、回家、查看狀態與高階艙的要點，共 8 頁）。背包滿時，書掉在腳邊。
+- 原版不強制順序：任何一步先達成，分頁就會出現，通常是拿到合金的時候。
+- 更新之前就在玩的世界：背包裡已經有合金的玩家，下次登入就達成第 1 步並拿到手冊；已經放過控制器、喝過藥、抵達過平行宇宙的，要再做一次才算。
+- 手冊只給一次。弄丟之後，要管理員用 `/advancement revoke <玩家> only quantumchamber:guide/basics` 撤回第 1 步，再重新拿合金。
+
+**存檔**：沒有新增存檔欄位或檔案，成就進度由原版管理。
+
+**已知限制**
+
+1. 玩家把聊天設成「隱藏」時，看不到報告（這是玩家自己的設定）。
+2. 拿望遠鏡右鍵控制器，原版會當成「對方塊使用物品」，因此會觸發原版與資料包裡依這類事件發的成就。
+3. 在出生點保護範圍內，非管理員拿望遠鏡右鍵沒有報告，指令仍可用；超出觸及距離，或正被旅程恢復凍結的玩家，右鍵也沒有報告。
+4. 防連點只記最後一座控制器：輪流點兩座可以繞過。
+5. 艙內人數會算進用其他模組隱身的玩家。
+6. 結構不完整只說缺哪一類，不說位置；高階艙外裝甲的完整度不顯示，大小用登記的等級，斷電期間拆了外裝甲，報告仍寫 11×11×11，直到下次通電重判。
+7. 原艙沒載入時，原艙的狀態是登記紀錄的最後記錄，可能過期。
+8. 「出發」行列原因的順序，是先讓玩家處理自己修得了、最根本的問題，不一定是系統實際判斷的先後。條件都齊時附的「最近的提示」，可能是較早的一則。
+9. 副手拿望遠鏡不會查看。
+10. 控制器原有的幾句提示（例如「艙門已切換；目前未供電。」）沒有英文版。
+
 ## M1.2 基礎與歷史驗證
 
 已實作 7×7×7 Chamber、25 格整面 Bulkhead、Controller 右鍵整面門控、QuantumState 藥水、Origin registry 持久化，以及依實際紅石電位協調的原艙保護與自動 `ARMED`。Comparator 狀態為 `INVALID=0`、`IDLE=3`、`READY=7`、`ARMED=11`。
@@ -617,7 +694,7 @@ M10 加了一種更大的艙：在 7×7×7 的艙外面隔一格、再包一圈�
 
 同日最終修正後，再以全新隔離 fixture 完整重跑上述建置，通過 112 個 JUnit 與 56 個 GameTests，零失敗、零跳過。新增原生反例涵蓋：已保存 OFF 在載入協調前仍受保護（普通拆除與創造模式攻擊均拒絕）、控制器已 FULL 但紅石輸入鄰區未 FULL 時不強載且保留重試，以及損壞 gzip／NBT／底層讀取失敗時拒絕啟動並保留資料。完整證據與人工待驗界線見 [M1.2 驗證紀錄](docs/implementation-notes/m1.2-powered-origin.md)。
 
-新建艙體未供電時不註冊；有效空艙即使開門，也能先由外部供電取得 UUID 與保護。進艙、關門並補齊全員 QuantumState 後，持續高電位會自動進入 `ARMED`，不用再按一次拉桿。Controller 普通右鍵開關門；雙手空手蹲下右鍵切換管理用 `Enabled`，它與供電分開。斷電確認安全返還後才進入 `OFF`、輸出 0 並解除原艙保護，但 UUID 與碰撞占位保留；重新供電沿用 UUID。只有 `OFF` 的 Controller 真正成功移除後，才清除紀錄及全部索引，外殼不自動刪除；`Enabled=true` 也可在 OFF 拆除。schema1 可讀為保守的 `UNKNOWN`，schema2 保存獨立供電狀態。
+新建艙體未供電時不註冊；有效空艙即使開門，也能先由外部供電取得 UUID 與保護。進艙、關門並補齊全員 QuantumState 後，持續高電位會自動進入 `ARMED`，不用再按一次拉桿。Controller 普通右鍵開關門（1.3.0 起，主手拿望遠鏡、不蹲下時改成查看狀態）；雙手空手蹲下右鍵切換管理用 `Enabled`，它與供電分開。斷電確認安全返還後才進入 `OFF`、輸出 0 並解除原艙保護，但 UUID 與碰撞占位保留；重新供電沿用 UUID。只有 `OFF` 的 Controller 真正成功移除後，才清除紀錄及全部索引，外殼不自動刪除；`Enabled=true` 也可在 OFF 拆除。schema1 可讀為保守的 `UNKNOWN`，schema2 保存獨立供電狀態。
 
 上述 M1.2 歷史驗證當時使用 `NONE`／`ARMED_ONLY` adapter；目前功能分支已由 M2 真 session 接替。自動測試與歷史 client runtime 不代表本版 GUI 驗收；啟動腳本測試在 Linux CI 明確 skip。
 

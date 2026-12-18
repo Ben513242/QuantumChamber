@@ -76,10 +76,13 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **G1：艙體狀態查詢＋新手指引**（2026-12-18 使用者選定，進行中）：
-  - note `docs/implementation-notes/2026-12-18-g1-chamber-status.md`：Step0 記了任務選擇原文、投影艙電路工作樹的退役、1.2.0 測試包與舊測試包刪除。
-  - 依據：核心玩法設計文件 `docs/QuantumChamber_Gameplay_Core_Design_v0.1.md` 的 G1（第 8.2、8.3、15.2、16 節）。玩家用明確的動作查看艙的狀態與不能出發的原因，查看本身不改世界；另加新手指引。
-  - 改的是玩家看得到的功能，要走 brainstorming → spec → plan；spec 與 plan 先給使用者確認。
+- **G1：艙體狀態查詢＋新手指引**（2026-12-18 使用者選定；實作完成，待重型 CI 與終稿）：
+  - 工作樹 `.worktrees/g1-chamber-status`，分支 `codex/g1-chamber-status`。D1、C1、R1a、R1b、R2 五片已實作，F1 在補文件；重型 CI、人工 smoke、版本與發行都還沒做。版本號 1.3.0 是使用者 2026-12-18 的裁示（note「實作期間的四題裁示」第 4 題）；`gradle.properties` 的 `mod_version` 要等終稿再改。
+  - 做了什麼：主手拿望遠鏡、不蹲下右鍵控制器，或 `/quantumchamber status`，在聊天欄給只有自己看得到的報告（這座、供電、燈號、原艙、出發與下一步）；查看不改世界。另有成就分頁「量子艙入門」四步與第 1 步送的《量子艙手冊》。沒有新增存檔欄位。
+  - note `docs/implementation-notes/2026-12-18-g1-chamber-status.md`：Step0（任務選擇原文、投影艙電路工作樹的退役、1.2.0 測試包與舊測試包刪除）、設計裁示、各片結案、「實作期間的四題裁示」原文。
+  - spec `docs/superpowers/specs/2026-12-18-g1-chamber-status-design.md`（v1.0，文末是實作後修訂 R-1～R-19；其中 R-4、R-7～R-10、R-14、R-15 待使用者確認；R-16 的「出生點保護內望遠鏡右鍵沒有報告」也要在終稿讓使用者知悉）；plan `docs/superpowers/plans/2026-12-18-g1-chamber-status.md`（讀碼勘誤第 1～28 點）。玩家說明在 README「G1 查看艙的狀態與新手指引」，更新紀錄在 `CHANGELOG.md` 的 1.3.0 段。
+  - 依據：核心玩法設計文件 `docs/QuantumChamber_Gameplay_Core_Design_v0.1.md` 的 G1（第 8.2、8.3、15.2、16 節）。
+  - 還沒做：重型 CI 在分支手動 dispatch、人工 smoke（先問使用者）、合併 main、tag、Release、工作樹退役；合併與發行前仍要給終稿問使用者。
 - **投影艙電路（投影艙複製紅石電路＋從投影艙出發前檢查 A）已完成並發布 1.2.0**（2026-12-17）：
   - annotated tag `v1.2.0` 的 peeled 是 `5c275f3`；GitHub Release 附 `quantumchamber-1.2.0.jar`；main 以 `--ff-only` 從 `8c0ec13` 前進到 `6c966ba`，再前進到整合紀錄文件。分支 `codex/projection-circuit` 保留。
   - note `docs/implementation-notes/2026-12-17-projection-circuit.md`：最上方是整合紀錄，接著是 Step0、設計裁示、各片結案與 F1 的裁示原文。
