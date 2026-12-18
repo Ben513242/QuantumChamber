@@ -5,6 +5,7 @@ import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberGeometry;
 import dev.quantumchamber.chamber.ChamberRegistry;
 import dev.quantumchamber.chamber.ChamberRegistryState;
+import dev.quantumchamber.chamber.ChamberTier;
 import dev.quantumchamber.chamber.ChamberTierGeometry;
 import dev.quantumchamber.universe.DimensionRole;
 import dev.quantumchamber.universe.UniverseId;
@@ -194,6 +195,16 @@ public final class ProjectionProtectionIndex {
     public static boolean projectionControllerAt(MinecraftServer server, RegistryKey<World> worldKey, BlockPos pos) {
         var index = INSTANCES.get(server);
         return index != null && index.projectionController(worldKey, pos);
+    }
+
+    /**
+     * G1 spec 第 7 節「投影艙的等級」：這個位置的已確認投影（PENDING 或 COMPLETE，{@link #uniqueSite}）的尺寸。沒有這個 server 的索引、這裡沒有投影，或同一個位置有兩筆時
+     * 為空（報告不寫大小，G1 plan 讀碼勘誤第 14 點）。比照 {@link #projectionControllerAt} 用 {@code INSTANCES}，不呼叫 {@link #get}（SERVER_STARTED 之前會丟例外）。
+     * 只讀記憶體快照；只在 server thread 呼叫（{@link #uniqueSite} 的守門）。
+     */
+    public static Optional<ChamberTier> projectionTier(MinecraftServer server, RegistryKey<World> worldKey, BlockPos pos) {
+        var index = INSTANCES.get(server);
+        return index == null ? Optional.empty() : index.uniqueSite(worldKey, pos).map(ProjectionLedger.Entry::tier);
     }
 
     /**

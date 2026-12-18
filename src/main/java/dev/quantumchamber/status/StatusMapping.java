@@ -2,18 +2,26 @@ package dev.quantumchamber.status;
 
 import dev.quantumchamber.chamber.ChamberInstanceKind;
 import dev.quantumchamber.chamber.ChamberLamp;
+import dev.quantumchamber.chamber.ChamberPowerState;
 import dev.quantumchamber.chamber.ChamberRecord;
+import dev.quantumchamber.chamber.ChamberSessionGateway.EntryVerdict;
 import dev.quantumchamber.chamber.ChamberSessionGateway.Presence;
 import dev.quantumchamber.chamber.ChamberStructureResult;
+import dev.quantumchamber.collapse.HomeEndpointAuthority.RootStatus;
 import dev.quantumchamber.status.ChamberStatusSnapshot.Activity;
+import dev.quantumchamber.status.ChamberStatusSnapshot.Blocker;
 import dev.quantumchamber.status.ChamberStatusSnapshot.Fault;
 import dev.quantumchamber.status.ChamberStatusSnapshot.Lamp;
+import dev.quantumchamber.status.ChamberStatusSnapshot.LastPower;
 import dev.quantumchamber.status.ChamberStatusSnapshot.Place;
+import dev.quantumchamber.status.ChamberStatusSnapshot.Root;
 import dev.quantumchamber.universe.DimensionRole;
 import java.util.EnumSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * G1 讀取（{@link ChamberStatusReader}）用的純對應：世界上讀到的值 → 快照的欄位。不讀世界、不寫任何東西，JUnit 可直接測。
@@ -98,6 +106,50 @@ final class StatusMapping {
             case OVERWORLD -> Place.HOME_WORLD;
             case NETHER -> Place.NETHER;
             case END -> Place.END;
+        };
+    }
+
+    /** 投影艙「原艙」那一行（spec 4.2 第 5 點），以及它帶出的乙表原因（乙 2、4、9；原艙沒載入或無法確認時沒有原因）。 */
+    record RootLine(Root root, Optional<Blocker> blocker) { }
+
+    /**
+     * 投影艙「原艙」那一行的判斷順序（brief R1b 改動 2，第一個成立的決定）：
+     * <ol>
+     * <li>端點讀不到（{@code entryRoot} 為空）或端點判定 UNVERIFIED：無法確認，乙 4。</li>
+     * <li>端點判定 DEAD：已拆除，乙 2。</li>
+     * <li>原艙的區塊沒有全部載入（{@code rootLoaded}）：登記紀錄的最後記錄（spec D-4）；沒有這筆紀錄時無法確認。不做原艙檢查。</li>
+     * <li>其他：原艙檢查（{@code checkRoot}，要求有電）。UNKNOWN 是無法確認；LOW、DISABLED、INVALID_STRUCTURE、IDENTITY_MISMATCH 帶乙 9 的對應原因。
+     *     DESTROYED 只在端點判定之後登記又變了才會出現，照 {@code checkRoot} 寫已拆除，原因同乙 2（controller 讀法，R1b 報告）。</li>
+     * </ol>
+     * 後三個參數只在走到那一步時才讀（{@code rootLoaded}、{@code record}、{@code check} 都由呼叫端傳入，呼叫端在端點讀不到時無法組出原艙）。
+     */
+    static RootLine root(boolean endpointKnown, EntryVerdict verdict, BooleanSupplier rootLoaded, Supplier<Optional<ChamberRecord>> record,
+            Supplier<RootStatus> check) {
+        if (!endpointKnown || verdict == EntryVerdict.UNVERIFIED) return new RootLine(new Root.Unknown(), Optional.of(Blocker.ENTRY_UNVERIFIED));
+        if (verdict == EntryVerdict.DEAD) return new RootLine(new Root.Checked(RootStatus.DESTROYED), Optional.of(Blocker.DEAD));
+        if (!rootLoaded.getAsBoolean()) {
+            Root last = record.get().<Root>map(found -> new Root.Unloaded(lastPower(found.powerState()), found.enabled())).orElseGet(Root.Unknown::new);
+            return new RootLine(last, Optional.empty());
+        }
+        var status = check.get();
+        return switch (status) {
+            case UNKNOWN -> new RootLine(new Root.Unknown(), Optional.empty());
+            case READY -> new RootLine(new Root.Checked(status), Optional.empty());
+            case LOW -> new RootLine(new Root.Checked(status), Optional.of(Blocker.ROOT_UNPOWERED));
+            case DISABLED -> new RootLine(new Root.Checked(status), Optional.of(Blocker.ROOT_DISABLED));
+            case INVALID_STRUCTURE -> new RootLine(new Root.Checked(status), Optional.of(Blocker.ROOT_INVALID));
+            case IDENTITY_MISMATCH -> new RootLine(new Root.Checked(status), Optional.of(Blocker.ROOT_IDENTITY));
+            case DESTROYED -> new RootLine(new Root.Checked(status), Optional.of(Blocker.DEAD));
+        };
+    }
+
+    /** 登記紀錄的電位 → 報告的「最後記錄」（spec 4.2 第 5 點：RETURNING 是返還保護中，不是旅程中）。 */
+    static LastPower lastPower(ChamberPowerState state) {
+        return switch (state) {
+            case POWERED -> LastPower.POWERED;
+            case OFF -> LastPower.OFF;
+            case RETURNING -> LastPower.RETURNING;
+            case UNKNOWN -> LastPower.UNKNOWN;
         };
     }
 }

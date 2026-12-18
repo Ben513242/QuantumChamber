@@ -134,8 +134,7 @@ public final class HomeEndpointAuthority {
             if (!matches(record,root)) return RootStatus.IDENTITY_MISMATCH;
             var world = server.getOverworld();
             var frame = new ChamberFrame(root.controllerPos(), root.facing());
-            if (world == null || !PassageTransferPolicy.homeChunks(frame).stream()
-                    .allMatch(c -> world.getChunkManager().getWorldChunk(c.x,c.z) != null)) return RootStatus.UNKNOWN;
+            if (!rootChunksLoaded(server,root)) return RootStatus.UNKNOWN;
             var controller = actualController(world,frame);
             if (controller == null || controller.instanceKind() != ChamberInstanceKind.ORIGIN
                     || !root.chamberUuid().equals(controller.chamberUuid())) return RootStatus.IDENTITY_MISMATCH;
@@ -143,6 +142,16 @@ public final class HomeEndpointAuthority {
             if (!new ChamberDetector().validate(new WorldChamberBlockView(world),frame).valid()) return RootStatus.INVALID_STRUCTURE;
             return requirePower && !world.isReceivingRedstonePower(root.controllerPos()) ? RootStatus.LOW : RootStatus.READY;
         } catch (RuntimeException unreadable) { return RootStatus.UNKNOWN; }
+    }
+
+    /**
+     * G1 spec 第 7 節：原艙 A 的 {@code homeChunks}（供電鄰域與通道預載）在主世界都已載入。{@link #checkRoot} 也用它判斷，所以兩者是同一組區塊；G1 的查看據此分辨
+     * 「原艙沒載入」（用登記紀錄的最後記錄，G1 spec D-4）與「checkRoot 例外」。只查詢 {@code getWorldChunk}，不載入、不取票；主世界不存在時為 false。
+     */
+    public static boolean rootChunksLoaded(MinecraftServer server, ChamberOriginAuthority root) {
+        var world = server.getOverworld();
+        return world != null && PassageTransferPolicy.homeChunks(new ChamberFrame(root.controllerPos(), root.facing())).stream()
+                .allMatch(c -> world.getChunkManager().getWorldChunk(c.x,c.z) != null);
     }
 
     static boolean canonical(ChamberOriginAuthority root) {

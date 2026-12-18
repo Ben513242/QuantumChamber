@@ -5,7 +5,10 @@ import dev.quantumchamber.chamber.ChamberControllerBlockEntity;
 import dev.quantumchamber.chamber.ChamberDetector;
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberGeometry;
+import dev.quantumchamber.chamber.ChamberInstanceKind;
 import dev.quantumchamber.chamber.ChamberOccupantService;
+import dev.quantumchamber.chamber.ChamberOriginAuthority;
+import dev.quantumchamber.chamber.ChamberRecord;
 import dev.quantumchamber.chamber.ChamberRegistryState;
 import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.chamber.ChamberState;
@@ -13,7 +16,11 @@ import dev.quantumchamber.chamber.ChamberStatusSignal;
 import dev.quantumchamber.chamber.ChamberTier;
 import dev.quantumchamber.chamber.StartRejectionNotices;
 import dev.quantumchamber.chamber.WorldChamberBlockView;
+import dev.quantumchamber.collapse.HomeEndpointAuthority;
+import dev.quantumchamber.collapse.ProjectionProtectionIndex;
 import dev.quantumchamber.corridor.SessionSpaceProtection;
+import dev.quantumchamber.exploration.UniverseCodeLookup;
+import dev.quantumchamber.persistence.HomeSessionRecord.EntryEndpoint;
 import dev.quantumchamber.registry.ModBlocks;
 import dev.quantumchamber.registry.ModEffects;
 import dev.quantumchamber.status.ChamberStatusSnapshot.Activity;
@@ -27,12 +34,16 @@ import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import net.minecraft.block.BlockState;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 
 /**
- * G1 spec 4、第 7 節「讀取」：從世界讀一份 {@link ChamberStatusSnapshot}。R1a 讀原艙與走廊入口艙；平行宇宙裡的控制器在 R1b 之前一律是認不出的艙（結構照一般路徑讀）。
+ * G1 spec 4、第 7 節「讀取」：從世界讀一份 {@link ChamberStatusSnapshot}。R1a 讀原艙與走廊入口艙；R1b 讀平行宇宙裡的投影艙與它的「原艙」那一行，
+ * 投影索引認不得的控制器是認不出的艙（結構照一般路徑讀）。
  * <p>只用 spec 2.2 的純讀來源與第 7 節新增的純讀方法（D-2）：
  * <ul>
  * <li>不載入區塊、不取票：控制器的方塊與 block entity、本體 343 格都從 {@code getChunkManager().getWorldChunk(x, z)}（只查詢、不加票、不等待）拿到的 chunk 直接讀，
@@ -70,9 +81,10 @@ final class ChamberStatusReader {
         var controller = controller(world, pos);
         var structure = structure(world, controller.frame());
         var role = DimensionRole.fromVanillaKey(world.getRegistryKey());
-        // R1b 補投影艙；在那之前平行宇宙（與其他非原版世界）裡的控制器都是認不出的艙
-        if (role.isEmpty()) return unrecognized(controller, structure);
-        return origin(world, controller, role.get(), structure);
+        if (role.isPresent()) return origin(world, controller, role.get(), structure);
+        // spec 4.2 第 2 點：平行宇宙（與其他非原版世界）裡，投影索引認得的控制器是投影艙（協調器 :82 同一個判斷），其他是認不出的艙
+        if (ProjectionProtectionIndex.projectionControllerAt(world.getServer(), world.getRegistryKey(), pos)) return projection(world, controller, structure);
+        return unrecognized(controller, structure);
     }
 
     /** 被查看的控制器：方塊、block entity 與艙框，都從已載入的 chunk 讀。 */
@@ -171,7 +183,80 @@ final class ChamberStatusReader {
         var uuid = entity.chamberUuid();
         boolean sealedOnly = uuid != null && ChamberSessions.gateway().permanentlySealedOnly(server, uuid);
         var activity = StatusMapping.activity(sealedOnly, ChamberSessions.localPresence(world, pos));
-        // 丙：艙內人數與藥效（findParticipants 只排除旁觀者）；本體區塊沒全部載入時是丁，不讀
+        var occupancy = occupancy(world, frame, structure);
+        return new ChamberStatusSnapshot(kind, size, StatusMapping.place(role), Optional.empty(), entity.wasPowered(), enabled,
+                structure.structure(), structure.faults(), StatusMapping.lamp(controller.block().get(ChamberControllerBlock.LAMP)),
+                ChamberStatusSignal.forState(entity.chamberState()), Optional.empty(), activity, entity.chamberState() == ChamberState.READY,
+                StartRejectionNotices.lastCategory(world, pos), blockers, occupancy.occupants(), occupancy.withoutEffect(), occupancy.doorOpen());
+    }
+
+    /**
+     * 平行宇宙裡、投影索引認得的控制器（投影艙 B）。乙表的來源（brief R1b 改動 2）：2、4、9 由「原艙」那一行帶出（{@link StatusMapping#root}）；5 {@code validate} 的缺項；
+     * 7 快取的有沒有電；10 {@code activationBlocked}；11 {@code rearmRequiresPlayerClose}；12 B 的 {@code candidateRetryRequiresLow}。投影艙沒有啟用開關，不顯示啟用。
+     * <p>原艙 A 只在它的區塊都已載入時才做原艙檢查（{@code checkRoot}，它自己也先核過區塊）；沒載入時只讀登記紀錄，不載入、不取票（spec D-4）。
+     * 不呼叫出發時的 {@code DepartureRootCheck}（會開等待段、取票，spec 2.3）。
+     */
+    private static ChamberStatusSnapshot projection(ServerWorld world, Controller controller, BodyStructure structure) {
+        var server = world.getServer();
+        var entity = controller.entity();
+        var frame = controller.frame();
+        var pos = frame.controllerPos();
+        var gateway = ChamberSessions.gateway();
+        // 讀碼勘誤第 8 點：entryRoot 只呼叫一次，原艙的權威由它的端點組出；端點判定照用 gateway 的公開方法（exact live world 的比對是 gateway 私有的）
+        var root = HomeEndpointAuthority.entryRoot(world, entity).map(found -> rootAuthority(found.endpoint()));
+        var verdict = gateway.entryStatus(world, entity);
+        var rootLine = StatusMapping.root(root.isPresent(), verdict,
+                () -> HomeEndpointAuthority.rootChunksLoaded(server, root.orElseThrow()),
+                () -> lastRecord(server, root.orElseThrow().chamberUuid()),
+                () -> HomeEndpointAuthority.checkRoot(server, root.orElseThrow(), true));
+        var blockers = EnumSet.noneOf(Blocker.class);
+        rootLine.blocker().ifPresent(blockers::add);
+        if (structure.structure() == Structure.INCOMPLETE) blockers.add(Blocker.STRUCTURE);
+        if (!entity.wasPowered()) blockers.add(Blocker.UNPOWERED);
+        if (entity.activationBlocked()) blockers.add(Blocker.DOOR_FAULT);
+        if (entity.rearmRequiresPlayerClose()) blockers.add(Blocker.REARM);
+        if (entity.candidateRetryRequiresLow()) blockers.add(Blocker.ENTRY_RETRY);
+        // 甲：永久封存用原艙的 UUID（投影艙的旅程記在原艙名下）；端點讀不到就沒有可查的旅程
+        boolean sealedOnly = root.isPresent() && gateway.permanentlySealedOnly(server, root.get().chamberUuid());
+        var activity = StatusMapping.activity(sealedOnly, ChamberSessions.localPresence(world, pos));
+        var occupancy = occupancy(world, frame, structure);
+        return new ChamberStatusSnapshot(Kind.PROJECTION, ProjectionProtectionIndex.projectionTier(server, world.getRegistryKey(), pos), Place.UNIVERSE,
+                universeCode(world), entity.wasPowered(), Optional.empty(), structure.structure(), structure.faults(),
+                StatusMapping.lamp(controller.block().get(ChamberControllerBlock.LAMP)), ChamberStatusSignal.forState(entity.chamberState()),
+                Optional.of(rootLine.root()), activity, entity.chamberState() == ChamberState.READY, StartRejectionNotices.lastCategory(world, pos), blockers,
+                occupancy.occupants(), occupancy.withoutEffect(), occupancy.doorOpen());
+    }
+
+    /** 原艙 A 的權威：照 {@code HomeEndpointAuthority.root(endpoint)}（主世界、原艙、端點記的控制器位置與朝向；那個方法是 private）。 */
+    private static ChamberOriginAuthority rootAuthority(EntryEndpoint endpoint) {
+        return new ChamberOriginAuthority(endpoint.chamberUuid(), World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, endpoint.controllerPos(), endpoint.facing(),
+                ChamberInstanceKind.ORIGIN);
+    }
+
+    /** 原艙 A 沒載入時的最後記錄：登記紀錄裡這個 UUID 的那一筆；登記讀不到（{@code loadError}）或沒有這筆時為空。只讀記憶體中的登記。 */
+    private static Optional<ChamberRecord> lastRecord(MinecraftServer server, UUID chamber) {
+        var state = ChamberRegistryState.get(server);
+        if (state.loadError().isPresent()) return Optional.empty();
+        return Optional.ofNullable(state.registry().records().get(chamber));
+    }
+
+    /**
+     * spec 4.2 第 2 點：地方用 G2 的宇宙短代號。catalog 不健康時 {@code codeOf} 會丟例外：只這一欄退回「平行宇宙」（spec 3.4「個別欄位讀不到時只那一欄」），
+     * 不讓整份報告變成讀不到（R1a 審查交給 R1b 的事）。
+     */
+    private static Optional<String> universeCode(ServerWorld world) {
+        try {
+            return UniverseCodeLookup.codeOf(world.getServer(), world.getRegistryKey());
+        } catch (RuntimeException unreadable) {
+            return Optional.empty();
+        }
+    }
+
+    /** 丙的人數與藥效、門開著（spec 4.3 丙）。 */
+    private record Occupancy(int occupants, int withoutEffect, boolean doorOpen) { }
+
+    /** 艙內人數與沒有藥效的人數（{@code findParticipants} 只排除旁觀者）；本體區塊沒全部載入時是丁，不讀人數。門開著＝結構完整但門沒全關。 */
+    private static Occupancy occupancy(ServerWorld world, ChamberFrame frame, BodyStructure structure) {
         int occupants = 0;
         int withoutEffect = 0;
         if (structure.structure() != Structure.UNKNOWN) {
@@ -179,10 +264,6 @@ final class ChamberStatusReader {
             occupants = participants.size();
             withoutEffect = (int) participants.stream().filter(player -> !player.hasStatusEffect(ModEffects.QUANTUM_STATE)).count();
         }
-        boolean doorOpen = structure.structure() == Structure.COMPLETE && !structure.sealed();
-        return new ChamberStatusSnapshot(kind, size, StatusMapping.place(role), Optional.empty(), entity.wasPowered(), enabled,
-                structure.structure(), structure.faults(), StatusMapping.lamp(controller.block().get(ChamberControllerBlock.LAMP)),
-                ChamberStatusSignal.forState(entity.chamberState()), Optional.empty(), activity, entity.chamberState() == ChamberState.READY,
-                StartRejectionNotices.lastCategory(world, pos), blockers, occupants, withoutEffect, doorOpen);
+        return new Occupancy(occupants, withoutEffect, structure.structure() == Structure.COMPLETE && !structure.sealed());
     }
 }
