@@ -14,7 +14,8 @@
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
 - 工作樹：
-  - 投影艙電路工作樹 `.worktrees/projection-circuit`，分支 `codex/projection-circuit`（2026-12-17 從 main `8c0ec13` 開出）：使用者同意在整合紀錄併進 main 之後退役，分支保留（原文在投影艙電路 note「整合裁示」節第 4 題）。退役結果由下一個任務記錄。
+  - G1 艙體狀態查詢工作樹 `.worktrees/g1-chamber-status`，分支 `codex/g1-chamber-status`（2026-12-18 從 main `afb1e1b` 開出）。
+  - 投影艙電路工作樹 `.worktrees/projection-circuit` 已在 2026-12-17 整合紀錄併進 main 之後退役（結果記在 G1 note 的 Step0）；分支 `codex/projection-circuit` 保留。
   - G2 探險紀錄工作樹 `.worktrees/g2-exploration-log` 已在 2026-12-17 整合之後退役（結果記在投影艙電路 note 的 Step0）；分支 `codex/g2-exploration-log` 保留。
   - 公開發行第一版工作樹 `.worktrees/release-1` 已在 2026-12-17 整合紀錄併進 main 之後退役（結果記在 G2 note 的 J1 Step0）；分支 `codex/release-1` 保留。
   - Linux 支援收尾工作樹 `.worktrees/linux-followup` 已在 2026-12-16 併進 main 之後退役（結果記在 G2 note 的 Step0）；分支 `codex/linux-followup` 保留。
@@ -75,7 +76,10 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **下一個任務**：尚未指定。開工時先在新任務 note 的 Step0 記錄投影艙電路工作樹的退役結果。
+- **G1：艙體狀態查詢＋新手指引**（2026-12-18 使用者選定，進行中）：
+  - note `docs/implementation-notes/2026-12-18-g1-chamber-status.md`：Step0 記了任務選擇原文、投影艙電路工作樹的退役、1.2.0 測試包與舊測試包刪除。
+  - 依據：核心玩法設計文件 `docs/QuantumChamber_Gameplay_Core_Design_v0.1.md` 的 G1（第 8.2、8.3、15.2、16 節）。玩家用明確的動作查看艙的狀態與不能出發的原因，查看本身不改世界；另加新手指引。
+  - 改的是玩家看得到的功能，要走 brainstorming → spec → plan；spec 與 plan 先給使用者確認。
 - **投影艙電路（投影艙複製紅石電路＋從投影艙出發前檢查 A）已完成並發布 1.2.0**（2026-12-17）：
   - annotated tag `v1.2.0` 的 peeled 是 `5c275f3`；GitHub Release 附 `quantumchamber-1.2.0.jar`；main 以 `--ff-only` 從 `8c0ec13` 前進到 `6c966ba`，再前進到整合紀錄文件。分支 `codex/projection-circuit` 保留。
   - note `docs/implementation-notes/2026-12-17-projection-circuit.md`：最上方是整合紀錄，接著是 Step0、設計裁示、各片結案與 F1 的裁示原文。
