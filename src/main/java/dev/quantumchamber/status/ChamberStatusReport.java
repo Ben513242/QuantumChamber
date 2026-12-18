@@ -265,13 +265,24 @@ public final class ChamberStatusReport {
 
     // ---- 註記 ----
 
+    /** 「出發」行被甲整行取代成旅程中、通道開著、已封存、另一端忙碌（switch 列全，新增 Activity 時編譯會要求決定）。 */
+    private static boolean replacedByActivity(ChamberStatusSnapshot s) {
+        return switch (s.activity()) {
+            case TRIP, PASSAGE, SEALED, OTHER_END_BUSY -> true;
+            case NONE -> false;
+        };
+    }
+
     private static boolean rootUnloaded(ChamberStatusSnapshot s) {
         return s.kind() == Kind.PROJECTION && s.root().filter(Root.Unloaded.class::isInstance).isPresent();
     }
 
-    /** 兩種註記互斥：「原艙沒載入」只在投影艙，「只有原版主世界」只在原艙。 */
+    /**
+     * 兩種註記互斥：「原艙沒載入」只在投影艙，「只有原版主世界」只在原艙。
+     * <p>「原艙沒載入」的註記在「出發」行是旅程中、通道開著、已封存、另一端忙碌時不加（使用者 2026-12-18 裁示）；其他情況照舊。
+     */
     private static Optional<Text> note(ChamberStatusSnapshot s, Departure departure) {
-        if (rootUnloaded(s) && !departure.mentionsRootCheck()) {
+        if (rootUnloaded(s) && !departure.mentionsRootCheck() && !replacedByActivity(s)) {
             return Optional.of(t("note.root_check"));
         }
         boolean origin = s.kind() == Kind.ORIGIN || s.kind() == Kind.ORIGIN_UNREGISTERED;

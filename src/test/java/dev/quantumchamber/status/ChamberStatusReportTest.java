@@ -248,6 +248,20 @@ class ChamberStatusReportTest {
                 heads(lines));
     }
 
+    /** 使用者 2026-12-18 裁示：「出發」行是旅程中、通道開著、已封存、另一端忙碌時，原艙沒載入也不加註記（同一個快照只換 activity 為 NONE 時有註記，見上兩案）。 */
+    @Test
+    void v01_projection_rootNotLoaded_wholeLineActivity_hasNoNote() {
+        var expected = List.of(
+                new Object[] {Activity.TRIP, "depart.trip"},
+                new Object[] {Activity.OTHER_END_BUSY, "depart.busy"},
+                new Object[] {Activity.PASSAGE, "depart.passage"},
+                new Object[] {Activity.SEALED, "depart.sealed"});
+        for (var row : expected) {
+            var lines = compose(projection().occupants(2).doorOpen(true).root(new Root.Unloaded(LastPower.POWERED, true)).activity((Activity) row[0]));
+            assertEquals(List.of("title", "this.projection", "power.other", "lamp", "root.unloaded", (String) row[1]), heads(lines), row[0].toString());
+        }
+    }
+
     @Test
     void v01_projection_rootUnknown_andNoRootAtAll() {
         assertEquals("root.unknown", head(compose(projection().root(new Root.Unknown())).get(4)));
