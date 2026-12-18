@@ -47,7 +47,7 @@ class G1LangTest {
             "basics.title", "basics.description", "controller.title", "controller.description",
             "quantum_state.title", "quantum_state.description", "first_crossing.title", "first_crossing.description");
     private static final List<String> BOOK_SUFFIXES = List.of(
-            "title", "page.1", "page.2", "page.3", "page.4", "page.5", "page.6", "page.7", "page.8");
+            "title", "prologue.1", "prologue.2", "page.1", "page.2", "page.3", "page.4", "page.5", "page.6", "page.7", "page.8");
 
     private static final List<String> DATA_FILES = List.of(
             "/data/quantumchamber/advancement/guide/basics.json",
@@ -99,8 +99,8 @@ class G1LangTest {
         for (var path : DATA_FILES) {
             collectTranslate(json(path), used);
         }
-        // 4 個成就各 title／description，加手冊書名與 8 頁
-        assertEquals(4 * 2 + 1 + 8, used.size(), "成就與戰利品表的 translate 引用數");
+        // 4 個成就各 title／description，加手冊書名與 10 頁（2 頁序章、8 頁正文）
+        assertEquals(4 * 2 + 1 + 10, used.size(), "成就與戰利品表的 translate 引用數");
         for (var key : used) {
             assertTrue(zh.has(key), "zh_tw 缺資料檔引用的 " + key);
             assertTrue(en.has(key), "en_us 缺資料檔引用的 " + key);

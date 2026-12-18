@@ -58,7 +58,7 @@ public final class G1GuideGameTests implements FabricGameTest {
         player.teleport(context.getWorld(), at.getX() + 0.5, at.getY(), at.getZ() + 0.5, java.util.Set.of(), 0, 0);
     }
 
-    /** 這本書是不是手冊：書名是可翻譯的 key、作者是 QuantumChamber、8 頁依序是 page.1～page.8 的 key（描述寫成 {@code key()}）。 */
+    /** 這本書是不是手冊：書名是可翻譯的 key、作者是 QuantumChamber、10 頁依序是 prologue.1、prologue.2、page.1～page.8 的 key（描述寫成 {@code key()}）。 */
     private static String manualProblem(ItemStack book) {
         var name = book.get(DataComponentTypes.CUSTOM_NAME);
         if (name == null || !ExplorationGameTestSupport.describe(name).equals(BOOK + "title()")) return "書名不是可翻譯的 " + BOOK + "title：" + name;
@@ -66,10 +66,11 @@ public final class G1GuideGameTests implements FabricGameTest {
         if (content == null) return "沒有 WRITTEN_BOOK_CONTENT";
         if (!content.author().equals("QuantumChamber")) return "作者不是 QuantumChamber：" + content.author();
         var pages = content.pages();
-        if (pages.size() != 8) return "頁數不是 8：" + pages.size();
-        for (int page = 1; page <= 8; page++) {
-            var actual = ExplorationGameTestSupport.describe(pages.get(page - 1).raw());
-            if (!actual.equals(BOOK + "page." + page + "()")) return "第 " + page + " 頁不是 " + BOOK + "page." + page + "：" + actual;
+        var expected = List.of("prologue.1", "prologue.2", "page.1", "page.2", "page.3", "page.4", "page.5", "page.6", "page.7", "page.8");
+        if (pages.size() != expected.size()) return "頁數不是 " + expected.size() + "：" + pages.size();
+        for (int index = 0; index < expected.size(); index++) {
+            var actual = ExplorationGameTestSupport.describe(pages.get(index).raw());
+            if (!actual.equals(BOOK + expected.get(index) + "()")) return "第 " + (index + 1) + " 頁不是 " + BOOK + expected.get(index) + "：" + actual;
         }
         return null;
     }
@@ -107,7 +108,7 @@ public final class G1GuideGameTests implements FabricGameTest {
 
     /**
      * V10 自然觸發：玩家拿到自適應合金，下一個玩家 tick 觸發 {@code inventory_changed}（GameTest 放進背包之後要等一個 tick，前例 M9 配方書）：
-     * 第 1 步完成、後面三步沒有；背包剛好 1 本手冊（{@code minecraft:written_book}，可翻譯的書名、8 頁依序是 page.1～page.8）；不在聊天公告。
+     * 第 1 步完成、後面三步沒有；背包剛好 1 本手冊（{@code minecraft:written_book}，可翻譯的書名、10 頁依序是 prologue.1、prologue.2、page.1～page.8）；不在聊天公告。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "g1_guide_root_gives_manual", tickLimit = 100)
     public void guide_root_gives_manual(TestContext context) {

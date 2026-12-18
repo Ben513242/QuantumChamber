@@ -12,6 +12,8 @@
               "function": "minecraft:set_written_book_pages",
               "mode": "replace_all",
               "pages": [
+                { "translate": "book.quantumchamber.manual.prologue.1" },
+                { "translate": "book.quantumchamber.manual.prologue.2" },
                 { "translate": "book.quantumchamber.manual.page.1" },
                 { "translate": "book.quantumchamber.manual.page.2" },
                 { "translate": "book.quantumchamber.manual.page.3" },

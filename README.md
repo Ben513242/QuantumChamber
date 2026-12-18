@@ -4,6 +4,18 @@
 
 > **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21. Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (same world seed, fresh terrain). The projection chamber that appears behind you takes you home or on to the next universe. Since 1.1.0, `/quantumchamber journal` keeps a personal log of the universes you have visited, with names and notes, plus three exploration advancements. Since 1.2.0, a new projection chamber arrives with a copy of the departure chamber's nearby redstone circuit (levers keep their state, supports become stone), so it is usually powered on arrival; departing from a projection chamber now requires the origin chamber to be powered, enabled and intact. Since 1.3.0, right-clicking a chamber controller with a spyglass in the main hand (or looking at it and running `/quantumchamber status`) prints a private status report in chat (powered or not, whether it can depart and why, what to do next) without changing anything, and a four-step "量子艙入門" (Quantum Chamber Basics) advancement tab hands out an in-game manual. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0+1.21 and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
 
+## 世界觀
+
+借用「薛丁格的貓」：盒子把裡面的人和外界隔開，人就同時處在許多種可能裡，因此打得開通往不同現實的門。
+
+- **盒子**：就是量子艙。外層的自適應合金擋得住外界的破壞：艙有電或旅程進行中時，挖不動，爆炸也炸不掉。
+- **藥**：只靠盒子還不夠，旅行者要先喝量子態藥水。艙要有電；全員帶著藥效進艙、從艙內關上門，就會進入一條量子走廊。
+- **門**：走廊兩側的門通往數量龐大的現實，大多是已經存在的平行宇宙或全新的宇宙，也有少數的門哪裡都不去。選好一扇門，大家會先回到艙內；通往別的宇宙時，門口會變成量子膜，等它可以穿過再走出去，就到了那個宇宙的同一個座標。
+- **投影艙**：到了另一個宇宙，身後同一個位置會出現一座投影艙，可以從它回家，也可以繼續前往下一個宇宙。
+- **拆掉之後還能接回**：原艙被拆掉，它的投影艙就不能出發；在原本的位置、同一朝向重蓋一座，之後新艙抽到舊艙去過的宇宙時，會接管那裡的舊投影艙，讓它重新能出發。
+
+玩法的完整規則見下方各節。
+
 ## 下載與安裝
 
 - 需求：Minecraft 1.21、Fabric Loader 0.17.2 以上、Fabric API 0.102.0+1.21 以上、Java 21。
@@ -666,10 +678,11 @@ M10 加了一種更大的艙：在 7×7×7 的艙外面隔一格、再包一圈�
 4. 第一次抵達平行宇宙。
 
 - 每一步的說明都寫「下一步要做什麼」。每一步都跳通知，不在聊天欄公告；第 4 步和 G2 的「另一個世界」同時達成時，只有 G2 那則會公告。
-- 第 1 步的獎勵是一本《量子艙手冊》（蓋艙、供電、出發、回家、查看狀態與高階艙的要點，共 8 頁）。背包滿時，書掉在腳邊。
+- 第 1 步的獎勵是一本《量子艙手冊》（蓋艙、供電、出發、回家、查看狀態與高階艙的要點，共 10 頁，最前面兩頁是世界觀序章）。背包滿時，書掉在腳邊。
 - 原版不強制順序：任何一步先達成，分頁就會出現，通常是拿到合金的時候。
 - 更新之前就在玩的世界：背包裡已經有合金的玩家，下次登入就達成第 1 步並拿到手冊；已經放過控制器、喝過藥、抵達過平行宇宙的，要再做一次才算。
 - 手冊只給一次。弄丟之後，要管理員用 `/advancement revoke <玩家> only quantumchamber:guide/basics` 撤回第 1 步，再重新拿合金。
+- 已經拿到手冊的玩家，舊書不會多出序章（書頁數在拿到的那一刻就固定）。要拿新版，同樣由管理員撤回第 1 步，再重新拿合金。
 
 **存檔**：沒有新增存檔欄位或檔案，成就進度由原版管理。
 
