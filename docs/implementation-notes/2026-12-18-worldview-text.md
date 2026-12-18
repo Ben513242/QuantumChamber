@@ -3,6 +3,21 @@
 - 依據：使用者 2026-12-18 的世界觀筆記 `docs/worldview/2026-12-18-user-worldview-notes.md`，以及下方 Step0 的任務選擇。
 - spec：`docs/superpowers/specs/2026-12-18-worldview-text-design.md`（小任務，spec 內含實作與驗證，不另寫 plan；controller 的決定）。
 
+## 最新：整合與發布 1.3.1（2026-12-18）
+- 使用者 21:5x 選「照終稿發布並退役（建議）」，原文在文末「整合裁示」節。
+- main：以 `--ff-only` 從 `4870c020` 前進到 `078a494f`（21:56 push），再前進到這份整合紀錄。
+- tag：annotated tag `v1.3.1`（物件 `2e1d44ee`）的 peeled 是 `c961fa65`，21:56 push。升版 commit `c995af8d` 和 `c961fa65` 是同一次 push，CI 跑在 `c961fa65`，程式相同。
+- GitHub Release：https://github.com/Ben513242/QuantumChamber/releases/tag/v1.3.1（Latest）。
+  - 附檔 `quantumchamber-1.3.1.jar`：從 run 50301015717 的 artifact `quantumchamber-jars` 取出，1,799,441 bytes，SHA-256 `8973ee22c11ffe6bd382bff58ce3324af1db81fa1e1373cf534a990cdd05b038`。不含 testmod、gametest、Fixture；Probe 只有 `ModPresenceProbe`；序章兩個 key 與 10 頁的戰利品表都在 JAR 裡。
+  - 說明：CHANGELOG 1.3.1 段加英文摘要。
+- 發布前的證據：
+  - push CI run 50301015717（`c961fa65`）success；
+  - 一席審查 0 發現；
+  - 人工 smoke W1～W3 PASS。
+  - 重型 CI 照使用者 20:4x 第 2 題不跑（只適用這一次）。
+- main（run 50309862498，`078a494f`，21:56～22:35）與 tag（run 50309867853，`c961fa65`，21:56～22:24）的 push CI：兩輪都 success（`build`、`windows-native`；重型 job 照 CI 精簡規則 skipped）。這份整合紀錄只改文件，push 不跑 CI。
+- 工作樹 `.worktrees/worldview-text`：在這份整合紀錄併進 main 之後退役，連同 smoke 世界 `Worldview-smoke`；分支 `codex/worldview-text` 保留。退役結果由下一個任務記錄。
+
 ## Step0（2026-12-18）
 
 ### 開工
@@ -92,3 +107,9 @@
   - 本 mod ERROR 0、WARN 0。
 - controller 抽看中文第 1 頁、英文第 2 頁的截圖，和回報一致。紀錄在 `docs/manual-acceptance/2026-12-18-worldview-text-smoke.md`，證據在 repo 外的 `QC-acceptance-evidence\2026-12-18-worldview\`。
 - CI：`511ac224`（run 50297655424）、`c961fa65`（run 50301015717）的 push CI 都 success。依使用者第 2 題，這次不跑重型 CI。
+
+## 整合裁示（2026-12-18 21:5x，AskUserQuestion，題目與選項由 controller 撰寫）
+- 題目：「世界觀文字（1.3.1）全部完成：一般 CI 綠（run 50301015717，commit c961fa65；照你的裁示這次不跑重型 CI）、審查 0 發現、人工 smoke 3 項 PASS。發布終稿：① main 以 --ff-only 從 4870c020 前進到分支目前的 078a494f 並 push；② 在 c961fa65 建 annotated tag v1.3.1 並 push（升版 commit c995af8d 和它同一次 push，CI 跑在 c961fa65，程式相同）；③ 發 GitHub Release v1.3.1（Latest），附 run 50301015717 建出的 quantumchamber-1.3.1.jar，說明用 CHANGELOG 1.3.1 段加英文摘要；④ 整合紀錄寫進 note，再把 main 快轉過去；⑤ 之後退役工作樹 .worktrees/worldview-text（連同 smoke 世界 Worldview-smoke），分支保留。要照這份終稿做嗎？」
+- 選：「照終稿發布並退役（建議）」——「依序做①～⑤；push 前先核時間；main 與 tag 的 CI 讀回後寫進整合紀錄。工作樹退役結果由下一個任務記錄。」
+- 未選：「發布，但先保留工作樹」、「先不要發布」。
+- 這些授權只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照前幾次）。
