@@ -1,7 +1,21 @@
 # G1：艙體狀態查詢＋新手指引
 
 - 依據：核心玩法設計文件 `docs/QuantumChamber_Gameplay_Core_Design_v0.1.md` 的 G1（第 8.2、8.3、15.2、16 節）；使用者 2026-12-18 的任務選擇（原文在下方 Step0）。
-- spec 與 plan：待 brainstorming 之後撰寫。
+- spec：`docs/superpowers/specs/2026-12-18-g1-chamber-status-design.md`（v1.0，文末是實作後修訂 R-1～R-19）；plan：`docs/superpowers/plans/2026-12-18-g1-chamber-status.md`（v0.4）；人工 smoke：`docs/manual-acceptance/2026-12-18-g1-manual-smoke.md`。
+
+## 最新：整合與發布 1.3.0（2026-12-18）
+- 使用者 17:3x 四題都選建議項，原文在文末「整合裁示」節：照終稿發布、同意 5 條規則補充並知悉出生點保護的限制、同意 2 條驗收範圍、整合後退役工作樹。
+- main：以 `--ff-only` 從 `afb1e1b` 前進到 `f6ef1e24`（17:35 push），再前進到這份整合紀錄。
+- tag：annotated tag `v1.3.0`（物件 `e951381d`）的 peeled 是 `994b885c`，17:35 push。升版 commit `7aa5a81e` 和 `994b885c` 是同一次 push，CI 與重型 CI 都跑在 `994b885c`，程式相同。
+- GitHub Release：https://github.com/Ben513242/QuantumChamber/releases/tag/v1.3.0（Latest，不是 draft 或 prerelease）。
+  - 附檔 `quantumchamber-1.3.0.jar`：從 run 50248971144 的 artifact `quantumchamber-jars` 取出，1,798,870 bytes，SHA-256 `b45d59fe75d9940589fc03860d960bc7851f949354c272e004ade9f32a02ae6d`。不含 testmod、gametest、Fixture；Probe 只有合法的 `ModPresenceProbe`。
+  - 說明：CHANGELOG 1.3.0 段的內容加英文摘要。
+- 發布前的證據：
+  - 重型 CI run 50248970550（`994b885c`）13 個 job 全 success；
+  - `994b885c` 的 push CI run 50248971144 success；
+  - 人工 smoke S1～S9 PASS（Claude 代操作）。
+- main（run 50267692750，17:35～18:06）與 tag（run 50267724500，17:36～17:59）的 push CI：兩輪都 success（`build`、`windows-native`；五個重型 job 照 CI 精簡規則 skipped）。這份整合紀錄只改文件，push 不跑 CI。
+- 工作樹 `.worktrees/g1-chamber-status`：在這份整合紀錄併進 main 之後退役，連同裡面的 smoke 世界 `G1-smoke`；分支 `codex/g1-chamber-status` 保留。退役結果由下一個任務記錄。
 
 ## Step0（2026-12-18）
 
@@ -264,3 +278,18 @@
 - 使用者打字回答：「等到下午4:20再開始做，這期間你可以做其他事」。
 - controller 的讀法：16:20 起由 Claude 代操作；在那之前使用者還要用電腦，不送任何鍵鼠輸入。清單在 `docs/manual-acceptance/2026-12-18-g1-manual-smoke.md`。
 - 結果（16:21～16:39，Claude 代操作）：9 項全部 PASS，沒有發現 bug；紀錄與證據位置在 smoke 清單。controller 抽看 S5、S7、S8 三張截圖，和回報一致。觀察：中文手冊第 2、7 頁的數字自成一行（不超出頁面，只是版面零碎）。
+
+## 整合裁示（2026-12-18 17:3x，AskUserQuestion，題目與選項由 controller 撰寫，4 題都選建議項）
+1. 題目：「G1（狀態查詢＋新手指引）全部完成：重型 CI 13 個 job 全綠（run 50248970550，commit 994b885c）、一般 CI 綠、人工 smoke 9 項 PASS。發布 1.3.0 的終稿：① main 以 --ff-only 從 afb1e1b 前進到 G1 分支目前的 f6ef1e24 並 push；② 在 994b885c 建 annotated tag v1.3.0 並 push（升版 commit 7aa5a81e 和它同一次 push，CI 都跑在 994b885c，程式完全相同）；③ 發 GitHub Release v1.3.0（Latest），附 CI run 50248971144 建出的 quantumchamber-1.3.0.jar，說明用 CHANGELOG 1.3.0 段加英文摘要；④ 整合紀錄寫進 note，再把 main 快轉到那份紀錄。要照這份終稿發布嗎？」
+   - 選：「照終稿發布（建議）」——「依序做①～④；push 前先核時間。main 與 tag 的 push 只跑一般檢查，結果記進整合紀錄。」
+   - 未選：「先不要發布」。
+2. 題目：「G1 spec 文末有 5 條「玩家看得到、但原本 spec 沒寫清楚」的補充，都只在罕見情況出現，實作已經這樣做、兩席審查都同意：① 打指令查看時，射線遇到沒載入的區塊就停、當沒對準（只有觸及距離被模組或指令調大時才有差別）；② 控制器身分和登記不符時，供電行不顯示「啟用」；③ 登記檔讀不到時，「這座」行不寫大小，也不判斷身分、停用、重疊；④ 原本世界裡的控制器資料不是原艙時（例如管理員把投影艙的控制器連資料複製過來）算「身分不符」，因為協調器永遠不會登記它；⑤ 原艙檢查讀到「已拆除」時，出發行寫「原艙已拆除，這座投影艙不能再出發」。另外請你知悉一條限制：在出生點保護範圍內，非管理員拿望遠鏡右鍵沒有報告（原版不讓非管理員在那裡互動），打指令仍可以。同意嗎？」
+   - 選：「同意這 5 條（建議）」——「spec 文末的 R-4、R-7～R-10 改標「使用者已同意」，附這題原文；出生點保護的限制照現在寫在 README 已知限制。」
+   - 未選：「我要改其中幾條」。
+3. 題目：「G1 有 2 條測試驗收比 spec 字面窄，要不要同意？① 「查看不取票」：原版讀方塊時會自動加一種下一個 tick 就到期的暫時票，「新增 0 張票」會假紅，所以改成「排除這種暫時票之後各類票不變、區塊載入狀態不變」；「原艙檢查票是 0」照舊驗，負控證明它抓得到偷載入。② 投影艙的兩個測試（原艙沒電、原艙沒載入）放在 M5 run、合成一案，直接呼叫查看功能、不經指令或望遠鏡（兩個入口另有測試）；放 M5 run 是你 11:0x 的裁示，合成一案是為了 Ubuntu 15 分鐘上限的餘裕。」
+   - 選：「同意這個範圍（建議）」——「spec 文末的 R-14、R-15 改標「使用者已同意」，附這題原文。」
+   - 未選：「要補測試」。
+4. 題目：「G1 工作樹 .worktrees/g1-chamber-status 在整合紀錄併進 main 之後退役，分支 codex/g1-chamber-status 保留；工作樹裡的 smoke 世界 G1-smoke 一併刪除（截圖與 log 在 repo 外 QC-acceptance-evidence\2026-12-18-g1 保留）。照前幾次，退役結果由下一個任務的 Step0 記錄。可以嗎？」
+   - 選：「退役，分支保留（建議）」——「整合紀錄併進 main 之後刪工作樹（含 G1-smoke 世界），本機與 origin 的分支都留著。」
+   - 未選：「先保留工作樹」。
+- 這些授權只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照前幾次）。
