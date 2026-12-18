@@ -68,7 +68,8 @@
       "dev.quantumchamber.gametest.M7PrepareTimeoutGameTests",
       "dev.quantumchamber.gametest.ExplorationJournalGameTests",
       "dev.quantumchamber.gametest.ExplorationCommandGameTests",
-      "dev.quantumchamber.gametest.G1GuideGameTests"
+      "dev.quantumchamber.gametest.G1GuideGameTests",
+      "dev.quantumchamber.gametest.G1StatusGameTests"
     ]
   },
   "depends": {

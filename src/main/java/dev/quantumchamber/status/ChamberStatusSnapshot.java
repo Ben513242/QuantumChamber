@@ -61,6 +61,14 @@ public record ChamberStatusSnapshot(
         }
     }
 
+    /**
+     * 走廊入口艙（spec 4.4）：報告只有一行，讀取端不讀其他狀態。其餘欄位是組報告不會讀到的中性值（C1 審查 Minor 3），不代表世界上的任何狀態。
+     */
+    public static ChamberStatusSnapshot corridorEntrance() {
+        return new ChamberStatusSnapshot(Kind.CORRIDOR_ENTRANCE, Optional.empty(), Place.UNIVERSE, Optional.empty(), false, Optional.empty(),
+                Structure.UNKNOWN, Set.of(), Lamp.OFF, 0, Optional.empty(), Activity.NONE, false, Optional.empty(), Set.of(), 0, 0, false);
+    }
+
     private static <E extends Enum<E>> Set<E> copy(Class<E> type, Set<E> source) {
         var copy = EnumSet.noneOf(type);
         copy.addAll(Objects.requireNonNull(source, type.getSimpleName() + " set"));

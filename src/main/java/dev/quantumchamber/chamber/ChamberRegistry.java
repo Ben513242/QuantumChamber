@@ -91,6 +91,17 @@ public final class ChamberRegistry {
     }
 
     /**
+     * G1 spec 第 7 節「重疊查詢」：一座還沒登記的原艙，以 7×7×7 本體登記時會撞到的已登記艙（各自依自己等級的外框範圍）。和 {@link #registerOrigin} 以
+     * {@link ChamberTier#STANDARD} 登記時的 OVERLAP 判斷相同；能不能登記只看 7×7×7（11×11×11 撞到時 {@code ChamberTierJudgment.register} 改判 7）。
+     * 只用登記紀錄做幾何比對：不讀方塊、不判外裝甲、不寫任何東西。
+     */
+    public Optional<UUID> overlappingStandard(DimensionRole role, ChamberFrame frame) {
+        Objects.requireNonNull(role, "role");
+        Objects.requireNonNull(frame, "frame");
+        return overlapping(role, ChamberTierGeometry.bounds(frame, ChamberTier.STANDARD), null);
+    }
+
+    /**
      * 停用／啟用的持久提交點（直接 setter 與維護入口都經這裡）。M7 spec §9.1：啟用先經回程停用防線，已選定旅程的停止尚未 checked 時保持 pending；
      * 停用提交後同步通知防線，回程 latch 尚未 checked 時不回報成功。
      */

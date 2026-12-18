@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.quantumchamber.universe.DimensionRole;
+import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
@@ -59,6 +60,40 @@ class ChamberRegistryTest {
                 registry.registerOrigin(World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, overlapping).status());
         assertEquals(ChamberRegistrationResult.Status.CREATED,
                 registry.registerOrigin(World.NETHER.getValue(), DimensionRole.NETHER, overlapping).status());
+    }
+
+    /**
+     * G1 spec 第 7 節：{@code overlappingStandard} 的結論要和「以 7 登記」的 OVERLAP 相同（報告的「和另一座艙的範圍重疊」不能和實際登記不一致），對方依自己的等級算外框
+     * （7 的本體撞到 11 的外裝甲也算），不同 role 不算；查詢不寫任何東西。
+     */
+    @Test
+    void overlappingStandardMatchesStandardRegistrationAndWritesNothing() {
+        ChamberRegistryState state = new ChamberRegistryState();
+        ChamberRegistry registry = state.registry();
+        UUID standard = registry.registerOrigin(World.OVERWORLD.getValue(), DimensionRole.OVERWORLD,
+                new ChamberFrame(new BlockPos(0, 70, 0), Direction.NORTH)).chamberUuid();
+        UUID advanced = registry.registerOrigin(World.OVERWORLD.getValue(), DimensionRole.OVERWORLD,
+                new ChamberFrame(new BlockPos(100, 70, 0), Direction.NORTH), ChamberTier.ADVANCED).chamberUuid();
+        ChamberFrame touchesStandard = new ChamberFrame(new BlockPos(5, 70, 0), Direction.NORTH);
+        // 本體 x 90..96，只撞到 11 的外裝甲（x 95..105），不撞本體（x 97..103）
+        ChamberFrame touchesArmor = new ChamberFrame(new BlockPos(93, 70, 0), Direction.NORTH);
+        ChamberFrame clear = new ChamberFrame(new BlockPos(200, 70, 0), Direction.NORTH);
+        state.setDirty(false);
+        var records = registry.records();
+
+        assertEquals(Optional.of(standard), registry.overlappingStandard(DimensionRole.OVERWORLD, touchesStandard));
+        assertEquals(Optional.of(advanced), registry.overlappingStandard(DimensionRole.OVERWORLD, touchesArmor));
+        assertEquals(Optional.empty(), registry.overlappingStandard(DimensionRole.NETHER, touchesStandard));
+        assertEquals(Optional.empty(), registry.overlappingStandard(DimensionRole.OVERWORLD, clear));
+        assertFalse(state.isDirty());
+        assertEquals(records, registry.records());
+
+        assertEquals(ChamberRegistrationResult.Status.OVERLAP,
+                registry.registerOrigin(World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, touchesStandard).status());
+        assertEquals(ChamberRegistrationResult.Status.OVERLAP,
+                registry.registerOrigin(World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, touchesArmor).status());
+        assertEquals(ChamberRegistrationResult.Status.CREATED,
+                registry.registerOrigin(World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, clear).status());
     }
 
     @Test

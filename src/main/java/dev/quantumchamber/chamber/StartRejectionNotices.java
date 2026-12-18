@@ -125,6 +125,14 @@ public final class StartRejectionNotices {
 
     // ---------------------------------------------------------------- 協調器與 Controller 的入口
 
+    /**
+     * G1 spec 第 7 節：這座 Controller 最近一次出發被拒的類別（不限這個 tick；清除規則見類別說明）。沒有紀錄時回空。
+     * 只讀：不清除、不送訊息、不改紀錄（和 {@link #controllerClicked}、{@link #observe} 不同）。只在 server thread 使用。
+     */
+    public static Optional<StartRejection> lastCategory(ServerWorld world, BlockPos pos) {
+        return Optional.ofNullable(INSTANCE.entries.get(new Key(world.getRegistryKey(), pos))).map(Entry::category);
+    }
+
     /** 供電協調器的一次刷新開始（{@code ChamberPowerCoordinator.refresh}）。 */
     public static void beginRefresh(ServerWorld world, BlockPos pos) {
         INSTANCE.begin(new Key(world.getRegistryKey(), pos));
