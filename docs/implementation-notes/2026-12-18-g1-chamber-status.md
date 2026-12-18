@@ -180,3 +180,11 @@
   - 第 2 條：JAR 檢查指令的寫法改成勘誤第 27 點；
   - 第 3 條：第 2、3 步成就沒有觸發的行為測試，列進 F1 的人工 smoke。
 - 遺留：`ci-results-check.ps1` 的 default 下限沒調。多了 3 案，下限只會少算，不會誤紅。
+
+## C1 結案（2026-12-18）
+- 改動：`P/status/ChamberStatusSnapshot`（快照，不含座標、UUID、名字）、`ChamberStatusReport.compose`（純函式，spec 4.1～4.4）；JUnit `ChamberStatusReportTest` 50 案（V01、V02、key 都在兩份 lang）。
+- Tier 1：`gradlew test` 1644 案、0 失敗、12 skipped（既有的 `PosixPlayerCheckpoint*Test`），controller 讀 XML 核過。
+- 審查一席（sonnet）：規格 ✅、品質核可，Minor 3 條：
+  - 第 1 條：快照加不變式，結構「不完整」時缺項不能是空的；違反時丟例外，由上層改送「無法讀取」。已修，不另複審（Minor）。
+  - 第 2 條：投影艙的原艙沒載入時，旅程中也附「關門出發時會先檢查原艙」，這是 spec 4.2 第 8 點的字面。F1 問使用者要不要改 spec。
+  - 第 3 條：走廊入口艙、認不出的艙的快照怎麼填，連同 `CONTROLLER_MISSING` 歸到外殼，寫進 R1a 的 brief。
