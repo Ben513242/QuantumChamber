@@ -1,0 +1,25 @@
+{
+  "parent": "quantumchamber:guide/quantum_state",
+  "criteria": {
+    "arrival": {
+      "trigger": "quantumchamber:exploration",
+      "conditions": {
+        "event": "arrival"
+      }
+    }
+  },
+  "display": {
+    "icon": {
+      "id": "quantumchamber:chamber_controller"
+    },
+    "title": {
+      "translate": "advancements.quantumchamber.guide.first_crossing.title"
+    },
+    "description": {
+      "translate": "advancements.quantumchamber.guide.first_crossing.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false
+  }
+}

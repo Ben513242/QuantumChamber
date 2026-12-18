@@ -1,0 +1,30 @@
+{
+  "parent": "quantumchamber:guide/basics",
+  "criteria": {
+    "placed_controller": {
+      "trigger": "minecraft:placed_block",
+      "conditions": {
+        "location": [
+          {
+            "condition": "minecraft:block_state_property",
+            "block": "quantumchamber:chamber_controller"
+          }
+        ]
+      }
+    }
+  },
+  "display": {
+    "icon": {
+      "id": "quantumchamber:chamber_controller"
+    },
+    "title": {
+      "translate": "advancements.quantumchamber.guide.controller.title"
+    },
+    "description": {
+      "translate": "advancements.quantumchamber.guide.controller.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false
+  }
+}

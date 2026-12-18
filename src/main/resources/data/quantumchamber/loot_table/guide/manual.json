@@ -1,0 +1,42 @@
+{
+  "type": "minecraft:advancement_reward",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:written_book",
+          "functions": [
+            {
+              "function": "minecraft:set_written_book_pages",
+              "mode": "replace_all",
+              "pages": [
+                { "translate": "book.quantumchamber.manual.page.1" },
+                { "translate": "book.quantumchamber.manual.page.2" },
+                { "translate": "book.quantumchamber.manual.page.3" },
+                { "translate": "book.quantumchamber.manual.page.4" },
+                { "translate": "book.quantumchamber.manual.page.5" },
+                { "translate": "book.quantumchamber.manual.page.6" },
+                { "translate": "book.quantumchamber.manual.page.7" },
+                { "translate": "book.quantumchamber.manual.page.8" }
+              ]
+            },
+            {
+              "function": "minecraft:set_book_cover",
+              "author": "QuantumChamber"
+            },
+            {
+              "function": "minecraft:set_name",
+              "target": "custom_name",
+              "name": {
+                "translate": "book.quantumchamber.manual.title",
+                "italic": false
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

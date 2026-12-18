@@ -1,0 +1,27 @@
+{
+  "parent": "quantumchamber:guide/controller",
+  "criteria": {
+    "quantum_state": {
+      "trigger": "minecraft:effects_changed",
+      "conditions": {
+        "effects": {
+          "quantumchamber:quantum_state": {}
+        }
+      }
+    }
+  },
+  "display": {
+    "icon": {
+      "id": "minecraft:potion"
+    },
+    "title": {
+      "translate": "advancements.quantumchamber.guide.quantum_state.title"
+    },
+    "description": {
+      "translate": "advancements.quantumchamber.guide.quantum_state.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": false
+  }
+}
