@@ -211,3 +211,14 @@
 - 讀碼勘誤第 20、21 點引用的位置，在 HEAD `31c1cc27` 全部相符：`newCollapse`、`openOrigin`、`RemoteOrigin`、`forceProjectionChunks`、`completeProjection`、`awaitConvergedThenComplete`、`$M5RunClasses`。
 - 已用掉的遠處座標只有 (30003,100,30003) 與 (30203,100,30203)，30403 沒人用。
 - fixture 照勘誤第 20、21 點；不需要 M7 段 fallback。
+
+## R1b 結案（2026-12-18）
+- 改動：
+  - 讀取認得平行宇宙裡的投影艙：大小用 `projectionTier`、地方用宇宙短代號，`codeOf` 的例外接住後寫「平行宇宙」；
+  - 原艙行照四步判斷；原艙沒載入時只查詢 `getWorldChunk`、用登記紀錄的最後記錄；
+  - `HomeEndpointAuthority.rootChunksLoaded`：`checkRoot` 改用它判斷，行為等價（controller 讀 diff、技術席 javap 核過）；
+  - 測試：`G1ProjectionStatusGameTests`（M5 run，一案先 V07 再 V06）、`StatusMappingTest` +2；`gates.ps1` 的 `$M5RunClasses` 與 README 類別清單。
+- Tier 1（controller 讀證據核過）：`gradlew test` 1650 案、0 失敗；`r1b-m5-fix1` PASS，115 案、0 失敗，本案 1.6 秒、M5 suite 約 5 分鐘；`r1b-default` PASS，230 案；JAR 檢查 PASS。
+- 兩席審查（opus）：規格 ✅ Minor 2、技術核可 Minor 3。修正第 1 輪：V07 加前提「查看前沒有出發被拒紀錄」。乙 2 延伸到 `checkRoot` 回 DESTROYED，列進 F1 的 spec 修訂。
+- NC1：讀取改成先記下載入狀態、再偷呼叫 `DepartureRootCheck.check`，報告字句不變。結果 115 案只有本案紅，紅在 V06 的「`DepartureRootCheck` 票數應該是 0（before=0 after=1）」；還原後 PASS。
+- 遺留：認不出的艙、還在 PENDING 的投影沒有讀取的 GameTest。
