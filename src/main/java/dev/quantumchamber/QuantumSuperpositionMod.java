@@ -47,7 +47,7 @@ public final class QuantumSuperpositionMod implements ModInitializer {
         dev.quantumchamber.exploration.ExplorationRecorder.initialize();
         // G2 spec 3.5：/quantumchamber journal。
         dev.quantumchamber.exploration.ExplorationCommands.initialize();
-        // G1 spec 3.1：/quantumchamber status（和 journal 併在同一個 /quantumchamber 節點）。
+        // G1 spec 3.1：/quantumchamber status（和 journal 併在同一個 /quantumchamber 節點）；spec 3.2：拿望遠鏡右鍵控制器的 port 與節流。
         dev.quantumchamber.status.StatusModule.initialize();
         // G2 spec 3.6：成就的自訂 criterion quantumchamber:exploration。
         dev.quantumchamber.exploration.ExplorationCriterion.register();

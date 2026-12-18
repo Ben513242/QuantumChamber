@@ -52,6 +52,7 @@ import net.minecraft.world.GameRules;
  * <li>玩家用 {@link ConnectedGameTestPlayer}（讀得到聊天封包），站在門外 3 格、看著控制器。</li>
  * <li>每案獨立 batch：gamerule 與讀取替換點是全域的，也避免同 batch 平行案子的訊息混進來。不配置宇宙、不碰 catalog（default run 的 M4 boundary oracle）。</li>
  * <li>訊息以 key 與參數比對（{@link ExplorationGameTestSupport#describe} 的格式），不比中文；key 以字面值寫，不讀 production 常數。</li>
+ * <li>佈置、玩家、回覆與前後比較（{@link #witness}）的小工具是 package-private，R2 的 {@link G1SpyglassGameTests} 共用。</li>
  * </ul>
  */
 public final class G1StatusGameTests implements FabricGameTest {
@@ -60,14 +61,14 @@ public final class G1StatusGameTests implements FabricGameTest {
     // ---------------------------------------------------------------- 小工具
 
     /** 預期的一則訊息描述：{@code message.quantumchamber.status.<key>(參數,…)}，格式同 {@link ExplorationGameTestSupport#describe}。 */
-    private static String s(String key, Object... args) {
+    static String s(String key, Object... args) {
         var out = new StringBuilder(STATUS).append(key).append('(');
         for (int i = 0; i < args.length; i++) out.append(i == 0 ? "" : ",").append(args[i]);
         return out.append(')').toString();
     }
 
     /** 佈置好的原艙（已登記、有電、IDLE、門開著、艙內沒有人）用指令查看的完整報告：原艙，可以出發，還差進艙與關門。 */
-    private static List<String> idleOpenReport() {
+    static List<String> idleOpenReport() {
         return List.of(
                 s("title"),
                 s("this.origin", s("size.standard"), s("place.home_world")),
@@ -76,13 +77,13 @@ public final class G1StatusGameTests implements FabricGameTest {
                 s("depart.can", s("step.enter") + s("separator.reason") + s("step.close")));
     }
 
-    private record Origin(ChamberFrame frame, ChamberControllerBlockEntity controller) { }
+    record Origin(ChamberFrame frame, ChamberControllerBlockEntity controller) { }
 
     /**
      * 原艙的佈置（brief R1a「測試」）：門開著的 7×7×7（NORTH），控制器上方放紅石塊（不通知鄰格，同 M1 的 {@code attempt}），再呼叫 {@code refreshState}，由協調器自己登記
      * （{@code ChamberPowerCoordinator.java:135-147}）。斷言登記檔有這座的紀錄、控制器的 UUID 相同、狀態是 IDLE、有電。
      */
-    private static Origin registeredOrigin(TestContext context) {
+    static Origin registeredOrigin(TestContext context) {
         var world = context.getWorld();
         var frame = ChamberGameTestBuilder.build(context, true, Direction.NORTH, false);
         world.setBlockState(frame.controllerPos().up(), Blocks.REDSTONE_BLOCK.getDefaultState(), Block.NOTIFY_LISTENERS);
@@ -97,13 +98,13 @@ public final class G1StatusGameTests implements FabricGameTest {
         return new Origin(frame, controller);
     }
 
-    private static Optional<ChamberRecord> record(ServerWorld world, ChamberFrame frame) {
+    static Optional<ChamberRecord> record(ServerWorld world, ChamberFrame frame) {
         return ChamberRegistryState.get(world.getServer()).registry().findOrigin(world.getRegistryKey().getValue(),
                 DimensionRole.fromVanillaKey(world.getRegistryKey()).orElseThrow(), frame);
     }
 
     /** 連上一位玩家，站在門外 3 格（腳在控制器下一格的高度、不受重力），看著控制器的中心。 */
-    private static ConnectedGameTestPlayer outsideLookingAtController(TestContext context, ChamberFrame frame) {
+    static ConnectedGameTestPlayer outsideLookingAtController(TestContext context, ChamberFrame frame) {
         var connection = new ConnectedGameTestPlayer(context.getWorld());
         var player = connection.player();
         player.setNoGravity(true);
@@ -126,7 +127,7 @@ public final class G1StatusGameTests implements FabricGameTest {
     }
 
     /** {@code connection} 收到的聊天訊息裡，狀態報告與指令錯誤（{@code message.quantumchamber.status.*}、原版 {@code command.*}）的描述，依送出順序。 */
-    private static List<String> replies(ConnectedGameTestPlayer connection) {
+    static List<String> replies(ConnectedGameTestPlayer connection) {
         return ExplorationGameTestSupport.chat(connection).stream().filter(message -> message.startsWith(STATUS) || message.startsWith("command.")).toList();
     }
 
@@ -138,11 +139,11 @@ public final class G1StatusGameTests implements FabricGameTest {
     }
 
     /** 玩家自己執行 {@code /quantumchamber status}。 */
-    private static List<String> statusAsSelf(ConnectedGameTestPlayer connection) {
+    static List<String> statusAsSelf(ConnectedGameTestPlayer connection) {
         return run(connection, connection.player().getCommandSource(), "quantumchamber status");
     }
 
-    private static Map<BlockPos, BlockState> doors(ServerWorld world, ChamberFrame frame) {
+    static Map<BlockPos, BlockState> doors(ServerWorld world, ChamberFrame frame) {
         var doors = new HashMap<BlockPos, BlockState>();
         for (var pos : ChamberGeometry.bulkheadPositions(frame)) doors.put(pos, world.getBlockState(pos));
         return doors;
@@ -278,14 +279,14 @@ public final class G1StatusGameTests implements FabricGameTest {
     // ---------------------------------------------------------------- V04：查看不改世界（指令入口）
 
     /** 查看前後要相同的東西（同一個 tick）。 */
-    private record Witness(Map<BlockPos, BlockState> blocks, List<Object> controller, int comparator, Optional<ChamberRecord> record,
+    record Witness(Map<BlockPos, BlockState> blocks, List<Object> controller, int comparator, Optional<ChamberRecord> record,
             ChamberSessionGateway.Presence presence, Optional<StartRejection> lastRejection, int rootCheckTickets,
             Map<Long, List<String>> tickets, List<Long> loadedChunks) { }
 
     /** 控制器周圍要核對載入狀態的 chunk 半徑（涵蓋觸及距離屬性上限 64 格）。 */
     private static final int CHUNK_RADIUS = 5;
 
-    private static Witness witness(ServerWorld world, ChamberFrame frame, ChamberControllerBlockEntity controller) {
+    static Witness witness(ServerWorld world, ChamberFrame frame, ChamberControllerBlockEntity controller) {
         var pos = frame.controllerPos();
         var blocks = doors(world, frame);
         blocks.put(pos, world.getBlockState(pos));

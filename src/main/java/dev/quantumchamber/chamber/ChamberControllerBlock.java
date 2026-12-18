@@ -10,12 +10,17 @@ import net.minecraft.block.BlockWithEntity;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemPlacementContext;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.state.StateManager;
 import net.minecraft.state.property.DirectionProperty;
 import net.minecraft.state.property.IntProperty;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
+import net.minecraft.util.ItemActionResult;
 import net.minecraft.text.Text;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
@@ -86,6 +91,27 @@ public final class ChamberControllerBlock extends BlockWithEntity implements Blo
     @Override
     public @Nullable BlockEntity createBlockEntity(BlockPos pos, BlockState state) {
         return new ChamberControllerBlockEntity(pos, state);
+    }
+
+    /**
+     * G1 spec 3.2：不蹲下、主手拿望遠鏡右鍵是查看。server 端經 {@link ChamberStatusPort} 送報告（chamber 不 import status，D-9），一律回「已處理」：
+     * 原版就不再呼叫 {@link #onUse}，門不動、旅程中也不結束旅程，望遠鏡也不舉起來。client 端不呼叫任何 server 的東西，回傳和 server 端相同。
+     * <p>主手以外、不是望遠鏡、蹲下：照舊交給 {@code onUse}（原版只在主手而且回 {@code PASS_TO_DEFAULT_BLOCK_INTERACTION} 時呼叫它）。蹲下而且手上有東西時原版根本不呼叫
+     * 這個方法，這裡的蹲下判斷只是防禦。走廊入口艙的控制器也走這裡：讀取只回一行，不呼叫 {@code SessionEntranceDoorService.tryToggle}。
+     * 例外由 port 的實作在最外層整段接住（讀碼勘誤第 23 點），這裡不另外包。
+     */
+    @Override
+    protected ItemActionResult onUseWithItem(ItemStack stack, BlockState state, World world, BlockPos pos,
+                                             PlayerEntity player, Hand hand, BlockHitResult hit) {
+        if (hand != Hand.MAIN_HAND || !stack.isOf(Items.SPYGLASS) || player.isSneaking()) {
+            return ItemActionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        }
+        if (world.isClient) return ItemActionResult.SUCCESS;
+        if (world instanceof ServerWorld serverWorld && player instanceof ServerPlayerEntity serverPlayer
+                && !player.isSpectator()) {
+            ChamberStatusPort.get().click(serverPlayer, serverWorld, pos);
+        }
+        return ItemActionResult.SUCCESS;
     }
 
     @Override

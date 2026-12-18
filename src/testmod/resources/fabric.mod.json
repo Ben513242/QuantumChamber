@@ -70,7 +70,8 @@
       "dev.quantumchamber.gametest.ExplorationJournalGameTests",
       "dev.quantumchamber.gametest.ExplorationCommandGameTests",
       "dev.quantumchamber.gametest.G1GuideGameTests",
-      "dev.quantumchamber.gametest.G1StatusGameTests"
+      "dev.quantumchamber.gametest.G1StatusGameTests",
+      "dev.quantumchamber.gametest.G1SpyglassGameTests"
     ]
   },
   "depends": {
