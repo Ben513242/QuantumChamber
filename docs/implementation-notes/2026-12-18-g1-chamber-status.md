@@ -152,3 +152,31 @@
   2. 題目：「G1 plan v0.3 可以開始實作嗎？（一席審查與窄範圍複審共 30 項都已處理。全文在 docs/superpowers/plans/2026-12-18-g1-chamber-status.md。分六片：D1 資料檔與字句 → C1 組報告 → R1a 原艙讀取與指令 → R1b 投影艙的原艙行 → R2 望遠鏡入口 → F1 文件與發行。要知道的兩點：① 投影艙的兩個測試放 M5 run，要把新類別加進本機驗證腳本 gates.ps1 的 M5 類別清單（M10 的前例；不是新增 CI 段、不改 build.yml）；② 現成的「原艙沒載入」測試場景只在 Windows 跑過，放進 M5 run 會第一次在擋合併的 Ubuntu 上跑；R1b 開工時先核，不行就改放 M7 段並告訴你。實作照上一個任務的做法：子代理實作、每片審查、我審過才 commit；合併與發行前仍會再問你。）」
      - 選：「可以，開始實作（建議）」——「從 D1 開始依序做；每片結案記在 note，全部做完、重型 CI 綠了再問你版本、合併與發行。」
      - 未選：「先不要實作」。
+
+## 使用者指示：難題另派 Fable 子代理（2026-12-18 11:2x）
+- 原文：「還有其他複雜問題疑難雜症給單獨fable子代理審查」
+- controller 的做法：派 `model: fable` 的唯讀子代理，只給程式與問題，不給 controller 的結論。這一席是額外的，不取代原本的審查席。
+
+## Fable 獨立審查 1（2026-12-18，基準 `3396f864`，只讀碼與 javap）
+- 題一，R1b 的測試場景：兩個候選都不用，改用三個零件：`newCollapse` 產生宇宙、`RemoteOrigin` 當遠處原艙、手寫 COMPLETE 投影。三個零件都已在兩個平台的 M5 run 每次 push 跑。不用 `HomeEntry` 的理由：它會把 M5 run 共用的 catalog 中途升成 schema 2，也沒在 Linux 跑過。plan 確認時說的「不行就改放 M7 段」不需要了。
+- 題二，查看不改世界：
+  - 右鍵路徑沒接住的例外實際上不會 crash，只記一則 FATAL、玩家沒有回覆；設計不變。
+  - 補四點寫法：try 包住節流；指令的 raycast 遇到沒載入的區塊就停；block entity 不用 `world.getBlockEntity`；更正勘誤第 9 點。
+- controller 採用，寫成 plan v0.4 讀碼勘誤第 20～28 點。V06、V07 合成一案、直接呼叫 `ChamberStatusService.report`，也是 controller 的決定。
+- 另記：Ubuntu M5 步驟最近 5 次是 8 分 46 秒～11 分 40 秒，上限 15 分；同一個 SHA 跑兩次相差近 3 分。放寬時限要先問使用者，目前不動。
+
+## D1 結案（2026-12-18）
+- 改動：
+  - zh_tw、en_us 各加 117 個 key（status 100、成就 8、手冊 9）；
+  - 4 個指引成就（`announce_to_chat` false、`show_toast` true）與手冊戰利品表；
+  - 測試：`G1LangTest` 3 案、`G1GuideGameTests` 3 案。
+- 字句：zh_tw 照 spec 附錄 A，加勘誤第 2、14 點的三句；en_us 照附錄 B。手冊每頁的行數：zh_tw 6～9、en_us 10～13（en_us 第 4、8 頁剛好 13 行，之後不能再加字）。
+- Tier 1：
+  - `gradlew test`：1596 案、0 失敗、12 skipped（沒追查是哪些）；
+  - `gates.ps1 -Mode GameTest -Label d1-default`：PASS，222 案、0 失敗；
+  - JAR 檢查：PASS。
+- 審查一席（sonnet）：規格 ✅、品質核可，Minor 3 條：
+  - 第 1 條：controller 刪掉 `G1LangTest` 綁死清單的 2 案，重跑該類別，3 案全過；
+  - 第 2 條：JAR 檢查指令的寫法改成勘誤第 27 點；
+  - 第 3 條：第 2、3 步成就沒有觸發的行為測試，列進 F1 的人工 smoke。
+- 遺留：`ci-results-check.ps1` 的 default 下限沒調。多了 3 案，下限只會少算，不會誤紅。

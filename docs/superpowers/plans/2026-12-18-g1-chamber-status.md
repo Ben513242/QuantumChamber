@@ -3,10 +3,12 @@
 - 依據：spec v1.0 `docs/superpowers/specs/2026-12-18-g1-chamber-status-design.md`（下稱 spec）。範圍、字句、裁示與決定都以 spec 為準，本計畫只寫做法與驗證。
   - 例外一：讀碼勘誤第 1、2 點是使用者 2026-12-18 的裁示，原文在 note「寫 plan 前的事實收集與兩題裁示」節。
   - 例外二：讀碼勘誤第 14 點補了兩句字句，是 spec 原句拿掉大小。F1 寫進 spec 修訂並請使用者確認。
-- 狀態：v0.3（2026-12-18；11:1x 使用者確認開始實作，並同意讀碼勘誤第 2b、14 點，原文在 note「plan 審查與確認」節）。
+- 狀態：v0.4（2026-12-18）。
+  - v0.3：11:1x 使用者確認開始實作，並同意讀碼勘誤第 2b、14 點，原文在 note「plan 審查與確認」節。
   - v0.1 經一席審查（C1／I4／M20），v0.2 全數處理。
   - v0.2 經同一席窄範圍複審（C0／I1／M4），v0.3 全數處理。
   - 處理對照見文末「審查處理」。
+  - v0.4：依使用者「複雜問題另派 Fable 子代理審查」的指示，獨立審查 1 之後加讀碼勘誤第 20～28 點，並更正第 6、9 點。都是 controller 的決定，不改玩家看得到的規則。
 - 工作樹 `C:/Users/Ben/Documents/minecraft QuantumChamber/.worktrees/g1-chamber-status`，分支 `codex/g1-chamber-status`。git 指令加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，在工作樹目錄執行。
 - 寫 plan 用的事實在 `.superpowers/sdd/2026-12-18-g1-chamber-status/plan-facts.md`（不進 git），本計畫寫「事實 §n」。審查報告在同一個資料夾的 `plan-review-1.md`。
 - 路徑記號：
@@ -85,12 +87,12 @@
 5. **GameTest 的右鍵要走 `player.interactionManager.interactBlock`**（照 `G/M1ChamberGameTests.java:754-758` 的 `nativeUse`）。直接呼叫 `onUse` 的 helper 會繞過新的 `onUseWithItem`：
    - `useController`（`:931-935`）；
    - `M5GameTestSupport.interact`（`:1654-1656`）。
-6. **指令路徑的例外不會讓伺服器 crash**：Brigadier 會接住，回原版的 `command.failed`。會 crash 的只有右鍵路徑。兩條路徑都走同一個接住例外的入口，V11 兩條各驗一次（R1a 驗指令、R2 驗右鍵）。
+6. **指令路徑的例外不會讓伺服器 crash**：Brigadier 會接住，回原版的 `command.failed`。~~會 crash 的只有右鍵路徑。~~ 右鍵路徑也不會 crash，只記一則 FATAL log、玩家沒有回覆（第 22 點更正）。兩條路徑都走同一個接住例外的入口，V11 兩條各驗一次（R1a 驗指令、R2 驗右鍵）。
 7. **玩家把聊天設成「隱藏」時，`sendMessage(text, false)` 不送**（事實 §1）。這是玩家自己的設定，F1 列進已知限制。
 8. **投影艙一次查看會讀好幾次 catalog 檔**（事實 §5 第 9 點）：
    - 讀取只呼叫 `entryRoot` 一次，原艙的 `ChamberOriginAuthority` 由它組出；
    - `localPresence`、`entryStatus` 照用 gateway 的公開方法，各讀一次，和協調器每 20 ticks 的負載同級。
-9. **`ChamberRegistryState.get` 在登記檔讀不了時直接丟例外**（`P/chamber/ChamberRegistryState.java:60-76`），不會回帶 `loadError()` 的 state。所以 spec 4.3 乙 1 在執行中幾乎走不到，由 C1 的 JUnit 涵蓋；執行中的例外由整段接住處理。
+9. **`ChamberRegistryState.get` 在登記檔讀不了時直接丟例外**（`P/chamber/ChamberRegistryState.java:60-76`），不會回帶 `loadError()` 的 state。所以 spec 4.3 乙 1 在執行中幾乎走不到，由 C1 的 JUnit 涵蓋；執行中的例外由整段接住處理。（第 26 點更正：只有 IO 失敗時丟例外。）
 10. **書頁**（事實 §10）：
     - 一頁最多畫 14 行，寬 114 px；中文字寬 9 px，每行 12 字；
     - 兩種語言的頁數相同；
@@ -107,6 +109,7 @@
 13. **raycast**：
     - 寫法是 `player.raycast(player.getBlockInteractionRange(), 1.0f, false)`：tickDelta 用 1.0f 才是目前的朝向，第三個參數 false 表示不看流體；
     - 命中型別要是 `HitResult.Type.BLOCK`，方塊要是控制器。
+    - **第 24 點補充**：不能直接用 `player.raycast`，改成遇到沒載入的區塊就停。
 14. **兩句沒有大小的「這座」字句**（spec 附錄 A.1 沒有涵蓋；**plan 確認時先問使用者**，F1 再寫進 spec 修訂）：
     - 原艙的身分和登記不符（協調器的規則見第 15 點）時，沒有可用的大小：「這座：原艙，在{地方}」。
     - 投影艙同一位置有兩筆投影紀錄、讀不到等級時：「這座：投影艙，在 {宇宙代號}」。
@@ -138,6 +141,70 @@
     - 既有測試都沒拿望遠鏡（grep 0 筆）；
     - 不是望遠鏡時回 PASS，和原版的預設相同；
     - 所以 M7 段等既有測試不受影響。本機不跑 M7 段，交給合併前的重型 CI。
+
+第 20～28 點來自 2026-12-18 的 Fable 獨立審查 1（報告 `.superpowers/sdd/2026-12-18-g1-chamber-status/fable-review-1.md`，不進 git；基準 `3396f864`，只讀碼與 javap）。controller 採用，結果如下。
+
+20. **R1b 的 fixture：兩個候選都不用，改用 M5 run 現成的三個零件**（取代 Step0 第 2 點與第 1b 點的 fallback）：
+    - 宇宙 U：`openOrigin` 加 `M5UniverseSupport.newCollapse(context, origin, hooks, true, List.of(), callback)`（`G/M5UniverseSupport.java:185`；前例 `G/M5UniverseProjectionGameTests.java:2486` 的 `resolvedUniverse`）。expectedDelta 是 1。
+    - 原艙 A：`M5GameTestSupport.RemoteOrigin.open(context, new BlockPos(30403, 100, 30403), hooks)`（`G/M5GameTestSupport.java:790-838`）。
+      - `whenRegistered` 之後，登記紀錄的電位是協調器自己寫的 POWERED。
+      - 30003、30203 已被別案用掉，座標不能和別案重複。
+    - 投影 B：
+      - `forceProjectionChunks(universe, remote.frame, hooks)`（`:1079`）；
+      - 照 `G/M5UniverseProjectionGameTests.java:3317-3327` 的 `completeProjection`，在新類別重寫那 8 行，不改 3,405 行的原檔；
+      - 在 B 的控制器旁用 `ChamberProtectionService.get().authorizedMutation` 放紅石塊；
+      - `ChamberControllerBlock.refreshState(universe, B 的控制器)`。一定要先 refresh：B 的 `instanceKind` 與 `wasPowered` 在這裡才寫入；
+      - 前提斷言：`entryStatus == VERIFIED`。
+    - 不用候選 (i) `HomeEntry` 的理由：
+      - 它的 `fixtureSource` 會 `upgradeEnvelope()`，把 M5 run 共用的 catalog 中途升成 schema 2，影響後面每一案；
+      - 它從沒在 Linux 跑過。
+    - 不用候選 (ii) 原樣的理由：那座原艙有 session 列，B 會被判成 BUSY（甲 3），乙 9 不會出現。
+    - 不需要原生 checkpoint、`_windows` 字尾、`NativeCheckpointCases.begin`；第 1b 點的 M7 段 fallback 不用。
+    - 收尾：`hooks.release()`，再 `awaitConvergedThenComplete(context, 1, 20)`。
+21. **V06、V07 合成一案，直接呼叫 `ChamberStatusService.report`**：
+    - 一案兩段，斷言訊息寫明是哪一段：
+      - 先 V07：A 斷電 → `refreshState(A)` → 斷言 `rootChunksLoaded` 為真 → 查看；
+      - 再 V06：`remote.unload()` → 有界等待最多 200 ticks（前例 `door_reload`），條件是 A 的 `homeChunks` 全部 `getWorldChunk == null`（不用 `remote.unloaded()`，它只看 bunker 的 chunk）→ 查看。
+    - 合併的理由：少一個宇宙與一次遠處地形產生。Ubuntu M5 步驟最近 5 次是 8 分 46 秒～11 分 40 秒，上限 15 分，餘裕不寬。
+    - 查看用 `ChamberStatusService.report(player, universe, B 的控制器)`，玩家留在主世界：
+      - U 的遠處是原始地形，raycast 可能被擋；
+      - 把玩家傳過去會讓 U 產生一大片區塊；
+      - 兩個入口由 R1a、R2 的案涵蓋。代價是這一案不經入口。
+    - 玩家不站進 B 艙內，B 的協調器就不會出發。原本寫的「立刻打開 B 的門」拿掉。
+22. **右鍵路徑的例外不會讓伺服器 crash**（更正第 6 點）：
+    - 封包排到 server thread 執行。javap `ThreadExecutor.executeTask` 接住 `Exception`，只記一則 FATAL log；玩家沒有回覆，伺服器繼續跑。
+    - 設計不變：整段接住，玩家才有回覆。
+    - spec 2.1、D-14 的理由在 F1 修訂。
+23. **R2 的 try 要包住節流**：
+    - port 實作的最外層整段 try／catch（`RuntimeException`），涵蓋 `StatusClickThrottle.allow` 與 `report`；
+    - catch 時照 R1a 第 3 點送 `error.unreadable`、記 WARN；
+    - `onUseWithItem` 仍一律回 SUCCESS。
+24. **指令的 raycast 不能載入區塊**（補第 13 點）：
+    - `block_interaction_range` 屬性的上限是 64。`player.raycast` 沿線用的 `getBlockState` 會載入區塊；屬性被調大、伺服器視距又小時，會同步載入。
+    - 改寫成小類別 `P/status/StatusRaycast`：
+      - 用 `BlockView.raycast(start, end, context, …)` 的靜態走訪；
+      - 每一格先核 `getChunkManager().getWorldChunk(x >> 4, z >> 4) != null`，沒載入就當沒打到並停止；
+      - 已載入時照原版 `World.raycast` 判斷方塊形狀（`ShapeType.OUTLINE`、`FluidHandling.NONE`）。
+    - 距離仍是 `getBlockInteractionRange()`。在玩家看得到的範圍內，結果和 `player.raycast` 相同。
+    - F1 寫進 spec 3.1 的修訂。
+25. **讀控制器的 block entity 不用 `world.getBlockEntity`**：
+    - 它用 `CreationType.IMMEDIATE`，缺 block entity 時會當場建一個；區塊沒載入時也會載入。
+    - 照 `SuperpositionSessionManager.localPresence` 的寫法：`getChunkManager().getWorldChunk(x >> 4, z >> 4)`，不為 null 時才 `chunk.getBlockEntity(pos)`。
+26. **更正第 9 點**：
+    - `ChamberRegistryState.get` 只有在 manager 回 null（IO、gzip 失敗）時才丟例外；
+    - NBT 解得開但內容不合格時，回的是帶 `loadError()` 的 state；
+    - 讀取先看 `loadError()` 再用 `registry()`（乙表已這樣排），結論不變。
+27. **JAR 檢查的指令**（D1 實作時發現）：
+    - 不要用 `pwsh -File … -Artifacts @(…)`：`-File` 不會把 `@(…)` 當陣列，第二個 JAR 會綁到 `-GameTestXml`；
+    - 照 `.github/workflows/build.yml:763`，在 pwsh 裡直接執行 `& ./scripts/verification/m6-ci-gametest.ps1 -VerifyOnly -Artifacts @(Get-ChildItem build/libs -Filter '*.jar' | ForEach-Object FullName)`。
+28. **F1 要寫進 spec 修訂與已知限制的事實**（審查題二，都不改設計）：
+    - spec 2.2：查看會做兩處記憶體簿記，都是同步已經發生的事實，協調器每 20 ticks 也做：
+      - 投影索引的退化同步（單向）；
+      - catalog 的退避清除。
+    - 已知限制：
+      - 拿望遠鏡查看會觸發原版的 `item_used_on_block` 與 `any_block_use` 成就準則；
+      - 在出生點保護範圍內，非管理員拿望遠鏡右鍵不會有報告，指令仍可用；
+      - 用其他模組隱身的玩家會算進艙內人數。
 
 ## D1：資料檔與字句（低風險，一席審查）
 
@@ -303,6 +370,7 @@ JUnit `J/status/ChamberStatusReportTest.java`：
      - `ChamberState` READY；
      - `StartRejectionNotices.lastCategory`。
    - 燈號讀方塊狀態 `LAMP`，比較器用 `ChamberStatusSignal.forState(chamberState)`。
+   - 控制器的 block entity 照讀碼勘誤第 25 點讀，不用 `world.getBlockEntity`。
    - package-private 的替換點（V11 用，照 `DepartureRootCheck` 的 `Backend`，事實 §4）：`interface Reader`、`static Reader reader = NATIVE`、`static void readerForTest(Reader)`。
 3. **入口** `P/status/ChamberStatusService.java`：
    - `report(ServerPlayerEntity player, ServerWorld world, BlockPos controller)`：讀取、組報告、逐行 `player.sendMessage(line, false)`。
@@ -311,7 +379,7 @@ JUnit `J/status/ChamberStatusReportTest.java`：
      - 記 WARN，同一個例外類別只記一次，`SERVER_STOPPED` 清空（前例 `P/exploration/ExplorationCommands.java:48-49`、`:176-181`）。
 4. **指令** `P/status/StatusCommands.java`：
    - owner 檢查照讀碼勘誤第 12 點，失敗時 `sendError(error.owner)`；
-   - 旁觀者，或 raycast（讀碼勘誤第 13 點）沒打到控制器：`sendError(error.target)`；
+   - 旁觀者，或 raycast（讀碼勘誤第 13、24 點，`P/status/StatusRaycast`）沒打到控制器：`sendError(error.target)`；
    - 打到時呼叫 `ChamberStatusService.report`。
 5. **初始化** `P/status/StatusModule.initialize()`：註冊指令與 `SERVER_STOPPED`，由 `P/QuantumSuperpositionMod.java` 的 `onInitialize` 呼叫（放在 `ExplorationCommands.initialize()` 旁邊）。
 
@@ -365,16 +433,8 @@ GameTest `G/G1StatusGameTests.java`（default run，每案獨立 batch；在 tes
 
 ### Step 0（R1b 開工時，controller 做，結果記在 note）
 
-1. 重核本計畫引用的行號。
-2. 決定 V06、V07 的 fixture，逐項核（讀碼勘誤第 1 點）：
-   - 候選 (i)：`G/M7HomeCorridorGameTests.java:1196-1270` 的 `HomeEntry`。
-     - 它含 `NativeEntry`，所以方法名稱以 `_windows` 結尾，並呼叫 `NativeCheckpointCases.begin`；
-     - 它的 `fixtureSource` 配置 1 個宇宙，expectedDelta 是 1；
-     - 它的 `close` 與失敗收尾要能在 `complete` 之前收完；
-     - **它在 Linux 能不能跑**：讀碼核原生 checkpoint 與 `NativeEntry` 在 Linux 的路徑。必要時在 Linux 測試機（連線方式見 controller 記憶）本機跑一次 M5 run，或以分支 push 之後的 Ubuntu M5 結果為準。
-     - **Ubuntu M5 步驟的 15 分鐘時限**（`.github/workflows/build.yml:674`）：看最近幾次 CI 的 Ubuntu M5 步驟耗時，加上兩案（含等 A 卸載最多 300 ticks）之後的餘裕。不夠就改用候選 (ii) 或 fallback，不放寬時限。
-   - 候選 (ii)：M5／M10 現成的投影艙 fixture（例如 `G/M10UniverseGameTests.java` 的 `openAdvanced`），把原艙放遠讓它卸載。看能不能不靠原生 checkpoint。
-   - 都不行：改用讀碼勘誤第 1b 點的 M7 段 fallback，在 note 記錄並告訴使用者。
+1. 重核本計畫引用的行號，含讀碼勘誤第 20、21 點引用的行號（30403 沒被別案用掉：grep `new BlockPos\(30`）。
+2. fixture 已由讀碼勘誤第 20、21 點決定（v0.3 的兩個候選與 M7 段 fallback 不用）。Ubuntu M5 步驟的 15 分鐘時限（`.github/workflows/build.yml:674`）以分支 push 之後的 Ubuntu M5 耗時為準；超過或逼近上限時停下來報告，不放寬時限。
 3. gamerule 的切換寫法（R1a 用）：`world.getGameRules().get(GameRules.SEND_COMMAND_FEEDBACK).set(false, server)`，finally 還原。
 
 ### 改動
@@ -406,17 +466,17 @@ GameTest `G/G1ProjectionStatusGameTests.java`：
 - 加進 `S/gates.ps1` 的 `$M5RunClasses` 與 `S/README.md` 的類別清單；
 - 在 testmod `fabric.mod.json` 註冊。
 
-fixture 由 Step0 第 2 點決定。建好之後**立刻打開 B 的門**，避免 B 的協調器在等 A 卸載的期間嘗試出發、去載入 A、或設下重試記號。
+fixture 照讀碼勘誤第 20 點；V06、V07 合成一案 `projection_status_reads_root_without_loading`，查看直接呼叫 `ChamberStatusService.report`（第 21 點）。玩家不站進 B 艙內。
 
-- V06 `projection_status_does_not_load_root`（含原生 checkpoint 時名稱加 `_windows`）：
-  - 等 A 卸載；
-  - 報告有「目前沒有載入，最後記錄…」與註記；
-  - 斷言照讀碼勘誤第 17 點：`DepartureRootCheck.tickets(server) == 0`、root_check 票前後相同、A 的 `homeChunks` 前後都沒有載入。
-- V07 `projection_status_reports_root_unpowered`：
-  - A 已載入但沒電，B 的門開著；
-  - 查看之前確認 A 的 `homeChunks`（含 ±2 chunk 與供電鄰域）都已載入，也就是 `rootChunksLoaded` 為真；不然讀取會走「沒載入」那條；
+- 第一段 V07：
+  - A 斷電並 `refreshState(A)`，A 已載入但沒電；
+  - 查看之前斷言 A 的 `homeChunks`（含 ±2 chunk 與供電鄰域）都已載入，也就是 `rootChunksLoaded` 為真；不然讀取會走「沒載入」那條；
   - 報告有「原艙：沒有供電」與乙 9 的「原艙沒有供電」；
   - B 的重試記號不變，`StartRejectionNotices.lastCategory` 不變。
+- 第二段 V06：
+  - `remote.unload()`，有界等待 A 的 `homeChunks` 全部沒載入（第 21 點）；
+  - 報告有「目前沒有載入，最後記錄…」與註記；
+  - 斷言照讀碼勘誤第 17 點：`DepartureRootCheck.tickets(server) == 0`、root_check 票前後相同、A 的 `homeChunks` 前後都沒有載入。
 
 ### 定向負控（commit 之後）
 
@@ -469,7 +529,7 @@ fixture 由 Step0 第 2 點決定。建好之後**立刻打開 B 的門**，避�
    ```
    - 主手以外、不是望遠鏡、蹲下：照舊交給 `onUse`。蹲下時原版不會呼叫這個方法，這裡只是防禦。
    - 走廊入口艙也走這裡：讀取的 `CORRIDOR_ENTRANCE` 只有一行，不呼叫 `tryToggle`。
-   - port 的實作自己接住例外（R1a 第 3 點），這裡不另外包。
+   - port 的實作在最外層整段接住例外，包含節流（讀碼勘誤第 23 點），這裡不另外包。
 
 ### 測試
 
