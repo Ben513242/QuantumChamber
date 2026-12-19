@@ -14,7 +14,8 @@
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
 - 工作樹：
-  - 小收尾工作樹 `.worktrees/small-wrapup`（2026-12-19 從 main `5bd6a1cc` 開出）：使用者同意在整合紀錄併進 main 之後退役，分支 `codex/small-wrapup` 保留（原文在小收尾 note 最上方「整合紀錄」節）。退役結果由下一個任務記錄。
+  - M5 門偶發修正工作樹 `.worktrees/m5-door-flake`（2026-12-19 從 main `fc055182` 開出），分支 `codex/m5-door-flake`。
+  - 小收尾工作樹 `.worktrees/small-wrapup` 已在 2026-12-19 整合紀錄併進 main 之後退役，結果記在 M5 門偶發 note 的 Step0；分支 `codex/small-wrapup` 保留。內容已刪光，空的根目錄被當時的工作階段鎖住，等工作階段結束後再刪（下一次開工時先核 0 項目再刪）。
   - 世界觀文字工作樹 `.worktrees/worldview-text` 已在 2026-12-18 整合紀錄併進 main 之後退役，連同 smoke 世界 `Worldview-smoke`（結果記在小收尾 note 的 Step0）；分支 `codex/worldview-text` 保留。
   - G1 艙體狀態查詢工作樹 `.worktrees/g1-chamber-status` 已在 2026-12-18 整合紀錄併進 main 之後退役（結果記在世界觀文字 note 的 Step0）；分支 `codex/g1-chamber-status` 保留。
   - 投影艙電路工作樹 `.worktrees/projection-circuit` 已在 2026-12-17 整合紀錄併進 main 之後退役（結果記在 G1 note 的 Step0）；分支 `codex/projection-circuit` 保留。
@@ -78,7 +79,15 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **下一個任務**：尚未指定。開工時先在新任務 note 的 Step0 記錄小收尾工作樹的退役結果，以及 main（`8488ebf7` 起）與 tag `v1.3.2` 的 CI 讀回。
+- **目前任務：M5 原艙門測試的偶發修正**（2026-12-19 開工，進行中）：
+  - main 的 Ubuntu CI（run 50447703063）有一案 M5 第一次偶發失敗：`prepare_door_use_failures…`。
+  - 原因是測試在門口的 entity storage 還沒載入時，就斷言原艙門已封住。正式程式不改。
+  - 只修這一案；不發版。
+  - note `docs/implementation-notes/2026-12-19-m5-door-flake.md`，Step0 記了：
+    - 小收尾工作樹的退役；
+    - main 與 tag `v1.3.2` 的 CI 讀回：兩個都紅，tag 那次是 runner 下載逾時，依使用者裁示不重跑；
+    - 裁示原文。
+  - 進度以 note 的各片結案與 git 為準；合併 main 還沒問使用者。
 - **小收尾已完成並發布 1.3.2**（2026-12-19）：
   - annotated tag `v1.3.2` 的 peeled 是 `83b25fe3`；GitHub Release（Latest）附 `quantumchamber-1.3.2.jar`；main 以 `--ff-only` 從 `5bd6a1cc` 前進到 `8488ebf7`，再前進到整合紀錄文件。分支 `codex/small-wrapup` 保留。
   - 做了什麼：控制器、候選門與走廊的 14 則提示補英文；「旅行資料」兩句改字句；終界的基岩一律不轉成合金；M10 遺留以文字結案（spec 6.1 的 destroyed 紀錄正式流程走不到，不補 GameTest）。
