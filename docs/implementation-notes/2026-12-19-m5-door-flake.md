@@ -2,6 +2,21 @@
 
 - 小任務：只改一個 GameTest，不改正式程式，不發版。設計寫在本 note 的「設計」節，不另寫 spec 或 plan（controller 的決定，比照小收尾）。
 
+## 整合紀錄（2026-12-19 15:0x）
+
+### 整合裁示（15:0x，AskUserQuestion，題目與選項由 controller 撰寫，2 題都選建議項）
+1. 題目：「M5 原艙門偶發的修正已通過 push CI（run 50454098455，Windows 與 Ubuntu 都綠；Ubuntu M5 115 案全過，這一案 PASS，沒有「環境沒準備好」）。要合併 main 嗎？」
+   - 選：「合併，不跑重型 CI（建議）」——「main 以 --ff-only 從 fc055182 前進到 d615f572。只改了一個 M5 GameTest（不進正式 JAR），這個測試 push CI 兩個平台都跑過；重型 CI 的 M6、M7、跨重啟鏈都不跑這一案。不打 tag、不發版。只適用這一次」
+   - 未選：「先跑重型 CI 再合併」、「先不合併」。
+2. 題目：「合併後要退役工作樹 .worktrees/m5-door-flake 嗎？分支 codex/m5-door-flake 會保留在本機與 origin。」
+   - 選：「等這個工作階段結束後再退役（建議）」——「這個工作階段的 cwd 現在就在這個工作樹裡，現在刪會和 small-wrapup 一樣留下被鎖住的空資料夾。整合紀錄併進 main 之後由下一個任務的 Step0 退役（刪前照常核乾淨、HEAD 等於 origin、沒有 java），順便刪掉 small-wrapup 的空資料夾」
+   - 未選：「現在就退役」、「保留工作樹」。
+- 這些授權只用這一次，不外推為其他 main 前進、略過重型 CI 或刪除的授權（controller 的讀法）。
+
+### 執行
+- 第 1 題選項裡寫的 `d615f572` 是問的當下的分支頂端。本節（整合紀錄）也只改文件，所以 main 以 `--ff-only` 一次前進到包含本節的 commit，不另外分兩次。
+- main 的 push 含 testmod 的改動，會跑一般的 Windows＋Ubuntu 檢查。讀回由下一個任務的 Step0 記錄。
+
 ## Step0（2026-12-19）
 
 ### 開工

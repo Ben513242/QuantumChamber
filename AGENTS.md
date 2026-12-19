@@ -14,7 +14,7 @@
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
 - 工作樹：
-  - M5 門偶發修正工作樹 `.worktrees/m5-door-flake`（2026-12-19 從 main `fc055182` 開出），分支 `codex/m5-door-flake`。
+  - M5 門偶發修正工作樹 `.worktrees/m5-door-flake`（2026-12-19 從 main `fc055182` 開出）：使用者同意在整合紀錄併進 main 之後、等當時的工作階段結束才退役，分支 `codex/m5-door-flake` 保留（原文在 M5 門偶發 note 最上方「整合紀錄」節）。由下一個任務的 Step0 退役並記錄。
   - 小收尾工作樹 `.worktrees/small-wrapup` 已在 2026-12-19 整合紀錄併進 main 之後退役，結果記在 M5 門偶發 note 的 Step0；分支 `codex/small-wrapup` 保留。內容已刪光，空的根目錄被當時的工作階段鎖住，等工作階段結束後再刪（下一次開工時先核 0 項目再刪）。
   - 世界觀文字工作樹 `.worktrees/worldview-text` 已在 2026-12-18 整合紀錄併進 main 之後退役，連同 smoke 世界 `Worldview-smoke`（結果記在小收尾 note 的 Step0）；分支 `codex/worldview-text` 保留。
   - G1 艙體狀態查詢工作樹 `.worktrees/g1-chamber-status` 已在 2026-12-18 整合紀錄併進 main 之後退役（結果記在世界觀文字 note 的 Step0）；分支 `codex/g1-chamber-status` 保留。
@@ -79,15 +79,19 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **目前任務：M5 原艙門測試的偶發修正**（2026-12-19 開工，進行中）：
-  - main 的 Ubuntu CI（run 50447703063）有一案 M5 第一次偶發失敗：`prepare_door_use_failures…`。
-  - 原因是測試在門口的 entity storage 還沒載入時，就斷言原艙門已封住。正式程式不改。
-  - 只修這一案；不發版。
-  - note `docs/implementation-notes/2026-12-19-m5-door-flake.md`，Step0 記了：
-    - 小收尾工作樹的退役；
-    - main 與 tag `v1.3.2` 的 CI 讀回：兩個都紅，tag 那次是 runner 下載逾時，依使用者裁示不重跑；
-    - 裁示原文。
-  - 進度以 note 的各片結案與 git 為準；合併 main 還沒問使用者。
+- **下一個任務**：尚未指定。開工時先在新任務 note 的 Step0 做三件事：
+  1. 退役 `.worktrees/m5-door-flake`；
+  2. 刪掉 `.worktrees/small-wrapup` 的空根目錄（先核仍是 0 項目）；
+  3. 記錄 main 前進到 M5 門偶發整合紀錄之後的 push CI 讀回。
+- **M5 原艙門測試的偶發修正已完成並合併 main**（2026-12-19，沒有 tag、不發版）：
+  - main 以 `--ff-only` 從 `fc055182` 前進到整合紀錄。依使用者裁示這次不跑重型 CI，只適用這一次。
+  - 起因：main 的 Ubuntu CI（run 50447703063）有一案 M5 第一次偶發失敗，`prepare_door_use_failures…`。原因是測試在門口的 entity storage 還沒載入時，就斷言原艙門已封住。正式程式不改。
+  - 修法（`4022a652`）：塌縮之前先有界等門口的 entity storage 載入，逾時報 `ENV_NOT_READY`；失敗訊息附上準備完成當下門口的 loaded／occupied 狀態。
+  - 證據：push CI run 50454098455 兩平台都綠，Ubuntu M5 115 案全過、沒有 `ENV_NOT_READY`。偶發的根因是否真的排除，一次綠燈證明不了；之後若再出現，看失敗訊息的 `doorwayAtPrepared`。
+  - note `docs/implementation-notes/2026-12-19-m5-door-flake.md` 的內容：
+    - 最上方是整合紀錄；
+    - Step0 記了小收尾工作樹的退役；
+    - main 與 tag `v1.3.2` 的 CI 讀回：兩個都紅，tag 那次是 runner 下載逾時，依使用者裁示不重跑。
 - **小收尾已完成並發布 1.3.2**（2026-12-19）：
   - annotated tag `v1.3.2` 的 peeled 是 `83b25fe3`；GitHub Release（Latest）附 `quantumchamber-1.3.2.jar`；main 以 `--ff-only` 從 `5bd6a1cc` 前進到 `8488ebf7`，再前進到整合紀錄文件。分支 `codex/small-wrapup` 保留。
   - 做了什麼：控制器、候選門與走廊的 14 則提示補英文；「旅行資料」兩句改字句；終界的基岩一律不轉成合金；M10 遺留以文字結案（spec 6.1 的 destroyed 紀錄正式流程走不到，不補 GameTest）。
