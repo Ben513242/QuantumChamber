@@ -2,6 +2,31 @@
 
 - spec：`docs/superpowers/specs/2026-12-19-small-wrapup-design.md`（小任務，spec 內含實作與驗證，不另寫 plan；controller 的決定，比照世界觀文字）。
 
+## 整合紀錄（2026-12-19 13:1x，controller 執行）
+
+### 整合裁示（13:1x，AskUserQuestion，題目與選項由 controller 撰寫，4 題都選建議項）
+1. 題目：「小收尾 1.3.2 的一般 CI 與重型 CI 都通過了（都在 83b25fe3；重型 13 個 job 全部 success）。要合併 main、打 tag 嗎？」
+   - 選：「合併並打 tag（建議）」——「main 以 --ff-only 從 5bd6a1cc 前進到分支最新的 8488ebf7（83b25fe3 之後只多一個文件 commit）；annotated tag v1.3.2 打在跑過 CI 的 83b25fe3。之後 main 與 tag 的 push 只跑一般檢查」
+   - 未選：「只合併 main，不打 tag」、「先不整合」。
+2. 題目：「要發 GitHub Release v1.3.2 嗎？要附的 JAR 我已從一般 CI（run 50440347664）下載檢查過：版本 1.3.2、沒有測試或 probe 類別（只有正式版本來就有的 ModPresenceProbe）、中英文語言檔都有新字句。」
+   - 選：「發 Release，標成 Latest（建議）」——「附 quantumchamber-1.3.2.jar，說明取自 CHANGELOG 的 1.3.2 段；比照 1.3.1」
+   - 未選：「不發 Release」。
+3. 題目：「要在遊戲裡做人工 smoke 嗎？這次的改動：14 則提示改走語言檔（中文一字不變、補英文）、「旅行資料」兩句換新字句、終界裡的基岩不再轉成合金。三者都已有 JUnit 或 GameTest 在比對。」
+   - 選：「不做（建議）」——「中文沒變、翻譯有沒有缺、終界的判定都有測試在檢查；英文字句你可以在 README 或 CHANGELOG 讀到」
+   - 未選：「做，Claude 代操作」、「做，你自己玩」。
+4. 題目：「整合紀錄併進 main 之後，要退役工作樹 .worktrees/small-wrapup 嗎？分支 codex/small-wrapup 會保留在本機與 origin。」
+   - 選：「退役，分支保留（建議）」——「比照前幾次：刪除前先確認工作樹乾淨、HEAD 等於 origin、沒有 java 程序；退役結果記在下一個任務 note 的 Step0」
+   - 未選：「先保留工作樹」。
+- 這些授權只用這一次，不外推為其他 main 前進、tag、Release 或刪除的授權（controller 的讀法，比照前幾次）。
+
+### 執行結果
+- 13:14 主 checkout：`git fetch` 後 main 與 origin/main 都是 `5bd6a1cc`、工作樹乾淨；`merge --ff-only origin/codex/small-wrapup` 前進到 `8488ebf7`。
+- annotated tag `v1.3.2`（物件 `c5f95436`）指向 `83b25fe3`。第一次下指令時 SHA 多打兩個字元，git 拒絕（`Failed to resolve`），沒有建出任何 tag；改用完整 SHA 重下。
+- push：origin `main`＝`8488ebf7`，`refs/tags/v1.3.2^{}`＝`83b25fe3`（`ls-remote` 讀回）。
+- 13:14 GitHub Release「QuantumChamber 1.3.2」：Latest、非 draft、非 prerelease；附件 `quantumchamber-1.3.2.jar` 1,799,804 bytes，GitHub 記的 SHA-256 與上方 CI 讀回的 `39955a47…f007e` 相同。
+- main push CI run 50447703063（`8488ebf7`）與 tag push CI run 50447706133（`83b25fe3`）在跑；讀回由下一個任務的 Step0 記錄。
+- 整合紀錄（本節）只改文件，之後 main 再以 `--ff-only` 前進到它；這個 push 不跑 CI。
+
 ## Step0（2026-12-19）
 
 ### 開工
