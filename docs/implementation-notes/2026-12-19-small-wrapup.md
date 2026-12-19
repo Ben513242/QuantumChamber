@@ -65,7 +65,12 @@
 - Tier 1（實作子代理；controller 讀回 XML 核過）：JUnit 1656 通過、0 失敗、12 略過（含 `endAnyHeight`）；default GameTest 239 案、0 失敗（`gate-small-s2-default-09acd521…`）。
 - 審查：一席 Approved，C0／I0／M2（不改）。平行宇宙不是 `World.END`，不受影響（審查席標為推論，判定只比對 registry key）。
 
-**D：文件與版本號（controller，2026-12-19 12:0x）**
+**D：文件與版本號（controller，`83b25fe3`，2026-12-19 11:5x）**
 - 改動：README（M8、M9 的旅行資料字句與已知限制、M10 終界基岩與「原地重建沿用舊投影艙大小」、G1 已知限制第 10 點）、CHANGELOG 1.3.2 段、`mod_version=1.3.2`、M9／M10／G2／G1 spec 文末修訂、AGENTS 接手入口與 M10 遺留結案。
 - 審查：一席真實性審查 Approved with minor，C0／I0／M4。已修 M-1（AGENTS 世界觀工作樹那句過時）、M-2（README 創造模式基岩那點補「終界例外」，終界那點補「內壁與外裝甲都一樣」）。
 - 不改：M-3 `ExplorationCommands` 的 WARN log 仍寫「回覆暫時無法讀取」，spec 第 1 節不動 log 字句，留到下次碰到時；M-4 本任務兩份新文件在工作樹是 LF，commit 內容由 autocrlf 正規化，沒有差別。
+
+## CI 讀回（`83b25fe3`，2026-12-19 13:1x）
+- push CI run 50440347664（11:55～12:21）：`windows-native`、`build` success；五個重型 job 照規則 skipped。
+- 重型 CI run 50440358896（手動 dispatch，11:55～13:11）：13 個 job 全 success（`build`、`windows-native`、`m6-native`、`m7-validation` Windows 與 Ubuntu、`m7-home-native` 六個 family、aggregate、`cross-restart-native`）。都是 attempt 1。
+- push CI 的 `quantumchamber-jars`：`quantumchamber-1.3.2.jar` SHA-256 `39955a47…f007e`，804 個 class；檔名比對 testmod／gametest／probe／fault 只有合法的 `compat/ModPresenceProbe` 與正式的 `status/ChamberStatusSnapshot$Fault`；`fabric.mod.json` 的 version 是 `1.3.2`；`en_us`、`zh_tw` 各有 14 個 S1 key 與 S2 的新字句。
