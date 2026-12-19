@@ -609,7 +609,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
             HOME_SELECT_FAILED = M7HomeFeedback.key(M7HomeFeedback.Reason.SELECT_FAILED);
     /** M8 T8 的新提示。寫成字面，RED 階段 production 還沒有這些原因也能編譯。 */
     private static final String HOME_SELECTING = "message.quantumchamber.m8.home_selecting", DOOR_SELECT_FAILED = "message.quantumchamber.m8.select_failed";
-    private static final String SELECTED_TEXT = "量子候選已鎖定，等待塌縮", LOCKED_TEXT = "候選已鎖定。", SELECT_FAULT = "M8_T8_SELECT_WRITE_FAULT";
+    private static final String SELECTED_TEXT = "message.quantumchamber.candidate.selected", LOCKED_TEXT = "message.quantumchamber.candidate.locked", SELECT_FAULT = "M8_T8_SELECT_WRITE_FAULT";
     /** 甲（第 0 位）站在 HOME 門前，乙（第 1 位）站在一扇一般門前：走廊的邏輯 z。 */
     private static final double AT_HOME = 11.5, AT_DOOR = 19.5;
 

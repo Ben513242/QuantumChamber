@@ -33,7 +33,7 @@ public final class M4CandidateDoorGameTests {
     private static CandidatePublishProbe publishProbe;
     private static BatchFaultProbe batchFaultProbe;
     private static InitialFlushFaultProbe initialFlushFaultProbe;
-    private static final String LOCKED_MESSAGE="量子候選已鎖定，等待塌縮";
+    private static final String LOCKED_MESSAGE="message.quantumchamber.candidate.selected", ALREADY_LOCKED_MESSAGE="message.quantumchamber.candidate.locked";
     // M5 plan 決策 7 的 collapse-suspended 靜態集合與 M5 的 journal flush 探針在 M5TestHooks（F4a-0 搬出）。
 
     /**
@@ -72,7 +72,7 @@ public final class M4CandidateDoorGameTests {
             }
             var witness=List.of(first.isAccepted(),rejected==net.minecraft.util.ActionResult.FAIL,
                     selected.state()==SessionState.MEASURED,selected.equals(fixture.record()),
-                    message.equals(List.of(LOCKED_MESSAGE)),secondMessage.equals(List.of("候選已鎖定。")),
+                    message.equals(List.of(LOCKED_MESSAGE)),secondMessage.equals(List.of(ALREADY_LOCKED_MESSAGE)),
                     serverTick==fixture.server.getTicks(),snapshot.equals(nativeSnapshot(fixture)),
                     context.getWorld().getBlockState(fixture.frame.controllerPos()).getComparatorOutput(context.getWorld(),fixture.frame.controllerPos())!=15);
             var expected=new CandidateSelection.Selected(key,fixture.pages.flushedCandidate(key).orElseThrow().candidateId(),
@@ -190,7 +190,7 @@ public final class M4CandidateDoorGameTests {
             var witness=new LinkedHashMap<String,Boolean>();
             witness.put("faultHit",probe.before);
             witness.put("outcomeFail",outcome==net.minecraft.util.ActionResult.FAIL);
-            witness.put("noSuccessOrAlreadyMessage",!received.contains(LOCKED_MESSAGE) && !received.contains("候選已鎖定。"));
+            witness.put("noSuccessOrAlreadyMessage",!received.contains(LOCKED_MESSAGE) && !received.contains(ALREADY_LOCKED_MESSAGE));
             witness.put("currentEqualsFlushed",flushed.equals(current));
             witness.put("flushedReturningSelectable",flushed.state()==SessionState.RETURNING
                     && flushed.candidateSelection().orElseThrow() instanceof CandidateSelection.Selectable);
@@ -1037,7 +1037,7 @@ public final class M4CandidateDoorGameTests {
                 context.assertEquals(net.minecraft.util.ActionResult.FAIL,retryOutcome,"失敗選擇後的第二次互動必須 FAIL");
                 context.assertEquals(currentBeforeRetry,journal.records().get(before.sessionUuid()),"第二次互動不得改 current record");
                 context.assertEquals(flushedBeforeRetry,journal.flushedRecords().get(before.sessionUuid()),"第二次互動不得改 flushed record");
-                context.assertTrue(!retryMessages.contains(LOCKED_MESSAGE) && !retryMessages.contains("候選已鎖定。"),
+                context.assertTrue(!retryMessages.contains(LOCKED_MESSAGE) && !retryMessages.contains(ALREADY_LOCKED_MESSAGE),
                         "失敗選擇不得回成功或 ALREADY_SELECTED 訊息："+retryMessages);
                 received.addAll(retryMessages);
             }
@@ -1163,7 +1163,7 @@ public final class M4CandidateDoorGameTests {
         // ServerCommonNetworkHandler在server tick會disableFlush；drainOutbound先flush已實際送入channel的封包，才能同tick觀察。
         var messages=new ArrayList<String>();
         for(var message : fixture.drainOutbound(net.minecraft.network.packet.s2c.play.GameMessageS2CPacket.class))
-            if(message.overlay()) messages.add(message.content().getString());
+            if(message.overlay()) messages.add(message.content().getContent() instanceof net.minecraft.text.TranslatableTextContent translatable ? translatable.getKey() : message.content().getString());
         return messages;
     }
     private static List<?> nativeSnapshot(M2CorridorGameTests.NativeEntry fixture) {

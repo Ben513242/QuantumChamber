@@ -123,7 +123,7 @@ public final class ChamberControllerBlock extends BlockWithEntity implements Blo
         if (player.isSneaking() && dev.quantumchamber.corridor.SessionSpaceProtection.isProtected(serverWorld,pos)) return ActionResult.FAIL;
         var entrance = dev.quantumchamber.corridor.SessionEntranceDoorService.tryToggle(serverWorld,pos);
         if (entrance.isPresent()) {
-            player.sendMessage(Text.literal(entrance.get().message()),true);
+            player.sendMessage(Text.translatable(entrance.get().messageKey()),true);
             return entrance.get().changed() ? ActionResult.SUCCESS : ActionResult.FAIL;
         }
         if (player.isSneaking() && player.getMainHandStack().isEmpty() && player.getOffHandStack().isEmpty()) {
@@ -142,7 +142,7 @@ public final class ChamberControllerBlock extends BlockWithEntity implements Blo
         }
         if (toggled != WorldChamberDoorAdapter.Result.TOGGLED && toggled != WorldChamberDoorAdapter.Result.INTERCEPTED) {
             if (world.getBlockEntity(pos) instanceof ChamberControllerBlockEntity controller && controller.activationBlocked()) {
-                player.sendMessage(Text.literal("艙門交易故障，已禁止新啟動；請完成一次成功開／關門以修復。斷電仍可安全返還。"), true);
+                player.sendMessage(Text.translatable("message.quantumchamber.controller.door_fault"), true);
             }
             return ActionResult.FAIL;
         }
@@ -153,12 +153,12 @@ public final class ChamberControllerBlock extends BlockWithEntity implements Blo
         // 改對他送一則被拒提示。
         if (StartRejectionNotices.controllerClicked(serverWorld, pos, player)) return ActionResult.SUCCESS;
         if (world.getBlockEntity(pos) instanceof ChamberControllerBlockEntity controller) {
-            Text message = !controller.wasPowered() ? Text.literal("艙門已切換；目前未供電。")
+            Text message = !controller.wasPowered() ? Text.translatable("message.quantumchamber.controller.unpowered")
                     : switch (controller.chamberState()) {
-                        case INVALID -> Text.literal("艙門已切換；量子功能已停用或結構無效。");
-                        case IDLE -> Text.literal("已供電保護；請關門、進艙並讓全員取得 QuantumState。");
-                        case READY -> Text.literal("條件已齊，等待啟動。");
-                        case ARMED -> Text.literal("艙體已進入量子準備、活動或安全返還狀態。");
+                        case INVALID -> Text.translatable("message.quantumchamber.controller.invalid");
+                        case IDLE -> Text.translatable("message.quantumchamber.controller.idle");
+                        case READY -> Text.translatable("message.quantumchamber.controller.ready");
+                        case ARMED -> Text.translatable("message.quantumchamber.controller.armed");
                         // M5 spec §10.7：比較器 15（PASSAGE_READY、已供電、enabled）。spec 沒有定字句：依上面各狀態的寫法描述艙體的狀態，「量子通道已開啟」同 §10.8；
                         // 新的 M5 訊息一律是 translatable（plan Global Constraints）。
                         // M7 T7-2（設計稿 8.1，報告 D5）：投影 B 的 Controller 在回程的 PASSAGE 另給一個 key（M5 的「原艙維持封鎖」對 B 不正確）；原艙照舊。

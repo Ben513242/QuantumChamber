@@ -640,8 +640,8 @@ public final class CorridorPageManager {
             if (known.isEmpty()) continue;
             // 左右模式的入口 replica 正門位於走廊側牆：開啟會在牆面開出通往 lease 外 void 的 5×5 洞，一律 handled 拒絕，不讓 session 失敗。
             if (space.semantics==SessionSemantics.LATERAL_BUFF_MAINTAINED)
-                return Optional.of(new SessionEntranceDoorService.ToggleResult(false,"左右走廊的入口正門位於走廊牆面，不開放切換。"));
-            var denied=new SessionEntranceDoorService.ToggleResult(false,"入口狀態、身分或操作條件不符，拒絕操作並保持保護。");
+                return Optional.of(new SessionEntranceDoorService.ToggleResult(false,"message.quantumchamber.corridor.entrance_wall"));
+            var denied=new SessionEntranceDoorService.ToggleResult(false,"message.quantumchamber.corridor.entrance_denied");
             if (space.pending!=null || space.failed || space.releasing || space.operations!=0
                     || !space.current.instances().contains(known.get())) return Optional.of(denied);
             try {
@@ -653,7 +653,7 @@ public final class CorridorPageManager {
                         || world.getBlockState(pos).get(ChamberControllerBlock.FACING)!=space.origin.facing()) return Optional.of(denied);
                 resetBudget();
                 // 預留最多 25 次正向與 25 次 rollback；所有實際嘗試仍共用同一計數器。
-                if (writes>4096-50) return Optional.of(new SessionEntranceDoorService.ToggleResult(false,"本 tick 幾何預算不足，請稍後再試。"));
+                if (writes>4096-50) return Optional.of(new SessionEntranceDoorService.ToggleResult(false,"message.quantumchamber.corridor.entrance_busy"));
                 space.operations++;
                 try {
                     boolean changed=new ChamberDoorService().toggle(new WorldChamberBlockView(world),
@@ -663,7 +663,7 @@ public final class CorridorPageManager {
                         fail(space,new IllegalStateException("入口整面門交易被拒絕")); return Optional.of(denied);
                     }
                     space.frontOpen=!space.frontOpen;
-                    return Optional.of(new SessionEntranceDoorService.ToggleResult(true,"入口艙門已切換。"));
+                    return Optional.of(new SessionEntranceDoorService.ToggleResult(true,"message.quantumchamber.corridor.entrance_toggled"));
                 } finally { space.operations--; }
             } catch (RuntimeException failure) {
                 fail(space,failure); return Optional.of(denied);

@@ -101,9 +101,9 @@ public final class CandidateDoorInteraction {
         return ActionResult.SUCCESS;
     }
 
-    private static void tellSelected(ServerPlayerEntity player) { player.sendMessage(Text.literal("量子候選已鎖定，等待塌縮"), true); }
+    private static void tellSelected(ServerPlayerEntity player) { player.sendMessage(Text.translatable("message.quantumchamber.candidate.selected"), true); }
     /** 已選定之後再點門。從投影艙出發的走廊，HOME 門也用它（M8 spec D-28）。 */
-    public static void tellLocked(ServerPlayerEntity player) { player.sendMessage(Text.literal("候選已鎖定。"), true); }
+    public static void tellLocked(ServerPlayerEntity player) { player.sendMessage(Text.translatable("message.quantumchamber.candidate.locked"), true); }
 
     /** guard 已釋放後同步標記 failure；不發任何成功訊息，也不依賴 refresh、斷線或重啟收斂。 */
     private static void failSession(CorridorPageManager pages, java.util.UUID sessionUuid) {

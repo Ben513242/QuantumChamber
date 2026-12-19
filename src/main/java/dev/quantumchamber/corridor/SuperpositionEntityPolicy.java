@@ -74,7 +74,7 @@ public final class SuperpositionEntityPolicy {
     /** 使用物品被拒時告知玩家，並重送 inventory，避免 client 端預測扣除的數量殘留在畫面上。 */
     public static void denyItemUse(PlayerEntity player) {
         if (!(player instanceof ServerPlayerEntity serverPlayer)) return;
-        serverPlayer.sendMessage(Text.literal("量子走廊內不能放置船、盔甲架、展示框、生物等實體；物品未消耗。"), true);
+        serverPlayer.sendMessage(Text.translatable("message.quantumchamber.corridor.entity_refused"), true);
         serverPlayer.currentScreenHandler.syncState();
     }
 

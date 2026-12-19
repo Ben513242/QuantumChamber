@@ -30,8 +30,8 @@ final class M9StartRejectionSupport {
     static final String DATA_UNAVAILABLE = PREFIX + "data_unavailable";
     static final String CORRIDOR_FULL = PREFIX + "corridor_full";
     static final String JOURNAL_UNAVAILABLE = PREFIX + "journal_unavailable";
-    /** Controller 在 READY 時的艙體字句（[D-27] 之後，同一 tick 出發被拒時不送）。 */
-    static final String READY_TEXT = "條件已齊，等待啟動。";
+    /** Controller 在 READY 時的艙體字句的 key（「條件已齊，等待啟動。」；[D-27] 之後，同一 tick 出發被拒時不送）。 */
+    static final String READY_TEXT = "message.quantumchamber.controller.ready";
 
     private M9StartRejectionSupport() {}
 

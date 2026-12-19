@@ -1021,8 +1021,8 @@ public final class M7HomeEntryGameTests implements FabricGameTest {
         });
     }
 
-    /** 恰一則 actionbar，而且是 Controller 的門切換字句（字面文字，不是 {@code message.quantumchamber.*} 的在地提示）。 */
-    private static boolean doorText(List<String> overlays) { return overlays.size() == 1 && !overlays.getFirst().startsWith("message.quantumchamber."); }
+    /** 恰一則 actionbar，而且是 Controller 的門切換字句（{@code message.quantumchamber.controller.*}，不是 m7、m8、m9 的在地提示）。 */
+    private static boolean doorText(List<String> overlays) { return overlays.size() == 1 && overlays.getFirst().startsWith("message.quantumchamber.controller."); }
 
     // ---------------------------------------------------------------- M9 T4：投影艙的燈號（spec 5.3、V20；plan Task 4）
 
