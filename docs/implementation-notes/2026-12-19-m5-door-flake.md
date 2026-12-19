@@ -78,3 +78,16 @@
   - M-2（lambda 參數 `loaded` 其實是 tick）改名為 `loadedAt`，只重新編譯 testmod（exit 0）。
   - M-1（若 `doorwayEntitiesLoaded` 本身退化，會報成 `ENV_NOT_READY`）不改：仍是紅燈；同一個函式也決定 SEALED 的關門，其他 M5 案會抓到。
   - M-3（診斷沒有其他不封門的原因）不改：CI log 已有這個 session 的「PREPARE：」INFO，這次調查就是靠它。
+
+## CI 讀回（`65c4825d`，2026-12-19 15:0x）
+- push CI run 50454098455（14:24～14:55，attempt 1）：success。
+  - `build`（Ubuntu）的 default、M5、M6 與 legacy GameTest 都 success。
+  - `windows-native` 的建置與 GameTest、normal 選門、原生 M5、M6 與 legacy 都 success。
+  - 五個重型 job 照規則 skipped。
+- Ubuntu M5 的 log：
+  - 「All 115 required tests passed」；
+  - 這一案的 `M5_UNIVERSE_CATALOG_DELTA` 是 `status=PASS`；
+  - 整份 log 沒有 `ENV_NOT_READY`；
+  - 唯一一則「PREPARE：門口有 entity…」屬於故意在門口放 entity 的 `prepare_participant_closing_by_the_controller_with_an_entity_in_the_doorway_leaves_it_open`（PASS）。
+- 限制：原本的失敗是偶發，一次綠燈不能證明根因已排除。之後若再出現，看失敗訊息的 `doorwayAtPrepared`，或看有沒有 `ENV_NOT_READY`。
+- 只改 testmod，不進正式 JAR，所以沒有跑重型 CI（controller 的判斷，依 AGENTS 合併前要跑重型 CI 的規則，整合時一併問使用者）。
