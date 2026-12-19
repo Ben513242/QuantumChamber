@@ -368,3 +368,8 @@ lang key 用 `message.quantumchamber.journal.*` 與 `advancements.quantumchamber
   - 「另一個世界」的父成就是這個根；「平安回家」與「似曾相識」的父成就是「另一個世界」。
   - 三個成就照 3.6 與第 11 節第 3 題，跳通知、在聊天欄公告。
 - 影響的段落：3.6 表格的「另一個世界（分頁根）」改讀成「另一個世界（根『量子探險』底下）」；3.6「分頁在根成就達成之前不會出現」通常成立，因為根和「另一個世界」同時達成。例外：原版只要任何一個子孫成就達成，祖先也會顯示。所以更新前出發、更新後才回家的玩家（第 9 節第 1 點），或被管理員單獨給了「平安回家」的玩家，會先看到分頁，根顯示成未達成。這只影響外觀，列進 README 已知限制（J3 審查 m2）。
+
+## 修訂（2026-12-19，小收尾 1.3.2）
+
+正文不改，以這一節為準。依據 [小收尾 spec](2026-12-19-small-wrapup-design.md) 3.1；使用者裁示原文在 note `docs/implementation-notes/2026-12-19-small-wrapup.md` 的 Step0 第 1 題。
+- 第 4 節字句表「讀不到」那一列（`G2:223`）與 `G2:147` 的引文：`message.quantumchamber.journal.unavailable` 改成「旅行資料無法讀取：剛重新載入設定就稍後再試，一直出現請找管理員。」，英文「Travel data can't be read. If settings were just reloaded, try again later; if it keeps happening, ask an admin.」。和出發被拒的同義句（M9 `start_rejected.data_unavailable`）字句相同。觸發條件與回覆方式不變。

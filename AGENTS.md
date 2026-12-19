@@ -14,7 +14,8 @@
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
 - 工作樹：
-  - 世界觀文字工作樹 `.worktrees/worldview-text`（2026-12-18 從 main `4870c020` 開出）：使用者同意在整合紀錄併進 main 之後退役，連同 smoke 世界 `Worldview-smoke`，分支 `codex/worldview-text` 保留（原文在世界觀文字 note「整合裁示」節）。退役結果由下一個任務記錄。
+  - 小收尾工作樹 `.worktrees/small-wrapup`（2026-12-19 從 main `5bd6a1cc` 開出），分支 `codex/small-wrapup`。
+  - 世界觀文字工作樹 `.worktrees/worldview-text` 已在 2026-12-18 整合紀錄併進 main 之後退役，連同 smoke 世界 `Worldview-smoke`（結果記在小收尾 note 的 Step0）；分支 `codex/worldview-text` 保留。
   - G1 艙體狀態查詢工作樹 `.worktrees/g1-chamber-status` 已在 2026-12-18 整合紀錄併進 main 之後退役（結果記在世界觀文字 note 的 Step0）；分支 `codex/g1-chamber-status` 保留。
   - 投影艙電路工作樹 `.worktrees/projection-circuit` 已在 2026-12-17 整合紀錄併進 main 之後退役（結果記在 G1 note 的 Step0）；分支 `codex/projection-circuit` 保留。
   - G2 探險紀錄工作樹 `.worktrees/g2-exploration-log` 已在 2026-12-17 整合之後退役（結果記在投影艙電路 note 的 Step0）；分支 `codex/g2-exploration-log` 保留。
@@ -77,13 +78,16 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **下一個任務**：尚未指定。開工時先在新任務 note 的 Step0 記錄世界觀文字工作樹的退役結果。使用者 2026-12-18 的世界觀筆記 `docs/worldview/2026-12-18-user-worldview-notes.md`：文字層已在 1.3.1 落實（只寫已做到的、不改名）；其餘（改名、偏移度、獨立門廊、盒子狀態、自動重生、被搬走）仍只是記錄，使用者決定之前不依它改名或改規則。
+- **目前任務：小收尾 1.3.2**（2026-12-19 開工，進行中）：控制器、候選門與走廊的 14 則提示補英文；「旅行資料」兩句改字句；終界的基岩一律不轉成合金；M10 遺留以文字結案（spec 6.1 的 destroyed 紀錄正式流程走不到，不補 GameTest）。
+  - note `docs/implementation-notes/2026-12-19-small-wrapup.md`（Step0 有任務選擇、4 題裁示原文、世界觀文字工作樹的退役與 1.3.1 的 CI 讀回）；spec `docs/superpowers/specs/2026-12-19-small-wrapup-design.md`。
+  - 進度以 note 的各片結案與 git 為準；合併 main、tag、Release 還沒問使用者。
+- 使用者 2026-12-18 的世界觀筆記 `docs/worldview/2026-12-18-user-worldview-notes.md`：文字層已在 1.3.1 落實（只寫已做到的、不改名）；其餘（改名、偏移度、獨立門廊、盒子狀態、自動重生、被搬走）仍只是記錄，使用者決定之前不依它改名或改規則。
 - **世界觀文字已完成並發布 1.3.1**（2026-12-18）：
   - annotated tag `v1.3.1` 的 peeled 是 `c961fa65`；GitHub Release 附 `quantumchamber-1.3.1.jar`；main 以 `--ff-only` 從 `4870c020` 前進到 `078a494f`，再前進到整合紀錄文件。分支 `codex/worldview-text` 保留。
   - 做了什麼：README「## 世界觀」一節；《量子艙手冊》最前面兩頁序章（手冊共 10 頁）。只寫已經做到的、不改名（使用者三題裁示）。
   - note `docs/implementation-notes/2026-12-18-worldview-text.md`（最上方是整合紀錄；Step0 記了 G1 工作樹退役與 1.3.0 的 main／tag CI 讀回）；spec `docs/superpowers/specs/2026-12-18-worldview-text-design.md`；人工 smoke `docs/manual-acceptance/2026-12-18-worldview-text-smoke.md`。
   - 這次依使用者裁示沒有跑重型 CI（只適用這一次，規則不變）。
-  - 工作樹在整合紀錄併進 main 之後退役，結果由下一個任務記錄。
+  - 工作樹已在整合紀錄併進 main 之後退役，結果記在小收尾 note 的 Step0。
 - **G1：艙體狀態查詢＋新手指引已完成並發布 1.3.0**（2026-12-18）：
   - annotated tag `v1.3.0` 的 peeled 是 `994b885c`；GitHub Release 附 `quantumchamber-1.3.0.jar`；main 以 `--ff-only` 從 `afb1e1b` 前進到 `f6ef1e24`，再前進到整合紀錄文件。分支 `codex/g1-chamber-status` 保留。
   - 使用者 17:3x 的整合裁示 4 題原文在 note 文末「整合裁示」節；最上方是整合紀錄。
@@ -121,7 +125,7 @@
   - annotated tag `m10` 的 peeled 是 `84818a1`；main 再以 `--ff-only` 前進到整合狀態文件 `8002b6e`。
   - 兩個工作樹已退役；退役結果與 main、tag 的重型 CI 讀回記在 Linux note 的 Step0。
   - 細節在 `docs/implementation-notes/2026-12-15-m10-advanced-chamber.md`：最上方是整合紀錄，文末是人工 smoke 結果。spec 在 `docs/superpowers/specs/2026-12-15-m10-advanced-chamber-design.md`（含第 18 節勘誤）。
-  - 已知遺留：spec 6.1「已拆除原艙的投影也照它的等級」沒有測試；README 沒寫 spec 第 15 節第 6 點；終界結構的天然基岩不在保護範圍內。
+  - 原本的三項遺留已在小收尾 1.3.2 處理：spec 6.1「已拆除原艙的投影也照它的等級」以文字結案（正式流程走不到，規則已有 JUnit）；README 已補 spec 第 15 節第 6 點；終界的基岩一律不轉成合金（M10 spec 文末修訂 SW-1、SW-2）。
 - **穿梭拓樸分析**：`docs/量子艙穿梭拓樸分析.html`。只放在 repo 裡，不發布成網頁（使用者 2026-12-16）。
 - **repo 外的證據夾**：2026-12-16 依使用者指示刪除。`C:\Users\Ben\Documents\QC-acceptance-evidence` 只剩 `tools`（代操作工具）與 `downloads`。
 - **更早的里程碑**：

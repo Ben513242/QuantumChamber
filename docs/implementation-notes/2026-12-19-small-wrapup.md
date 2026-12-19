@@ -5,7 +5,7 @@
 ## Step0（2026-12-19）
 
 ### 開工
-- 11:1x 開工。工作樹 `.worktrees/small-wrapup`，分支 `codex/small-wrapup`，從 main `5bd6a1cc` 開出（開出前 `git fetch`，main 與 origin/main 相同）。
+- 11:0x 開工。工作樹 `.worktrees/small-wrapup`，分支 `codex/small-wrapup`，從 main `5bd6a1cc` 開出（開出前 `git fetch`，main 與 origin/main 相同）。
 
 ### 任務選擇
 - 使用者原話：「列出下一部可作項目」。controller 讀核心玩法設計文件第 16 節、世界觀筆記與 README 各版的已知限制，回報 A～F 六類：A 小收尾、B 玩法打磨（G5）、C 世界觀剩下的項目、D 多人伺服器的權限、E 程式健康與維運、F 上架其他平台。設計文件的 G3、G4 已由 M7、M8 做完。
@@ -16,7 +16,7 @@
   - spec 6.1「已拆除的紀錄也用它的等級」：正式程式拆艙時以 `removeOrigin` 整筆移除紀錄；建立紀錄（`ChamberRegistry` :53）一律 `destroyed=false`，其他三處只複製原值。`Destroyed=true` 只可能從存檔解碼出現。規則本身已由 JUnit `M10ProjectionTierTest` 以注入的 record 覆蓋。
   - 終界的基岩：`NaturalBedrockLayers` 只涵蓋各維度最底下 5 層與地獄頂；這個排除是 M10 controller 的讀法（M10 note「天然基岩層裁示」節），不是使用者裁示。
 
-### 裁示（2026-12-19 11:1x，AskUserQuestion，題目與選項由 controller 撰寫，4 題都選建議項）
+### 裁示（2026-12-19 11:0x，AskUserQuestion，題目與選項由 controller 撰寫，4 題都選建議項）
 1. 題目：「「旅行資料暫時無法讀取（例如正在重新載入設定），請稍後再試。」在候選資料檔損壞時也會出現，可是重開並不會好。程式分不出是「正在重新載入」還是「檔案壞了」，所以只能改字句，讓兩種情況都說得通。要怎麼改？」
    - 選：「兩處都改（建議）」——「出發被拒與 /quantumchamber journal 的同義句都改成「旅行資料無法讀取：剛重新載入設定就稍後再試，一直出現請找管理員。」英文同義。README 的已知限制刪掉這一條」
    - 未選：「只改出發被拒那句」、「不改」。
@@ -50,3 +50,22 @@
   - run 50309862498（main push，`078a494f`，21:56～22:35）：`build`、`windows-native` success；
   - run 50309867853（tag `v1.3.1` push，`c961fa65`，21:56～22:24）：`build`、`windows-native` success。
 - 五個重型 job 照 CI 精簡規則 skipped。整合紀錄 `5bd6a1cc` 只改文件，push 不跑 CI。
+
+## 各片結案
+
+**S1：14 則提示改走語言檔（`be4d9479`，2026-12-19 11:4x）**
+- 改動：5 個 production 檔改用 `Text.translatable`，`ToggleResult` 第二欄改成 `messageKey`；兩個語言檔各加 14 個 key（zh 逐字不變）；新 JUnit `S1LangTest`（2 案）；`M4CandidateDoorGameTests`、`M7ExploreCorridorGameTests`、`M9StartRejectionSupport` 改比對 key。
+- spec 2.3 沒列到的比對點：`M7HomeEntryGameTests.doorText` 原本以「不以 `message.quantumchamber.` 開頭」認門切換字句，改成以 `message.quantumchamber.controller.` 開頭（正向比對）。這個檔不是 M7 T4 檔，controller 接受。
+- Tier 1（實作子代理）：JUnit 1657 通過、0 失敗；default GameTest 239 案、M4Normal 13 案，M7 段 ExploreSelect 22、PrepareWait 10、PrepareTimeout 8、Entry 15、ExploreEntry 19 案，都 0 失敗。ExploreEntry 第一次因 `doorText` 假失敗，失敗 root 保留，修正後換新 root 重跑。
+- 審查：一席 Approved，C0／I0／M3。controller 拿掉只數測試自己常數的 `thereAreFourteenKeys`（說不出防的風險），重跑 `S1LangTest` 2 案通過；失敗訊息裡的 `READY_TEXT` 可讀性不改。
+- 沒實跑的 M5、M6 與其他 M7 段，合併前由重型 CI 涵蓋。
+
+**S2：旅行資料兩句、終界基岩（`dd3ae25d`，2026-12-19 11:5x）**
+- 改動：兩個 key 的 zh、en 改成 spec 3.1 字句，`M9LangTest`、`ExplorationLangTest` 同步；`NaturalBedrockLayers.contains` 改成 `(y, bottomY, nether, end)`，終界一律回 true，`ShellTargets`、`ArmorConversion` 只改 Javadoc；`NaturalBedrockLayersTest` 的 `endBottomOnly` 換成 `endAnyHeight`。
+- Tier 1（實作子代理；controller 讀回 XML 核過）：JUnit 1656 通過、0 失敗、12 略過（含 `endAnyHeight`）；default GameTest 239 案、0 失敗（`gate-small-s2-default-09acd521…`）。
+- 審查：一席 Approved，C0／I0／M2（不改）。平行宇宙不是 `World.END`，不受影響（審查席標為推論，判定只比對 registry key）。
+
+**D：文件與版本號（controller，2026-12-19 12:0x）**
+- 改動：README（M8、M9 的旅行資料字句與已知限制、M10 終界基岩與「原地重建沿用舊投影艙大小」、G1 已知限制第 10 點）、CHANGELOG 1.3.2 段、`mod_version=1.3.2`、M9／M10／G2／G1 spec 文末修訂、AGENTS 接手入口與 M10 遺留結案。
+- 審查：一席真實性審查 Approved with minor，C0／I0／M4。已修 M-1（AGENTS 世界觀工作樹那句過時）、M-2（README 創造模式基岩那點補「終界例外」，終界那點補「內壁與外裝甲都一樣」）。
+- 不改：M-3 `ExplorationCommands` 的 WARN log 仍寫「回覆暫時無法讀取」，spec 第 1 節不動 log 字句，留到下次碰到時；M-4 本任務兩份新文件在工作樹是 LF，commit 內容由 autocrlf 正規化，沒有差別。

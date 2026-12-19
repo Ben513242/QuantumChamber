@@ -1833,3 +1833,8 @@ M9 的整分支規格席審查（M9 SDD `t15/review-branch-spec.md` 的 4.3 節�
   - 原文：出發被拒的原因五類。
   - 讀為：加上 A 檢查的類別，共十一類：檢查中、A 沒電、停用、結構不完整、身分不符，以及防禦用的已拆除（本文 4.3、D-13）。`StartRejection` 每一類改帶完整的 translatable key，既有五類的 key 與字句不變。
   - 差別：新類別被拒之後設重試記號，要親手開關門才再試（本文 4.4）；既有五類仍是原因消失後自動出發。送出規則照 3.3（約每 10 秒一則、同 tick 壓住艙體字句）。逾時提示不在任何一次呼叫之內，由等待段直接送。
+
+## 修訂（2026-12-19，小收尾 1.3.2）
+
+正文不動，以下取代對應字句。依據 [小收尾 spec](2026-12-19-small-wrapup-design.md) 3.1；使用者裁示原文在 note `docs/implementation-notes/2026-12-19-small-wrapup.md` 的 Step0 第 1 題。
+- **SW-1**（第 10 節字句表「出發被拒：資料」那一列，`M9:1011`）：`message.quantumchamber.m9.start_rejected.data_unavailable` 的字句改成「旅行資料無法讀取：剛重新載入設定就稍後再試，一直出現請找管理員。」，英文「Travel data can't be read. If settings were just reloaded, try again later; if it keeps happening, ask an admin.」。原因分類（`M9:411`，凍結候選 context 失敗的各種原因都歸這一類）與送出規則不變。
