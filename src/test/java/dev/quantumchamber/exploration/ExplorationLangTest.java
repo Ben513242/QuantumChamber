@@ -46,7 +46,8 @@ class ExplorationLangTest {
             List.of("invalid_text", "名字最多 24 個字、備註最多 100 個字，而且不能有格式碼或控制字元。",
                     "Names are up to 24 characters and notes up to 100, without formatting codes or control characters."),
             List.of("owner_only", "只能由玩家本人查看或修改自己的探險紀錄。", "Only you can view or change your own journal."),
-            List.of("unavailable", "旅行資料暫時無法讀取，請稍後再試。", "Travel data is temporarily unavailable. Try again later."),
+            List.of("unavailable", "旅行資料無法讀取：剛重新載入設定就稍後再試，一直出現請找管理員。",
+                    "Travel data can't be read. If settings were just reloaded, try again later; if it keeps happening, ask an admin."),
             List.of("corrupt", "探險紀錄資料損壞，無法讀取；旅行不受影響。", "Your journal data is damaged and cannot be read; travel is not affected."));
 
     /**

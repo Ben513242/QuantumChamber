@@ -11,7 +11,7 @@ import net.minecraft.util.math.BlockPos;
  * {@code ModBlocks.ADAPTIVE_ALLOY.getDefaultState()}（deco=0、facing=north）。
  * <ul>
  * <li>只換目前是基岩的格；已是合金（任何狀態）的格不改，其他方塊（含空氣）也不碰、不補缺格。夾層與門前通道不讀不寫。</li>
- * <li>M10 P3a：天然基岩層（{@link NaturalBedrockLayers}：每個維度最底下 5 層、地獄 y=123～127）的基岩不轉，維持基岩（不然「OFF 且已核對」時生存玩家挖得穿
+ * <li>M10 P3a：天然基岩層（{@link NaturalBedrockLayers}：每個維度最底下 5 層、地獄 y=123～127、終界任何高度）的基岩不轉，維持基岩（不然「OFF 且已核對」時生存玩家挖得穿
  *     世界屏障）；已轉成合金的不轉回基岩。外裝甲判定不看這裡，基岩照樣算外裝甲格。</li>
  * <li>全部在 {@link ChamberProtectionService#authorizedMutation} 內以 {@link DoorPanels#FLAGS} 寫：不通知鄰格、不做形狀更新，所以夾層裡貼著外裝甲的紅石與 observer
  *     不會因此觸發（同 M9 外殼轉換）。</li>

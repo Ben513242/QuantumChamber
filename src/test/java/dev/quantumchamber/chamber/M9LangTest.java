@@ -61,8 +61,8 @@ class M9LangTest {
                 java.util.List.of("message.quantumchamber.m9.start_rejected.participant_busy", "有參與者還在另一趟旅程中", "A participant is still on another trip."),
                 java.util.List.of("message.quantumchamber.m9.start_rejected.platform_unsupported", "存檔所在的磁碟或系統不支援量子旅行，不能出發。",
                         "This save's drive or system does not support quantum travel."),
-                java.util.List.of("message.quantumchamber.m9.start_rejected.data_unavailable", "旅行資料暫時無法讀取（例如正在重新載入設定），請稍後再試。",
-                        "Travel data is temporarily unavailable (for example, settings are reloading). Try again later."),
+                java.util.List.of("message.quantumchamber.m9.start_rejected.data_unavailable", "旅行資料無法讀取：剛重新載入設定就稍後再試，一直出現請找管理員。",
+                        "Travel data can't be read. If settings were just reloaded, try again later; if it keeps happening, ask an admin."),
                 java.util.List.of("message.quantumchamber.m9.start_rejected.corridor_full", "走廊容量已滿，稍後再試", "The corridor is full. Try again later."),
                 java.util.List.of("message.quantumchamber.m9.start_rejected.journal_unavailable", "旅程紀錄暫時寫不進去，請稍後再試。",
                         "The trip record cannot be written right now. Try again later."));

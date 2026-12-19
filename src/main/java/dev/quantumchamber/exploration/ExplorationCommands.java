@@ -170,7 +170,7 @@ public final class ExplorationCommands {
     }
 
     /**
-     * 讀不到 catalog（或目前位置）：回覆「旅行資料暫時無法讀取」（字句不變），並記一則帶例外的 WARN。比照 {@link ExplorationRecorder}：同一位玩家只記一次，
+     * 讀不到 catalog（或目前位置）：回覆「旅行資料無法讀取」（字句在小收尾 1.3.2 改過，見小收尾 spec 3.1），並記一則帶例外的 WARN。比照 {@link ExplorationRecorder}：同一位玩家只記一次，
      * {@code SERVER_STOPPED} 清空，玩家重複執行不會洗版。
      */
     private static int unavailable(ServerCommandSource source, ServerPlayerEntity player, RuntimeException failure) {
