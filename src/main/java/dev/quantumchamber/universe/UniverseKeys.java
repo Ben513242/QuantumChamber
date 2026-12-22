@@ -16,4 +16,9 @@ public final class UniverseKeys {
         String path = "universe/" + universeId.value() + "/" + role.name().toLowerCase(java.util.Locale.ROOT);
         return RegistryKey.of(RegistryKeys.WORLD, Identifier.of("quantumchamber", path));
     }
+
+    /** key 是不是 {@link #world} 的格式（{@code quantumchamber:universe/...}）。只看格式，不查 catalog，不當權威。 */
+    public static boolean isUniverseWorld(RegistryKey<World> key) {
+        return key.getValue().getNamespace().equals("quantumchamber") && key.getValue().getPath().startsWith("universe/");
+    }
 }

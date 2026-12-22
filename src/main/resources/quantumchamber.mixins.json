@@ -8,6 +8,7 @@
   },
   "mixins": [
     "ServerWorldUniverseSeedMixin",
+    "StructurePlacementCalculatorDeferredMixin",
     "ChunkGeneratingUniverseSettingsMixin",
     "DataPackContentsRefreshSealMixin",
     "WorldSetBlockStateMixin",

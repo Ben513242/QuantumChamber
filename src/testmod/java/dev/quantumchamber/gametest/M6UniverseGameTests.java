@@ -38,6 +38,19 @@ public final class M6UniverseGameTests implements FabricGameTest {
         context.complete();
     }
 
+    /** 1.3.3 S1：見 {@link M6DeferredPlacementChecks}。 */
+    @GameTest(templateName="quantumchamber:m1_empty", batchId="m6_universe_deferred_placement", tickLimit=1200)
+    public void universe_defers_stronghold_placement_until_first_query(TestContext context) {
+        M6DeferredPlacementChecks.lazyMatchesEager(context);
+        context.complete();
+    }
+
+    @GameTest(templateName="quantumchamber:m1_empty", batchId="m6_universe_deferred_placement", tickLimit=1200)
+    public void concurrent_first_placement_queries_agree(TestContext context) throws Exception {
+        M6DeferredPlacementChecks.concurrentFirstQueriesAgree(context);
+        context.complete();
+    }
+
     @GameTest(templateName="quantumchamber:m1_empty", batchId="m6_universe_retry_high", tickLimit=100000)
     public void unknown_preset_high_requires_real_low_before_one_retry(TestContext context) {
         if (!com.sun.jna.Platform.isWindows()) { context.complete(); return; }

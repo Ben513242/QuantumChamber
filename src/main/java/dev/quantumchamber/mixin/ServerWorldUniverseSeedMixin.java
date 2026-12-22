@@ -2,11 +2,13 @@ package dev.quantumchamber.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.quantumchamber.universe.minecraft121.DeferredStructurePlacement;
 import dev.quantumchamber.universe.minecraft121.Minecraft121ServerWorldFactory;
 import dev.quantumchamber.universe.minecraft121.Minecraft121ServerWorldFactory.GenerationOwner;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.world.SaveProperties;
 import net.minecraft.world.gen.GeneratorOptions;
+import net.minecraft.world.gen.chunk.placement.StructurePlacementCalculator;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -33,6 +35,13 @@ public abstract class ServerWorldUniverseSeedMixin implements Minecraft121Server
             target="Lnet/minecraft/world/SaveProperties;getGeneratorOptions()Lnet/minecraft/world/gen/GeneratorOptions;"), require=2)
     private GeneratorOptions quantumchamber$constructionOptions(SaveProperties properties, Operation<GeneratorOptions> original) {
         return Minecraft121ServerWorldFactory.constructorOptions((ServerWorld)(Object)this, original.call(properties));
+    }
+
+    /** 平行宇宙建構時略過提前計算要塞位置，第一次查詢再算（{@link DeferredStructurePlacement}）；其他世界照原版。 */
+    @WrapOperation(method="<init>", at=@At(value="INVOKE",
+            target="Lnet/minecraft/world/gen/chunk/placement/StructurePlacementCalculator;tryCalculate()V"), require=1)
+    private void quantumchamber$deferPlacement(StructurePlacementCalculator calculator, Operation<Void> original) {
+        if (!DeferredStructurePlacement.defer((ServerWorld)(Object)this, calculator)) original.call(calculator);
     }
 
     @WrapOperation(method="locateStructure(Lnet/minecraft/registry/tag/TagKey;Lnet/minecraft/util/math/BlockPos;IZ)Lnet/minecraft/util/math/BlockPos;",

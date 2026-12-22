@@ -37,7 +37,7 @@ public final class M6UniverseReloadGameTests implements FabricGameTest {
     private enum Reload { IDLE, STARTED, FAILED_END }
 
     /** 照 {@code M6ProfileProbePhases.fixtureSource} 的配置步驟建立 schema2 normal U 並改為 EAGER_ENABLED，但不物化。 */
-    private static UniverseId allocate(MinecraftServer server) {
+    static UniverseId allocate(MinecraftServer server) {
         var id = UniverseId.of(UUID.randomUUID());
         var catalog = UniverseRegistryState.get(server); catalog.upgradeEnvelope(); catalog.flush(server);
         var parameters = new NbtCompound(); parameters.putString("OverworldPreset", "normal"); parameters.putBoolean("GenerateStructures", true);

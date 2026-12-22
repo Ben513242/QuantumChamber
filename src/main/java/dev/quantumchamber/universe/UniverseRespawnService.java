@@ -90,7 +90,7 @@ public final class UniverseRespawnService {
 
     /** 與 {@link UniverseKeys#world} 產生的 {@code quantumchamber:universe/<uuid>/<role>} 格式對應；只用來決定是否記 log，不當權威。 */
     static boolean looksLikeUniverse(RegistryKey<World> key) {
-        return key.getValue().getNamespace().equals("quantumchamber") && key.getValue().getPath().startsWith("universe/");
+        return UniverseKeys.isUniverseWorld(key);
     }
 
     /**
