@@ -2481,6 +2481,35 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
 
     /**
+     * 1.3.3 S6 的補完（整分支審查 M-3）：出發已被受理、走廊還在準備時才騎上艙內的馬。沒有人被送進走廊，這趟取消；下來之後照常出發。
+     * 防的風險：帶著坐騎入場，下一個 tick 整隊又被送回。
+     */
+    @GameTest(templateName="quantumchamber:m1_empty",batchId="s6_mount_while_arming",tickLimit=100000)
+    public void mounting_while_arming_cancels_the_trip_before_anyone_enters(TestContext context) {
+        var label="s6_mount_while_arming";
+        if(!NativeCheckpointCases.begin(context)) return;
+        var fixture=new NativeEntry(context,2);
+        var hooks=new TestHooks();
+        var step=M9StartRejectionSupport.defaultStep(context,fixture,hooks);
+        var journal=SessionRecoveryState.get(fixture.server);
+        context.waitAndRun(2,step.apply(() -> {
+            fixture.power();
+            var armed=fixture.record();
+            context.assertTrue(armed!=null && armed.state()==SessionState.ARMING,"S6_FIXTURE（"+label+"）：上電之後正在準備走廊："+armed);
+            var sid=armed.sessionUuid();
+            boolean[] entered={false};
+            var dismount=M9StartRejectionSupport.ride(context.getWorld(),fixture.frame,fixture.players,() -> !journal.records().containsKey(sid),hooks,label);
+            CorridorRemapJournalFaultGameTests.await(context,step,context.getTick()+1,"S6_NOT_CANCELLED（"+label+"）",
+                    () -> (entered[0]|=fixture.players.stream().anyMatch(value -> value.player().getServerWorld()==fixture.target)) || !journal.records().containsKey(sid) && !journal.flushedRecords().containsKey(sid),() -> "record="+fixture.record(),() -> {
+                context.assertTrue(!entered[0],"S6_ENTERED_WHILE_RIDING（"+label+"）：準備期間騎上去就不能入場");
+                dismount.run();
+                CorridorRemapJournalFaultGameTests.await(context,step,context.getTick()+1,"S6_NOT_DEPARTED（"+label+"）：下來之後照常出發",fixture::activeReady,() -> "record="+fixture.record(),
+                        () -> fixture.trustedTeardown((int)context.getTick()+1,context::complete,hooks));
+            });
+        }));
+    }
+
+    /**
      * 原艙五類共用（spec V09）：{@code induce} 造出原因（回傳解除的動作）；艙內兩人、門關著，上電的那一次刷新（登記並協調）出發被拒，各恰一則 {@code key}；之後 199 ticks 內不再送、
      * 第 200 tick 的刷新再送；{@code change} 時疊上平台不支援（排在資料、走廊、紀錄三類之前），立即改送平台的提示、拿掉之後立即改回；解除原因之後出發成功（checked ARMING 或已入場）、
      * 紀錄清除；比較器始終 7、燈號 2。最後斷電，由真 backend 收尾。

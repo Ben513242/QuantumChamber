@@ -262,7 +262,7 @@ final class DestinationPreparer {
             // 所以看預載範圍，不只看 volume。重做（Controller 已在）與修復不等（R-1 第 9 點）。
             boolean arriving = ProjectionWriter.arriving(world, frame, mode);
             if (arriving && !ChunkSaveCheckpoint.ready(world, Set.copyOf(PassageTransferPolicy.preloadChunks(frame)))) {
-                return new Step.Waiting(WaitReason.ENTITY_STORAGE_NOT_LOADED, "目的世界的 entity storage 尚未完整載入（投影第一次出現之前）");
+                return new Step.Waiting(WaitReason.ENTITY_STORAGE_NOT_LOADED, "目的世界的 entity storage 尚未完整載入，或伺服器已停止自動存檔（投影第一次出現之前）");
             }
             var first = ProjectionWriter.write(world, frame, mode, size);
             // 寫入之前不在、寫入之後在，就是第一次出現：在判斷寫入結果之前處置，所以「寫完才失敗」也只處置這一次（之後重試看到 Controller 已在，是重做）。不往外丟。
@@ -302,7 +302,7 @@ final class DestinationPreparer {
         // 兩者都是預載範圍的子集。
         var chunks = mode == ProjectionWriter.Mode.FIRST_WRITE ? volumeChunks(frame, ChamberTier.ADVANCED) : volumeChunks(frame, size);
         if (!ChunkSaveCheckpoint.ready(world, chunks)) {
-            return new Step.Waiting(WaitReason.CHECKPOINT_NOT_READY, "目的 chunks 的原生存檔 checkpoint 未就緒（chunk 或 entity storage 尚未完整載入）");
+            return new Step.Waiting(WaitReason.CHECKPOINT_NOT_READY, "目的 chunks 的原生存檔 checkpoint 未就緒（chunk 或 entity storage 尚未完整載入，或伺服器已停止自動存檔）");
         }
         // checkpoint 之前先再驗（F4b-2 fix round 1，quality Q-I1）：修復了任何一格、或被擋住，都不存檔、下一個 tick 再驗，所以不變量 cell 一直被改動
         // （或有人站在要修復的格上）時不會每個 tick 都做一次 checkpoint（ChunkSaveCheckpoint 的呼叫端契約）。

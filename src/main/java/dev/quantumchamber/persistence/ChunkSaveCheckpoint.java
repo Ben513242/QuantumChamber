@@ -36,13 +36,12 @@ import net.minecraft.world.storage.StorageIoWorker;
  * 判定的提交／移除）把關。
  */
 public final class ChunkSaveCheckpoint {
-    /** 停止自動存檔的 INFO 已記過（恢復之後清除）；只在 server thread 讀寫。 */
-    private static boolean savingOffLogged;
+    private static final SavingPause PAUSE=new SavingPause();
 
     private ChunkSaveCheckpoint() { }
     /**
      * 與 {@link #save} 的前置條件相同：每個 chunk 已載入為 WorldChunk，而且它的 entity storage 已載入；空集合視為未就緒。
-     * <p>1.3.3 S18：伺服器停止自動存檔（{@code /save-off}，線上備份的標準做法）期間一律未就緒，呼叫端照既有的方式等待，{@code /save-on} 之後自動接著做。{@link #save} 是強制存檔，
+     * <p>1.3.3 S18：伺服器停止自動存檔（{@code /save-off}，線上備份的標準做法）期間未就緒，呼叫端照既有的方式等待，{@code /save-on} 之後自動接著做；上限見 {@link SavingPause}。{@link #save} 是強制存檔，
      * 會在備份途中改寫 region 檔。只看主世界：{@code /save-off} 對所有世界一起設定，個別世界被其他 mod 關掉自動存檔時不會讓旅程永遠等下去。
      */
     public static boolean ready(ServerWorld world,Set<ChunkPos> chunks) {
@@ -69,12 +68,8 @@ public final class ChunkSaveCheckpoint {
             if(!accepted) contexts.forEach(Context::redirty);
         }
     }
-    private static boolean savingOff(MinecraftServer server) {
-        boolean off=server.getOverworld().savingDisabled;
-        if(off && !savingOffLogged) org.slf4j.LoggerFactory.getLogger("quantumchamber").info("伺服器已停止自動存檔（/save-off）：旅程需要寫世界檔的步驟先等，執行 /save-on 之後自動接著做");
-        savingOffLogged=off;
-        return off;
-    }
+    /** 停止自動存檔期間要不要先等。旅程的 server tick 每個 tick 也呼叫一次，讓上限從真的停止時起算，不是從第一趟旅程碰到時。 */
+    public static boolean savingOff(MinecraftServer server) { return PAUSE.holds(server.getOverworld().savingDisabled,server.getTicks()); }
     private static boolean loaded(ServerWorld world,ServerEntityManager<Entity> manager,ChunkPos pos) {
         return world.getChunkManager().getWorldChunk(pos.x,pos.z)!=null && manager.isLoaded(pos.toLong());
     }

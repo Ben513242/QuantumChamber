@@ -93,10 +93,16 @@ public final class ReturnWaitGameTests implements FabricGameTest {
      * 紀錄、走廊空間與租約都清掉。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s10_chamber_gone", tickLimit = 100000)
-    public void online_player_is_released_when_the_origin_chamber_no_longer_exists(TestContext c) {
-        var label = "s10_chamber_gone";
+    public void online_player_is_released_when_the_origin_chamber_no_longer_exists(TestContext c) { releasedWithoutChamber(c, "s10_chamber_gone", false); }
+
+    /** 同上，但他在走廊裡切成旁觀模式（整分支審查 M-1）：旁觀的參與者照樣是這趟的人，不送走就會一直擋住走廊清理，艙與隊友也放不開。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s10_chamber_gone_spectating", tickLimit = 100000)
+    public void spectating_participant_is_released_when_the_origin_chamber_no_longer_exists(TestContext c) { releasedWithoutChamber(c, "s10_chamber_gone_spectating", true); }
+
+    private static void releasedWithoutChamber(TestContext c, String label, boolean spectating) {
         stranded(c, label, true, (t, done) -> {
             var journal = SessionRecoveryState.get(t.f.server);
+            if (spectating) t.player.changeGameMode(net.minecraft.world.GameMode.SPECTATOR);
             c.runAtTick(c.getTick() + LIMIT - 40, t.step.apply(() -> {
                 c.assertTrue(journal.flushedRecords().containsKey(t.sid) && t.player.getServerWorld() == t.f.target && SessionRecoveryManager.blocks(t.player.getUuid(), t.f.server),
                         "S10_TOO_EARLY（" + label + "）：時限內仍在等待返還、人在走廊而且被凍結：row=" + journal.flushedRecords().get(t.sid));

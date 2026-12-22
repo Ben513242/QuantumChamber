@@ -935,7 +935,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         return preview.accepted() && new HashSet<>(preview.participantUuids()).equals(homeIds(runtime.initial))
                 && runtime.initial.participants().stream().allMatch(person -> {
                     var player=server.getPlayerManager().getPlayer(person.playerUuid());
-                    return player!=null && player.getServerWorld()==runtime.entryWorld && !player.isSpectator()
+                    return player!=null && player.getServerWorld()==runtime.entryWorld && !player.isSpectator() && !player.hasVehicle()
                             && player.hasStatusEffect(ModEffects.QUANTUM_STATE);
                 });
     }
@@ -1609,6 +1609,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
                 enter(runtime,pages);
             } catch(IOException | RuntimeException failure) { fail(runtime,failure); }
         }
+        dev.quantumchamber.persistence.ChunkSaveCheckpoint.savingOff(owner);
         reposition.tick(owner); recovery.tick(owner); finishAbandoned();
         isolateHome("corridorStrayRescue",() -> rescue.tick(owner));
         isolateHome("releaseOrphanedReturns",this::releaseOrphanedReturns);
@@ -1633,7 +1634,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         return preview.accepted() && new HashSet<>(preview.participantUuids()).equals(ids(runtime.initial))
                 && runtime.initial.participants().stream().allMatch(person -> {
                     var player=server.getPlayerManager().getPlayer(person.playerUuid());
-                    return player!=null && player.getServerWorld()==runtime.source && !player.isSpectator()
+                    return player!=null && player.getServerWorld()==runtime.source && !player.isSpectator() && !player.hasVehicle()
                             && player.hasStatusEffect(ModEffects.QUANTUM_STATE);
                 });
     }
