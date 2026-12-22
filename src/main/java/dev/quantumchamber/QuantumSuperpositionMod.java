@@ -51,6 +51,8 @@ public final class QuantumSuperpositionMod implements ModInitializer {
         dev.quantumchamber.status.StatusModule.initialize();
         // G2 spec 3.6：成就的自訂 criterion quantumchamber:exploration。
         dev.quantumchamber.exploration.ExplorationCriterion.register();
+        // 1.4.0 W2：宇宙的全服上限（遊戲規則 quantumchamberMaxUniverses）。
+        dev.quantumchamber.candidate.UniverseLimit.initialize();
         ServerLifecycleEvents.SERVER_STARTED.register(server -> SessionRecoveryState.get(server).requireHealthy());
         dev.quantumchamber.corridor.SessionSpaceProtection.initialize();
         dev.quantumchamber.superposition.SuperpositionSessionManager.initialize();

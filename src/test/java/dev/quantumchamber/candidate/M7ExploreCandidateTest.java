@@ -146,6 +146,39 @@ class M7ExploreCandidateTest {
         }
     }
 
+    /**
+     * 1.4.0 W2：投影走廊的規則和從原艙出發相同。達到上限之後的門沒有新宇宙、不取當站來源、沒有門延後；之前已經發佈的新宇宙門不變。
+     * 沒有別的宇宙可去時，全部是「留在這裡」。
+     */
+    @Test void universeLimitStopsNewDoorsInTheProjectionCorridor() {
+        try (var settings = CandidateResolverTest.settingsFixture()) {
+            var registry = CandidateResolverTest.builtinRegistry(); var lease = new Lease(settings.registries(), true);
+            var source = new Source(registry.createSnapshot("quantumchamber:vanilla_normal_v1", 1, CandidateResolverTest.parameters("normal", true), lease));
+            var before = doors(NEW, 2, 3); var after = doors(NEW, 2000, 40);
+            var port = new Port(row(List.of())); var progress = new ExploreProgress();
+            tick(port, progress, new HashSet<>(before), () -> new CandidateInputs(new CandidateResolver(entropy, registry, () -> lease), discovery, source::get, false), 0);
+            var published = port.row.explore().orElseThrow().candidateLedger();
+            assertEquals(3, published.size());
+            published.forEach(entry -> assertInstanceOf(QuantumCandidate.New.class, entry.candidate()));
+
+            CandidateLedgerService.InputsLoader full = () -> new CandidateInputs(new CandidateResolver(entropy, registry, () -> lease), discovery,
+                    from -> { throw new AssertionError("達到上限之後不取當站來源"); }, true);
+            tick(port, progress, union(before, after), full, 1);
+            var ledger = port.row.explore().orElseThrow().candidateLedger();
+            assertEquals(published, ledger.subList(0, 3), "已經發佈的新宇宙門不變");
+            assertEquals(union(before, after), port.keys(), "沒有門延後");
+            for (var entry : ledger.subList(3, ledger.size())) {
+                assertEquals(ELSEWHERE, assertInstanceOf(QuantumCandidate.Existing.class, entry.candidate()).universeId(), "當站不是可去的宇宙");
+            }
+
+            var alone = new Port(row(List.of())); var onlyStation = UniverseDiscoveryState.fromRecords(List.of(new UniverseDiscoveryRecord(STATION, 0, 0, Optional.of(PLAYER), true)));
+            tick(alone, new ExploreProgress(), new HashSet<>(after), () -> new CandidateInputs(new CandidateResolver(entropy, registry, () -> lease), onlyStation,
+                    from -> { throw new AssertionError("達到上限之後不取當站來源"); }, true), 0);
+            assertEquals(new HashSet<>(after), alone.keys());
+            alone.row.explore().orElseThrow().candidateLedger().forEach(entry -> assertInstanceOf(QuantumCandidate.Source.class, entry.candidate()));
+        }
+    }
+
     /** 來源取得到、只有一種 profile 產生不了：只延後那種門。其他 NEW 照常發佈，退避期間的新頁也是；這不是取不到來源。 */
     @Test void oneFailingProfileKeepsOtherNewDoors() {
         try (var settings = CandidateResolverTest.settingsFixture()) {

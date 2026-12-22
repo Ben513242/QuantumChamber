@@ -62,10 +62,15 @@ public final class CandidateLedgerService {
     private static final class CommitFailure extends RuntimeException {
         CommitFailure(Throwable cause) { super(cause.getMessage(), cause, false, false); }
     }
+    /** {@code universesFull}：宇宙已達全服上限，這一批不再有新宇宙（{@link UniverseLimit}）。 */
     record CandidateInputs(CandidateResolver resolver, UniverseDiscoveryState discovery,
-            java.util.function.Function<SourceFamilyRef, SourceGenerationSnapshot> source) {
+            java.util.function.Function<SourceFamilyRef, SourceGenerationSnapshot> source, boolean universesFull) {
         CandidateInputs(CandidateResolver resolver, UniverseDiscoveryState discovery) {
             this(resolver, discovery, ignored -> { throw new IllegalStateException("M6 source 未接線"); });
+        }
+        CandidateInputs(CandidateResolver resolver, UniverseDiscoveryState discovery,
+                java.util.function.Function<SourceFamilyRef, SourceGenerationSnapshot> source) {
+            this(resolver, discovery, source, false);
         }
     }
     @FunctionalInterface interface InputsLoader { CandidateInputs load() throws IOException; }
@@ -117,7 +122,7 @@ public final class CandidateLedgerService {
             var pool = loaded.discovery().eligibleSnapshot(context.discoveryWatermark(), context.sourceFamilyRef());
             var ledger = new ArrayList<>(previous.candidateLedger());
             for (var key : missing) ledger.add(new CandidateLedgerEntry(key, loaded.resolver().resolve(key, context, pool,
-                    () -> loaded.source().apply(context.sourceFamilyRef()))));
+                    () -> loaded.source().apply(context.sourceFamilyRef()), loaded.universesFull())));
             var next = copy(previous, ledger, previous.candidateSelection().orElseThrow(), previous.state());
             try { return committedKeys(commitChecked(journal, previous, next), requested); }
             catch(CapacityExceeded pending) {
@@ -306,7 +311,7 @@ public final class CandidateLedgerService {
         return new CandidateInputs(new CandidateResolver(CandidateEntropyState.loadOrCreate(root, true),
                 dev.quantumchamber.universe.Minecraft121SettingsLifecycle.registry(),
                 () -> dev.quantumchamber.universe.Minecraft121SettingsLifecycle.acquire(server)),
-                UniverseDiscoveryState.load(root), source -> sourceSnapshot(server, source));
+                UniverseDiscoveryState.load(root), source -> sourceSnapshot(server, source), UniverseLimit.reached(server));
     }
 
     // ---- 從投影艙出發的走廊（M8 列；M8 spec 第 4 節、7.4）。A 出發的提交在上面，兩邊的失敗語意不同，所以不共用。 ----
@@ -423,7 +428,7 @@ public final class CandidateLedgerService {
             var ledger = new ArrayList<>(explore.candidateLedger());
             for (var key : batch) {
                 source.requested = false;
-                try { ledger.add(new CandidateLedgerEntry(key, loaded.resolver().resolve(key, context, pool, source))); }
+                try { ledger.add(new CandidateLedgerEntry(key, loaded.resolver().resolve(key, context, pool, source, loaded.universesFull()))); }
                 catch (RuntimeException failure) {
                     failed.add(key);
                     if (!source.unavailable()) progress.warn(sessionUuid, "投影走廊的候選無法產生", ExploreProgress.DEFERRED, failure);

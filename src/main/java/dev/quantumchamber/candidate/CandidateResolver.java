@@ -39,6 +39,15 @@ public final class CandidateResolver {
 
     public QuantumCandidate resolve(DoorKey doorKey, CandidatePolicySnapshot policy,
             List<UniverseDiscoveryRecord> eligiblePool, Supplier<SourceGenerationSnapshot> sourceSupplier) {
+        return resolve(doorKey, policy, eligiblePool, sourceSupplier, false);
+    }
+
+    /**
+     * {@code universesFull}：宇宙已達全服上限（{@link UniverseLimit}）。原本是新宇宙的門改成已存在的宇宙；沒有可去的宇宙時留在這裡。
+     * 其他門不變，也不取來源設定。
+     */
+    public QuantumCandidate resolve(DoorKey doorKey, CandidatePolicySnapshot policy,
+            List<UniverseDiscoveryRecord> eligiblePool, Supplier<SourceGenerationSnapshot> sourceSupplier, boolean universesFull) {
         Objects.requireNonNull(doorKey, "doorKey");
         Objects.requireNonNull(policy, "policy");
         if (!fingerprint.equals(policy.entropyFingerprint())) {
@@ -55,8 +64,8 @@ public final class CandidateResolver {
         int schema = policy.candidateSchemaVersion();
         var id = new CandidateId(derivation.derive(DerivationDomain.CANDIDATE_ID, doorKey, schema));
         int bucket = derivation.bucket(doorKey, schema);
-        if (bucket < policy.sourceWeight()) return new QuantumCandidate.Source(id);
-        if (bucket < policy.sourceWeight() + policy.discoveredWeight() && !pool.isEmpty()) {
+        if (bucket < policy.sourceWeight() || universesFull && pool.isEmpty()) return new QuantumCandidate.Source(id);
+        if ((universesFull || bucket < policy.sourceWeight() + policy.discoveredWeight()) && !pool.isEmpty()) {
             var record = pool.get(derivation.existingIndex(doorKey, schema, pool.size()));
             return new QuantumCandidate.Existing(id, record.universeId());
         }

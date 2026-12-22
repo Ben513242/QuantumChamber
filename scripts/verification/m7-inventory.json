@@ -44,7 +44,8 @@
     },
     "ExploreSelect": {
       "classes": [
-        "M7ExploreCorridorGameTests"
+        "M7ExploreCorridorGameTests",
+        "M7UniverseLimitGameTests"
       ]
     },
     "ExploreDoor": {
@@ -329,6 +330,7 @@
       "quantumchamber:m1_empty|m7explorecorridorgametests.locked_message_only_in_explore_space",
       "quantumchamber:m1_empty|m7explorecorridorgametests.root_off_locks_home_only",
       "quantumchamber:m1_empty|m7explorecorridorgametests.root_unloaded_home_check_within_four_refs",
+      "quantumchamber:m1_empty|m7universelimitgametests.full_server_projection_corridor_leads_only_to_known_universes",
       "quantumchamber:m1_empty|m7exploredoorgametests.general_ready_expiry_closes_with_receipt",
       "quantumchamber:m1_empty|m7exploredoorgametests.general_ready_all_crossed_closes",
       "quantumchamber:m1_empty|m7exploredoorgametests.general_ready_restart_closed",

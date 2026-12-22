@@ -235,5 +235,7 @@
   "message.quantumchamber.status.error.target": "請看著量子艙的控制器再查看。",
   "message.quantumchamber.status.error.owner": "這個指令只能由玩家自己執行。",
   "message.quantumchamber.status.error.unreadable": "讀不到這座艙的資料，請稍後再試。",
+  "gamerule.quantumchamberMaxUniverses": "量子艙：平行宇宙的數量上限",
+  "gamerule.quantumchamberMaxUniverses.description": "整個伺服器最多有幾個平行宇宙，0 是不限制。達到上限後，走廊上不再出現通往新宇宙的門，改成通往已去過的宇宙；沒有可去的宇宙時留在原地。已經存在的宇宙不會被刪除，已經出現的門照樣有效。",
   "title.quantumchamber.m7.home_arrived": "已回到原本世界。"
 }

@@ -120,6 +120,32 @@ class CandidateLedgerServiceTest {
         assertEquals(accepted.universeId(), assertInstanceOf(QuantumCandidate.Existing.class, candidate).universeId());
     }
 
+    /** 1.4.0 W2：從原艙出發的走廊。達到上限之後提交的門沒有新宇宙；之前已經寫進 ledger 的新宇宙門不變，選了照樣成立。 */
+    @Test void universeLimitStopsNewDoorsButKeepsPublishedOnes() {
+        var discovery = UniverseDiscoveryState.fromRecords(List.of(CandidateResolverTest.record(CandidateResolverTest.universe(1, 1), 0, true)));
+        var port = port(List.of());
+        // station 11、37 的 bucket 是新宇宙，5 是已存在（CandidateResolverTest 的獨立預算）。
+        assertFalse(commitWith(port, discovery, false, key(37)).sessionFailed());
+        var published = port.state.flushedRecords().get(SESSION).candidateLedger().getFirst();
+        assertInstanceOf(QuantumCandidate.New.class, published.candidate());
+
+        assertEquals(List.of(key(5), key(11), key(37)), commitWith(port, discovery, true, key(5), key(11), key(37)).committedKeys());
+        var ledger = port.state.flushedRecords().get(SESSION).candidateLedger();
+        assertEquals(published, ledger.getLast(), "已經出現的新宇宙門不變");
+        for (var entry : ledger.subList(0, 2)) {
+            assertEquals(CandidateResolverTest.universe(1, 1), assertInstanceOf(QuantumCandidate.Existing.class, entry.candidate()).universeId());
+        }
+        assertEquals(CandidateLedgerService.SelectionOutcome.SELECTED, select(port, key(37), PLAYER, 9), "已經出現的新宇宙門照樣有效");
+
+        var nowhere = port(List.of());
+        assertFalse(commitWith(nowhere, UniverseDiscoveryState.fromRecords(List.of()), true, key(5), key(11), key(37)).sessionFailed());
+        for (var entry : nowhere.state.flushedRecords().get(SESSION).candidateLedger()) assertInstanceOf(QuantumCandidate.Source.class, entry.candidate());
+    }
+    private CandidateLedgerService.CandidateBatchResult commitWith(Port port, UniverseDiscoveryState discovery, boolean full, DoorKey... keys) {
+        return service.commitCandidates(port, OWNER, () -> new CandidateLedgerService.CandidateInputs(resolver, discovery,
+                ignored -> { throw new AssertionError("M4 的候選不取來源"); }, full), SESSION, List.of(keys));
+    }
+
     @Test void capExhaustionFailsWithoutWritingAndNeverAdvertisesPartialSuccess() {
         var entries = java.util.stream.LongStream.range(0, 16384).mapToObj(CandidateLedgerServiceTest::entry).toList();
         var port = port(entries);

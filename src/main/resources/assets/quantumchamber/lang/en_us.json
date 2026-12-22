@@ -235,5 +235,7 @@
   "message.quantumchamber.status.error.target": "Look at a quantum chamber's controller to check it.",
   "message.quantumchamber.status.error.owner": "Only a player can run this command, for themselves.",
   "message.quantumchamber.status.error.unreadable": "Could not read this chamber's data; please try again later.",
+  "gamerule.quantumchamberMaxUniverses": "Quantum Chamber: maximum parallel universes",
+  "gamerule.quantumchamberMaxUniverses.description": "The most parallel universes this server may have; 0 means no limit. Once it is reached, corridor doors no longer lead to new universes: they lead to ones already visited, or stay where you are if there are none. Existing universes are never deleted, and doors that have already appeared still work.",
   "title.quantumchamber.m7.home_arrived": "You are back in your original world."
 }
