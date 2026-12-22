@@ -22,7 +22,6 @@ import static dev.quantumchamber.gametest.M5GameTestSupport.sourceDoor;
 import static dev.quantumchamber.gametest.M5GameTestSupport.state;
 import static dev.quantumchamber.gametest.M5GameTestSupport.whenTicks;
 
-import com.sun.jna.Platform;
 import dev.quantumchamber.candidate.CandidateLedgerService;
 import dev.quantumchamber.candidate.QuantumCandidate;
 import dev.quantumchamber.chamber.ChamberCell;
@@ -289,7 +288,7 @@ public final class M5CollapseGameTests implements FabricGameTest {
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_collapse_source_live", tickLimit = 100000)
     public void native_source_selection_collapses_returns_the_cohort_and_opens_the_door_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_source_selection_collapses_returns_the_cohort_and_opens_the_door_windows");
         nativeSourceEntry(context, 2, (fixture, ready) -> {
             var server = fixture.server; var world = context.getWorld(); var journal = SessionRecoveryState.get(server);
@@ -388,7 +387,7 @@ public final class M5CollapseGameTests implements FabricGameTest {
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_collapse_return_roll_forward", tickLimit = 100000)
     public void native_return_write_fault_retries_only_the_same_write_then_settles_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_return_write_fault_retries_only_the_same_write_then_settles_windows");
         nativeSourceEntry(context, 2, (fixture, ready) -> {
             var server = fixture.server; var journal = SessionRecoveryState.get(server);
@@ -480,7 +479,7 @@ public final class M5CollapseGameTests implements FabricGameTest {
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_collapse_offline_rejoin", tickLimit = 100000)
     public void native_offline_participant_rejoins_and_returns_while_the_collapse_holds_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_offline_participant_rejoins_and_returns_while_the_collapse_holds_windows");
         nativeSourceEntry(context, 2, (fixture, ready) -> {
             var server = fixture.server; var world = context.getWorld(); var journal = SessionRecoveryState.get(server);
@@ -558,7 +557,7 @@ public final class M5CollapseGameTests implements FabricGameTest {
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_collapse_returned_elsewhere", tickLimit = 100000)
     public void native_returned_participant_starts_elsewhere_and_only_the_active_session_returns_him_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_returned_participant_starts_elsewhere_and_only_the_active_session_returns_him_windows");
         var fixture = new M2CorridorGameTests.NativeEntry(context, 1, Direction.NORTH);
         var server = fixture.server; var world = context.getWorld(); var journal = SessionRecoveryState.get(server);
@@ -714,7 +713,7 @@ public final class M5CollapseGameTests implements FabricGameTest {
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_collapse_commit_fallback", tickLimit = 100000)
     public void native_commit_failure_falls_back_to_dormant_and_backs_off_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_commit_failure_falls_back_to_dormant_and_backs_off_windows");
         nativeSourceEntry(context, 1, (fixture, ready) -> {
             var server = fixture.server; var journal = SessionRecoveryState.get(server);
@@ -1011,7 +1010,7 @@ public final class M5CollapseGameTests implements FabricGameTest {
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_collapse_nether_door", tickLimit = 100000)
     public void nether_side_doors_are_refused_and_an_m4_source_receipt_still_completes_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"nether_side_doors_are_refused_and_an_m4_source_receipt_still_completes_windows");
         var server = context.getWorld().getServer();
         var journal = SessionRecoveryState.get(server); var pages = CorridorPageManager.forServer(server);
@@ -1096,7 +1095,7 @@ public final class M5CollapseGameTests implements FabricGameTest {
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_collapse_nether_live_cancel", tickLimit = 100000)
     public void nether_live_new_selection_recovers_to_dormant_then_cancels_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"nether_live_new_selection_recovers_to_dormant_then_cancels_windows");
         var server = context.getWorld().getServer();
         var journal = SessionRecoveryState.get(server); var pages = CorridorPageManager.forServer(server);
@@ -1190,7 +1189,7 @@ public final class M5CollapseGameTests implements FabricGameTest {
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_collapse_release_fault_backoff", tickLimit = 100000)
     public void native_persistent_release_write_fault_waits_for_the_journal_backoff_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_persistent_release_write_fault_waits_for_the_journal_backoff_windows");
         nativeSourceEntry(context, 1, (fixture, ready) -> {
             var server = fixture.server; var journal = SessionRecoveryState.get(server);

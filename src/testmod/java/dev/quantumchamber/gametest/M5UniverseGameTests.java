@@ -18,6 +18,7 @@ import static dev.quantumchamber.gametest.M5UniverseSupport.bytes;
 import static dev.quantumchamber.gametest.M5UniverseSupport.receiptStillSealed;
 import static dev.quantumchamber.gametest.M5UniverseSupport.sealWriteWarnings;
 import static dev.quantumchamber.gametest.M5UniverseSupport.sealedWith;
+import static dev.quantumchamber.gametest.M5UniverseSupport.whenRegisteredWithDoorway;
 
 import dev.quantumchamber.candidate.QuantumCandidate;
 import dev.quantumchamber.candidate.UniverseDiscoveryState;
@@ -447,7 +448,7 @@ public final class M5UniverseGameTests implements FabricGameTest {
         } catch (RuntimeException failure) { throw asTestFailure(context, "fixture", failure); }
         var frame = origin.frame; var capture = origin.capture;
         var p = origin.player();
-        origin.whenRegistered((registered, chamber) -> {
+        whenRegisteredWithDoorway(context, origin, hooks, (registered, chamber) -> {
             var dormant = origin.own(origin.receipt(chamber, Map.of(p.getUuid(), true), true));
             var sid = dormant.sessionUuid();
             var id = UniverseAllocationLedger.deriveUniverseId(((QuantumCandidate.New) dormant.selectedCandidate().orElseThrow()).intent().allocationToken());
@@ -781,7 +782,7 @@ public final class M5UniverseGameTests implements FabricGameTest {
         } catch (RuntimeException failure) { throw asTestFailure(context, "fixture", failure); }
         var frame = origin.frame; var capture = origin.capture;
         var p = origin.player();
-        origin.whenRegistered((registered, chamber) -> {
+        whenRegisteredWithDoorway(context, origin, hooks, (registered, chamber) -> {
             var dormant = origin.own(origin.receipt(chamber, Map.of(p.getUuid(), true), true));
             var sid = dormant.sessionUuid();
             var id = UniverseAllocationLedger.deriveUniverseId(((QuantumCandidate.New) dormant.selectedCandidate().orElseThrow()).intent().allocationToken());

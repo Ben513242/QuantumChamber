@@ -27,6 +27,7 @@ import static dev.quantumchamber.gametest.M5UniverseSupport.releaseThenComplete;
 import static dev.quantumchamber.gametest.M5UniverseSupport.sealWriteWarnings;
 import static dev.quantumchamber.gametest.M5UniverseSupport.sealedWith;
 import static dev.quantumchamber.gametest.M5UniverseSupport.ticks;
+import static dev.quantumchamber.gametest.M5UniverseSupport.whenRegisteredWithDoorway;
 
 import dev.quantumchamber.candidate.QuantumCandidate;
 import dev.quantumchamber.candidate.UniverseDiscoveryState;
@@ -626,8 +627,7 @@ public final class M5UniverseDoorGameTests implements FabricGameTest {
      *     帶 tick 層級的 marker（{@code TICK_LOG_MARKER}，不算進這個 session 的 WARN）。之後 P 關門 → checked 終局、門關上。</li>
      * </ul>
      * 這個 session 的 WARN 只有上面三則（F4b-3 時另有「通道尚未實作」一則），沒有 ERROR。F5-1 起以 {@code holdReady} 暫緩 PASSAGE_READY 的提交，準備完成之後仍在 PREPARE。catalog 增量 1。
-     * 塌縮之前先有界（200 tick）等原艙門口的 entity storage 載入：正式程式在它還沒載入時刻意不封門（spec §7.3 的 fail-open），沒有這個前提，準備完成那一刻的 sealedWhenPrepared
-     * 會偶發為 false（CI 50447703063，Ubuntu）；等不到時以 {@code ENV_NOT_READY} 報環境沒準備好。失敗訊息另附準備完成那一刻門口的 loaded／occupied。
+     * 塌縮之前等門口的 entity storage 載入由共用的進場步驟做（{@code M5UniverseSupport.whenRegisteredWithDoorway}；CI 50447703063）。失敗訊息另附準備完成那一刻門口的 loaded／occupied。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_door_refusal", tickLimit = 1200)
     public void prepare_door_use_failures_refuse_and_warn_once_per_cause_until_recovery_writes_are_safe(TestContext context) {
@@ -639,8 +639,7 @@ public final class M5UniverseDoorGameTests implements FabricGameTest {
         var p = origin.player();
         var n = extraPlayer(context, hooks, frame).player();
         var doorCell = local(frame, 3, 3, 0);
-        // CI 50447703063：正式程式在門口的 entity storage 尚未載入時刻意不封門（spec §7.3 的 fail-open），所以塌縮之前先有界等它載入；逾時是環境沒準備好，不是封門失敗。
-        whenTicks(context, 1, 200, () -> OriginDoorsTestAccess.doorwayEntitiesLoaded(world, frame), loadedAt -> collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+        collapsedToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             // F5-1：準備完成之後仍要驗 PREPARE 期間的門（F4b-3 時停在 READY stub），所以暫緩 PASSAGE_READY 的提交。
             var hold = M5GameTestSupport.holdReady(context, sid, hooks);
@@ -716,7 +715,7 @@ public final class M5UniverseDoorGameTests implements FabricGameTest {
                     releaseThenComplete(context, hooks, witness, "原艙門的攔截失敗與不安全的終局：" + witness + " warnings=" + doorUseWarnings(capture, sid) + doorwayAtPrepared, 20, () -> true);
                 });
             }, () -> "沒有準備完成：record=" + M5GameTestSupport.state(journal, sid), hooks);
-        }), () -> "ENV_NOT_READY：原艙門口的 entity storage 在 200 tick 內沒有載入，是測試環境沒準備好，不是封門的失敗：frame=" + frame, hooks);
+        });
     }
 
     /**
@@ -738,7 +737,7 @@ public final class M5UniverseDoorGameTests implements FabricGameTest {
         var origin = openOrigin(context, hooks);
         var frame = origin.frame; var capture = origin.capture;
         var p = origin.player();
-        origin.whenRegistered((registered, chamber) -> {
+        whenRegisteredWithDoorway(context, origin, hooks, (registered, chamber) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             var sealedRecord = M5GameTestSupport.collapseFixture(server, M4CandidateTestAccess.origin(chamber, frame.controllerPos()), Map.of(UUID.randomUUID(), true),
                     List.of(), true, SessionState.SEALED, false);

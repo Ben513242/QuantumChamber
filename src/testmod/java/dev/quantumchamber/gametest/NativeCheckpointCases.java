@@ -9,6 +9,7 @@ import net.minecraft.test.TestContext;
  * Linux spec 5.3 [D-5] 的平台規則：在 Linux 真跑的核心案例，以及以「這個平台會不會出發」決定預期的案例共用。
  * <p>Windows 與 Linux 一定支援原生 checkpoint。查詢在這兩個平台回 false（例如 testmod 的平台模擬殘留）時直接失敗，
  * 不讓案例走略過或「不支援」分支而假綠；只有其他平台查詢為 false 才略過。
+ * <p>案例名稱與 batch 的 {@code _windows} 字尾只代表需要原生 checkpoint，不代表只在 Windows 跑：依字尾篩選平台的只有 M7 run（{@code M4LegacyGameTestFilterMixin}），其他 run 兩個平台都註冊。
  */
 final class NativeCheckpointCases {
     private NativeCheckpointCases() {}

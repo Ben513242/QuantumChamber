@@ -4,7 +4,6 @@ import static dev.quantumchamber.gametest.M5GameTestSupport.cleanupFixtures;
 import static dev.quantumchamber.gametest.M5GameTestSupport.collapseFixture;
 import static dev.quantumchamber.gametest.M5GameTestSupport.whenTicks;
 
-import com.sun.jna.Platform;
 import dev.quantumchamber.candidate.CandidateSelection;
 import dev.quantumchamber.candidate.SourceFamilyRef;
 import dev.quantumchamber.corridor.*;
@@ -36,18 +35,9 @@ public final class M4CandidateDoorGameTests {
     private static final String LOCKED_MESSAGE="message.quantumchamber.candidate.selected", ALREADY_LOCKED_MESSAGE="message.quantumchamber.candidate.locked";
     // M5 plan 決策 7 的 collapse-suspended 靜態集合與 M5 的 journal flush 探針在 M5TestHooks（F4a-0 搬出）。
 
-    /**
-     * 比照 M2 `_windows` 平台契約：這些真入場案例只在 Windows 驗（Linux spec 5.4 維持原樣），其他平台在 per-test baseline 之前完成，
-     * 不寫 receipt、不佔走廊容量；Windows 覆蓋由 CI 必要清單要求實際通過。
-     */
-    private static void platformSkip(TestContext context,String name) {
-        org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：{} 只在 Windows 跑（_windows 案例）",name);
-        context.complete();
-    }
-
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_normal_m4_select_first_wins",tickLimit=100000)
     public void native_selection_all_25_cells_first_wins_and_measured_freeze_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_selection_all_25_cells_first_wins_and_measured_freeze_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_selection_all_25_cells_first_wins_and_measured_freeze_windows");
         nativeCandidates(context,2,(fixture,tick) -> {
             var before=fixture.record(); var sid=before.sessionUuid();
@@ -97,7 +87,7 @@ public final class M4CandidateDoorGameTests {
 
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_normal_m4_select_rejections",tickLimit=100000)
     public void native_selection_rejects_identity_bbox_cohort_source_and_incomplete_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_selection_rejects_identity_bbox_cohort_source_and_incomplete_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_selection_rejects_identity_bbox_cohort_source_and_incomplete_windows");
         nativeCandidates(context,2,(fixture,tick) -> {
             var initial=fixture.record(); var sid=initial.sessionUuid(); var view=fixture.pages.currentMappings(sid).instances().getFirst();
@@ -158,20 +148,20 @@ public final class M4CandidateDoorGameTests {
 
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_normal_m4_select_flush_before",tickLimit=100000)
     public void native_selection_flush_failure_never_sends_success_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_selection_flush_failure_never_sends_success_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_selection_flush_failure_never_sends_success_windows");
         selectionFailure(context,"before");
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_normal_m4_select_flush_after",tickLimit=100000)
     public void native_selection_readback_failure_never_sends_success_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_selection_readback_failure_never_sends_success_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_selection_readback_failure_never_sends_success_windows");
         selectionFailure(context,"after");
     }
 
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_normal_m4_select_fault_other_flush",tickLimit=100000)
     public void native_selection_fault_never_admitted_by_other_session_flush_or_native_save_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_selection_fault_never_admitted_by_other_session_flush_or_native_save_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_selection_fault_never_admitted_by_other_session_flush_or_native_save_windows");
         nativeCandidates(context,1,(fixture,tick) -> {
             var before=fixture.record(); var sid=before.sessionUuid(); var connection=fixture.players.getFirst();
@@ -208,7 +198,7 @@ public final class M4CandidateDoorGameTests {
 
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_normal_m4_batch_fault_returning",tickLimit=100000)
     public void native_candidate_batch_fault_converges_to_checked_returning_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_candidate_batch_fault_converges_to_checked_returning_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_candidate_batch_fault_converges_to_checked_returning_windows");
         assertNormalSource(context);
         var fixture=new M2CorridorGameTests.NativeEntry(context,1,Direction.NORTH);
@@ -248,7 +238,7 @@ public final class M4CandidateDoorGameTests {
 
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_start_flush_fault",tickLimit=100000)
     public void native_start_initial_flush_fault_rejects_without_residue_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_start_initial_flush_fault_rejects_without_residue_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_start_initial_flush_fault_rejects_without_residue_windows");
         var fixture=new M2CorridorGameTests.NativeEntry(context,1,Direction.NORTH);
         var probe=new InitialFlushFaultProbe(fixture);
@@ -292,7 +282,7 @@ public final class M4CandidateDoorGameTests {
      */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m5_h3_start_readback_fault",tickLimit=100000)
     public void native_start_readback_fault_overwrites_unacknowledged_arming_and_dedupes_warning_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_start_readback_fault_overwrites_unacknowledged_arming_and_dedupes_warning_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_start_readback_fault_overwrites_unacknowledged_arming_and_dedupes_warning_windows");
         var fixture=new M2CorridorGameTests.NativeEntry(context,1,Direction.NORTH);
         var probe=new InitialFlushFaultProbe(fixture,InitialFlushFaultProbe.Mode.WRITE_THEN_FAIL);
@@ -355,7 +345,7 @@ public final class M4CandidateDoorGameTests {
      */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m5_h3_start_double_fault",tickLimit=100000)
     public void native_start_double_fault_residue_converges_and_releases_chamber_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_start_double_fault_residue_converges_and_releases_chamber_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_start_double_fault_residue_converges_and_releases_chamber_windows");
         var fixture=new M2CorridorGameTests.NativeEntry(context,1,Direction.NORTH);
         var probe=new InitialFlushFaultProbe(fixture,InitialFlushFaultProbe.Mode.DIVERGE_THEN_FAIL_CONVERGENCE);
@@ -421,7 +411,7 @@ public final class M4CandidateDoorGameTests {
      */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m5_h3_start_cancel_fault",tickLimit=100000)
     public void native_start_cancel_fault_quarantines_unchecked_initial_at_once_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_start_cancel_fault_quarantines_unchecked_initial_at_once_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_start_cancel_fault_quarantines_unchecked_initial_at_once_windows");
         var fixture=new M2CorridorGameTests.NativeEntry(context,1,Direction.NORTH);
         var probe=new InitialFlushFaultProbe(fixture,InitialFlushFaultProbe.Mode.CANCEL_THEN_FAIL);
@@ -504,7 +494,7 @@ public final class M4CandidateDoorGameTests {
      */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_normal_m5_h3_quarantine_converges",tickLimit=100000)
     public void native_quarantined_selection_converges_to_checked_returning_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_quarantined_selection_converges_to_checked_returning_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_quarantined_selection_converges_to_checked_returning_windows");
         nativeCandidates(context,1,(fixture,tick) -> {
             var server=fixture.server; var journal=SessionRecoveryState.get(server);
@@ -543,7 +533,7 @@ public final class M4CandidateDoorGameTests {
 
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_dormant_other_chamber",tickLimit=100000)
     public void dormant_receipt_blocks_only_its_chamber_and_participant_enters_other_chamber_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"dormant_receipt_blocks_only_its_chamber_and_participant_enters_other_chamber_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"dormant_receipt_blocks_only_its_chamber_and_participant_enters_other_chamber_windows");
         var fixture=new M2CorridorGameTests.NativeEntry(context,1,Direction.NORTH);
         context.waitAndRun(2,() -> {
@@ -585,7 +575,7 @@ public final class M4CandidateDoorGameTests {
 
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_busy_participant_start",tickLimit=100000)
     public void busy_participant_start_rejected_before_any_reservation_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"busy_participant_start_rejected_before_any_reservation_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"busy_participant_start_rejected_before_any_reservation_windows");
         var fixture=new M2CorridorGameTests.NativeEntry(context,1,Direction.NORTH);
         context.waitAndRun(2,() -> {
@@ -621,7 +611,7 @@ public final class M4CandidateDoorGameTests {
      */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_normal_m4_ifix1_checkpoint_backoff",tickLimit=100000)
     public void native_measured_checkpoint_failure_backs_off_then_reaches_dormant_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_measured_checkpoint_failure_backs_off_then_reaches_dormant_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_measured_checkpoint_failure_backs_off_then_reaches_dormant_windows");
         nativeCandidates(context,1,(fixture,tick) -> {
             var sid=fixture.record().sessionUuid(); var view=fixture.pages.currentMappings(sid).instances().getFirst();
@@ -678,7 +668,7 @@ public final class M4CandidateDoorGameTests {
      */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_normal_m5_f60_source_entity_storage",tickLimit=100000)
     public void native_measured_release_waits_for_the_source_entity_storage_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_measured_release_waits_for_the_source_entity_storage_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_measured_release_waits_for_the_source_entity_storage_windows");
         nativeCandidates(context,1,(fixture,tick) -> {
             var sid=fixture.record().sessionUuid(); var view=fixture.pages.currentMappings(sid).instances().getFirst();
@@ -782,7 +772,7 @@ public final class M4CandidateDoorGameTests {
      */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_normal_m5_h2_checkpoint_scope",tickLimit=100000)
     public void native_measured_checkpoint_ignores_unrelated_chunk_failure_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_measured_checkpoint_ignores_unrelated_chunk_failure_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_measured_checkpoint_ignores_unrelated_chunk_failure_windows");
         nativeCandidates(context,1,(fixture,tick) -> {
             var sid=fixture.record().sessionUuid(); var view=fixture.pages.currentMappings(sid).instances().getFirst();
@@ -1054,7 +1044,7 @@ public final class M4CandidateDoorGameTests {
 
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_normal_m4_select_unflushed",tickLimit=100000)
     public void native_selection_cannot_use_candidate_before_checked_batch_readback_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_selection_cannot_use_candidate_before_checked_batch_readback_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_selection_cannot_use_candidate_before_checked_batch_readback_windows");
         assertNormalSource(context);
         var fixture=new M2CorridorGameTests.NativeEntry(context,1,Direction.NORTH);
@@ -1095,7 +1085,7 @@ public final class M4CandidateDoorGameTests {
 
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_normal_m4_select_mapping_windows",tickLimit=100000)
     public void native_selection_rejects_pending_batch_retired_and_unready_mapping_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_selection_rejects_pending_batch_retired_and_unready_mapping_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_selection_rejects_pending_batch_retired_and_unready_mapping_windows");
         nativeCandidates(context,1,(fixture,tick) -> {
             var sid=fixture.record().sessionUuid(); var pages=fixture.pages; var old=pages.currentMappings(sid);
@@ -1215,25 +1205,25 @@ public final class M4CandidateDoorGameTests {
 
     @GameTest(templateName="quantumchamber:m1_empty", batchId="m4_doors_north", tickLimit=100000)
     public void north_complete_doors_recycle_split_merge_and_seam_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"north_complete_doors_recycle_split_merge_and_seam_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"north_complete_doors_recycle_split_merge_and_seam_windows");
         completeDoors(context,Direction.NORTH,true);
     }
     @GameTest(templateName="quantumchamber:m1_empty", batchId="m4_doors_east", tickLimit=100000)
     public void east_complete_doors_require_checked_ledger_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"east_complete_doors_require_checked_ledger_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"east_complete_doors_require_checked_ledger_windows");
         completeDoors(context,Direction.EAST,false);
     }
     @GameTest(templateName="quantumchamber:m1_empty", batchId="m4_doors_south", tickLimit=100000)
     public void south_complete_doors_require_checked_ledger_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"south_complete_doors_require_checked_ledger_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"south_complete_doors_require_checked_ledger_windows");
         completeDoors(context,Direction.SOUTH,false);
     }
     @GameTest(templateName="quantumchamber:m1_empty", batchId="m4_doors_west", tickLimit=100000)
     public void west_complete_doors_require_checked_ledger_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"west_complete_doors_require_checked_ledger_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"west_complete_doors_require_checked_ledger_windows");
         completeDoors(context,Direction.WEST,false);
     }
@@ -1514,14 +1504,14 @@ public final class M4CandidateDoorGameTests {
 
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_authority_rejection",tickLimit=100000)
     public void unhealthy_authorities_reject_before_reservation_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"unhealthy_authorities_reject_before_reservation_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"unhealthy_authorities_reject_before_reservation_windows");
         authorityRejections(context,false);
     }
 
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_legacy_runtime",tickLimit=100000)
     public void isolated_legacy_schema2_then_empty_schema3_authority_gates_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"isolated_legacy_schema2_then_empty_schema3_authority_gates_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"isolated_legacy_schema2_then_empty_schema3_authority_gates_windows");
         authorityRejections(context,true);
     }
@@ -1755,7 +1745,7 @@ public final class M4CandidateDoorGameTests {
     }
     @GameTest(templateName="quantumchamber:m1_empty", batchId="m4_candidate_context", tickLimit=100000)
     public void native_start_freezes_candidate_context_before_geometry_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_start_freezes_candidate_context_before_geometry_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_start_freezes_candidate_context_before_geometry_windows");
         context.assertEquals("normal",dev.quantumchamber.universe.Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(
                 dev.quantumchamber.universe.Minecraft121SettingsLifecycle.acquire(context.getWorld().getServer())).orElse("unknown"),
@@ -1942,7 +1932,7 @@ public final class M4CandidateDoorGameTests {
      */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_normal_m5_f3a_native_collapsing_return",tickLimit=100000)
     public void native_collapsing_buff_lapse_returns_through_the_retained_path_windows(TestContext context) {
-        if(!Platform.isWindows()) { platformSkip(context,"native_collapsing_buff_lapse_returns_through_the_retained_path_windows"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_collapsing_buff_lapse_returns_through_the_retained_path_windows");
         nativeCandidates(context,1,(fixture,tick) -> {
             var server=fixture.server; var journal=SessionRecoveryState.get(server);

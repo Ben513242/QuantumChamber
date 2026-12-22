@@ -1,7 +1,6 @@
 package dev.quantumchamber.gametest;
 
 import com.mojang.authlib.GameProfile;
-import com.sun.jna.Platform;
 import dev.quantumchamber.persistence.PlayerCheckpointStore;
 import dev.quantumchamber.persistence.PlayerRecoveryCheckpoint;
 import dev.quantumchamber.persistence.PlayerRecoveryCheckpointAccess;
@@ -112,7 +111,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task8_native_custom_hidden",tickLimit=100000)
     public void native_custom_hidden_continues_then_one_expiry_returns_two_windows(TestContext context) { nativeExpiry(context,2,true); }
     private static void nativeExpiry(TestContext context,int count,boolean hidden) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,count,Direction.EAST,false);
         fixture.players.forEach(connection -> customDrink(context,connection.player(),100,0));
         var first=fixture.players.getFirst().player();
@@ -162,7 +161,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task8_native_partial_milk",tickLimit=100000)
     public void native_custom_partial_entry_milk_rolls_back_pose_keeps_current_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2,Direction.WEST,false);
         fixture.players.forEach(connection -> customDrink(context,connection.player(),1000,0));
         context.waitAndRun(2,fixture::power);
@@ -182,7 +181,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task8_native_returning_redrink",tickLimit=100000)
     public void native_custom_redrink_during_returning_cannot_revoke_old_session_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,1,Direction.NORTH,false);
         var player=fixture.players.getFirst().player(); customDrink(context,player,1000,0);
         context.waitAndRun(2,fixture::power);
@@ -253,15 +252,11 @@ public final class M2CorridorGameTests implements FabricGameTest {
      * M9 T6A（spec 文末修訂 R-7、R-9；V34 的 GameTest 部分）：可信 lateral 走廊（朝北、一位參與者）建好、入口 overlay 寫完之後（publish 後下一個 tick，比照 {@code lateralGeometry}）：
      * 走廊頁（租約範圍內、入口艙 7×7×7 之外）的每一格合金都是一般合金（{@code deco=0}、{@code facing=north}），合金格數大於 0，租約範圍內沒有基岩；入口艙的外殼等於裝飾表
      * （test 自己推得，{@code M5GameTestSupport.alloyTarget}），左右壁 y、z 1～5 的 25×2 格是空氣（連接開啟，照舊）。生存玩家（鐵鎬）開始挖一格走廊頁的牆：
-     * {@code AttackBlockCallback} 回 FAIL、原生開始挖恰一則 {@code m9.mine_refused_projection}、方塊不變。之後照常返還收尾。可信走廊的原生 checkpoint 只在 Windows 驗
-     * （同 {@code lateralGeometry}），其他平台略過。
+     * {@code AttackBlockCallback} 回 FAIL、原生開始挖恰一則 {@code m9.mine_refused_projection}、方塊不變。之後照常返還收尾。
      */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m9_corridor_pages_alloy_entrance_decorated",tickLimit=100000)
     public void m9_corridor_pages_alloy_entrance_decorated(TestContext context) {
-        if(!Platform.isWindows()) {
-            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：可信 lateral 走廊的原生 checkpoint 只在 Windows 驗");
-            context.complete(); return;
-        }
+        if(!NativeCheckpointCases.begin(context)) return;
         withTrustedSpace(context,"m9-corridor-alloy",Direction.NORTH,1,SessionSemantics.LATERAL_BUFF_MAINTAINED,fixture -> {
         fixture.prepare();
         fixture.run.await(1,"INITIAL_READY",() -> fixture.manager.ready(fixture.prepared),tick -> {
@@ -334,7 +329,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     /** 只驗可信 lateral 幾何及原生 remap，飲用流程由明確 native drink 案例驗證。 */
     private static void lateralGeometry(TestContext context,Direction facing) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         withTrustedSpace(context,"lateral-"+facing,facing,2,SessionSemantics.LATERAL_BUFF_MAINTAINED,fixture -> {
         fixture.prepare();
         fixture.run.await(1,"INITIAL_READY",() -> fixture.manager.ready(fixture.prepared),tick -> {
@@ -489,7 +484,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task8_native_remap_milk",tickLimit=100000)
     public void native_custom_milk_after_first_remap_move_never_publishes_half_cohort_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2,Direction.SOUTH,false);
         fixture.players.forEach(connection -> customDrink(context,connection.player(),1000,0));
         context.waitAndRun(2,fixture::power);
@@ -706,7 +701,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task4_mid_remap_low",tickLimit=1000000)
     public void native_power_loss_during_actual_remap_returns_cohort_and_value_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2); context.waitAndRun(2,fixture::power);
         when(context,3,fixture::activeReady,tick -> {
             var initial=fixture.record(); var hooks=new TestHooks(); var fault=new RemapPowerLoss(fixture);
@@ -791,7 +786,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task4_disconnect_io",tickLimit=100000)
     public void native_disconnect_io_failure_preserves_removal_pending_and_retry_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2); context.waitAndRun(2,fixture::power);
         // 先完成初始候選兩批，再量測拒絕 RETURNING flush 的整份檔案窗口。
         when(context,3,() -> fixture.activeReady() && fixture.pages.selectableDoors(fixture.record().sessionUuid()).size()==358,tick -> {
@@ -844,18 +839,16 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task4_group_walk",tickLimit=100000)
     public void native_cohort_walks_seam_splits_merges_and_returns_windows(TestContext context) {
-        cohortWalk(context,Direction.NORTH,true);
+        cohortWalk(context,Direction.NORTH);
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task4_group_south",tickLimit=100000)
-    public void native_cohort_walks_and_returns_south_windows(TestContext context) { cohortWalk(context,Direction.SOUTH,false); }
+    public void native_cohort_walks_and_returns_south_windows(TestContext context) { cohortWalk(context,Direction.SOUTH); }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task4_group_east",tickLimit=100000)
-    public void native_cohort_walks_and_returns_east_windows(TestContext context) { cohortWalk(context,Direction.EAST,false); }
+    public void native_cohort_walks_and_returns_east_windows(TestContext context) { cohortWalk(context,Direction.EAST); }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task4_group_west",tickLimit=100000)
-    public void native_cohort_walks_and_returns_west_windows(TestContext context) { cohortWalk(context,Direction.WEST,false); }
-    /** {@code nativeCore}：Linux spec 5.3 只讓 seam 這一案在支援原生 checkpoint 的平台都真跑；south、east、west 三案照舊只在 Windows 跑。 */
-    private static void cohortWalk(TestContext context,Direction facing,boolean nativeCore) {
-        if(nativeCore) { if(!NativeCheckpointCases.begin(context)) return; }
-        else if(!Platform.isWindows()) { context.complete(); return; }
+    public void native_cohort_walks_and_returns_west_windows(TestContext context) { cohortWalk(context,Direction.WEST); }
+    private static void cohortWalk(TestContext context,Direction facing) {
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2,facing); context.waitAndRun(2,fixture::power);
         when(context,3,fixture::activeReady,activeTick -> {
             var sid=fixture.record().sessionUuid();
@@ -970,7 +963,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task4_no_entrance",tickLimit=100000)
     public void native_remote_mapping_without_entrance_returns_to_frozen_source_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,1); context.waitAndRun(2,fixture::power);
         when(context,3,fixture::activeReady,tick -> {
             var sid=fixture.record().sessionUuid(); var player=fixture.players.getFirst().player();
@@ -992,7 +985,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task4_entities",tickLimit=100000)
     public void native_items_projectiles_cross_seam_and_return_before_cleanup_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,1); context.waitAndRun(2,fixture::power);
         when(context,3,fixture::activeReady,tick -> {
             var sid=fixture.record().sessionUuid(); var view=fixture.pages.currentMappings(sid).instances().getFirst();
@@ -1041,7 +1034,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
      */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_ifix1_entity_placement",tickLimit=100000)
     public void native_superposition_rejects_entity_placement_without_consuming_items_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_superposition_rejects_entity_placement_without_consuming_items_windows");
         var fixture=new NativeEntry(context,1); context.waitAndRun(2,fixture::power);
         when(context,3,fixture::activeReady,tick -> {
@@ -1176,7 +1169,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     /** 經驗球比照掉落物：成為 pin、跨 seam 換頁，返還時回原艙且移除 session tag，不隨清理遺失。 */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_ifix1_experience_orb",tickLimit=1000000)
     public void native_experience_orb_crosses_seam_and_returns_before_cleanup_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_experience_orb_crosses_seam_and_returns_before_cleanup_windows");
         var fixture=new NativeEntry(context,1); context.waitAndRun(2,fixture::power);
         when(context,3,fixture::activeReady,tick -> {
@@ -1233,7 +1226,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
      */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_ifix2_shoulder_parrot",tickLimit=100000)
     public void native_shoulder_parrot_stays_on_shoulder_in_corridor_and_returns_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_shoulder_parrot_stays_on_shoulder_in_corridor_and_returns_windows");
         var fixture=new NativeEntry(context,1); context.waitAndRun(2,fixture::power);
         when(context,3,fixture::activeReady,tick -> {
@@ -1284,7 +1277,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task4_reconnect",tickLimit=100000)
     public void native_channel_disconnect_and_join_queue_block_movement_until_next_tick_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2); context.waitAndRun(2,fixture::power);
         when(context,3,fixture::activeReady,activeTick -> {
             var initial=fixture.record(); var offline=fixture.players.remove(1); var id=offline.player().getUuid();
@@ -1327,7 +1320,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     /** RETURNING 只凍結尚未返還者：離線者未回來時，已返還者仍可正常網路移動；原艙保護與玩家所有權不變，離線者重連後才返還。 */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_ifix1_returned_not_frozen",tickLimit=100000)
     public void native_returned_participant_moves_while_offline_member_pending_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_returned_participant_moves_while_offline_member_pending_windows");
         var fixture=new NativeEntry(context,2); context.waitAndRun(2,fixture::power);
         when(context,3,fixture::activeReady,activeTick -> {
@@ -1370,7 +1363,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     /** 返還移動的原生例外保留 cause 與 UUID／來源／目的 world 並去重；recovery 的移動失敗同樣只記一次 WARN，故障解除後正常返還。 */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_ifix1_transfer_diagnostics",tickLimit=100000)
     public void native_return_move_exception_logs_cause_once_then_recovers_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_return_move_exception_logs_cause_once_then_recovers_windows");
         var fixture=new NativeEntry(context,1); context.waitAndRun(2,fixture::power);
         when(context,3,fixture::activeReady,tick -> {
@@ -1415,7 +1408,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
      */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m5_h4_freeze_correction",tickLimit=100000)
     public void native_frozen_movement_gets_throttled_position_corrections_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_frozen_movement_gets_throttled_position_corrections_windows");
         var fixture=new NativeEntry(context,1); context.waitAndRun(2,fixture::power);
         when(context,3,fixture::activeReady,tick -> {
@@ -1491,7 +1484,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     /** 正常 Buff 到期／喝牛奶觸發的整組返還記 INFO、不附 stack；SUPERPOSITION 與 ARMING 兩種路徑都不得以 WARN＋stack 冒充故障。 */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_ifix1_normal_end_info",tickLimit=100000)
     public void native_buff_loss_return_logs_info_without_stack_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_buff_loss_return_logs_info_without_stack_windows");
         var fixture=new NativeEntry(context,1); context.waitAndRun(2,fixture::power);
         when(context,3,fixture::activeReady,tick -> {
@@ -1531,7 +1524,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     /** ARMING 中止只拉回確實被本 session 移動、或目前真的在走廊世界的參與者；從未進走廊的在線成員保持原地。 */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_ifix1_arming_rollback_scope",tickLimit=100000)
     public void native_arming_abort_leaves_unentered_members_in_place_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_arming_abort_leaves_unentered_members_in_place_windows");
         var fixture=new NativeEntry(context,2); context.waitAndRun(2,fixture::power);
         when(context,3,() -> fixture.record()!=null,armingTick -> {
@@ -1569,7 +1562,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
      */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_ifix1_moving_return_quiet",tickLimit=100000)
     public void native_moving_player_return_logs_no_pending_move_warning_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_moving_player_return_logs_no_pending_move_warning_windows");
         var fixture=new NativeEntry(context,1); context.waitAndRun(2,fixture::power);
         when(context,3,fixture::activeReady,tick -> {
@@ -1608,7 +1601,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task4_native_low",tickLimit=100000)
     public void native_external_low_returns_cohort_before_source_unlock_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2);
         fixture.players.get(0).player().refreshPositionAndAngles(CorridorGeometry.position(fixture.frame,4.25,2,4.25),17,9);
         fixture.players.get(1).player().refreshPositionAndAngles(CorridorGeometry.position(fixture.frame,2.25,3,2.25),18,10);
@@ -1666,7 +1659,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_r1_boundary_cancel",tickLimit=100000)
     public void native_projection_identified_before_budget_split_cancel_windows(TestContext context) { projectionBoundary(context,true); }
     private static void projectionBoundary(TestContext context,boolean cancel) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new TrustedSpace(context,Direction.NORTH,1); fixture.prepare();
         when(context,1,() -> fixture.manager.ready(fixture.prepared),initialTick -> {
             fixture.commit(); var before=fixture.manager.currentMappings(fixture.session).instances().getFirst();
@@ -1721,7 +1714,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_r1_source_uuid",tickLimit=100000)
     public void native_changed_source_uuid_never_rolls_to_snapshot_windows(TestContext context) { invalidSource(context,false); }
     private static void invalidSource(TestContext context,boolean replacement) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2); context.waitAndRun(2,fixture::power);
         when(context,3,() -> fixture.record()!=null,tick -> {
             var initial=fixture.record(); var original=fixture.controller(); var player=fixture.players.getFirst().player();
@@ -1756,7 +1749,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_r1_partial_bad_source",tickLimit=100000)
     public void native_partial_move_invalid_source_keeps_actual_world_pose_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2); context.waitAndRun(2,fixture::power);
         when(context,3,() -> fixture.record()!=null,tick -> {
             var initial=fixture.record(); var second=fixture.players.get(1).player();
@@ -1785,10 +1778,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m2_powered_entry", tickLimit = 100000)
     public void native_lever_closed_buffed_cohort_enters_fixed_world_windows(TestContext context) {
-        if (!Platform.isWindows()) {
-            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：Windows 真供電入場 checkpoint");
-            context.complete(); return;
-        }
+        if(!NativeCheckpointCases.begin(context)) return;
         var frame = ChamberGameTestBuilder.buildForSession(context,true,Direction.NORTH,false);
         var connection = new ConnectedGameTestPlayer(context.getWorld());
         var player = connection.player();
@@ -1814,8 +1804,13 @@ public final class M2CorridorGameTests implements FabricGameTest {
                         dev.quantumchamber.superposition.SuperpositionWorld.KEY),"完整cohort必須進入真實固定世界");
                 context.assertTrue(player.hasStatusEffect(ModEffects.QUANTUM_STATE),"成功入場保留藥效");
                 context.assertTrue(player.getInventory().getStack(0).isOf(net.minecraft.item.Items.TORCH),"入場保留攜帶物品");
-                context.complete();
-            } finally { connection.close(); }
+                // 拉下拉桿、等 session 真的釋放才完成；只關連線會留下活著的 session，之後才清走廊而干擾後面的案例。
+                var server=context.getWorld().getServer();
+                var chamber=((dev.quantumchamber.chamber.ChamberControllerBlockEntity)context.getWorld().getBlockEntity(frame.controllerPos())).chamberUuid();
+                context.useBlock(lever,player);
+                when(context,tick+1,() -> dev.quantumchamber.chamber.ChamberSessions.gateway().presence(server,chamber)
+                        ==dev.quantumchamber.chamber.ChamberSessionGateway.Presence.NONE,ignored -> { connection.close(); context.complete(); });
+            } catch(RuntimeException | Error failure) { connection.close(); throw failure; }
         });
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_native_missing_buff",tickLimit=100)
@@ -1936,7 +1931,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     private static final Map<net.minecraft.server.MinecraftServer,Set<UUID>> CORRIDOR_ENTRIES=new java.util.IdentityHashMap<>();
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_native_partial",tickLimit=100000)
     public void native_second_move_failure_rolls_back_hidden_nbt_whole_cohort_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2);
         fixture.players.forEach(connection -> connection.player().addStatusEffect(
                 new StatusEffectInstance(ModEffects.QUANTUM_STATE,800_000,2,true,false,false)));
@@ -1966,7 +1961,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_native_publish",tickLimit=100000)
     public void native_after_false_publish_failure_keeps_current_hidden_effect_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2);
         context.waitAndRun(2,fixture::power);
         when(context,3,() -> fixture.record()!=null,tick -> {
@@ -1987,16 +1982,18 @@ public final class M2CorridorGameTests implements FabricGameTest {
                     context.assertTrue(fixture.players.stream().allMatch(connection -> connection.player().getUuid().equals(fault.affected())
                             || connection.player().hasStatusEffect(ModEffects.QUANTUM_STATE)),"其他cohort成員保留原有效效果");
                     fixture.assertInventory(); fixture.assertProtected();
-                    context.complete();
-                } finally { fault.close(); fixture.close(); }
+                    // 等 session 真的釋放才完成。只關連線會留下 RETURNING 的 session，等滿返還上限（6000 tick）才清走廊，
+                    // 那時會吃掉後面案例共用的每 tick 寫入預算（native_projection_identified_before_budget_split_* 靠固定的預算位置）。
+                    fault.close(); fixture.trustedTeardown(ignored+1,context::complete);
+                } catch(RuntimeException | Error failure) { fault.close(); fixture.close(); throw failure; }
             });
         });
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_native_expiry",tickLimit=100000)
     public void native_buff_expiry_during_geometry_keeps_precommit_returning_windows(TestContext context) {
-        // 平台略過：本案只在 Windows 驗（Linux spec 5.4 維持原樣）。不支援原生 checkpoint 的平台在入場預檢受控拒絕、無法建立 ARMING，
+        // 不支援原生 checkpoint 的平台在入場預檢受控拒絕、無法建立 ARMING，
         // 由 unsupported_checkpoint_platform_rejects_start_without_residue 以平台模擬在兩個平台覆蓋。
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,1,Direction.NORTH,false);
         var player=fixture.players.getFirst().player();
         customDrink(context,player,1,0);
@@ -2020,7 +2017,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_task8_trusted_buff_guard",tickLimit=100000)
     public void trusted_lateral_remap_begin_and_commit_recheck_complete_buff_windows(TestContext context) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new TrustedSpace(context,Direction.NORTH,2,SessionSemantics.LATERAL_BUFF_MAINTAINED);
         fixture.prepare();
         when(context,1,() -> fixture.manager.ready(fixture.prepared),tick -> {
@@ -2064,7 +2061,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
         };
     }
     private static void sharedEntry(TestContext context,Direction facing) {
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2,facing);
         fixture.players.getFirst().player().setVelocity(new Vec3d(0.125,0.25,-0.375));
         context.waitAndRun(2,fixture::power);
@@ -2126,9 +2123,9 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_native_offline",tickLimit=100000)
     public void native_staging_disconnect_keeps_frozen_offline_participant_windows(TestContext context) {
-        // 平台略過：本案只在 Windows 驗（Linux spec 5.4 維持原樣）。不支援原生 checkpoint 的平台在入場預檢受控拒絕、無法建立 ARMING，
+        // 不支援原生 checkpoint 的平台在入場預檢受控拒絕、無法建立 ARMING，
         // 由 unsupported_checkpoint_platform_rejects_start_without_residue 以平台模擬在兩個平台覆蓋。
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         new OfflineCapacityCase(context).start();
     }
     /** 僅離線案例：原斷言完成後真重連，所有出口都保留原錯並完成自身返還。 */
@@ -2243,9 +2240,9 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_native_cohort_change",tickLimit=100000)
     public void native_staging_extra_occupant_rejects_without_shortening_journal_windows(TestContext context) {
-        // 平台略過：本案只在 Windows 驗（Linux spec 5.4 維持原樣）。不支援原生 checkpoint 的平台在入場預檢受控拒絕、無法建立 ARMING，
+        // 不支援原生 checkpoint 的平台在入場預檢受控拒絕、無法建立 ARMING，
         // 由 unsupported_checkpoint_platform_rejects_start_without_residue 以平台模擬在兩個平台覆蓋。
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2);
         context.waitAndRun(2,fixture::power);
         when(context,3,() -> fixture.record()!=null,tick -> {
@@ -2265,9 +2262,9 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m2_native_staging_low",tickLimit=100000)
     public void native_staging_low_keeps_current_effect_and_source_protection_windows(TestContext context) {
-        // 平台略過：本案只在 Windows 驗（Linux spec 5.4 維持原樣）。不支援原生 checkpoint 的平台在入場預檢受控拒絕、無法建立 ARMING，
+        // 不支援原生 checkpoint 的平台在入場預檢受控拒絕、無法建立 ARMING，
         // 由 unsupported_checkpoint_platform_rejects_start_without_residue 以平台模擬在兩個平台覆蓋。
-        if(!Platform.isWindows()) { context.complete(); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2);
         context.waitAndRun(2,fixture::power);
         when(context,3,() -> fixture.record()!=null,tick -> {
@@ -2292,7 +2289,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m9_reject_participant_busy",tickLimit=100000)
     public void m9_reject_participant_busy(TestContext context) {
         var label="m9_reject_participant_busy";
-        if(!Platform.isWindows()) { M9StartRejectionSupport.platformSkip(context,label); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var z=new NativeEntry(context,2);
         NativeEntry a;
         try { a=new NativeEntry(context,0,Direction.NORTH,true,new BlockPos(0,12,0)); }
@@ -2416,7 +2413,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     /** 1.3.3 S17：登記之後控制器從沒有識別碼的存檔載入，認領回原本的識別碼之後照常出發。 */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="s17_adopted_chamber_departs",tickLimit=100000)
     public void s17_adopted_chamber_departs(TestContext context) {
-        if(!Platform.isWindows()) { M9StartRejectionSupport.platformSkip(context,"s17_adopted_chamber_departs"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         // 先不給藥效：上電只登記、不出發。
         var fixture=new NativeEntry(context,1,Direction.NORTH,false);
         context.waitAndRun(2,() -> {
@@ -2438,7 +2435,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
      */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="s17_return_completes_after_adoption",tickLimit=100000)
     public void s17_return_completes_after_adoption(TestContext context) {
-        if(!Platform.isWindows()) { M9StartRejectionSupport.platformSkip(context,"s17_return_completes_after_adoption"); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2);
         context.waitAndRun(2,() -> {
             fixture.power();
@@ -2516,7 +2513,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
      * 紀錄清除；比較器始終 7、燈號 2。最後斷電，由真 backend 收尾。
      */
     private static void rejectCategory(TestContext context,String label,String key,java.util.function.BiFunction<NativeEntry,TestHooks,Runnable> induce,boolean change) {
-        if(!Platform.isWindows()) { M9StartRejectionSupport.platformSkip(context,label); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2);
         var hooks=new TestHooks();
         var step=M9StartRejectionSupport.defaultStep(context,fixture,hooks);
@@ -2558,7 +2555,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
      * 對他送一則。比較器 7、燈號 2。最後斷電、拿掉平台模擬。
      */
     private static void rejectByControllerClick(TestContext context,String label,boolean participant) {
-        if(!Platform.isWindows()) { M9StartRejectionSupport.platformSkip(context,label); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2);
         var hooks=new TestHooks();
         hooks.add(fixture::close);
@@ -2594,7 +2591,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m9_reject_prompts_are_read_only",tickLimit=100000)
     public void m9_reject_prompts_are_read_only(TestContext context) {
         var label="m9_reject_prompts_are_read_only";
-        if(!Platform.isWindows()) { M9StartRejectionSupport.platformSkip(context,label); return; }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new NativeEntry(context,2);
         var hooks=new TestHooks();
         hooks.add(fixture::close);
@@ -3092,10 +3089,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m2_return_cohort", tickLimit = 100000)
     public void trusted_offline_cohort_cannot_be_dropped_before_release_windows(TestContext context) {
-        if (!Platform.isWindows()) {
-            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：Windows 原生離線 cohort 收尾保護");
-            context.complete(); return;
-        }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new TrustedSpace(context,Direction.NORTH,2); fixture.prepare();
         when(context,1,() -> fixture.manager.ready(fixture.prepared),tick -> {
             fixture.commit();
@@ -3154,10 +3148,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
 
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m2_return_snapshot", tickLimit = 100000)
     public void trusted_return_source_snapshot_changes_are_rejected_windows(TestContext context) {
-        if (!Platform.isWindows()) {
-            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：Windows 原生來源快照不變與返還重試");
-            context.complete(); return;
-        }
+        if(!NativeCheckpointCases.begin(context)) return;
         withTrustedSpace(context,"snapshot",Direction.NORTH,1,SessionSemantics.LEGACY_FORWARD_CONSUMED,fixture -> { fixture.prepare();
         fixture.run.await(1,"INITIAL_READY",() -> fixture.manager.ready(fixture.prepared),tick -> {
             fixture.commit(); fixture.returnTrusted();
@@ -3194,10 +3185,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m2_entrance_edge", tickLimit = 100000)
     public void trusted_entrance_alias_edge_preserves_open_intent_windows(TestContext context) {
-        if (!Platform.isWindows()) {
-            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：Windows 原生入口切邊與 OPEN 重建正向");
-            context.complete(); return;
-        }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new TrustedSpace(context,Direction.NORTH,1); fixture.prepare();
         when(context,1,() -> fixture.manager.ready(fixture.prepared),tick -> {
             fixture.commit();
@@ -3290,10 +3278,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m2_pin_capacity", tickLimit = 100000)
     public void trusted_pin_cap_includes_players_and_items_windows(TestContext context) {
-        if (!Platform.isWindows()) {
-            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：Windows 原生managed entity pin cap正向");
-            context.complete(); return;
-        }
+        if(!NativeCheckpointCases.begin(context)) return;
         new PinCapacityCase(context).start();
     }
     /** 僅容量案例，重用既有自有資源收尾；業務等待仍是原10秒／90000 tick界線。 */
@@ -3378,10 +3363,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
 
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m2_far_mapping", tickLimit = 100000)
     public void trusted_far_components_retain_unaffected_instance_windows(TestContext context) {
-        if (!Platform.isWindows()) {
-            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：Windows 原生遠分量mapping正向");
-            context.complete(); return;
-        }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new TrustedSpace(context,Direction.NORTH,2); fixture.prepare();
         when(context,1,() -> fixture.manager.ready(fixture.prepared),tick -> {
             fixture.commit();
@@ -3414,10 +3396,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m2_final_flush", tickLimit = 100000)
     public void trusted_last_lease_requires_checked_remove_windows(TestContext context) {
-        if (!Platform.isWindows()) {
-            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：Windows 原生 journal rename拒絕與最後lease重試");
-            context.complete(); return;
-        }
+        if(!NativeCheckpointCases.begin(context)) return;
         withTrustedSpace(context,"last",Direction.NORTH,1,SessionSemantics.LEGACY_FORWARD_CONSUMED,fixture -> {
         var diag=new FinalFlushDiag(context,fixture);
         diag.emit("ENTRY",null,null);
@@ -3437,11 +3416,12 @@ public final class M2CorridorGameTests implements FabricGameTest {
                 fixture.run.restoreCaseCurrent(returned);
                 var path=context.getWorld().getServer().getSavePath(net.minecraft.util.WorldSavePath.ROOT)
                         .resolve("data").resolve(SessionRecoveryState.STATE_ID+".dat").toAbsolutePath().normalize();
-                var kernel=com.sun.jna.platform.win32.Kernel32.INSTANCE;
-                var held=kernel.CreateFile(path.toString(),0x80000000,3,null,3,0,null);
-                context.assertTrue(held!=null && !com.sun.jna.platform.win32.WinBase.INVALID_HANDLE_VALUE.equals(held),"取得own journal既有檔案的無DELETE分享HANDLE");
-                fixture.run.ownHandle(() -> context.assertTrue(kernel.CloseHandle(held),"測試HANDLE必須對稱關閉"));
-                fixture.run.await(tick+3,"JOURNAL_DIRTY",fixture.state::isDirty,failedTick -> {
+                // 兩平台都讓真正的 atomic move 失敗（Windows AccessDenied、Linux EISDIR），正式 journal 檔不動。
+                final M7NativeSaveFault.Handle fault;
+                try {fault=M7NativeSaveFault.arm(path);}
+                catch(java.io.IOException failure) {throw new IllegalStateException("建立journal寫出故障的暫存目錄失敗",failure);}
+                fixture.run.ownHandle(fault::close);
+                fixture.run.await(tick+3,"JOURNAL_DIRTY",() -> fault.hits()>0 && fixture.state.isDirty(),failedTick -> {
                     try {
                         context.assertTrue(!fixture.manager.releaseComplete(fixture.session),"原生atomic rename拒絕不得完成退休");
                         context.assertTrue(fixture.state.flushedRecords().containsKey(fixture.session),"失敗仍保留上一份 durable record");
@@ -3541,10 +3521,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName = "quantumchamber:m1_empty", batchId="m2_task4_isolated_incomplete", tickLimit = 100000)
     public void trusted_incomplete_cohort_after_false_never_publishes_windows(TestContext context) {
-        if (!Platform.isWindows()) {
-            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：Windows durable false 後 cohort 拒絕");
-            context.complete(); return;
-        }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new TrustedSpace(context,Direction.NORTH,2); fixture.prepare();
         when(context,1,() -> fixture.manager.ready(fixture.prepared),tick -> {
             fixture.stageEntry();
@@ -3560,10 +3537,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName = "quantumchamber:m1_empty", batchId="m2_task4_isolated_publish", tickLimit = 100000)
     public void trusted_publish_checkpoint_failure_preserves_false_windows(TestContext context) {
-        if (!Platform.isWindows()) {
-            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：Windows 發布前 checkpoint 拒絕；未執行原生正向保存");
-            context.complete(); return;
-        }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new TrustedSpace(context,Direction.SOUTH,1); fixture.prepare();
         when(context,1,() -> fixture.manager.ready(fixture.prepared),tick -> {
             var cohort=fixture.stageEntry();
@@ -3587,10 +3561,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
 
     @GameTest(templateName = "quantumchamber:m1_empty", batchId="m2_task4_isolated_value", tickLimit = 100000)
     public void trusted_retirement_preserves_live_valuable_item_windows(TestContext context) {
-        if (!Platform.isWindows()) {
-            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：Windows 原生入場後 item pin 退休正向");
-            context.complete(); return;
-        }
+        if(!NativeCheckpointCases.begin(context)) return;
         var fixture=new TrustedSpace(context,Direction.WEST,1); fixture.prepare();
         var item=new net.minecraft.entity.ItemEntity[1];
         when(context,1,() -> fixture.manager.ready(fixture.prepared),tick -> {
@@ -3616,10 +3587,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
     @GameTest(templateName = "quantumchamber:m1_empty", batchId="m2_task4_isolated_remap", tickLimit = 100000)
     public void trusted_native_initial_and_whole_cohort_remap_windows(TestContext context) {
-        if (!Platform.isWindows()) {
-            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：Windows 原生 initial/remap 正向；此處不代表 checkpoint 通過");
-            context.complete(); return;
-        }
+        if(!NativeCheckpointCases.begin(context)) return;
         withTrustedSpace(context,"initial",Direction.EAST,2,SessionSemantics.LEGACY_FORWARD_CONSUMED,fixture -> {
         fixture.prepare();
         var remap=new CorridorPageManager.PreparedMappings[1];

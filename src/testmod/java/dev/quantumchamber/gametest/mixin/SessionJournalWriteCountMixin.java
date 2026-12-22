@@ -1,12 +1,15 @@
 package dev.quantumchamber.gametest.mixin;
 
 import dev.quantumchamber.gametest.M5TestHooks;
+import dev.quantumchamber.gametest.M7NativeSaveFault;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import java.io.File;
+import java.nio.file.Path;
 import net.minecraft.registry.RegistryWrapper;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -23,5 +26,16 @@ abstract class SessionJournalWriteCountMixin {
             remap=false,require=1)
     private void quantumchamberTest$countWrite(File file,RegistryWrapper.WrapperLookup lookup,CallbackInfo callback) {
         M5TestHooks.beforeJournalWrite((SessionRecoveryState)(Object)this);
+    }
+
+    /**
+     * 同一個呼叫（schema 5 以前的寫出）的目標檔也交給 {@link M7NativeSaveFault}；schema 5 以後的 {@code writePrepared} 由 {@code SessionJournalWindowFaultMixin} 交給它。
+     * journal 的版本取決於同一個世界先跑過哪些案例，兩個寫出點都攔，武裝的故障才不依賴案例順序。沒有武裝時原樣傳回。
+     */
+    @ModifyArg(method="save(Ljava/io/File;Lnet/minecraft/registry/RegistryWrapper$WrapperLookup;)V",
+            at=@At(value="INVOKE",target="Ldev/quantumchamber/persistence/SessionJournalStore;write(Ljava/nio/file/Path;Lnet/minecraft/nbt/NbtCompound;)V"),
+            index=0,remap=false,require=1,allow=1)
+    private Path quantumchamberTest$writeTarget(Path target) {
+        return M7NativeSaveFault.writeTarget(target);
     }
 }

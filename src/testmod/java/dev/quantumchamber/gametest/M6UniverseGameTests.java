@@ -60,12 +60,12 @@ public final class M6UniverseGameTests implements FabricGameTest {
 
     @GameTest(templateName="quantumchamber:m1_empty", batchId="m6_universe_retry_high", tickLimit=100000)
     public void unknown_preset_high_requires_real_low_before_one_retry(TestContext context) {
-        if (!com.sun.jna.Platform.isWindows()) { context.complete(); return; }
+        if (!NativeCheckpointCases.begin(context)) return;
         new RetryHighProbe(context,false).start();
     }
     @GameTest(templateName="quantumchamber:m1_empty", batchId="m6_universe_retry_callback", tickLimit=100000)
     public void unknown_preset_callback_failure_still_returns_safely(TestContext context) {
-        if (!com.sun.jna.Platform.isWindows()) { context.complete(); return; }
+        if (!NativeCheckpointCases.begin(context)) return;
         new RetryHighProbe(context,true).start();
     }
 
@@ -383,7 +383,7 @@ public final class M6UniverseGameTests implements FabricGameTest {
     // 獨立 batch：同批的 toggle 案在 server thread 同步物化四個 U，CI Windows 上約占滿本案 10 秒正式返還等待（CI 42820518452）。
     @GameTest(templateName="quantumchamber:m1_empty", batchId="m6_universe_profile_entry", tickLimit=100000)
     public void formal_entry_freezes_policy_three_without_changing_older_sessions(TestContext context) {
-        if (!com.sun.jna.Platform.isWindows()) { context.complete(); return; }
+        if (!NativeCheckpointCases.begin(context)) return;
         var fixture = new M2CorridorGameTests.NativeEntry(context, 1);
         context.runAtTick(2, () -> {
             fixture.power();
@@ -404,7 +404,7 @@ public final class M6UniverseGameTests implements FabricGameTest {
 
     @GameTest(templateName="quantumchamber:m1_empty", batchId="m6_universe_random", tickLimit=100000)
     public void formal_entry_freezes_policy_two_on_flat(TestContext context) {
-        if (!com.sun.jna.Platform.isWindows()) { context.complete(); return; }
+        if (!NativeCheckpointCases.begin(context)) return;
         var fixture = new M2CorridorGameTests.NativeEntry(context, 1);
         context.runAtTick(2, () -> {
             fixture.power();
@@ -424,7 +424,7 @@ public final class M6UniverseGameTests implements FabricGameTest {
 
     @GameTest(templateName="quantumchamber:m1_empty", batchId="m6_universe_random", tickLimit=100000)
     public void flat_unknown_new_fails_closed_and_returns(TestContext context) {
-        if (!com.sun.jna.Platform.isWindows()) { context.complete(); return; }
+        if (!NativeCheckpointCases.begin(context)) return;
         var fixture = new M2CorridorGameTests.NativeEntry(context, 1);
         var capture = new LogCapture("quantumchamber");
         context.runAtTick(2, () -> {

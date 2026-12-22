@@ -11,6 +11,7 @@ import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberGeometry;
 import dev.quantumchamber.chamber.ChamberSpaceCoordinates;
 import dev.quantumchamber.collapse.CollapseService;
+import dev.quantumchamber.collapse.OriginDoorsTestAccess;
 import dev.quantumchamber.collapse.SealedReason;
 import dev.quantumchamber.collapse.UniverseAllocationLedger;
 import dev.quantumchamber.gametest.M5GameTestSupport.DormantOrigin;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 import net.minecraft.nbt.NbtElement;
@@ -182,6 +184,30 @@ final class M5UniverseSupport {
         awaitConvergedThenComplete(context, 1, maxTicks, ready);
     }
 
+    /**
+     * 等原艙門口的 entity storage 載入的上限（tick，從呼叫 {@link #whenRegisteredWithDoorway} 的那一刻起算，和等註冊的時間重疊，不另外相加）。
+     */
+    private static final int DOORWAY_WAIT_TICKS = 200;
+
+    /**
+     * {@link DormantOrigin#whenRegistered} 之後，再有界等門口的 entity storage 載入（{@link #DOORWAY_WAIT_TICKS}；已載入時不多等）才呼叫 {@code ready}。斷言原艙門封住或關上的
+     * test 都要經過這裡：正式程式在門口的 entity storage 還沒載入時刻意不封門、也延後關門（spec §7.3），沒有這個前提就會偶發失敗（CI 50447703063，Ubuntu）。等不到時以
+     * {@code ENV_NOT_READY} 報環境沒準備好，不是門的失敗。
+     */
+    static void whenRegisteredWithDoorway(TestContext context, DormantOrigin origin, M2CorridorGameTests.TestHooks hooks, BiConsumer<Integer, UUID> ready) {
+        int deadline = Math.toIntExact(context.getTick()) + DOORWAY_WAIT_TICKS;
+        BooleanSupplier loaded = () -> OriginDoorsTestAccess.doorwayEntitiesLoaded(origin.world, origin.frame);
+        origin.whenRegistered((registered, chamber) -> {
+            if (loaded.getAsBoolean()) ready.accept(registered, chamber);
+            else whenTicks(context, registered + 1, deadline - registered - 1, loaded, loadedAt -> ready.accept(loadedAt, chamber), () -> "ENV_NOT_READY：原艙門口的 entity storage 在 "
+                    + DOORWAY_WAIT_TICKS + " tick 內沒有載入，是測試環境沒準備好，不是門的失敗：frame=" + origin.frame, hooks);
+        });
+    }
+
+    /**
+     * {@link #collapsedToUniverse}、{@link #passageToUniverse} 等共用的進場步驟：等原艙註冊與門口載入（{@link #whenRegisteredWithDoorway}），寫收據、讓 P 進艙、等 RESOLVE。
+     * {@code suspend} 的塌縮流程在第一次閘門評估之前就暫停、不碰原艙門，所以不等門口。
+     */
     static void newCollapse(TestContext context, DormantOrigin origin, M2CorridorGameTests.TestHooks hooks, boolean suspend, List<UUID> others,
             ResolvedUniverse ready) {
         var server = context.getWorld().getServer(); var journal = SessionRecoveryState.get(server);
@@ -189,7 +215,7 @@ final class M5UniverseSupport {
         var people = new LinkedHashMap<UUID, Boolean>();
         people.put(p.getUuid(), true);
         for (var other : others) people.put(other, true);
-        origin.whenRegistered((registered, chamber) -> {
+        BiConsumer<Integer, UUID> enter = (registered, chamber) -> {
             var dormant = origin.own(origin.receipt(chamber, people, true));
             var sid = dormant.sessionUuid();
             var id = UniverseAllocationLedger.deriveUniverseId(((QuantumCandidate.New) dormant.selectedCandidate().orElseThrow()).intent().allocationToken());
@@ -199,7 +225,8 @@ final class M5UniverseSupport {
                 if (suspend) M5TestHooks.suspendCollapse(sid);
                 ready.ready(resolved, UniverseLifecycleService.resolveActive(server, id).orElseThrow(), sid, chamber, id);
             }, () -> "RESOLVE 沒有建立宇宙：record=" + M5GameTestSupport.state(journal, sid), hooks);
-        });
+        };
+        if (suspend) origin.whenRegistered(enter); else whenRegisteredWithDoorway(context, origin, hooks, enter);
     }
 
     /**
