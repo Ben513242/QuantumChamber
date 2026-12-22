@@ -400,7 +400,7 @@ class CollapseServiceTest {
 
     /**
      * F5-1（spec §10.3）：跨越判定的幾何，四個朝向都一樣。腳在門口（local x∈[1,6)、y∈[1,6)），local z 從中線內側（≥0.5）越到外側（&lt;0.5）才觸發；反方向、上一個 tick
-     * 沒有觀察、已在外側、門口範圍外都不觸發。local 座標由 production 的 {@code ChamberSpaceCoordinates.localPosition} 換算，test 以 {@code position} 從 local 造出世界座標，
+     * 沒有觀察、已在外側、門口範圍外都不觸發。1.4.0 W5：一個 tick 就到門外超過 3 格是瞬移，不觸發；最快的合法移動（激流）照樣觸發。local 座標由 production 的 {@code ChamberSpaceCoordinates.localPosition} 換算，test 以 {@code position} 從 local 造出世界座標，
      * 再斷言換算回來的 local 與期望一致（換算本身也被鎖住）。
      */
     @Test void crossingGeometryWorksForEveryFacing() {
@@ -412,7 +412,10 @@ class CollapseServiceTest {
                     new Row("中線內側越到外側", 3.5, 1, 0.45, 0.55, true),
                     new Row("門口的左右邊緣（x=1、x 接近 6）", 1.0, 1, 0.3, 0.7, true),
                     new Row("門口的右邊緣", 5.999, 2.5, 0.3, 0.7, true),
-                    new Row("一個 tick 往外走很遠（沒有下限）", 3.5, 1, -2.5, 0.6, true),
+                    new Row("激流 III 加疾跑從中線往外衝一個 tick（3.0＋0.29 格）", 3.5, 1, -2.79, 0.5, true),
+                    new Row("正好在下限", 3.5, 1, -3.0, 0.5, true),
+                    new Row("一個 tick 就到門外超過 3 格（終界珍珠）", 3.5, 1, -3.01, 0.5, false),
+                    new Row("一個 tick 就到門外很遠（/tp）", 3.5, 1, -20, 3.5, false),
                     new Row("反方向（由外往內）", 3.5, 1, 0.6, 0.4, false),
                     new Row("上一個 tick 已在外側", 3.5, 1, 0.3, 0.45, false),
                     new Row("上一個 tick 沒有觀察", 3.5, 1, 0.3, null, false),
@@ -428,6 +431,19 @@ class CollapseServiceTest {
             }
         }
         assertAll(cases);
+    }
+
+    /** 1.4.0 W5：其他條件都成立、只差一個 tick 就到了門外 3 格以外時才提示重走一次；算走過的、沒有要走出去的、不能跨越的人都不提示。 */
+    @Test void onlySomeoneMovedTooFarInOneTickIsTold() {
+        var far = candidate(new Vec3d(3.5, 1, -3.01), 0.5);
+        assertAll(
+                () -> assertTrue(PassageService.movedTooFar(far), "一個 tick 就到門外超過 3 格"),
+                () -> assertFalse(PassageService.crosses(far), "提示的那一次不算跨越"),
+                () -> assertFalse(PassageService.movedTooFar(candidate(new Vec3d(3.5, 1, -3.0), 0.5)), "正好在下限：算走過，不提示"),
+                () -> assertFalse(PassageService.movedTooFar(candidate(new Vec3d(3.5, 1, -8), -3.5)), "上一個 tick 已在外面：不再提示"),
+                () -> assertFalse(PassageService.movedTooFar(candidate(new Vec3d(8, 1, -8), 0.5)), "不在門口正前方"),
+                () -> assertFalse(PassageService.movedTooFar(far.toBuilder().alreadyCrossed(true).build()), "已跨過"),
+                () -> assertFalse(PassageService.movedTooFar(far.toBuilder().spectator(true).build()), "旁觀"));
     }
 
     /** F5-1（spec §10.3）：跨越的其他條件，每個條件單獨不成立就不觸發（幾何成立）；非參與者、已跨過、騎乘、旁觀、不在來源世界、離線或死亡、被其他 session 佔用。 */

@@ -59,6 +59,10 @@ public final class M7HomeFeedback {
         HOME_SELECTING,
         /** 選一般門的 checked 寫入沒有成立，列保持未選定（M8 spec D-21）。 */
         DOOR_SELECT_FAILED,
+        /** 1.4.0 W4：旅程紀錄確定要重開伺服器才會恢復，選門沒有成立；代替「請稍後再點一次」。出發被拒的 {@link StartRejection#JOURNAL_STOPPED} 用同一句。 */
+        JOURNAL_STOPPED,
+        /** 1.4.0 W5：通道開著時一個 tick 就到了門外很遠，不算走過量子膜（回家、一般投影通道與 M5 通道共用；字句暫定）。 */
+        NOT_CROSSED,
         /** 投影艙 Controller 在一般門的通道開啟時的字句（M8 spec 第 10 節、D-16）。 */
         EXPLORE_CONTROLLER_PASSAGE
     }
@@ -84,6 +88,8 @@ public final class M7HomeFeedback {
             case SELECT_FAILED -> "message.quantumchamber.m7.select_failed";
             case HOME_SELECTING -> "message.quantumchamber.m8.home_selecting";
             case DOOR_SELECT_FAILED -> "message.quantumchamber.m8.select_failed";
+            case JOURNAL_STOPPED -> "message.quantumchamber.journal_stopped";
+            case NOT_CROSSED -> "message.quantumchamber.passage_not_crossed";
             case EXPLORE_CONTROLLER_PASSAGE -> "message.quantumchamber.m8.controller_passage";
         };
     }

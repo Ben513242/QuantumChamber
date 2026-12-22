@@ -10,12 +10,12 @@ param([string]$Root='', [string[]]$Only=@())
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $floors=[ordered]@{
-    default=@{path='build/gametest-results.xml';min=293}
+    default=@{path='build/gametest-results.xml';min=303}
     normal=@{path='build/gametest-m4-normal-results.xml';min=13}
     legacy=@{path='build/gametest-legacy-results.xml';min=1}
-    m5=@{path='build/gametest-m5-results.xml';min=123}
-    m6=@{path='build/gametest-m6-results.xml';min=38}
-    junit=@{path='build/test-results/test';min=1686}
+    m5=@{path='build/gametest-m5-results.xml';min=124}
+    m6=@{path='build/gametest-m6-results.xml';min=40}
+    junit=@{path='build/test-results/test';min=1726}
 }
 if(-not $Root){$Root=Join-Path $PSScriptRoot '../..'}
 $Root=[IO.Path]::GetFullPath($Root)

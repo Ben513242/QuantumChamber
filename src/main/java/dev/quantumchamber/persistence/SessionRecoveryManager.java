@@ -360,7 +360,7 @@ public final class SessionRecoveryManager {
             if(landing!=null && !landing.safe()) warnLandingBlocked(record.sessionUuid(),person.playerUuid(),source);
             if(landing!=null && !transfers.move(player,source,landing.position(),Vec3d.ZERO,person.yaw(),person.pitch())
                     || !inside(player,source,frame)) {
-                // 跨維度 teleport 不重設速度，原生 move 可能回報 pose 未確認但人已在原艙內；這是下一 tick 自然接續的暫態，
+                // 原生 move 可能回報 pose 未確認但人已在原艙內（玩家的速度不比，1.4.0 W5-1）；這是下一 tick 自然接續的暫態，
                 // 只有嘗試後仍不在原艙 interior 才是真的移動失敗而記 WARN。
                 if(!inside(player,source,frame)) warnMovePending(record.sessionUuid(),person.playerUuid(),source);
                 continue;

@@ -29,6 +29,7 @@ public final class SessionTransferService {
                     && Math.abs(MathHelper.wrapDegrees(moved.getYaw()-yaw))<1e-4 && Math.abs(moved.getPitch()-pitch)<1e-4);
         } catch(RuntimeException failure) { warnFailure(entity,source,world,failure); return false; }
     }
+    /** 玩家不比速度（1.4.0 W5-1）：原版這個多載不設定玩家的速度，比了只會讓剛好在跳、被推擠的人移動成功卻被當成失敗。 */
     public boolean move(ServerPlayerEntity player,ServerWorld world,Vec3d position,Vec3d velocity,float yaw,float pitch) {
         var server=world.getServer();
         if (!server.isOnThread() || player.getServer()!=server || server.getWorld(world.getRegistryKey())!=world
@@ -41,7 +42,6 @@ public final class SessionTransferService {
             return confirmed(player.getUuid(),moved==player && server.getPlayerManager().getPlayer(player.getUuid())==player
                     && player.getServerWorld()==world && world.getEntity(player.getUuid())==player
                     && player.getPos().squaredDistanceTo(position)<1e-12
-                    && player.getVelocity().squaredDistanceTo(velocity)<1e-12
                     && Math.abs(MathHelper.wrapDegrees(player.getYaw()-yaw))<1e-4 && Math.abs(player.getPitch()-pitch)<1e-4);
         } catch (RuntimeException failure) { warnFailure(player,source,world,failure); return false; }
     }

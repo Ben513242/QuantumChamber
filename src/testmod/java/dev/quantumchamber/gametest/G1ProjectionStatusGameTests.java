@@ -9,6 +9,7 @@ import static dev.quantumchamber.gametest.M5UniverseSupport.openOrigin;
 
 import dev.quantumchamber.chamber.ChamberControllerBlock;
 import dev.quantumchamber.chamber.ChamberFrame;
+import dev.quantumchamber.chamber.ChamberGeometry;
 import dev.quantumchamber.chamber.ChamberInstanceKind;
 import dev.quantumchamber.chamber.ChamberPowerState;
 import dev.quantumchamber.chamber.ChamberProtectionService;
@@ -26,6 +27,7 @@ import dev.quantumchamber.collapse.ProjectionProtectionIndex;
 import dev.quantumchamber.collapse.ProjectionWriter;
 import dev.quantumchamber.exploration.UniverseCodeLookup;
 import dev.quantumchamber.gametest.mixin.ChunkTicketManagerTestAccessor;
+import dev.quantumchamber.registry.ModBlocks;
 import dev.quantumchamber.status.ChamberStatusService;
 import dev.quantumchamber.universe.DimensionRole;
 import dev.quantumchamber.universe.UniverseId;
@@ -158,6 +160,21 @@ public final class G1ProjectionStatusGameTests implements FabricGameTest {
             var thisLine = s("this.projection", s("size.standard"), code);
             var powerLine = s("power.other", s("powered.yes"), s("structure.complete"));
             var lampLine = s("lamp", s("lamp.idle"), 3);
+
+            // ---- 1.4.0 W5：投影艙缺一格外殼時端點判定是 UNVERIFIED，但原因看得出來是結構，只列結構
+            var missing = ChamberGeometry.localToWorld(frame, 0, 3, 3);
+            var casing = universe.getBlockState(missing);
+            ChamberProtectionService.get().authorizedMutation(() -> { universe.setBlockState(missing, Blocks.AIR.getDefaultState()); });
+            var brokenVerdict = ChamberSessions.gateway().entryStatus(universe, b);
+            var broken = report(connection, universe, controllerPos);
+            ChamberProtectionService.get().authorizedMutation(() -> { universe.setBlockState(missing, casing); });
+            context.assertTrue(casing.isOf(ModBlocks.ADAPTIVE_ALLOY) && brokenVerdict == EntryVerdict.UNVERIFIED,
+                    "W5_BROKEN_SETUP：拿掉的應該是外殼，端點判定應該是 UNVERIFIED：" + casing + " verdict=" + brokenVerdict);
+            var shell = s("fault.shell");
+            var expectedBroken = List.of(s("title"), thisLine, s("power.other", s("powered.yes"), s("structure.incomplete", shell)), lampLine, s("root.unknown"),
+                    s("depart.blocked", s("reason.structure", shell)), s("next", s("advice.projection_structure")));
+            context.assertTrue(broken.equals(expectedBroken), "W5_BROKEN_REPORT：結構不完整的投影艙應該只列結構原因：\n actual=" + broken + "\n expected=" + expectedBroken);
+            context.assertTrue(ChamberSessions.gateway().entryStatus(universe, b) == EntryVerdict.VERIFIED, "W5_BROKEN_SETUP：補回外殼之後端點應該恢復 VERIFIED");
 
             // ---- V07：A 已載入但沒電
             overworld.setBlockState(remote.power, Blocks.AIR.getDefaultState());

@@ -162,6 +162,32 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         });
     }
 
+    /** 1.4.0 W5-1：從投影艙出發同樣不比玩家的速度（原艙的同一案在 {@link EntryVelocityGameTests}）：出發之後一人跳起來、一人在床上被推了一下，第一次就入場成功。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_corridor_velocity", tickLimit = 2000)
+    public void moving_participants_leave_b_on_the_first_try(TestContext c) {
+        if (!NativeCheckpointCases.begin(c)) return;
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new HomeEntry(c, 2, hooks, true);
+        e.guard(() -> {
+            var bed = SleepingEntryGameTests.sleep(e.b, e.frame, 1, e.player(1));
+            e.requireStarted();
+            var arming = e.homeRow();
+            c.assertTrue(arming.state() == SessionState.ARMING && arming.participants().stream().allMatch(person -> person.sourceVelocity().equals(Vec3d.ZERO)),
+                    "W5_FIXTURE：出發當下快照的速度是 0：" + arming);
+            var jump = new Vec3d(0, 0.42, 0);
+            var push = new Vec3d(0.05, 0, -0.03);
+            e.player(0).setVelocity(jump);
+            e.player(1).setVelocity(push);
+            e.awaitSuperposition("moving_participants_leave_b_on_the_first_try", row -> {
+                c.assertTrue(row.sessionUuid().equals(arming.sessionUuid()), "W5_ENTRY_RETRIED：第一次就要入場成功：" + arming.sessionUuid() + " → " + row.sessionUuid());
+                c.assertTrue(e.player(0).getVelocity().equals(jump) && e.player(1).getVelocity().equals(push), "W5_VELOCITY_CHANGED：入場不改玩家的速度");
+                SleepingEntryGameTests.requireAwake(e.b, bed, e.player(1), "moving_participants_leave_b_on_the_first_try");
+                c.assertTrue(!gate().returnToOrigin(e.b, e.bController), "取消開始返還");
+                e.awaitReleased(row.sessionUuid(), "moving_participants_leave_b_on_the_first_try", null, e::finish);
+            });
+        });
+    }
+
     /** v1.6 A（plan :547）：B 的 latch 為真時，startHome 在任何 claim、ticket、reservation 或 ARMING 之前拒絕，零副作用。 */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_corridor_latch_windows", tickLimit = 400)
     public void start_home_refuses_latched_entry(TestContext c) {

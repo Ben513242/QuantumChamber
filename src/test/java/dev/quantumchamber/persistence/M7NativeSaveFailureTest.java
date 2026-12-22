@@ -180,6 +180,7 @@ class M7NativeSaveFailureTest {
         Files.write(target, new byte[] {1, 2, 3, 4});
         var failed = SessionRecoveryState.load(target);
         assertThrows(IllegalStateException.class, failed::requireHealthy, "前提：journal 不健康");
+        assertFalse(failed.restartRequired(), "開服時就讀不到不算「重開就會恢復」：要先修檔，而且伺服器不會啟動");
         try (var logs = new Logs()) {
             for (int round = 0; round < 2; round++) {
                 assertDoesNotThrow(() -> failed.save(target.toFile(), null), "NATIVE_UNHEALTHY_THREW：journal 不健康時原生存檔不得丟出");

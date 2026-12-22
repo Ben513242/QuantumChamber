@@ -114,6 +114,15 @@ class M7HomeFeedbackTest {
         assertAll(checks);
     }
 
+    /** 1.4.0 W4（使用者裁示的字句）：旅程紀錄已停止寫入，出發被拒與點門失敗共用一句。 */
+    @Test void journalStoppedTextIsSharedByDoorsAndDepartures() throws Exception {
+        var key = "message.quantumchamber.journal_stopped";
+        assertEquals("旅程紀錄已停止寫入，要重開伺服器才會恢復，請找管理員。", lang("zh_tw").get(key).getAsString());
+        assertEquals("Trip records have stopped saving and will not recover until the server restarts. Please ask an admin.", lang("en_us").get(key).getAsString());
+        assertEquals(key, M7HomeFeedback.key(Reason.JOURNAL_STOPPED));
+        assertEquals(key, StartRejection.JOURNAL_STOPPED.key());
+    }
+
     /** T4 Phase A M8（設計稿 8.1）：維護與拆除的提示改成 translatable，每一則的 key 在 {@code message.quantumchamber.maintenance.*}、兩份 locale 都有翻譯。 */
     @Test void maintenanceMessagesInBothLocales() throws Exception {
         var zh = lang("zh_tw");

@@ -210,7 +210,7 @@ final class ChamberStatusReader {
         // 讀碼勘誤第 8 點：entryRoot 只呼叫一次，原艙的權威由它的端點組出；端點判定照用 gateway 的公開方法（exact live world 的比對是 gateway 私有的）
         var root = HomeEndpointAuthority.entryRoot(world, entity).map(found -> rootAuthority(found.endpoint()));
         var verdict = gateway.entryStatus(world, entity);
-        var rootLine = StatusMapping.root(root.isPresent(), verdict,
+        var rootLine = StatusMapping.root(structure.structure(), root.isPresent(), verdict,
                 () -> HomeEndpointAuthority.rootChunksLoaded(server, root.orElseThrow()),
                 () -> lastRecord(server, root.orElseThrow().chamberUuid()),
                 () -> HomeEndpointAuthority.checkRoot(server, root.orElseThrow(), true));

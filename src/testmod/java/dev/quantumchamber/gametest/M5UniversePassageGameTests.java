@@ -584,6 +584,54 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
     }
 
     /**
+     * 1.4.0 W5（F2-2）：通道開著時 P 在一個 tick 內由艙內被移到門外正前方 4 格（終界珍珠、{@code /tp}）不算走過量子膜。P 留在原世界，收到恰一則「還沒穿過量子膜」，通道仍開著、Crossed 是空的；
+     * 留在外面、由外面走近門口都不觸發，也不再提示。P 走回中線內側再走出去才跨越，之後照常 (b) 結束。catalog 增量 1。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_passage_teleported_outside", tickLimit = 900)
+    public void passage_ignores_a_participant_teleported_outside_until_he_walks_through(TestContext context) {
+        begin(context, "passage_ignores_a_participant_teleported_outside_until_he_walks_through");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame; var capture = origin.capture;
+        var p = origin.player();
+        passageToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+            var witness = new LinkedHashMap<String, Boolean>();
+            java.util.function.DoubleFunction<Runnable> stand = z -> () -> M5GameTestSupport.standInDoorway(p, frame, 3.5, 1, z, 0, 0, Vec3d.ZERO);
+            java.util.function.BiConsumer<String, List<String>> stayed = (name, told) -> {
+                var record = journal.flushedRecords().get(sid);
+                var hud = M5GameTestSupport.hud(origin.connection);
+                witness.put(name, p.getServerWorld() == world && record != null && record.state() == SessionState.PASSAGE_READY && record.collapse().crossed().isEmpty()
+                        && M5GameTestSupport.doorPassable(world, frame) && hud.overlays().equals(told) && hud.titles().isEmpty());
+            };
+            whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                sequence(context, readyAt + 1, hooks, List.of(
+                        () -> {
+                            M5GameTestSupport.hud(origin.connection);
+                            stand.apply(0.7).run();
+                        },
+                        stand.apply(-4),
+                        () -> stayed.accept("teleportedOutsideStaysAndIsTold", List.of("message.quantumchamber.passage_not_crossed")),
+                        () -> {
+                            stayed.accept("toldOnlyOnce", List.of());
+                            stand.apply(-1).run();
+                        },
+                        () -> {
+                            stayed.accept("approachingFromOutsideDoesNotCross", List.of());
+                            stand.apply(0.7).run();
+                        },
+                        stand.apply(0.3),
+                        () -> witness.put("walkingThroughCrosses", p.getServerWorld() == universe && crossedInfos(capture, sid) == 1)));
+                whenTicks(context, readyAt + 8, 10, () -> !journal.flushedRecords().containsKey(sid), ended -> {
+                    witness.put("endedWhenEveryoneCrossed", passageEnded(capture, sid, "(b) 全員都已跨過") == 1);
+                    witness.put("noWarnOrError", M5GameTestSupport.noWarnOrError(capture, sid));
+                    releaseThenComplete(context, hooks, witness, "瞬移到門外不算跨越：" + witness, 20, () -> true);
+                }, () -> "走過量子膜之後通道沒有結束：record=" + M5GameTestSupport.state(journal, sid) + " witness=" + witness, hooks);
+            }, () -> "沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid), hooks);
+        });
+    }
+
+    /**
      * F5-1（spec §10.3 的 {@code FAILED_RECOVERY_REQUIRED}、§5 的 PASSAGE_READY→SEALED(TRR)、§11.2；plan Review Focus 1）：參與者 P1、P2。P1 先穿過通道（Crossed＝[P1]）。P2 越過中線時，
      * 往 U 的原生移動與回滾都被拒（testmod {@code SessionTransferFaultMixin}，各 1 次）→ {@code FAILED_RECOVERY_REQUIRED}。第一次的 SEALED(TRR) 寫入在 journal 的 put 就被拒
      * （testmod {@code SessionJournalPutFaultMixin}，1 次；防禦性的被拒路徑）：通道在記憶體內關閉（record 仍是 PASSAGE_READY，P2 再越過中線也不傳送；原艙門由 passable 改為一般開門，

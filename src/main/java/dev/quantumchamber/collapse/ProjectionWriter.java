@@ -24,6 +24,7 @@ import java.util.UUID;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.inventory.LootableInventory;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.Clearable;
 import net.minecraft.util.math.BlockBox;
@@ -44,11 +45,11 @@ import net.minecraft.util.math.Box;
  * <li><b>兩種模式</b>（{@link Mode}）：第一次寫入（ledger 為 PENDING）寫完整的 7×7×7；修復（COMPLETE，EXISTING 再次造訪）只寫不變量 cell（shell、Controller、
  *     門）中與目標不同的格，不碰 interior，保留之前玩家在投影艙內的修改，門因此回到開啟。兩種模式都只寫與目標不同的格；第一次寫入時，Controller 的位置上
  *     若已有 Controller（例如寫到一半 crash 之後的 PENDING），先清成 AIR 再寫，讓 block entity 一定是新建的預設值。</li>
- * <li><b>寫入方式</b>（plan 決策 3，比照原版 {@code /setblock}）：寫入前對既有的 block entity 呼叫 {@link Clearable#clear}，箱子等容器在原版的
+ * <li><b>寫入方式</b>（plan 決策 3，比照原版 {@code /setblock}）：寫入前清掉既有 block entity 的內容（{@link #discardContents}），箱子等容器在原版的
  *     {@code onStateReplaced} 不會噴出物品；flags 為 {@link #FLAGS}（{@code NOTIFY_LISTENERS | FORCE_STATE | SKIP_DROPS}：寫入本身不送鄰格的方塊更新，也不送形狀更新）；
  *     全部在 {@link ChamberProtectionService#authorizedMutation} 之內（COMPLETE 投影的不變量 cell 受 §9.3 保護）。<b>旗標管不到被覆寫方塊自己的 {@code onStateReplaced}</b>
  *     （M10 P5 審查技術席 M-5 更正）：原版不看旗標，被覆寫的紅石線、中繼器、比較器、紅石火把、通電中的拉桿或按鈕仍會通知鄰格，範圍外的紅石元件因此可能被觸發（例如投擲器或
- *     發射器動作一次）。容器都先 {@link Clearable#clear}，不會噴出物品；被觸發的投擲器、發射器丟出的是它自己的物品，物品仍在世界上，不是吞物。</li>
+ *     發射器動作一次）。容器都先清空，不會噴出物品；被觸發的投擲器、發射器丟出的是它自己的物品，物品仍在世界上，不是吞物。</li>
  * <li><b>既有 entity</b>：任何非旁觀玩家的 bbox 與這次要寫入的 cell 相交時，一個方塊都不寫（{@link Status#BLOCKED_BY_PLAYER}，呼叫端下一個 tick 再試）。
  *     第一次寫入的檢查範圍是整個 7×7×7；修復只看這次要寫的不變量 cell，所以留在投影艙 interior 的玩家不會擋住修復。非玩家 entity 不檢查、不移動、不移除，
  *     方塊照常寫入，後果交由原版處理（spec §2）。M8 T12A（spec 修訂 R-1）：第一次寫入、而且 Controller 的位置還沒有 Controller 時，就是投影艙第一次出現，不檢查玩家、照常
@@ -243,12 +244,22 @@ public final class ProjectionWriter {
 
     /** 寫一格：先清空既有 block entity 的內容（容器不噴出物品），再以 {@link #FLAGS} 寫入；回傳這一格是否改變。 */
     private static boolean writeCell(ServerWorld world, ChamberFrame frame, Mode mode, BlockPos pos, BlockState target) {
-        Clearable.clear(world.getBlockEntity(pos));
+        discardContents(world, pos);
         boolean changed = false;
         if (mode == Mode.FIRST_WRITE && pos.equals(frame.controllerPos()) && world.getBlockState(pos).isOf(ModBlocks.CHAMBER_CONTROLLER)) {
             changed = world.setBlockState(pos, Blocks.AIR.getDefaultState(), FLAGS);
         }
         return world.setBlockState(pos, target, FLAGS) || changed;
+    }
+
+    /**
+     * 覆寫一格之前清掉既有方塊實體的內容，容器在原版的 {@code onStateReplaced} 才不會噴出物品。先取消還沒產生的戰利品表（1.4.0 W5-3）：沒開過的戰利品箱要到散落時才產生內容，
+     * 只清空格子的話整箱戰利品會噴出來。{@link ProjectionCircuitCopier} 也用。
+     */
+    static void discardContents(ServerWorld world, BlockPos pos) {
+        var entity = world.getBlockEntity(pos);
+        if (entity instanceof LootableInventory lootable) lootable.setLootTable(null);
+        Clearable.clear(entity);
     }
 
     /** 逐格驗證：每一格都是目標狀態；Controller 另要有 block entity，第一次寫入時 block entity 沒有 chamber UUID（不複製來源的身分欄位）。 */

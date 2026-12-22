@@ -462,6 +462,12 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         startRejection.put(world.getRegistryKey(),controller.getPos(),reason);
         return StartResult.REJECTED;
     }
+    /** 旅程紀錄寫不進去而不能出發：確定要重開伺服器才會恢復時另說（1.4.0 W4）。 */
+    private StartRejection journalRejection() { return journalStopped() ? StartRejection.JOURNAL_STOPPED : StartRejection.JOURNAL_UNAVAILABLE; }
+    /** 1.4.0 W4：旅程紀錄確定要重開伺服器才會恢復。 */
+    public boolean journalStopped() { return journal.restartRequired(); }
+    /** 1.4.0 W4：點門的「請稍後再點一次」在旅程紀錄確定要重開伺服器才會恢復時不成立，改說已停止寫入。 */
+    public M7HomeFeedback.Reason orJournalStopped(M7HomeFeedback.Reason retryLater) { return journalStopped() ? M7HomeFeedback.Reason.JOURNAL_STOPPED : retryLater; }
     /** 1.3.3 S6：參與者裡有人正在騎乘。入場的跨維度移動不帶坐騎，騎乘者下一個 tick 會被坐騎拉回來源座標，整組因此返還；所以有人騎乘就不出發。 */
     private boolean anyRiding(List<UUID> requested) {
         return requested.stream().map(server.getPlayerManager()::getPlayer).anyMatch(player -> player!=null && player.hasVehicle());
@@ -723,7 +729,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             var cause=admitted.failure().orElseGet(() -> new IllegalStateException(admitted.status().name()));
             if(!homeResidue(sid)) {
                 pages.abandonHomeReservation(sid);
-                startRejection.put(entry.getRegistryKey(),controller.getPos(),StartRejection.JOURNAL_UNAVAILABLE);
+                startRejection.put(entry.getRegistryKey(),controller.getPos(),journalRejection());
                 rejectHomeStart(owner,chamber,sid,reason,cause);
                 return null;
             }
@@ -998,7 +1004,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         for(var person : runtime.initial.participants()) {
             var player=server.getPlayerManager().getPlayer(person.playerUuid()); var pose=poses.get(person.playerUuid());
             if(player==null || player.getServerWorld()!=target || target.getEntity(person.playerUuid())!=player || player.isSpectator()
-                    || player.getPos().squaredDistanceTo(pose.position())>=1e-12 || player.getVelocity().squaredDistanceTo(pose.velocity())>=1e-12
+                    || player.getPos().squaredDistanceTo(pose.position())>=1e-12
                     || Math.abs(MathHelper.wrapDegrees(player.getYaw()-pose.yaw()))>=1e-4 || Math.abs(player.getPitch()-pose.pitch())>=1e-4
                     || !ChamberOccupantService.contains(ChamberGeometry.interiorBox(entrance),player.getBoundingBox()))
                 throw new IllegalStateException("HOME 全群 actual world／pose／bbox 尚未確認");
@@ -1108,7 +1114,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             return pages.exclusiveOperation(sid,() -> {
                 // M7 T7-2（設計稿 8.1，切片方案交 T7 項 #8）：門命中正確、但新走廊還在生成（homeSelectable 為假）時提示點門者（每次點門）；回傳值不變（FAIL）。
                 if(sameHomeDoor(pages,sid,pos,hit) && !pages.homeSelectable(sid)) {
-                    M7HomeFeedback.actionbar(player,M7HomeFeedback.Reason.CORRIDOR_BUILDING);
+                    M7HomeFeedback.actionbar(player,orJournalStopped(M7HomeFeedback.Reason.CORRIDOR_BUILDING));
                     return net.minecraft.util.ActionResult.FAIL;
                 }
                 if(!homeSelectValid(owner,runtime,player.getUuid(),player,world,pos,hit)) return net.minecraft.util.ActionResult.FAIL;
@@ -1186,7 +1192,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
                 // 記 WARN（同原因去重、附原始 cause）並提示點門者；列保持未選定。不重試、不主動 flush（使用者 10-21 裁示）。
                 var status=result.status();
                 warnHome(sid,"HOME 選門的寫出未確認（"+status+"），保持未選定",result.failure().orElseGet(() -> new IllegalStateException(status.name())));
-                M7HomeFeedback.actionbar(request.instance(),M7HomeFeedback.Reason.SELECT_FAILED);
+                M7HomeFeedback.actionbar(request.instance(),orJournalStopped(M7HomeFeedback.Reason.SELECT_FAILED));
             }
         }
     }
@@ -1423,7 +1429,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         if(!checkpointCapable()) return rejected(source,controller,StartRejection.PLATFORM_UNSUPPORTED);
         // 1.3.3 S3：登記要先落盤，旅程紀錄才不會指向磁碟上沒有的艙（重啟後整隊凍結）；失敗已由登記檔記 ERROR。
         try { ChamberRegistryState.get(server).flush(server); }
-        catch(RuntimeException unwritten) { return rejected(source,controller,StartRejection.JOURNAL_UNAVAILABLE); }
+        catch(RuntimeException unwritten) { return rejected(source,controller,journalRejection()); }
         var frame=new ChamberFrame(controller.getPos(),controller.getCachedState().get(ChamberControllerBlock.FACING));
         dev.quantumchamber.candidate.CandidatePolicySnapshot candidateContext;
         try { candidateContext=SuperpositionSession.freezeCandidateContext(server,source); }
@@ -1445,7 +1451,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         try { journal.put(initial); journal.flush(server); }
         catch(RuntimeException failure) {
             // 初始 ARMING 未 checked：沒有上一份 flushed authority，只能 CAS 移除並取消零 geometry reservation。
-            if(abandonInitial(runtime,failure)) return rejected(source,controller,StartRejection.JOURNAL_UNAVAILABLE);
+            if(abandonInitial(runtime,failure)) return rejected(source,controller,journalRejection());
             fail(runtime,failure); settleUncheckedInitial(runtime); return StartResult.STAGING;
         }
         var previous=abandonWarnings.remove(chamber);
@@ -1726,7 +1732,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         for(var person : runtime.initial.participants()) {
             var player=server.getPlayerManager().getPlayer(person.playerUuid()); var pose=poses.get(person.playerUuid());
             if(player==null || player.getServerWorld()!=target || target.getEntity(person.playerUuid())!=player || player.isSpectator()
-                    || player.getPos().squaredDistanceTo(pose.position())>=1e-12 || player.getVelocity().squaredDistanceTo(pose.velocity())>=1e-12
+                    || player.getPos().squaredDistanceTo(pose.position())>=1e-12
                     || Math.abs(MathHelper.wrapDegrees(player.getYaw()-pose.yaw()))>=1e-4 || Math.abs(player.getPitch()-pose.pitch())>=1e-4
                     || !ChamberOccupantService.contains(ChamberGeometry.interiorBox(entrance),player.getBoundingBox()))
                 throw new IllegalStateException("全群 actual world／pose／bbox 尚未確認");

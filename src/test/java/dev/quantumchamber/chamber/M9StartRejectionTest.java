@@ -40,6 +40,7 @@ class M9StartRejectionTest {
                 List.of("DATA_UNAVAILABLE", "message.quantumchamber.m9.start_rejected.data_unavailable"),
                 List.of("CORRIDOR_FULL", "message.quantumchamber.m9.start_rejected.corridor_full"),
                 List.of("JOURNAL_UNAVAILABLE", "message.quantumchamber.m9.start_rejected.journal_unavailable"),
+                List.of("JOURNAL_STOPPED", "message.quantumchamber.journal_stopped"),
                 List.of("ROOT_CHECKING", "message.quantumchamber.m7.checking_root"),
                 List.of("ROOT_UNPOWERED", "message.quantumchamber.depart.root_unpowered"),
                 List.of("ROOT_DISABLED", "message.quantumchamber.depart.root_disabled"),
@@ -47,7 +48,7 @@ class M9StartRejectionTest {
                 List.of("ROOT_UNVERIFIED", "message.quantumchamber.m7.entry_unverified"),
                 List.of("ROOT_DESTROYED", "message.quantumchamber.m8.dead_chamber"));
         var values = StartRejection.values();
-        assertEquals(expected.size(), values.length, "M9_REJECT_CATEGORIES：只有 M9 spec 3.2 的五類、1.3.3 S6 的騎乘與原艙檢查的六類，共十二類");
+        assertEquals(expected.size(), values.length, "M9_REJECT_CATEGORIES：只有 M9 spec 3.2 的五類、1.3.3 S6 的騎乘、1.4.0 W4 的停止寫入與原艙檢查的六類，共十三類");
         var checks = new java.util.ArrayList<org.junit.jupiter.api.function.Executable>();
         for (int i = 0; i < values.length; i++) {
             var value = values[i];

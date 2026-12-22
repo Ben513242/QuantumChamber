@@ -3,6 +3,7 @@ package dev.quantumchamber.chamber;
 import dev.quantumchamber.registry.ModBlocks;
 import dev.quantumchamber.universe.DimensionRole;
 import java.util.function.BooleanSupplier;
+import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
@@ -12,6 +13,7 @@ import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.ActionResult;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.BlockView;
 import net.minecraft.world.World;
@@ -40,11 +42,18 @@ import org.jetbrains.annotations.Nullable;
  * 放置：三種方塊的 {@code getPlacementState} 經 {@link #placementAllowed}，非原版維度回 null（所有遊戲模式），server 端對放置者送 {@code m9.place_refused}。
  */
 public final class SurvivalMining {
+    /**
+     * 1.4.0 W5：開始挖與挖完的監聽器排在預設階段之後。拆控制器是在事件裡就做完的，所以要讓其他模組（領地保護）先決定要不要擋；它們回絕時 Fabric 不會再呼叫這裡。
+     * 回絕或搶先回 SUCCESS 都會取消原版的挖掘，不會因此挖得動；有電時的保護在 {@code WorldSetBlockStateMixin}，不靠這兩個事件。
+     */
+    static final Identifier AFTER_OTHER_MODS = Identifier.of("quantumchamber", "after_other_mods");
+
     private SurvivalMining() {}
 
     /** 註冊挖完的閘門（{@code QuantumSuperpositionMod} 在 mod 初始化時呼叫）。 */
     public static void initialize() {
-        PlayerBlockBreakEvents.BEFORE.register(SurvivalMining::beforeBreak);
+        PlayerBlockBreakEvents.BEFORE.addPhaseOrdering(Event.DEFAULT_PHASE, AFTER_OTHER_MODS);
+        PlayerBlockBreakEvents.BEFORE.register(AFTER_OTHER_MODS, SurvivalMining::beforeBreak);
     }
 
     /** 定義第 2 點：合金、艙門或控制器（基岩維持原版）。 */

@@ -405,15 +405,36 @@ public final class CorridorPageManager {
         // 從投影艙出發的列不是舊候選列，這個查詢不受理；HOME 門另經 homeDoorAt。
         if(space.home) return Optional.empty();
         if(!doorReady(space,door)) return Optional.empty();
+        return candidateRecord(space,player).filter(record -> record.candidateLedger().stream().anyMatch(entry -> entry.doorKey().equals(door.key()))
+                && (record.state()!=SessionState.SUPERPOSITION || door.owner().equals(space.selectable.get(door.key()))));
+    }
+
+    /** {@link #candidateSelectionRecord} 裡和門無關的條件：列還能選、點門者是這一趟的參與者而且人在走廊、全員仍有效。 */
+    private Optional<SessionRecoveryRecord> candidateRecord(Space space,ServerPlayerEntity player) {
         var record=durable(space);
         if((record.state()!=SessionState.SUPERPOSITION && record.state()!=SessionState.MEASURED)
                 || !record.equals(journal.records().get(space.id)) || record.candidateContext().isEmpty()
                 || record.participants().stream().noneMatch(person -> person.playerUuid().equals(player.getUuid()))
                 || record.participants().stream().anyMatch(SessionRecoveryRecord.Participant::returned)
-                || record.candidateLedger().stream().noneMatch(entry -> entry.doorKey().equals(door.key()))
-                || record.state()==SessionState.SUPERPOSITION && !door.owner().equals(space.selectable.get(door.key()))
                 || !exactSelector(space,player) || !cohortHasBuff(record)) return Optional.empty();
         return Optional.of(record);
+    }
+
+    /** 1.4.0 W4：這扇門還沒準備好（{@link #doorWaiting}），其他選門條件都成立時的未選定列；呼叫端據此提示「稍後再點一次」。不受理的判斷仍只看 {@link #candidateSelectionRecord}。 */
+    public Optional<SessionRecoveryRecord> candidateWaitingRecord(CandidateDoorLocation door,ServerPlayerEntity player) {
+        var space=space(door.key().sessionUuid());
+        return space.home || !doorWaiting(space,door) ? Optional.empty() : candidateRecord(space,player).filter(record -> record.state()==SessionState.SUPERPOSITION);
+    }
+
+    /**
+     * 1.4.0 W4：門只是還沒準備好，等走廊自己做完就能選——正在換區段（新實例建造、搬移、舊實例退休中，或 current 的租約還沒實體就緒），或門已完整但還沒發佈。走廊已失敗、
+     * 正在收掉，門本身缺格，或候選已延後（{@link CandidateLedgerService.ExploreProgress#postponed}）都是假：等一下也不會好。
+     */
+    private boolean doorWaiting(Space space,CandidateDoorLocation door) {
+        if(space.failed || space.releasing || space.current.instances().isEmpty()) return false;
+        if(!idleMapping(space) || space.current.instances().stream().anyMatch(value -> !leaseReady(value.bounds()))) return true;
+        return !door.owner().equals(space.selectable.get(door.key())) && !space.candidateProgress.postponed(door.key())
+                && space.current.instances().stream().anyMatch(value -> value.ref().equals(door.owner()) && completeDoor(space,value,door.key()));
     }
 
     /** 呼叫端持有 guard、走廊閒置，門是 current 實例上完整的門，current 的租約都已實體就緒。 */
@@ -437,12 +458,22 @@ public final class CorridorPageManager {
     public Optional<HomeSessionRecord> exploreSelectionRow(CandidateDoorLocation door,ServerPlayerEntity player) {
         var space=space(door.key().sessionUuid());
         if(!exploreCorridor(space.id) || !doorReady(space,door)) return Optional.empty();
+        return exploreRow(space,player).filter(row -> door.owner().equals(space.selectable.get(door.key()))
+                && row.explore().stream().flatMap(explore -> explore.candidateLedger().stream()).anyMatch(entry -> entry.doorKey().equals(door.key())));
+    }
+
+    /** {@link #exploreSelectionRow} 裡和門無關的條件，比照 {@link #candidateRecord}。 */
+    private Optional<HomeSessionRecord> exploreRow(Space space,ServerPlayerEntity player) {
         var row=homeDurable(space);
-        return homeRemappable(space,row) && door.owner().equals(space.selectable.get(door.key()))
-                && row.explore().stream().flatMap(explore -> explore.candidateLedger().stream()).anyMatch(entry -> entry.doorKey().equals(door.key()))
-                && row.participants().stream().anyMatch(person -> person.playerUuid().equals(player.getUuid()))
+        return homeRemappable(space,row) && row.participants().stream().anyMatch(person -> person.playerUuid().equals(player.getUuid()))
                 && row.participants().stream().noneMatch(SessionRecoveryRecord.Participant::returned)
                 && exactSelector(space,player) && cohortHasBuff(row.participants()) ? Optional.of(row) : Optional.empty();
+    }
+
+    /** 1.4.0 W4：從投影艙出發的走廊，比照 {@link #candidateWaitingRecord}。 */
+    public Optional<HomeSessionRecord> exploreWaitingRow(CandidateDoorLocation door,ServerPlayerEntity player) {
+        var space=space(door.key().sessionUuid());
+        return !exploreCorridor(space.id) || !doorWaiting(space,door) ? Optional.empty() : exploreRow(space,player);
     }
 
     /**

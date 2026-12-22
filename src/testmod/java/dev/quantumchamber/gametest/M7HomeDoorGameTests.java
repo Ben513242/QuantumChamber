@@ -754,6 +754,12 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                 M7HomePassageSupport.sealSnapshotFloor(a, t.frame);
                 before[0] = M7HomePassageSupport.chamberSnapshot(a, t.frame);
                 before[1] = registryRecord(t.server, t.chamber);
+                // 1.4.0 W5：一個 tick 就到門外很遠不算走過，仍在 B，收到恰一則提示；之後走回來再走出去照常跨越。
+                t.stand(0, 1, IN, Vec3d.ZERO);
+                t.nextTick(() -> { M5GameTestSupport.hud(t.connection(0)); t.stand(0, 1, -4, Vec3d.ZERO); t.nextTick(() -> {
+                var told = M5GameTestSupport.hud(t.connection(0));
+                c.assertTrue(M7HomePassageSupport.inWorld(t.player(0), t.b) && told.overlays().equals(List.of("message.quantumchamber.passage_not_crossed")),
+                        "W5_NOT_CROSSED_HINT：瞬移到門外仍在 B，提示走回艙內再走一次：" + t.player(0).getServerWorld().getRegistryKey().getValue() + " " + told);
                 t.stepAcross(0, () -> {
                 var rootBefore = before[0];
                 var registryBefore = before[1];
@@ -792,6 +798,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                     });
                 });
                 });
+                }); });
             }));
         });
     }

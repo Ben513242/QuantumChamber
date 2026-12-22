@@ -6,6 +6,7 @@ import dev.quantumchamber.candidate.QuantumCandidate;
 import dev.quantumchamber.chamber.ChamberCollapsePort;
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.chamber.ChamberSpaceCoordinates;
+import dev.quantumchamber.chamber.M7HomeFeedback;
 import dev.quantumchamber.collapse.CollapseService.Track;
 import dev.quantumchamber.mixin.PlayerManagerSaveInvoker;
 import dev.quantumchamber.persistence.FailureText;
@@ -52,8 +53,8 @@ import org.slf4j.LoggerFactory;
  *     → 刷新 Controller（原艙解除封鎖；尚未處理的 LOW 由 {@code reconcile} 接著走一般的 OFF 流程）。全部記 INFO。
  *     終局沒有完成時記 WARN、per-session 退避，不改門，也不再跨越（結束條件仍成立）。</li>
  * <li><b>跨越</b>（§10.3，{@link #crosses}）：每個 tick 逐一檢查參與者，七個條件全部成立才觸發：參與者、還不在 Crossed；在線、exact 的玩家 instance、存活、非旁觀；
- *     位在 exact 的來源 world instance；沒有騎乘；沒有被其他 session 佔用（§5）；腳在門口（local x∈[1,6)、y∈[1,6)）；local z 已越過門板中線往外（z&lt;0.5）而上一個 tick
- *     還在中線內側（z≥0.5；只認上一個 tick 的觀察，更舊的不算，{@link #previousTick}，fix round 1）。觸發之後以 {@link PassageTransferPolicy} 傳送到目的世界的同 XYZ、yaw、pitch 與速度（{@code UniverseTransferService} 的 plan 決策 4 多載）。
+ *     位在 exact 的來源 world instance；沒有騎乘；沒有被其他 session 佔用（§5）；腳在門口（local x∈[1,6)、y∈[1,6)）；local z 已越過門板中線往外（z&lt;0.5，而且不超過門外
+ *     3 格，{@link #FARTHEST_CROSSING}：瞬移不算）而上一個 tick 還在中線內側（z≥0.5；只認上一個 tick 的觀察，更舊的不算，{@link #previousTick}，fix round 1）。觸發之後以 {@link PassageTransferPolicy} 傳送到目的世界的同 XYZ、yaw、pitch 與速度（{@code UniverseTransferService} 的 plan 決策 4 多載）。
  *     非參與者不在檢查的對象裡：穿過量子膜只會走進原世界。</li>
  * <li><b>傳送結果</b>（§10.3 的表）：成功（MOVED）→ checked（roll-forward）加入 Crossed，寫入確認之後立即存下他的 playerdata（v5.7，{@link #saveCrossedPlayerData}；
  *     沒有確認時不存），之後對到達的那位玩家以 title 顯示到達提示（NEW「你已進入新的宇宙。」、EXISTING
@@ -73,6 +74,16 @@ final class PassageService {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
     /** §10.3：門板中線的 local z（門板那一格的中央）。 */
     static final double MIDLINE = 0.5;
+    /**
+     * 1.4.0 W5（M5 spec 10.3 修訂）：一個 tick 內走過量子膜，這個 tick 的 local z 最遠到這裡；更遠是被移走的（終界珍珠、{@code /tp}），不算走過。
+     * <ul>
+     * <li>合法移動最快的一個 tick 是激流 III：原版以強度 3.0 加到速度上（{@code Enchantments.RIPTIDE}、{@code TridentItem.onStoppedUsing}），再加疾跑約 0.29 格，共約 3.3 格；
+     *     鞘翅加煙火約 1.7 格，疾跑跳躍不到 1 格。從中線（0.5）算起留 3.5 格，所以是 −3。</li>
+     * <li>不放得更寬：目的世界的出口在一般艙只清到門格（z≥0），高階艙清到外框（z≥−2），再往外是原生地形，落點可能在實心方塊裡。</li>
+     * </ul>
+     * 判定為不算的人仍在原世界的門外，會收到提示（{@link #movedTooFar}），走回中線內側再走出去就會跨越。伺服器或網路卡頓時一個 tick 可能處理好幾個移動封包，極快的移動可能超過這個距離，結果相同。
+     */
+    static final double FARTHEST_CROSSING = -3.0;
     /**
      * spec §10.8「跨越成功、到達目的宇宙」的 key（§20.8、§20.9，F5-3；{@link #arrived}）。M8 T1 起 key、淡入停留淡出與顯示都在 {@link UniverseCrossing}，這裡只保留名稱：
      * 同 package 的 JUnit（{@code CollapseServiceTest}）直接引用。常數是 package-private，testmod 看不到，以字面值斷言（{@code M5UniversePassageGameTests} 的
@@ -274,7 +285,16 @@ final class PassageService {
     }
 
     /** §10.3 的七個條件全部成立（純函式）。 */
-    static boolean crosses(Candidate candidate) {
+    static boolean crosses(Candidate candidate) { return leaves(candidate) && candidate.local().z >= FARTHEST_CROSSING; }
+
+    /**
+     * 1.4.0 W5：其他條件都成立，只是一個 tick 就到了門外 {@link #FARTHEST_CROSSING} 以外，所以不算走過（純函式）。呼叫端提示他走回艙內再走一次：卡頓時正常走出去也可能這樣，
+     * 看起來是穿過門卻沒有反應。下一個 tick 起「上一個 tick 在內側」就不成立，所以每次只提示一次。
+     */
+    static boolean movedTooFar(Candidate candidate) { return leaves(candidate) && candidate.local().z < FARTHEST_CROSSING; }
+
+    /** {@link #crosses} 與 {@link #movedTooFar} 共同的條件：這位參與者由中線內側到了門外，不看多遠。 */
+    private static boolean leaves(Candidate candidate) {
         return candidate.participant() && !candidate.alreadyCrossed() && candidate.exactOnlineAlive() && !candidate.spectator() && candidate.inSourceWorld()
                 && !candidate.riding() && !candidate.occupiedElsewhere() && candidate.local() != null && inDoorway(candidate.local())
                 && candidate.local().z < MIDLINE && candidate.previousLocalZ() != null && candidate.previousLocalZ() >= MIDLINE;
@@ -307,6 +327,7 @@ final class PassageService {
                     .local(inSource ? ChamberSpaceCoordinates.localPosition(frame, player.getPos()) : null)
                     .previousLocalZ(previous.get(id))
                     .build();
+            if (movedTooFar(candidate)) M7HomeFeedback.actionbar(player, M7HomeFeedback.Reason.NOT_CROSSED);
             if (!crosses(candidate)) continue;
             var attempted = transfer(current, player);
             if (attempted == null) continue;

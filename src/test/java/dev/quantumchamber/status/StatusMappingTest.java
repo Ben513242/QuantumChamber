@@ -15,6 +15,7 @@ import dev.quantumchamber.status.ChamberStatusSnapshot.Blocker;
 import dev.quantumchamber.status.ChamberStatusSnapshot.Fault;
 import dev.quantumchamber.status.ChamberStatusSnapshot.LastPower;
 import dev.quantumchamber.status.ChamberStatusSnapshot.Root;
+import dev.quantumchamber.status.ChamberStatusSnapshot.Structure;
 import dev.quantumchamber.status.StatusMapping.OriginIdentity;
 import dev.quantumchamber.status.StatusMapping.RootLine;
 import dev.quantumchamber.universe.DimensionRole;
@@ -128,18 +129,18 @@ class StatusMappingTest {
     void rootLineFollowsTheBriefOrder() {
         assertAll(
                 () -> assertEquals(line(new Root.Unknown(), Blocker.ENTRY_UNVERIFIED),
-                        StatusMapping.root(false, EntryVerdict.VERIFIED, NOT_LOADED_CHECK, NOT_RECORD_READ, NOT_CHECKED), "1：端點讀不到"),
+                        StatusMapping.root(Structure.COMPLETE, false, EntryVerdict.VERIFIED, NOT_LOADED_CHECK, NOT_RECORD_READ, NOT_CHECKED), "1：端點讀不到"),
                 () -> assertEquals(line(new Root.Unknown(), Blocker.ENTRY_UNVERIFIED),
-                        StatusMapping.root(true, EntryVerdict.UNVERIFIED, NOT_LOADED_CHECK, NOT_RECORD_READ, NOT_CHECKED), "1：端點判定 UNVERIFIED"),
+                        StatusMapping.root(Structure.COMPLETE, true, EntryVerdict.UNVERIFIED, NOT_LOADED_CHECK, NOT_RECORD_READ, NOT_CHECKED), "1：端點判定 UNVERIFIED"),
                 () -> assertEquals(line(new Root.Checked(RootStatus.DESTROYED), Blocker.DEAD),
-                        StatusMapping.root(true, EntryVerdict.DEAD, NOT_LOADED_CHECK, NOT_RECORD_READ, NOT_CHECKED), "2：端點判定 DEAD"),
+                        StatusMapping.root(Structure.COMPLETE, true, EntryVerdict.DEAD, NOT_LOADED_CHECK, NOT_RECORD_READ, NOT_CHECKED), "2：端點判定 DEAD"),
                 () -> assertEquals(line(new Root.Unloaded(LastPower.OFF, true), null),
-                        StatusMapping.root(true, EntryVerdict.VERIFIED, () -> false, last(ChamberPowerState.OFF, true), NOT_CHECKED), "3：沒載入，最後記錄沒電、已啟用"),
+                        StatusMapping.root(Structure.COMPLETE, true, EntryVerdict.VERIFIED, () -> false, last(ChamberPowerState.OFF, true), NOT_CHECKED), "3：沒載入，最後記錄沒電、已啟用"),
                 () -> assertEquals(line(new Root.Unloaded(LastPower.RETURNING, false), null),
-                        StatusMapping.root(true, EntryVerdict.VERIFIED, () -> false, last(ChamberPowerState.RETURNING, false), NOT_CHECKED),
+                        StatusMapping.root(Structure.COMPLETE, true, EntryVerdict.VERIFIED, () -> false, last(ChamberPowerState.RETURNING, false), NOT_CHECKED),
                         "3：沒載入，最後記錄返還保護中、已停用"),
                 () -> assertEquals(line(new Root.Unknown(), null),
-                        StatusMapping.root(true, EntryVerdict.VERIFIED, () -> false, Optional::empty, NOT_CHECKED), "3：沒載入，登記沒有這筆"));
+                        StatusMapping.root(Structure.COMPLETE, true, EntryVerdict.VERIFIED, () -> false, Optional::empty, NOT_CHECKED), "3：沒載入，登記沒有這筆"));
         var expected = new EnumMap<RootStatus, RootLine>(RootStatus.class);
         expected.put(RootStatus.READY, line(new Root.Checked(RootStatus.READY), null));
         expected.put(RootStatus.UNKNOWN, line(new Root.Unknown(), null));
@@ -150,7 +151,22 @@ class StatusMappingTest {
         expected.put(RootStatus.DESTROYED, line(new Root.Checked(RootStatus.DESTROYED), Blocker.DEAD));
         assertEquals(Set.of(RootStatus.values()), expected.keySet(), "每一種原艙檢查結果都要有對應");
         for (var status : RootStatus.values()) {
-            assertEquals(expected.get(status), StatusMapping.root(true, EntryVerdict.VERIFIED, () -> true, NOT_RECORD_READ, () -> status), "4：原艙檢查 " + status);
+            assertEquals(expected.get(status), StatusMapping.root(Structure.COMPLETE, true, EntryVerdict.VERIFIED, () -> true, NOT_RECORD_READ, () -> status), "4：原艙檢查 " + status);
+        }
+    }
+
+    /**
+     * 1.4.0 W5：投影艙少一格外殼時端點判定一定是 UNVERIFIED。這時真正的原因是結構（reader 另外列出），再說「無法確認身分、請管理員處理」會把玩家帶錯方向。
+     * 結構完整或無法確認（有區塊沒載入）時仍然要列出身分的原因。
+     */
+    @Test
+    void incompleteStructureDoesNotAlsoBlameTheIdentity() {
+        for (var structure : Structure.values()) {
+            var blocker = structure == Structure.INCOMPLETE ? null : Blocker.ENTRY_UNVERIFIED;
+            assertEquals(line(new Root.Unknown(), blocker),
+                    StatusMapping.root(structure, false, EntryVerdict.UNVERIFIED, NOT_LOADED_CHECK, NOT_RECORD_READ, NOT_CHECKED), "端點讀不到，結構 " + structure);
+            assertEquals(line(new Root.Unknown(), blocker),
+                    StatusMapping.root(structure, true, EntryVerdict.UNVERIFIED, NOT_LOADED_CHECK, NOT_RECORD_READ, NOT_CHECKED), "端點判定 UNVERIFIED，結構 " + structure);
         }
     }
 

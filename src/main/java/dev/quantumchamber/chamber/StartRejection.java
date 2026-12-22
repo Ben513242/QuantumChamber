@@ -20,6 +20,8 @@ public enum StartRejection {
     CORRIDOR_FULL(M9Feedback.Message.START_REJECTED_CORRIDOR_FULL.key()),
     /** journal 不健康，或初始 ARMING 沒能 checked 落盤而放棄（沒有殘留）。 */
     JOURNAL_UNAVAILABLE(M9Feedback.Message.START_REJECTED_JOURNAL_UNAVAILABLE.key()),
+    /** 1.4.0 W4：journal 確定要重開伺服器才會恢復（{@code SessionRecoveryState.restartRequired}）；代替 {@link #JOURNAL_UNAVAILABLE} 的「請稍後再試」。 */
+    JOURNAL_STOPPED(M7HomeFeedback.key(M7HomeFeedback.Reason.JOURNAL_STOPPED)),
     /** 從投影艙出發：A 沒載入，開始等它載入（「正在檢查原艙…」，只在開段的那一次）。 */
     ROOT_CHECKING("message.quantumchamber.m7.checking_root"),
     /** 從投影艙出發：A 沒有供電（RootStatus.LOW）。 */

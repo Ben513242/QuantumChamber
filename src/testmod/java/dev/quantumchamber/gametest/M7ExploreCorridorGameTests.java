@@ -503,6 +503,10 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
                         && expected.size() < e.candidateKeys(sid).size(), "M8_T7_PRECONDITION：SOURCE、EXISTING、NEW 三種門都有：" + expected.size());
                 awaitPublished(e, sid, expected.keySet(), label, () -> {
                     requireNewHidden(e, sid, capture, expected, label);
+                    // 1.4.0 W4：候選產生不了的門不會等一下就好，點了照舊沒有提示（不說「新走廊還在生成」）。
+                    var hidden = e.candidateKeys(sid).stream().filter(key -> !expected.containsKey(key)).min(Comparator.comparingLong(key -> Math.abs(key.logicalStationIndex() - 1))).orElseThrow();
+                    shown(e, 0, label);
+                    requireHint(e, hidden, List.of(), "候選產生不了的門");
                     var row = e.homeRow();
                     e.hold(CollapseBackoff.INITIAL_TICKS + 10, () -> {
                         requireInCorridor(e, sid, label);
@@ -1011,6 +1015,59 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
                 });
             });
         });
+    }
+
+    /**
+     * 1.4.0 W4 的提示（從投影艙出發的走廊；從原艙出發的在 {@code DoorHintGameTests}）：
+     * <ul>
+     * <li>換區段中點一般門：點門者每次收到「新走廊還在生成」，其他人沒有；同伴失去藥效時照舊不提示。</li>
+     * <li>旅程紀錄已停止寫入：點一般門與回家門都改說要重開伺服器，列保持未選定。紀錄恢復之後照常選定。</li>
+     * </ul>
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_door_hints", tickLimit = 4000)
+    public void general_door_hints_while_rebuilding_and_after_the_journal_stopped(TestContext c) {
+        if (!NativeCheckpointCases.begin(c)) return;
+        var label = "general_door_hints";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> corridor(e, label, sid -> {
+            var key = new DoorKey(sid, 1, DoorKey.DoorWallSide.NEGATIVE_LATERAL);
+            var old = view(e, sid);
+            var slots = Set.of(old.ref().slotId());
+            e.walkHome(sid, e.player(1), 96.5);
+            M7HomeClosureGameTests.until(c, label + "/union", 200, () -> e.newLeaseWritten(sid, slots), e.step(() -> {
+                shown(e, 0, label);
+                for (int i = 1; i <= 2; i++) requireHint(e, key, List.of(DoorHintGameTests.CORRIDOR_BUILDING), "換區段中第 " + i + " 次");
+                requireNoMessage(e, 1, label + "（換區段中）");
+                var effect = new net.minecraft.entity.effect.StatusEffectInstance(e.player(1).getStatusEffect(dev.quantumchamber.registry.ModEffects.QUANTUM_STATE));
+                e.player(1).removeStatusEffect(dev.quantumchamber.registry.ModEffects.QUANTUM_STATE);
+                try { requireHint(e, key, List.of(), "換區段中，同伴失去藥效"); }
+                finally { e.player(1).addStatusEffect(effect); }
+                e.pregenerateNewLeases(sid, slots, label);
+                M7HomeClosureGameTests.until(c, label + "/remapped", 600, () -> e.remappedOnce(sid, old) && e.pages.selectableDoors(sid).contains(key), e.step(() -> {
+                    var row = e.homeRow();
+                    shown(e, 0, label);
+                    var stop = JournalStop.stop(e.server, e.hooks);
+                    requireHint(e, key, List.of(DoorHintGameTests.JOURNAL_STOPPED), "旅程紀錄已停止寫入");
+                    M7HomeSelectGameTests.requireAccepted(e, sid, clickHome(e, sid, 0));
+                    awaitHoldReleased(e, sid, 40, label, () -> {
+                        var overlays = shown(e, 0, label + "（回家門之後）").stream().filter(shown -> !shown.equals(CHECKING_ROOT)).toList();
+                        c.assertTrue(overlays.equals(List.of(DoorHintGameTests.JOURNAL_STOPPED)) && row.equals(e.homeRow()),
+                                "W4_HOME_DOOR_HINT：旅程紀錄已停止寫入時，回家門也要說明要重開伺服器，列保持未選定：" + overlays + " " + state(e));
+                        stop.close();
+                        selectAndSettle(e, sid, 0, key, label, e::finish);
+                    });
+                }), e.timeout(label + "/remapped"));
+            }), e.timeout(label + "/union"));
+        }));
+    }
+
+    /** 第 0 位點 {@code key} 不受理，看到的提示恰為 {@code expected}；列不變。 */
+    private static void requireHint(HomeEntry e, DoorKey key, List<String> expected, String when) {
+        var row = e.homeRow();
+        var result = M7HomeSelectGameTests.click(e, e.player(0), e.doorCell(e.pages.currentMappings(key.sessionUuid()).instances().getFirst(), key, 2, 3));
+        var overlays = shown(e, 0, when);
+        e.c.assertTrue(result == ActionResult.FAIL && overlays.equals(expected) && row.equals(e.homeRow()),
+                "W4_DOOR_HINT（" + when + "）：不受理、列不變，提示應該是 " + expected + "：" + result + " " + overlays + " " + state(e));
     }
 
     /**

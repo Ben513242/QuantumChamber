@@ -12,7 +12,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Clearable;
 import net.minecraft.util.math.BlockBox;
 import net.minecraft.util.math.BlockPos;
 
@@ -27,7 +26,7 @@ import net.minecraft.util.math.BlockPos;
  *     （{@link ChamberProtectionService#mayMutate}，只讀，和寫入時擋下 {@code setBlockState} 的是同一個判斷；所以不會先清了容器、寫入才被拒）、落在目的世界另一座艙投影的
  *     外框範圍（投影保護索引的 {@code intersecting}，PENDING、COMPLETE 都算；本艙在這個宇宙的 entry 不算；外框裡不受保護的 interior 也算）。會通知鄰格的元件另要求外擴 2 格的
  *     chunk 都是 FULL。這些格是某個元件的支撐時，那個元件也不寫（{@link ProjectionCircuit#plan}）。</li>
- * <li><b>寫法</b>（spec 3.6 第 2、3 點）：先寫全部支撐，再寫其他元件；每一格先 {@link Clearable#clear} 既有方塊實體的內容（容器不噴出物品），再以 {@link ProjectionWriter#FLAGS}
+ * <li><b>寫法</b>（spec 3.6 第 2、3 點）：先寫全部支撐，再寫其他元件；每一格先清掉既有方塊實體的內容（{@link ProjectionWriter#discardContents}，容器不噴出物品），再以 {@link ProjectionWriter#FLAGS}
  *     寫入。不在 {@code authorizedMutation} 之內。支撐沒寫成時，依附它的元件跳過（不放上沒有支撐、會掉落的元件）。</li>
  * <li><b>寫成</b>：寫入之後讀回是同一種方塊，而且 {@code setBlockState} 回 true（新寫），或寫入之前這一格就已是要寫的狀態（原本就是，例如目的地本來就是石頭的支撐、重做時上一次
  *     寫好的格）。只看方塊種類：紅石粉放入時 {@code onBlockAdded} 會當場重算 {@code POWER}，讀回不會等於複製的狀態（讀碼勘誤第 5 點）。</li>
@@ -124,7 +123,7 @@ public final class ProjectionCircuitCopier {
         var pos = cell.pos();
         var state = cell.state();
         boolean alreadyThere = destination.getBlockState(pos).equals(state);
-        Clearable.clear(destination.getBlockEntity(pos));
+        ProjectionWriter.discardContents(destination, pos);
         boolean changed = destination.setBlockState(pos, state, ProjectionWriter.FLAGS);
         if (!destination.getBlockState(pos).isOf(state.getBlock())) return Outcome.NOT_WRITTEN;
         if (changed) return Outcome.NEWLY_WRITTEN;

@@ -1066,6 +1066,7 @@ public final class HomePassage {
                     .local(inEntry ? ChamberSpaceCoordinates.localPosition(frame, player.getPos()) : null)
                     .previousLocalZ(previous.get(id))
                     .build();
+            if (PassageService.movedTooFar(candidate)) M7HomeFeedback.actionbar(player, M7HomeFeedback.Reason.NOT_CROSSED);
             if (!PassageService.crosses(candidate)) continue;
             if (state.general) {
                 current = crossUniverse(current, state, player, now);

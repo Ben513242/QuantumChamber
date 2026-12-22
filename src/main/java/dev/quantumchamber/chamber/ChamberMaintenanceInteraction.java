@@ -2,6 +2,7 @@ package dev.quantumchamber.chamber;
 
 import dev.quantumchamber.registry.ModBlocks;
 import dev.quantumchamber.universe.DimensionRole;
+import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.minecraft.block.BlockState;
 import net.minecraft.entity.player.PlayerEntity;
@@ -20,8 +21,13 @@ import net.minecraft.world.World;
 public final class ChamberMaintenanceInteraction {
     private ChamberMaintenanceInteraction() { }
 
+    /**
+     * 1.4.0 W5：排在其他模組之後（{@link SurvivalMining#AFTER_OTHER_MODS}）。client 與 server 是同一個登記，一起移：client 端這裡只在創造模式打控制器時回 SUCCESS
+     * （把開始挖送給 server），其他一律 PASS；別的模組在 client 端先回 SUCCESS 時封包照樣送出，回 FAIL 時不送，等於那個模組不讓打。
+     */
     public static void initialize() {
-        AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> attack(player, world, pos));
+        AttackBlockCallback.EVENT.addPhaseOrdering(Event.DEFAULT_PHASE, SurvivalMining.AFTER_OTHER_MODS);
+        AttackBlockCallback.EVENT.register(SurvivalMining.AFTER_OTHER_MODS, (player, world, hand, pos, direction) -> attack(player, world, pos));
     }
 
     public static ActionResult toggleEnabled(ServerWorld world, BlockPos pos, PlayerEntity player) {

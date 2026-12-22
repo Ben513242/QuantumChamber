@@ -115,6 +115,8 @@
   "message.quantumchamber.m9.start_rejected.corridor_full": "The corridor is full. Try again later.",
   "message.quantumchamber.m9.start_rejected.data_unavailable": "Travel data can't be read. If settings were just reloaded, try again later; if it keeps happening, ask an admin.",
   "message.quantumchamber.m9.start_rejected.journal_unavailable": "The trip record cannot be written right now. Try again later.",
+  "message.quantumchamber.journal_stopped": "Trip records have stopped saving and will not recover until the server restarts. Please ask an admin.",
+  "message.quantumchamber.passage_not_crossed": "You have not crossed the quantum film yet. Step back into the chamber and walk out again.",
   "message.quantumchamber.m9.start_rejected.participant_busy": "A participant is still on another trip.",
   "message.quantumchamber.m9.start_rejected.participant_riding": "Someone is riding. Dismount before departing.",
   "message.quantumchamber.m9.start_rejected.platform_unsupported": "This save's drive or system does not support quantum travel.",

@@ -351,6 +351,8 @@ public final class CandidateLedgerService {
             return missing.stream().filter(key -> (retry || !deferred.contains(key)) && !key.equals(HomeDoorLayout.key(key.sessionUuid())))
                     .sorted(KEY_ORDER).limit(MAX_NEW_ENTRIES).toList();
         }
+        /** 1.4.0 W4：這扇門的候選產生不了、寫不進（等退避），或 ledger 已滿：不是等一下就能選的門。 */
+        public boolean postponed(DoorKey key) { return full || deferred.contains(key); }
         private void settle(Set<DoorKey> failed, boolean retry, long tick) {
             // 期滿時失敗過的門都可以再試，但一批只有 256 扇：其餘的改當成沒失敗過，下一個 tick 送出，不會被排在前面、持續失敗的門擠掉。
             if (retry) deferred.clear();

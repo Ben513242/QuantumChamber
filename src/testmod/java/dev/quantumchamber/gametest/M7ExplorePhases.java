@@ -699,7 +699,7 @@ final class M7ExplorePhases {
                 var again = click(p2.player(), doorCell(pages, second));
                 var told3 = M5GameTestSupport.overlayKeys(p2);
                 require(server.save(false, true, true), "M8_T13：原生存檔沒有執行");
-                expect("laterCommitFails", again == ActionResult.FAIL && told3.equals(List.of("message.quantumchamber.m8.select_failed"))
+                expect("laterCommitFails", again == ActionResult.FAIL && told3.equals(List.of("message.quantumchamber.journal_stopped"))
                         && journalAfterSave.equals(fileSha(journalFile())) && restartRequired() && nativeErrors().size() == after.size(),
                         () -> "click=" + again + " hud=" + told3 + " errors=" + nativeErrors().size());
             }

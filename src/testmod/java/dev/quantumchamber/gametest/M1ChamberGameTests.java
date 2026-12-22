@@ -3078,7 +3078,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
     }
 
     /** 生存玩家（ConnectedGameTestPlayer）：在 {@code hooks} 登記關閉、站在門外（{@link M5GameTestSupport#connectOutside}），生存模式，手上是 {@code tool}；先讀掉登入時的封包。 */
-    private static ConnectedGameTestPlayer miner(TestContext context, M2CorridorGameTests.TestHooks hooks, ChamberFrame frame, net.minecraft.item.Item tool) {
+    static ConnectedGameTestPlayer miner(TestContext context, M2CorridorGameTests.TestHooks hooks, ChamberFrame frame, net.minecraft.item.Item tool) {
         var connection = M5GameTestSupport.connectOutside(context, hooks, frame);
         var player = connection.player();
         player.changeGameMode(GameMode.SURVIVAL);
@@ -3088,12 +3088,12 @@ public final class M1ChamberGameTests implements FabricGameTest {
     }
 
     /** 開始挖：原生 {@code START_DESTROY_BLOCK}（Fabric 在開頭觸發 {@code AttackBlockCallback}；之後才是原版的距離、高度與可修改檢查）。 */
-    private static void startMining(ServerPlayerEntity player, ServerWorld world, BlockPos pos) {
+    static void startMining(ServerPlayerEntity player, ServerWorld world, BlockPos pos) {
         player.interactionManager.processBlockBreakingAction(pos, PlayerActionC2SPacket.Action.START_DESTROY_BLOCK, Direction.NORTH, world.getTopY(), 0);
     }
 
     /** 挖完：原版 {@code finishMining} 在挖掘進度足夠時呼叫的 {@code tryBreakBlock}（Fabric 的 BEFORE 在它的 {@code onBreak} 之前）。 */
-    private static boolean finishMining(ServerPlayerEntity player, BlockPos pos) {
+    static boolean finishMining(ServerPlayerEntity player, BlockPos pos) {
         return player.interactionManager.tryBreakBlock(pos);
     }
 
@@ -3138,7 +3138,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
      * 生存拆除：開始挖不被拒、沒有提示；挖完 {@code tryBreakBlock} 回 false（BEFORE 經 {@code dismantleOrigin} 拆除後取消原版的第二次移除）；控制器變成空氣、原本的 block entity
      * 已移除、registry 沒有 {@code chamber}；{@code drops} 時恰掉一個控制器（沒有 block entity 資料），否則不掉落。
      */
-    private static void dismantled(TestContext context, ConnectedGameTestPlayer miner, ServerWorld world, ChamberFrame frame, UUID chamber, boolean drops, String step) {
+    static void dismantled(TestContext context, ConnectedGameTestPlayer miner, ServerWorld world, ChamberFrame frame, UUID chamber, boolean drops, String step) {
         var player = miner.player();
         var pos = frame.controllerPos();
         var entity = ChamberGameTestBuilder.controller(context);
@@ -3163,7 +3163,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
     /**
      * 供電（鄰格更新同步協調、登記；剛放下的 Controller 若還在等載入同步，鄰格更新會略過，所以另外直接刷新一次）再斷電、協調到 OFF：回傳 chamber UUID（斷言 OFF、保護解除）。
      */
-    private static UUID poweredThenOff(TestContext context, ChamberFrame frame, String step) {
+    static UUID poweredThenOff(TestContext context, ChamberFrame frame, String step) {
         var world = context.getWorld();
         var registry = ChamberRegistryState.get(world.getServer()).registry();
         context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
@@ -3197,7 +3197,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
     }
 
     /** {@code pos} 附近（1.5 格內）掉落物的物品（複本），讀完就移除，不留給之後的步驟。 */
-    private static List<ItemStack> takeDrops(ServerWorld world, BlockPos pos) {
+    static List<ItemStack> takeDrops(ServerWorld world, BlockPos pos) {
         var drops = new ArrayList<ItemStack>();
         for (var entity : world.getEntitiesByClass(net.minecraft.entity.ItemEntity.class, new net.minecraft.util.math.Box(pos).expand(1.5), any -> true)) {
             drops.add(entity.getStack().copy());

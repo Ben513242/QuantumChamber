@@ -57,6 +57,7 @@ class M7ExploreWriteOutcomeTest {
             var rows = journal.allSessions();
             journal.save(file.toFile(), null); // pending 期間提交都被拒，所以實際觸發核對的是原生存檔
             assertTrue(journal.pendingSessions().isEmpty() && !journal.isDirty(), first.label());
+            assertFalse(journal.restartRequired(), first.label()+"：核對得出上一份權威，照常再寫");
             assertEquals(rows, journal.allFlushedSessions()); assertEquals(rows, load(file).allFlushedSessions(), "寫出的仍是舊權威");
             for (var attempt : List.of(first, returned(), crossed())) {
                 assertTrue(submit(journal, file, attempt).committed(), first.label() + " 之後 " + attempt.label());
@@ -69,7 +70,9 @@ class M7ExploreWriteOutcomeTest {
         for (var first : List.of(selectGeneral(), append())) {
             var file = save(); var journal = load(file); byte[] old = unknown(journal, file, first), attempted = written(first);
             Files.write(file, attempted);
+            assertFalse(journal.restartRequired(), first.label()+"：還沒核對磁碟，不能先說要重開");
             assertEquals("JOURNAL_PENDING_EXACT_ATTEMPT_RESTART_REQUIRED", refusedSave(journal, file), first.label());
+            assertTrue(journal.restartRequired(), first.label()+"：本 instance 不再寫出");
             assertArrayEquals(attempted, Files.readAllBytes(file), "這次的嘗試不得被覆寫");
             // 之後連舊權威也不再核對：本 instance 停寫，checked 與原生存檔都一樣。
             Files.write(file, old);

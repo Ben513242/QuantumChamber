@@ -322,6 +322,11 @@ public final class SessionRecoveryState extends PersistentState {
     public void requireHealthy() {
         if (loadError != null) throw new IllegalStateException("拒絕使用損壞的 " + STATE_ID + "：" + loadError);
     }
+    /**
+     * 1.4.0 W4：本 instance 已確定不再寫出旅程紀錄，要重開伺服器（開服 strict 載入）才會恢復。只在核對磁碟之後仍無法證實上一份權威時為真（{@link #reconcilePending}），之後不會變回假。
+     * 結果還沒核對的寫出、收據不符與一般的寫出失敗都不算：它們可能由下一次寫出自己恢復。開服時就讀不到（{@link #requireHealthy}）也不算：那要先修檔，而且伺服器不會啟動。
+     */
+    public boolean restartRequired() { return pendingRestartRequired; }
     public Map<UUID,JournalSession> allSessions() { requireHealthy(); return Map.copyOf(records); }
     public Map<UUID,JournalSession> allFlushedSessions() { requireHealthy(); return flushed; }
     /** 本次已送出但尚未確認的候選值；維持與原始 attempt 共用的不可變快照。 */

@@ -15,6 +15,7 @@ import dev.quantumchamber.status.ChamberStatusSnapshot.Lamp;
 import dev.quantumchamber.status.ChamberStatusSnapshot.LastPower;
 import dev.quantumchamber.status.ChamberStatusSnapshot.Place;
 import dev.quantumchamber.status.ChamberStatusSnapshot.Root;
+import dev.quantumchamber.status.ChamberStatusSnapshot.Structure;
 import dev.quantumchamber.universe.DimensionRole;
 import java.util.EnumSet;
 import java.util.Optional;
@@ -117,7 +118,8 @@ final class StatusMapping {
     /**
      * 投影艙「原艙」那一行的判斷順序（brief R1b 改動 2，第一個成立的決定）：
      * <ol>
-     * <li>端點讀不到（{@code entryRoot} 為空）或端點判定 UNVERIFIED：無法確認，乙 4。</li>
+     * <li>端點讀不到（{@code entryRoot} 為空）或端點判定 UNVERIFIED：無法確認，乙 4。1.4.0 W5：投影艙自己的結構（{@code structure}）不完整時，端點本來就核不過，
+     *     原因由乙 5 說明，這裡不再列乙 4；結構完整或無法確認時照舊。</li>
      * <li>端點判定 DEAD：已拆除，乙 2。</li>
      * <li>原艙的區塊沒有全部載入（{@code rootLoaded}）：登記紀錄的最後記錄（spec D-4）；沒有這筆紀錄時無法確認。不做原艙檢查。</li>
      * <li>其他：原艙檢查（{@code checkRoot}，要求有電）。UNKNOWN 是無法確認；LOW、DISABLED、INVALID_STRUCTURE、IDENTITY_MISMATCH 帶乙 9 的對應原因。
@@ -125,9 +127,10 @@ final class StatusMapping {
      * </ol>
      * 後三個參數只在走到那一步時才讀（{@code rootLoaded}、{@code record}、{@code check} 都由呼叫端傳入，呼叫端在端點讀不到時無法組出原艙）。
      */
-    static RootLine root(boolean endpointKnown, EntryVerdict verdict, BooleanSupplier rootLoaded, Supplier<Optional<ChamberRecord>> record,
+    static RootLine root(Structure structure, boolean endpointKnown, EntryVerdict verdict, BooleanSupplier rootLoaded, Supplier<Optional<ChamberRecord>> record,
             Supplier<RootStatus> check) {
-        if (!endpointKnown || verdict == EntryVerdict.UNVERIFIED) return new RootLine(new Root.Unknown(), Optional.of(Blocker.ENTRY_UNVERIFIED));
+        if (!endpointKnown || verdict == EntryVerdict.UNVERIFIED)
+            return new RootLine(new Root.Unknown(), structure == Structure.INCOMPLETE ? Optional.empty() : Optional.of(Blocker.ENTRY_UNVERIFIED));
         if (verdict == EntryVerdict.DEAD) return new RootLine(new Root.Checked(RootStatus.DESTROYED), Optional.of(Blocker.DEAD));
         if (!rootLoaded.getAsBoolean()) {
             Root last = record.get().<Root>map(found -> new Root.Unloaded(lastPower(found.powerState()), found.enabled())).orElseGet(Root.Unknown::new);
