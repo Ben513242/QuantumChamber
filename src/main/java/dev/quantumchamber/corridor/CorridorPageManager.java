@@ -2043,14 +2043,14 @@ public final class CorridorPageManager {
     /**
      * {@code bounds} 裡的受管實體。1.3.3 S9：玩家只算 {@code space} 這趟的凍結參與者（{@code space} 為 null 時是任何一趟的參與者，供全域容量用）；其他玩家
      * （旁觀者、被傳送進來的人、已經不屬於任何旅程的人）不是 pin，不影響這趟的換頁、返還與清理，非旁觀的由 {@code CorridorStrayRescue} 送走。
-     * 參與者自己切成旁觀仍是 pin（照現行規則整組返還）。
+     * 參與者自己切成旁觀仍是 pin（照現行規則整組返還）。停在死亡畫面的玩家不是 pin（1.3.3 S10：他被放開之後不能再擋住走廊的清理；重生時原版會把他帶離走廊）。
      */
     private List<Entity> pins(Space space,BlockBox bounds) {
         var result=new ArrayList<Entity>(); var volume=box(bounds);
         // native teleport 同 tick 已改 pose，但區段索引可能尚未更新；直接比對 live entity 真 bbox。
         // pin 種類與走廊世界的 entity 准入規則同源：玩家、掉落物、投射物與經驗球（經驗球比照掉落物搬運與返還）。
         for (var entity : world.iterateEntities()) if (!entity.isRemoved() && entity.getWorld()==world
-                && SuperpositionEntityPolicy.managed(entity) && entity.getBoundingBox().intersects(volume) && (!(entity instanceof net.minecraft.entity.player.PlayerEntity) || inCohort(space,entity.getUuid()))) {
+                && SuperpositionEntityPolicy.managed(entity) && entity.getBoundingBox().intersects(volume) && (!(entity instanceof net.minecraft.entity.player.PlayerEntity) || entity.isAlive() && inCohort(space,entity.getUuid()))) {
             result.add(entity);
             // 257 已足以證明超量；退休只需知道非空，不建立無界的 pin 清單。
             if (result.size()>256) break;

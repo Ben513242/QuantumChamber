@@ -26,7 +26,7 @@ import org.slf4j.LoggerFactory;
  * 1.3.3 S8：走廊救援。存活、非旁觀的玩家人在走廊世界，卻不是任何旅程紀錄裡「還沒返還」的參與者（紀錄已不在、被傳送進來、登入時就在走廊、已返還卻又在走廊），
  * 連續 {@link #GRACE_TICKS} 個 tick 就送走；物品與藥效不動。寬限是為了避開同一 tick 的入場、返還與換頁（那些玩家在紀錄裡都還是未返還的參與者，本來就不算）。
  * <ul>
- * <li>他是某筆仍在的紀錄裡已返還的參與者：送回那座艙（與返還同一套落點挑選）；艙不可用（世界不在、區塊沒載入、控制器不在）時照下一項。</li>
+ * <li>他是某筆仍在的紀錄裡已返還的參與者：送回那座艙（與返還同一套落點挑選）；艙不可用（世界不在、區塊沒載入、控制器不在）或清過仍沒有安全的落點時照下一項。</li>
  * <li>其他：他的重生點（原版 {@code getRespawnTarget(alive=true)}：床或重生錨有效就用、不消耗重生錨；平行宇宙的床只要那個世界在就照用），再不行就主世界出生點。</li>
  * </ul>
  * 旁觀者不處理；死亡中的玩家不處理（他重生時原版會把他帶離走廊）。計時只在記憶體。{@link #evacuate} 也給走廊在清空或蓋幾何之前立刻送走範圍內的外人用（不等寬限）。
@@ -148,7 +148,8 @@ public final class CorridorStrayRescue {
             }
             if (world == null || world == player.getServerWorld() || world.getChunkManager().getWorldChunk(controller.getX() >> 4, controller.getZ() >> 4) == null
                     || !(world.getBlockEntity(controller) instanceof ChamberControllerBlockEntity)) continue;
-            return Optional.of(new Target(world, SessionRecoveryManager.rescueSpot(world, frame, player.getUuid(), person.sourcePosition()), person.yaw(), person.pitch(), "已返還的艙"));
+            var spot = SessionRecoveryManager.rescueSpot(row.sessionUuid(), world, frame, player.getUuid(), person.sourcePosition());
+            if (spot.isPresent()) return Optional.of(new Target(world, spot.get(), person.yaw(), person.pitch(), "已返還的艙"));
         }
         return Optional.empty();
     }

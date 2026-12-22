@@ -762,6 +762,93 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
         });
     }
 
+    // ---------------------------------------------------------------- 1.3.3 S10：從投影艙出發的列，任何人最多被占住 5 分鐘（上限以 ReturnWaitLimit 縮短）
+
+    private static final int S10_LIMIT = 200;
+
+    /** 列已移除、艙不再占用；{@code since} 是列轉 RETURNING 被看到的 server tick，放開不得早於上限。 */
+    private static void s10Released(TestContext c, HomeEntry e, String step, int since, Runnable then) {
+        M7HomeClosureGameTests.until(c, "s10/" + step + "/released", S10_LIMIT + 400, () -> e.homeRow() == null && !gate().globalChamberBusy(e.server, e.chamber), e.step(() -> {
+            int waited = e.server.getTicks() - since;
+            c.assertTrue(waited >= S10_LIMIT - 5, "S10_TOO_EARLY（" + step + "）：上限 " + S10_LIMIT + " ticks 之前不得放開：只等了 " + waited);
+            then.run();
+        }), e.timeout("s10/" + step + "/released"));
+    }
+
+    /**
+     * 唯一的參與者在走廊斷線、不回來：上限之內列保留、艙占用（不當作已返還）；滿上限之後列移除、艙放開。之後他登入時還在走廊座標，由走廊救援送出走廊，物品不變。
+     * 防的風險：從投影艙出發的隊伍有人掉線，當站與原艙永久占用、隊友困在平行宇宙（H2-2）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_s10_offline_released_windows", tickLimit = 3000)
+    public void s10_offline_participant_is_released_after_the_limit(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new HomeEntry(c, 1, hooks, true);
+        e.guard(() -> {
+            var step = "離線逾時";
+            entered(c, e, step, (sid, rootBefore) -> {
+                var offline = e.f.players.removeFirst();
+                hooks.add(offline::close);
+                var profile = offline.player().getGameProfile();
+                ReturnWaitLimit.shorten(c, hooks, S10_LIMIT);
+                offline.disconnect();
+                awaitReturning(c, e, sid, step, () -> {
+                    int since = e.server.getTicks();
+                    e.hold(S10_LIMIT - 60, () -> {
+                        var held = e.homeRow();
+                        if (held == null || held.participants().getFirst().returned() || !gate().globalChamberBusy(e.server, e.chamber))
+                            throw new GameTestException("S10_TOO_EARLY（" + step + "）：上限之內離線的人不可當作已返還，艙仍占用：row=" + held);
+                    }, () -> s10Released(c, e, step, since, () -> {
+                        var rejoined = new ConnectedGameTestPlayer(e.a, profile);
+                        hooks.add(rejoined::close);
+                        var back = rejoined.player();
+                        c.assertTrue(back.getServerWorld() == e.corridor(), "前提：照 playerdata 先回到走廊：" + back.getServerWorld().getRegistryKey().getValue());
+                        M7HomeClosureGameTests.until(c, "s10/" + step + "/rescued", 200, () -> back.getServerWorld() != e.corridor(), e.step(() -> {
+                            c.assertTrue(back.isAlive() && back.getInventory().count(Items.TORCH) == 7, "S10_ITEMS_CHANGED（" + step + "）：被送出走廊的人物品不變："
+                                    + back.getInventory().count(Items.TORCH));
+                            e.finish();
+                        }), e.timeout("s10/" + step + "/rescued"));
+                    }));
+                });
+            });
+        });
+    }
+
+    /**
+     * 唯一的參與者在走廊死亡、停在死亡畫面不按重生：上限之內不記 Returned；滿上限之後列移除、艙放開，他掉在走廊的物品仍隨返還送到 B 艙內。之後他按重生，照原版回到重生點（不在走廊）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_s10_death_screen_released_windows", tickLimit = 3000)
+    public void s10_participant_on_the_death_screen_is_released_after_the_limit(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new HomeEntry(c, 1, hooks, true);
+        e.guard(() -> {
+            var step = "死亡畫面逾時";
+            entered(c, e, step, (sid, rootBefore) -> {
+                var player = e.f.players.getFirst().player();
+                var uuid = player.getUuid();
+                ReturnWaitLimit.shorten(c, hooks, S10_LIMIT);
+                player.setHealth(0.0f);
+                player.onDeath(player.getDamageSources().genericKill());
+                c.assertTrue(!player.isAlive() && player.getInventory().count(Items.TORCH) == 0, "前提：他在走廊內死亡、物品已掉落");
+                awaitReturning(c, e, sid, step, () -> {
+                    int since = e.server.getTicks();
+                    e.hold(S10_LIMIT - 60, () -> {
+                        var held = e.homeRow();
+                        if (held == null || held.participants().getFirst().returned()) throw new GameTestException("S10_TOO_EARLY（" + step + "）：上限之內死亡中不得記 Returned：row=" + held);
+                    }, () -> s10Released(c, e, step, since, () -> {
+                        c.assertTrue(!player.isAlive() && e.server.getPlayerManager().getPlayer(uuid) == player, "前提：放開時他仍停在死亡畫面");
+                        c.assertTrue(torchesInB(e) == 7, "S10_DROPS_LOST（" + step + "）：走廊掉的物品隨返還到 B 艙內：" + torchesInB(e));
+                        player.networkHandler.onClientStatus(new ClientStatusC2SPacket(ClientStatusC2SPacket.Mode.PERFORM_RESPAWN));
+                        var respawned = e.server.getPlayerManager().getPlayer(uuid);
+                        hooks.add(() -> { if (e.server.getPlayerManager().getPlayer(uuid) == respawned) e.server.getPlayerManager().remove(respawned); });
+                        c.assertTrue(respawned != null && respawned != player && respawned.isAlive() && respawned.getServerWorld() != e.corridor(),
+                                "S10_RESPAWN_IN_CORRIDOR（" + step + "）：重生之後不在走廊：" + (respawned == null ? "none" : respawned.getServerWorld().getRegistryKey().getValue()));
+                        e.finish();
+                    }));
+                });
+            });
+        });
+    }
+
     private static int torchesInB(HomeEntry e) {
         return e.b.getEntitiesByClass(ItemEntity.class, ChamberGeometry.interiorBox(e.frame), item -> item.getStack().isOf(Items.TORCH)).stream().mapToInt(item -> item.getStack().getCount()).sum();
     }

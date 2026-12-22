@@ -45,6 +45,8 @@ public final class SessionRecoveryManager {
     private final Map<UUID,Integer> corrections=new HashMap<>();
     private final SessionTransferService transfers=new SessionTransferService();
     private final ReturnLanding landings=new ReturnLanding();
+    /** 1.3.3 S10：任何人最多被旅程占住 5 分鐘（計時只在記憶體）。 */
+    private final ReturnGiveUp giveUp=new ReturnGiveUp();
     // M7 HOME（T5-2）：未選定 RETURNING 的返回 B。與 legacy 的同名 map 分開（legacy 的每 tick 以 flushedRecords() 修剪，不含 HOME 列）。
     private final Map<UUID,Integer> homeReturnTicks=new HashMap<>();
     private final Map<UUID,String> homeFailures=new HashMap<>();
@@ -146,6 +148,8 @@ public final class SessionRecoveryManager {
                 if(disconnectWarnings.add(id)) org.slf4j.LoggerFactory.getLogger("quantumchamber").warn("斷線返還尚未落盤，保留重試：{}",id,failure);
             }
         }
+        // 1.3.3 S10：排在返還引擎之前，不受它的任何提早返回影響（來源艙核對不過、退避中、操作進行中都照樣計時）。
+        giveUp.tick(owner,journal,CorridorPageManager.forServer(owner));
         joinTicks.entrySet().removeIf(entry -> owner.getTicks()>=entry.getValue());
         returnTicks.keySet().retainAll(journal.flushedRecords().keySet());
         moveWarnings.keySet().retainAll(journal.flushedRecords().keySet());
@@ -324,14 +328,20 @@ public final class SessionRecoveryManager {
         landingWarnings.clear();
         corrections.clear(); converging.clear(); convergenceFailures.clear(); convergenceWarning=null; convergenceWarningText=null;
         journalRetry.reset(); journalRetryFailedTick=Integer.MIN_VALUE; homeRetryWarning=null;
-        homeReturnTicks.clear(); homeFailures.clear(); homeMoveWarnings.clear(); homeLandingWarnings.clear();
+        homeReturnTicks.clear(); homeFailures.clear(); homeMoveWarnings.clear(); homeLandingWarnings.clear(); giveUp.clear();
         if(active==this) active=null;
     }
 
     private void recover(SessionRecoveryRecord initial) throws IOException {
-        if(!sourceAuthority.test(initial)) return;
-        var source=server.getWorld(RegistryKey.of(RegistryKeys.WORLD,initial.origin().worldKey()));
-        if(source==null) return;
+        var source=sourceAuthority.test(initial) ? server.getWorld(RegistryKey.of(RegistryKeys.WORLD,initial.origin().worldKey())) : null;
+        if(source==null) {
+            finishWithoutChamber(initial.sessionUuid(),initial.participants(),pages -> {
+                if(initial.state()==SessionState.MEASURED || initial.state()==SessionState.COLLAPSING) pages.releaseMeasured(initial.sessionUuid());
+                else pages.release(initial.sessionUuid());
+            });
+            return;
+        }
+        giveUp.chamberMissing(initial.sessionUuid(),false,server.getTicks());
         var frame=new ChamberFrame(initial.origin().controllerPos(),initial.origin().facing());
         var positions=new LinkedHashMap<UUID,Vec3d>();
         initial.participants().forEach(person -> positions.put(person.playerUuid(),person.sourcePosition()));
@@ -505,8 +515,12 @@ public final class SessionRecoveryManager {
      */
     private void recoverHome(HomeSessionRecord initial) throws IOException {
         var world=exactEntry(initial);
-        if(world==null || !entryValid(initial)) return;
         var sid=initial.sessionUuid();
+        if(world==null || !entryValid(initial)) {
+            finishWithoutChamber(sid,initial.participants(),pages -> { if(initial.selected()) pages.releaseHomeMeasured(sid); else pages.releaseHome(sid); });
+            return;
+        }
+        giveUp.chamberMissing(sid,false,server.getTicks());
         var frame=new ChamberFrame(initial.entryEndpoint().controllerPos(),initial.entryEndpoint().facing());
         var positions=new LinkedHashMap<UUID,Vec3d>();
         initial.participants().forEach(person -> positions.put(person.playerUuid(),person.sourcePosition()));
@@ -614,9 +628,35 @@ public final class SessionRecoveryManager {
         return record.withProgress(people);
     }
 
-    /** 1.3.3 S8：走廊救援把已返還的參與者送回艙時的落點；與返還用同一套挑選（{@link ChamberReturnPlacement} 加 {@link #landingClear}）。 */
-    static Vec3d rescueSpot(ServerWorld world,ChamberFrame frame,UUID player,Vec3d sourcePosition) {
-        return ChamberReturnPlacement.plan(frame,List.of(player),Map.of(player,sourcePosition),position -> landingClear(world,position)).get(player);
+    /**
+     * 1.3.3 S8：走廊救援把已返還的參與者送回艙時的落點，與返還用同一套挑選（{@link ReturnLanding}；同一個人一趟只清一次）。清過仍沒有安全的位置時為空，由救援改送重生點。
+     */
+    static Optional<Vec3d> rescueSpot(UUID session,ServerWorld world,ChamberFrame frame,UUID player,Vec3d sourcePosition) {
+        if(active==null || active.server!=world.getServer()) return Optional.empty();
+        var landing=active.landings.player(session,world,frame,Map.of(player,sourcePosition),player);
+        return landing.safe() ? Optional.of(landing.position()) : Optional.empty();
+    }
+
+    /**
+     * 1.3.3 S10：要送回去的艙核對不過（控制器或登記不在、世界不在）時的收尾。艙連續不可用滿同一個上限（5 分鐘）才走這裡，短暫核對不過照舊只是等；還有人沒返還也只是等
+     * （{@link ReturnGiveUp} 滿上限會把他記為已返還）。全員都已返還之後，走廊裡的掉落物沒有艙可以送，改送主世界出生點（不讓它們隨走廊清掉），再照正常流程釋放走廊
+     * （{@code release}）。走廊裡還有這趟的玩家時先等走廊救援把他送走。
+     */
+    private void finishWithoutChamber(UUID sid,List<SessionRecoveryRecord.Participant> people,java.util.function.Consumer<CorridorPageManager> release) {
+        if(!giveUp.chamberMissing(sid,true,server.getTicks()) || people.stream().anyMatch(person -> !person.returned())) return;
+        var pages=CorridorPageManager.forServer(server);
+        var pins=pages.returnEntityPins(sid);
+        if(pins.isEmpty()) return;
+        var corridor=server.getWorld(SuperpositionWorld.KEY); var overworld=server.getOverworld();
+        var spot=overworld.getSpawnPos().toBottomCenterPos();
+        for(var id : pins.get()) {
+            var entity=corridor.getEntity(id);
+            if(entity==null || entity instanceof ServerPlayerEntity
+                    || !transfers.move(entity,overworld,spot,Vec3d.ZERO,entity.getYaw(),entity.getPitch())) return;
+            overworld.getEntity(id).removeCommandTag("quantumchamber_session:"+sid);
+        }
+        if(!pins.get().isEmpty()) org.slf4j.LoggerFactory.getLogger("quantumchamber").info("返還的艙已不可用，走廊裡的 {} 個掉落物改送主世界出生點：session={}",pins.get().size(),sid);
+        release.accept(pages);
     }
 
     private static void warnOnce(Map<UUID,Set<UUID>> warned,UUID session,UUID player,String message) {

@@ -129,6 +129,7 @@
   "message.quantumchamber.maintenance.enabled": "原始艙體已啟用；供電後補齊關門、玩家與藥水條件即可啟動。",
   "message.quantumchamber.maintenance.identity_changed": "維護失敗：控制器身分已變更。",
   "message.quantumchamber.maintenance.identity_required": "無法維護：需要有效的原始控制器身分。",
+  "message.quantumchamber.return.waiting": "返還還沒完成，系統會持續重試；最多約 5 分鐘後會放開你。",
   "message.quantumchamber.status.title": "=== 量子艙狀態 ===",
   "message.quantumchamber.status.this.origin": "這座：原艙，%s，在%s",
   "message.quantumchamber.status.this.origin_unsized": "這座：原艙，在%s",

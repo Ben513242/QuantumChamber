@@ -265,6 +265,8 @@
       "quantumchamber:m1_empty|m7exploredeparturegametests.unselected_returns_to_station_on_milk_expiry_and_power_loss",
       "quantumchamber:m1_empty|m7exploredeparturegametests.unselected_returns_to_station_after_relog",
       "quantumchamber:m1_empty|m7exploredeparturegametests.corridor_death_respawns_at_station",
+      "quantumchamber:m1_empty|m7exploredeparturegametests.s10_offline_participant_is_released_after_the_limit",
+      "quantumchamber:m1_empty|m7exploredeparturegametests.s10_participant_on_the_death_screen_is_released_after_the_limit",
       "quantumchamber:m1_empty|m7exploredeparturegametests.legacy_entry_retry_flag_clears_by_m7_rules",
       "quantumchamber:m1_empty|m7exploredeparturegametests.m7_rows_finish_with_original_meaning_under_m8",
       "quantumchamber:m1_empty|m7exploredeparturegametests.m7_home_m9_projection_reject_participant_busy_windows",

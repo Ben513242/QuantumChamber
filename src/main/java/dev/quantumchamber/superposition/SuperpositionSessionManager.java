@@ -1611,6 +1611,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         }
         reposition.tick(owner); recovery.tick(owner); finishAbandoned();
         isolateHome("corridorStrayRescue",() -> rescue.tick(owner));
+        isolateHome("releaseOrphanedReturns",this::releaseOrphanedReturns);
         isolateHome("finishHomeAbandoned",() -> finishHomeAbandoned(owner));
         isolateHome("completeHomeReturns",() -> completeHomeReturns(owner));
         isolateHome("finishResumedHomes",() -> finishResumedHomes(owner));
@@ -1880,6 +1881,20 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         if(homeTickets.containsKey(sid)) return;
         var entry=exactEntry(row.entryEndpoint());
         if(entry!=null) homeSourceTicket(sid,entry,row.entryEndpoint().controllerPos());
+    }
+    /**
+     * 1.3.3 S10：原艙已不可用（控制器或登記不在）的旅程收尾之後，沒有控制器會來協調、消費走廊的完成收據（平常由 {@link #returnToOrigin} 做）。
+     * 紀錄已從 journal 消失、走廊已釋放、來源艙核對不過時，在這裡放掉 runtime、來源票與收據，否則來源區塊一直被載入、收據占滿走廊的收尾追蹤。
+     */
+    private void releaseOrphanedReturns() {
+        var pages=CorridorPageManager.forServer(server);
+        for(var entry : List.copyOf(tickets.entrySet())) {
+            var sid=entry.getKey();
+            if(journal.records().containsKey(sid) || journal.flushedRecords().containsKey(sid) || !pages.releaseComplete(sid)
+                    || sourceAuthority(entry.getValue().record())) continue;
+            releaseRuntimeAndTicket(sid); pages.acknowledgeRelease(sid);
+            org.slf4j.LoggerFactory.getLogger("quantumchamber").info("原艙已不可用的旅程已收尾，釋放來源票與走廊的完成收據：session={}",sid);
+        }
     }
     private void releaseRuntimeAndTicket(UUID sessionUuid) {
         sessions.values().removeIf(value -> value instanceof SuperpositionSession runtime && runtime.initial.sessionUuid().equals(sessionUuid));

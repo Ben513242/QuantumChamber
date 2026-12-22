@@ -129,6 +129,7 @@
   "message.quantumchamber.maintenance.enabled": "The origin chamber is enabled; once powered, close the door and get everyone inside with the potion to start.",
   "message.quantumchamber.maintenance.identity_changed": "Maintenance failed: the controller's identity has changed.",
   "message.quantumchamber.maintenance.identity_required": "Cannot maintain: a valid origin controller identity is required.",
+  "message.quantumchamber.return.waiting": "Your return has not finished yet and is being retried. You will be released after about 5 minutes at most.",
   "message.quantumchamber.status.title": "=== Quantum Chamber Status ===",
   "message.quantumchamber.status.this.origin": "This: origin chamber, %s, in %s",
   "message.quantumchamber.status.this.origin_unsized": "This: origin chamber, in %s",
