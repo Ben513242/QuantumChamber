@@ -328,6 +328,72 @@ class UniverseRegistryStateTest {
         assertEquals(state.records(), UniverseRegistryState.load(target).records());
     }
 
+    /**
+     * 1.3.3 S4：原生存檔（autosave、/save-all、停服）的 catalog 寫入失敗不丟進原版存檔鏈（否則整台伺服器崩潰、停服存檔中斷）；
+     * 保持 dirty、不前進 flushed、不動正式檔，恢復後寫得進去。checked 的 {@code save(Path)} 照舊丟出。
+     */
+    @Test
+    void nativeSaveWriteFailureIsNotThrownKeepsDirtyAndTheNextNativeSaveWrites() throws Exception {
+        var target = root.resolve("quantumchamber_universes.dat");
+        var state = new UniverseRegistryState();
+        state.allocateOverworld(ID, 7);
+        state.save(target);
+        var durable = Files.readAllBytes(target);
+        state.changeAvailability(UniverseId.of(ID), DesiredAvailability.DISABLED);
+        // 上一層是一般檔案：建立暫存檔就失敗。
+        var unwritable = target.resolve("child.dat");
+
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> state.save(unwritable.toFile(), null), "原生存檔不丟出");
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> state.save(unwritable.toFile(), null), "同一段失敗期間再存一次也不丟出");
+
+        assertTrue(state.isDirty(), "保留 dirty");
+        assertEquals(DesiredAvailability.EAGER_ENABLED, state.flushedRecords().get(UniverseId.of(ID)).desiredAvailability(), "flushed 不前進");
+        assertEquals(DesiredAvailability.DISABLED, state.records().get(UniverseId.of(ID)).desiredAvailability(), "current 保留");
+        assertArrayEquals(durable, Files.readAllBytes(target), "正式檔不動");
+        assertThrows(UncheckedIOException.class, () -> state.save(unwritable), "checked 寫出照舊丟出");
+
+        state.save(target.toFile(), null);
+
+        assertFalse(state.isDirty());
+        assertEquals(state.records(), state.flushedRecords());
+        assertEquals(DesiredAvailability.DISABLED, UniverseRegistryState.load(target).records().get(UniverseId.of(ID)).desiredAvailability());
+    }
+
+    /** 1.3.3 S4：atomic move 完成、讀回失敗（結果未確認）時，原生存檔同樣不丟出、保持 dirty；下一次原生存檔讀回確認。 */
+    @Test
+    void nativeSaveReadbackFailureIsNotThrownAndStaysUnconfirmed() throws Exception {
+        var target = root.resolve("quantumchamber_universes.dat");
+        var failing = new boolean[] {true};
+        var state = new UniverseRegistryState(path -> {
+            if (failing[0]) throw new java.io.IOException("注入：atomic move 完成、讀回失敗");
+            return UniverseCatalogStore.read(path);
+        });
+        var allocated = state.allocateOverworld(ID, 0);
+
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> state.save(target.toFile(), null), "原生存檔不丟出");
+
+        assertTrue(state.isDirty(), "保留 dirty");
+        assertTrue(state.flushedRecords().isEmpty(), "flushed 不前進");
+        failing[0] = false;
+        state.save(target.toFile(), null);
+        assertFalse(state.isDirty());
+        assertEquals(java.util.Map.of(UniverseId.of(ID), allocated), state.flushedRecords());
+    }
+
+    /** 1.3.3 S4：開服時讀不到的 catalog 不寫出；原生存檔不因此崩潰，也不覆寫損壞的檔案（留給管理員處理）。 */
+    @Test
+    void nativeSaveOfUnreadableCatalogIsNotThrownAndLeavesTheFileUntouched() throws Exception {
+        var target = root.resolve("quantumchamber_universes.dat");
+        Files.writeString(target, "not nbt");
+        var before = Files.readAllBytes(target);
+        var loaded = UniverseRegistryState.load(target);
+
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> loaded.save(target.toFile(), null), "原生存檔不丟出");
+
+        assertArrayEquals(before, Files.readAllBytes(target), "損壞的檔案不覆寫");
+        assertThrows(IllegalStateException.class, () -> loaded.save(target), "checked 寫出照舊丟出");
+    }
+
     private static NbtCompound catalogWithZeroLengthRecords(byte heldType) throws Exception {
         var bytes = new ByteArrayOutputStream();
         try (var output = new DataOutputStream(bytes)) {

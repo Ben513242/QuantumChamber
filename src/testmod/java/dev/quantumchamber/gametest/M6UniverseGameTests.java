@@ -51,6 +51,13 @@ public final class M6UniverseGameTests implements FabricGameTest {
         context.complete();
     }
 
+    /** 1.3.3 S4：見 {@link M6CatalogNativeSaveChecks}。 */
+    @GameTest(templateName="quantumchamber:m1_empty", batchId="m6_universe_catalog_native_save", tickLimit=1200)
+    public void native_save_keeps_externally_changed_catalog_and_does_not_throw(TestContext context) throws Exception {
+        M6CatalogNativeSaveChecks.externallyChangedFileIsNotOverwrittenAndDoesNotThrow(context);
+        context.complete();
+    }
+
     @GameTest(templateName="quantumchamber:m1_empty", batchId="m6_universe_retry_high", tickLimit=100000)
     public void unknown_preset_high_requires_real_low_before_one_retry(TestContext context) {
         if (!com.sun.jna.Platform.isWindows()) { context.complete(); return; }

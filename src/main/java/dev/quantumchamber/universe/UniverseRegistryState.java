@@ -28,10 +28,13 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.world.PersistentState;
 import net.minecraft.world.World;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** 保存 Universe catalog current／flushed 雙層權威。 */
 public final class UniverseRegistryState extends PersistentState {
     public static final String STATE_ID = "quantumchamber_universes";
+    private static final Logger LOGGER = LoggerFactory.getLogger(UniverseRegistryState.class);
 
     public enum StorageInventory {
         READY,
@@ -49,6 +52,8 @@ public final class UniverseRegistryState extends PersistentState {
     private NbtCompound checkedWrapper;
     private NbtCompound attemptedWrapper;
     private final UniverseCatalogStore.Readback readback;
+    // 原生存檔已記過 ERROR 的失敗類別；同一段失敗期間每一類只記一次（見 reportNativeSaveFailure）。
+    private final java.util.EnumSet<NativeSaveFailure> nativeSaveFailureReported = java.util.EnumSet.noneOf(NativeSaveFailure.class);
 
     public UniverseRegistryState() {
         this(UniverseCatalogStore::read);
@@ -267,31 +272,73 @@ public final class UniverseRegistryState extends PersistentState {
         save(path(server));
     }
 
+    /** checked 寫出（{@link #flush} 與直接呼叫的 caller）：任何失敗都丟出，由 caller 以 dirty／flushed 判定並重試。 */
     public void save(Path target) {
+        save(target, true);
+    }
+
+    /**
+     * checked 寫出與原生存檔共用的本體，差別只在失敗時丟不丟出。執行緒與 owner 的核對是程式錯誤的守門，兩條路徑都丟出。
+     * 之後的失敗（catalog 不健康、正式檔核對、編碼、寫入、讀回）：checked 照舊丟出；原生存檔（autosave、/save-all、停服）不丟進原版存檔鏈
+     * （使用者 2026-11-17「原生存檔失敗不拖垮伺服器」，1.3.3 S4 比照 journal），保持 dirty、flushed 與正式檔，見 {@link #reportNativeSaveFailure}。
+     */
+    private void save(Path target, boolean checked) {
         requireMutationThread();
-        requireHealthy();
         if (owner != null && get(owner) != this) throw new IllegalStateException("catalog 寫入 owner 不符");
-        if (envelopeVersion == 2 && owner != null) requireDiskBaseline(target);
-        if (!isDirty()) return;
-        var wrapped = new NbtCompound();
-        wrapped.put("data", writeNbt(new NbtCompound()));
-        NbtHelper.putDataVersion(wrapped);
+        var stage = NativeSaveFailure.UNHEALTHY;
         try {
-            if (envelopeVersion == 2) verifyEncodedState(wrapped);
-            attemptedWrapper = wrapped;
-            UniverseCatalogStore.write(target, wrapped, candidate -> {
-                var observed = readback.read(candidate);
-                if (envelopeVersion == 2) verifyEncodedState(observed);
-                return observed;
-            });
-        } catch (IOException exception) {
-            throw new UncheckedIOException(
-                    "Universe catalog 落盤失敗，保留 dirty 與上一個 durable snapshot", exception);
+            requireHealthy();
+            stage = NativeSaveFailure.BASELINE;
+            if (envelopeVersion == 2 && owner != null) requireDiskBaseline(target);
+            // 正式檔核對通過：這一類的失敗期間結束，之後再發生仍會再記。
+            nativeSaveFailureReported.remove(NativeSaveFailure.BASELINE);
+            if (!isDirty()) return;
+            stage = NativeSaveFailure.WRITE;
+            var wrapped = new NbtCompound();
+            wrapped.put("data", writeNbt(new NbtCompound()));
+            NbtHelper.putDataVersion(wrapped);
+            try {
+                if (envelopeVersion == 2) verifyEncodedState(wrapped);
+                attemptedWrapper = wrapped;
+                UniverseCatalogStore.write(target, wrapped, candidate -> {
+                    var observed = readback.read(candidate);
+                    if (envelopeVersion == 2) verifyEncodedState(observed);
+                    return observed;
+                });
+            } catch (IOException exception) {
+                throw new UncheckedIOException(
+                        "Universe catalog 落盤失敗，保留 dirty 與上一個 durable snapshot", exception);
+            }
+            checkedWrapper = wrapped;
+            attemptedWrapper = null;
+            flushed = current.records();
+            setDirty(false);
+            // 讀回確認的成功寫出結束整段失敗期間。
+            nativeSaveFailureReported.clear();
+        } catch (RuntimeException failure) {
+            if (checked) throw failure;
+            reportNativeSaveFailure(stage, target, failure);
         }
-        checkedWrapper = wrapped;
-        attemptedWrapper = null;
-        flushed = current.records();
-        setDirty(false);
+    }
+
+    /** 原生存檔的 catalog 失敗類別（{@link #save(Path, boolean)} 失敗時所在的階段）。 */
+    private enum NativeSaveFailure {
+        UNHEALTHY("catalog 不健康（開服時無法讀取）；本 instance 不會寫出，需要修復或移走損壞的檔案再重啟伺服器"),
+        BASELINE("正式檔與本 instance 已確認的內容不符（可能被外部改過或移走）或無法核對；不覆寫，檔案恢復後下一次存檔會再核對"),
+        WRITE("編碼、寫入或讀回失敗（正式檔可能已被替換、結果未確認）；保持 dirty，由下一次存檔重試");
+
+        final String text;
+        NativeSaveFailure(String text) { this.text = text; }
+    }
+
+    /**
+     * 原生存檔的 catalog 失敗只記 ERROR、不丟出：原版照常存完其他 PersistentState、level.dat 與各世界，停服照常完成。
+     * 同一段失敗期間每一類只記一次，不刷屏；該類的核對通過或讀回確認的成功寫出之後，再發生仍會再記一則。
+     */
+    private void reportNativeSaveFailure(NativeSaveFailure kind, Path target, RuntimeException failure) {
+        if (!nativeSaveFailureReported.add(kind)) return;
+        LOGGER.error("Universe catalog 原生存檔沒有確認寫出：{}。伺服器繼續執行，其他存檔照常；同一段失敗期間不再重複記錄。檔案：{}",
+                kind.text, target, failure);
     }
 
     private void verifyEncodedState(NbtCompound wrapped) {
@@ -357,7 +404,7 @@ public final class UniverseRegistryState extends PersistentState {
 
     @Override
     public void save(File file, RegistryWrapper.WrapperLookup lookup) {
-        save(file.toPath());
+        save(file.toPath(), false);
     }
 
     private UniverseRecord commitCandidate(UniverseRegistry candidate, UniverseRecord result) {
