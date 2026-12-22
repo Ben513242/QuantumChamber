@@ -35,6 +35,8 @@ public final class SessionTransferService {
                 || server.getPlayerManager().getPlayer(player.getUuid())!=player) return false;
         var source=player.getServerWorld();
         try {
+            // 1.3.3 S13：這個原版多載不叫醒玩家；先起床，離開之後那張床才不會一直是「已被佔用」。
+            if(player.isSleeping()) player.wakeUp(true,true);
             var moved=player.teleportTo(new TeleportTarget(world,position,velocity,yaw,pitch,TeleportTarget.NO_OP));
             return confirmed(player.getUuid(),moved==player && server.getPlayerManager().getPlayer(player.getUuid())==player
                     && player.getServerWorld()==world && world.getEntity(player.getUuid())==player

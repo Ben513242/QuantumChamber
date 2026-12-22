@@ -960,8 +960,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             var logical=new CorridorPageManager.LogicalPose(local.x,local.y,local.z,
                     basis.toCorridorVector(ChamberSpaceCoordinates.localVector(runtime.frame,person.sourceVelocity())),
                     basis.toCorridorYaw(localYaw(runtime.frame,person.yaw())),person.pitch());
-            var pose=pages.toPhysical(view.ref(),logical);
             var player=server.getPlayerManager().getPlayer(person.playerUuid());
+            var pose=SleepingEntry.standing(player,ChamberGeometry.interiorBox(entrance),pages.toPhysical(view.ref(),logical));
             if(player==null || !ChamberOccupantService.contains(ChamberGeometry.interiorBox(entrance),
                     player.getBoundingBox().offset(pose.position().subtract(player.getPos())))) throw new IllegalStateException("HOME 入場完整 bbox 超出入口");
             poses.put(person.playerUuid(),pose);
@@ -1687,8 +1687,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             var logical=new CorridorPageManager.LogicalPose(local.x,local.y,local.z,
                     basis.toCorridorVector(ChamberSpaceCoordinates.localVector(runtime.sourceFrame,person.sourceVelocity())),
                     basis.toCorridorYaw(localYaw(runtime.sourceFrame,person.yaw())),person.pitch());
-            var pose=pages.toPhysical(view.ref(),logical);
             var player=server.getPlayerManager().getPlayer(person.playerUuid());
+            var pose=SleepingEntry.standing(player,ChamberGeometry.interiorBox(entrance),pages.toPhysical(view.ref(),logical));
             if(player==null || !ChamberOccupantService.contains(ChamberGeometry.interiorBox(entrance),
                     player.getBoundingBox().offset(pose.position().subtract(player.getPos())))) throw new IllegalStateException("入場完整 bbox 超出入口");
             poses.put(person.playerUuid(),pose);

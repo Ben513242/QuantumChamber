@@ -146,6 +146,22 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         });
     }
 
+    /** 1.3.3 S13：睡在投影艙床上的參與者入場前先起床，B 的床不會一直是「已被佔用」。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_corridor_sleeping_windows", tickLimit = 2000)
+    public void sleeping_participant_wakes_before_leaving_b(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new HomeEntry(c, 1, hooks, true);
+        e.guard(() -> {
+            var bed = SleepingEntryGameTests.sleep(e.b, e.frame, 1, e.player(0));
+            e.requireStarted();
+            e.awaitSuperposition("sleeping_participant_wakes_before_leaving_b", row -> {
+                SleepingEntryGameTests.requireAwake(e.b, bed, e.player(0), "sleeping_participant_wakes_before_leaving_b");
+                c.assertTrue(!gate().returnToOrigin(e.b, e.bController), "取消開始返還");
+                e.awaitReleased(row.sessionUuid(), "sleeping_participant_wakes_before_leaving_b", null, e::finish);
+            });
+        });
+    }
+
     /** v1.6 A（plan :547）：B 的 latch 為真時，startHome 在任何 claim、ticket、reservation 或 ARMING 之前拒絕，零副作用。 */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_corridor_latch_windows", tickLimit = 400)
     public void start_home_refuses_latched_entry(TestContext c) {
