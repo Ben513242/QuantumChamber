@@ -1,6 +1,5 @@
 package dev.quantumchamber.gametest;
 
-import com.sun.jna.Platform;
 import dev.quantumchamber.chamber.ChamberGeometry;
 import dev.quantumchamber.chamber.ChamberOccupantService;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
@@ -27,7 +26,7 @@ import net.minecraft.test.TestContext;
  * 直到重開伺服器（1.3.2 實測）。
  * <p>每一案：一人從原艙出發，走到下一頁觸發換頁；從換頁那一次寫出起（current 的租約比 flushed 多）在 flush 開頭注入失敗（正式檔沒有被動到）。之後不斷電、不介入：
  * 玩家要被送回原艙、這趟的紀錄與走廊空間要移除，而且同一座艙自己再出發一趟（電還開著、藥效還在）；最後斷電收尾，核對這趟用過的 slot 都已歸還。
- * 入場與原生 checkpoint 只在 Windows 驗，其他平台略過（比照 {@code M2CorridorGameTests} 的換頁案）。
+ * 以 {@code NativeCheckpointCases.begin} 起頭：Windows 與 Linux 都真跑。
  */
 public final class CorridorRemapJournalFaultGameTests implements FabricGameTest {
     /** 對照：不注入，換頁成功、租約換成新的一頁，斷電之後正常收尾。 */
@@ -47,7 +46,7 @@ public final class CorridorRemapJournalFaultGameTests implements FabricGameTest 
     public void remap_flush_fails_for_several_ticks_then_returns_and_departs_again(TestContext c) { run(c, "s5_remap_journal_fault_ticks", 0, 5); }
 
     private static void run(TestContext c, String label, int failHits, int failTicks) {
-        if (!Platform.isWindows()) { M9StartRejectionSupport.platformSkip(c, label); return; }
+        if (!NativeCheckpointCases.begin(c)) return;
         var f = new M2CorridorGameTests.NativeEntry(c, 1);
         var hooks = new M2CorridorGameTests.TestHooks();
         var step = M9StartRejectionSupport.defaultStep(c, f, hooks);
