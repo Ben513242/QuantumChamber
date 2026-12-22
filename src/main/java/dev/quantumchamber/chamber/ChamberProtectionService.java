@@ -8,12 +8,18 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.minecraft.block.Blocks;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 
-/** Guards registered chamber volumes while keeping persistent-state access off the block mutation path. */
+/**
+ * Guards registered chamber bodies while keeping persistent-state access off the block mutation path.
+ * <p>1.3.3 S2（使用者 2026-12-22）：原艙只保護艙體自己的方塊——格子屬於外殼面（{@link ChamberRegistry#bodyAt}；高階艙另加外裝甲），而且那一格現在是自適應合金、基岩、艙門或
+ * Controller。艙內 5×5×5、外殼缺格與補在缺格的別種方塊都照原版：原版很多流程先給或先收物品、再改方塊，而且不看 {@code setBlockState} 的回傳值，拒絕寫入就會複製或吞掉物品；
+ * 艙體自己的四種方塊抗爆、活塞推不動，沒有這個問題。
+ */
 public final class ChamberProtectionService {
     private static final ChamberProtectionService INSTANCE = new ChamberProtectionService();
     private static final java.util.List<java.util.function.BiPredicate<ServerWorld,BlockPos>> ADDITIONAL_GUARDS = new java.util.ArrayList<>();
@@ -45,7 +51,8 @@ public final class ChamberProtectionService {
 
     /**
      * 每次 {@code World.setBlockState} 的保護判斷（{@code WorldSetBlockStateMixin}；玩家破壞與放置、活塞、爆炸、流體都經過它）。vanilla 的 world key 查
-     * chamber registry；非 vanilla 的 world key（M5 的動態宇宙）只查投影保護索引的記憶體快照（M5 spec §9.3，F4b-1）：投影的不變量 cell 拒絕未授權的變更，
+     * chamber registry（先判斷格子與供電，受保護的艙體格才讀那一格的方塊，見 {@link #holdsChamberBlock}）；
+     * 非 vanilla 的 world key（M5 的動態宇宙）只查投影保護索引的記憶體快照（M5 spec §9.3，F4b-1）：投影的不變量 cell 拒絕未授權的變更，
      * interior 與其他格放行。授權寫入在前面就放行。投影保護索引經 {@link ChamberCollapsePort#projections()} 查詢（F4b-3 Step 0：chamber 不 import collapse；
      * 沒有註冊時沒有任何格受投影保護）。
      */
@@ -59,10 +66,20 @@ public final class ChamberProtectionService {
         for (var guard : ADDITIONAL_GUARDS) if (!guard.test(world,pos)) return false;
         if (world.getServer() != attachedServer) return true;
         return DimensionRole.fromVanillaKey(world.getRegistryKey())
-                .map(role -> attachedServer.getWorld(world.getRegistryKey()) == world
+                .map(role -> (attachedServer.getWorld(world.getRegistryKey()) == world
                         ? mayMutate(world.getRegistryKey().getValue(), role, pos)
-                        : mayMutate(role, pos))
+                        : mayMutate(role, pos)) || !holdsChamberBlock(world, pos))
                 .orElseGet(() -> !ChamberCollapsePort.projections().protectedCell(world.getServer(), world.getRegistryKey(), pos));
+    }
+
+    /**
+     * 這一格現在是不是艙體自己的方塊（自適應合金、基岩、艙門、Controller）。只讀已載入的 chunk；沒載入時無法確認，當成是（維持拒絕），不觸發同步載入。
+     */
+    private static boolean holdsChamberBlock(ServerWorld world, BlockPos pos) {
+        var chunk = world.getChunkManager().getWorldChunk(pos.getX() >> 4, pos.getZ() >> 4);
+        if (chunk == null) return true;
+        var state = chunk.getBlockState(pos);
+        return state.isOf(Blocks.BEDROCK) || SurvivalMining.isChamberBlock(state);
     }
 
     /** 僅讀已發布索引，不讀 PersistentState，也不存取 chunk。 */
@@ -111,12 +128,13 @@ public final class ChamberProtectionService {
         }
     }
 
+    /** 只看格子與供電、不讀方塊：艙體格一律當成放著艙體自己的方塊（{@link #mayMutate(ServerWorld, BlockPos)} 之後才讀方塊）。 */
     boolean mayMutate(Identifier worldKey, DimensionRole role, BlockPos pos) {
         Objects.requireNonNull(worldKey, "worldKey");
         Objects.requireNonNull(role, "role");
         Objects.requireNonNull(pos, "pos");
         ChamberRegistry registry = attachedRegistry;
-        return isAuthorized() || registry == null || registry.findAt(role, pos)
+        return isAuthorized() || registry == null || registry.bodyAt(role, pos)
                 .map(record -> record.powerState() == ChamberPowerState.OFF
                         && reconciledOffOrigins.contains(record.chamberUuid())
                         && record.instanceKind() == ChamberInstanceKind.ORIGIN
@@ -126,11 +144,12 @@ public final class ChamberProtectionService {
                 .orElse(true);
     }
 
+    /** 同上，用在不是附掛的 exact live world 時：不論供電，艙體格一律受保護。 */
     boolean mayMutate(DimensionRole role, BlockPos pos) {
         Objects.requireNonNull(role, "role");
         Objects.requireNonNull(pos, "pos");
         ChamberRegistry registry = attachedRegistry;
-        return isAuthorized() || registry == null || registry.findAt(role, pos).isEmpty();
+        return isAuthorized() || registry == null || registry.bodyAt(role, pos).isEmpty();
     }
 
     public <T> T authorizedMutation(Supplier<T> mutation) {

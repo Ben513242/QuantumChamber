@@ -175,7 +175,8 @@ public final class M12PersistenceProbe implements ModInitializer {
                 require(found.isPresent() == expected, "碰撞查詢不得殘留 ghost record");
                 if (expected) require(found.orElseThrow().chamberUuid().equals(uuid), "碰撞 UUID 必須相同");
             }
-            require(ChamberProtectionService.get().mayMutate(world, pos) != protectedOrigin, "保護與索引必須分別核對");
+            // 1.3.3 S2：只保護艙體自己的方塊，所以保護看同一個 chunk 的地板格。
+            require(ChamberProtectionService.get().mayMutate(world, new BlockPos(x, 64, z)) != protectedOrigin, "保護與索引必須分別核對");
         }
     }
 

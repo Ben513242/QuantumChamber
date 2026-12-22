@@ -46,6 +46,31 @@ class ChamberProtectionServiceTest {
         }
     }
 
+    /**
+     * 1.3.3 S2：原艙只保護艙體自己的格（外殼面；高階艙另加外裝甲），艙內 5×5×5 不論供電狀態都放行。這裡的多載不讀方塊，艙體格一律當成放著艙體方塊；
+     * 「外殼缺格換成別種方塊就不保護」要讀世界，由 GameTest 驗。
+     */
+    @Test
+    void onlyTheChamberBodyIsGuardedWhateverThePowerState() {
+        for (ChamberTier tier : ChamberTier.values()) for (ChamberPowerState power : ChamberPowerState.values()) {
+            ChamberRegistry registry = new ChamberRegistry();
+            registry.putLoaded(new ChamberRecord(UUID.randomUUID(), World.OVERWORLD.getValue(), DimensionRole.OVERWORLD,
+                    PROTECTED_POS, Direction.NORTH, ChamberInstanceKind.ORIGIN, true, false, power, tier));
+            ChamberProtectionService protection = new ChamberProtectionService();
+            protection.attach(registry);
+            int guarded = 0;
+            for (int x = -2; x <= 8; x++) for (int y = -2; y <= 8; y++) for (int z = -2; z <= 8; z++) {
+                BlockPos pos = ChamberSpaceCoordinates.block(FRAME, x, y, z);
+                boolean interior = x > 0 && x < 6 && y > 0 && y < 6 && z > 0 && z < 6;
+                boolean may = protection.mayMutate(World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, pos);
+                if (interior) assertTrue(may, tier + " " + power + " 的艙內要放行：" + x + "," + y + "," + z);
+                org.junit.jupiter.api.Assertions.assertEquals(may, protection.mayMutate(DimensionRole.OVERWORLD, pos), "還沒核對的艙，兩個多載相同");
+                if (!may) guarded++;
+            }
+            org.junit.jupiter.api.Assertions.assertEquals(tier == ChamberTier.STANDARD ? 218 : 771, guarded, tier + " " + power + " 受保護的格數");
+        }
+    }
+
     @Test
     void destroyedOffOriginDoesNotUnlock() {
         ChamberRegistry registry = new ChamberRegistry();

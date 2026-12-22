@@ -66,7 +66,7 @@ public final class ChamberMaintenanceInteraction {
         if (state.loadError().isEmpty() && role.isPresent()
                 && entity instanceof ChamberControllerBlockEntity controller
                 && controller.chamberUuid() == null && controller.instanceKind() == ChamberInstanceKind.ORIGIN
-                && state.registry().findAt(role.get(), pos).isEmpty()) return ActionResult.PASS;
+                && state.registry().bodyAt(role.get(), pos).isEmpty()) return ActionResult.PASS;
         // M9 T6 起只剩旁觀走到這裡（非創造、非旁觀已交給 SurvivalMining.onAttack）；字句與 key 照舊。
         if (!player.isCreative() || player.isSpectator()) {
             return result(player, false, Message.DISMANTLE_REQUIRES_CREATIVE);

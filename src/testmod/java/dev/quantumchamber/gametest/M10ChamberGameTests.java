@@ -313,6 +313,7 @@ public final class M10ChamberGameTests implements FabricGameTest {
      * V06（spec 5.4、5.5、[S1]）：EAST 朝向的高階艙（外裝甲是合金），以夾層裡、貼在 Controller 頂面的拉桿（local (3,7,0)）供電，登記成 ADVANCED。通電時：
      * <ul>
      * <li>外裝甲 553 格（每一面，含正面裝甲框）的 {@code mayMutate} 全為否；未授權的 {@code setBlockState}（正面裝甲框 local (−1,3,−2)、(3,8,−2)）回 false、方塊不變；</li>
+     * <li>本體只有外殼面 218 格（外殼、門、Controller）受保護，艙內 125 格放行（1.3.3 S2）；</li>
      * <li>生存玩家用鐵鎬挖側面外裝甲（local (8,3,3)）被擋下：方塊還在、附近沒有掉落物；</li>
      * <li>夾層與門前通道 435 格的 {@code mayMutate} 全為真；放在夾層（local (−1,3,3)）與門前通道（local (3,1,−1)）的合金照常挖得下、各掉一個合金；</li>
      * <li>夾層地面的拉桿（local (2,−1,3)）、紅石線（(3,−1,3)）、中繼器（(4,−1,3)，輸入朝紅石線）照常改變狀態：拉桿打開時紅石線是 15、中繼器在延遲之後亮起；關掉之後
@@ -360,6 +361,9 @@ public final class M10ChamberGameTests implements FabricGameTest {
                         "前提：以夾層的拉桿供電、登記成 ADVANCED、POWERED");
                 // 外裝甲每一面都受保護；夾層與門前通道放行。
                 context.assertTrue(guarded(world, armor).size() == 553, "M10_ARMOR_NOT_GUARDED：通電時外裝甲 553 格的 mayMutate 全為否：" + guarded(world, armor).size());
+                var body = guarded(world, ChamberGameTestBuilder.advancedCells(frame, AdvancedZone.BODY));
+                context.assertTrue(body.size() == 218 && body.contains(frame.controllerPos()) && !body.contains(ChamberGameTestBuilder.advancedPos(frame, 3, 2, 3)),
+                        "S2_BODY_GUARD：本體恰是外殼面 218 格受保護、艙內 125 格放行：" + body.size());
                 for (var pos : frontFrames) context.assertTrue(!world.setBlockState(pos, Blocks.STONE.getDefaultState()) && world.getBlockState(pos).equals(alloy),
                         "M10_FRONT_FRAME_MUTATED：正面裝甲框 " + pos.toShortString() + " 的未授權寫入回 false、方塊不變：" + world.getBlockState(pos));
                 context.assertTrue(guarded(world, outside).isEmpty(), "M10_INTERLAYER_GUARDED：夾層與門前通道照常放行：" + guarded(world, outside).size());

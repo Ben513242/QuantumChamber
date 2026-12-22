@@ -151,7 +151,8 @@ public final class M11PersistenceProbe implements ModInitializer {
             require(found.isPresent() == present, "所有 chunk 的保護必須一致");
             if (present) require(found.orElseThrow().chamberUuid().equals(uuid), "保護 UUID 必須相同");
             require(index.candidates(DimensionRole.OVERWORLD, pos).contains(uuid) == present, "不得留下 ghost index");
-            require(ChamberProtectionService.get().mayMutate(world, pos) != present, "真實世界保護必須一致");
+            // 1.3.3 S2：只保護艙體自己的方塊，所以保護看同一個 chunk 的地板格。
+            require(ChamberProtectionService.get().mayMutate(world, new BlockPos(x, 64, z)) != present, "真實世界保護必須一致");
         }
     }
 

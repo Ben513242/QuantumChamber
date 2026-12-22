@@ -22,9 +22,10 @@ import org.jetbrains.annotations.Nullable;
  *
  * <p><b>「沒通電、沒在使用中」的定義</b>（{@link #permits}，全部成立才挖得動、掉回方塊）：(1) 挖的人不是創造模式；(2) 方塊是合金、艙門或控制器；(3) 所在世界是原版維度
  * （平行宇宙與走廊一律否：投影艙一律挖不動，不依賴保護索引）；(4) server 已附掛健康的 chamber registry（不沿用 {@code mayMutate} 在沒有附掛時放行的行為）；(5)
- * {@code ChamberProtectionService.mayMutate} 為真（不在任何已登記原艙的範圍內，或該艙 OFF、本 instance 已核對、ORIGIN、沒有 destroyed）；(6) 在已登記原艙的範圍內時，
+ * {@code ChamberProtectionService.mayMutate} 為真（不是任何已登記原艙的艙體格，或該艙 OFF、本 instance 已核對、ORIGIN、沒有 destroyed）；(6) 是已登記原艙的艙體格時，
  * 先確認該艙 Controller 的供電鄰域已載入（未載入時不成立，不讀紅石、不載入 chunk），再要求 Controller 此刻沒有紅石輸入；(7) 挖已登記原艙的控制器另要
  * {@code ChamberCollapsePort.roots().permitsRemoval}。
+ * <p>艙體格是外殼面（外殼、門、控制器；高階艙另加外裝甲，{@code ChamberRegistry.bodyAt}）。1.3.3 S2：放在艙內 5×5×5 的合金、艙門、控制器不是艙體自己的方塊，有電時也挖得動。
  *
  * <p><b>閘門</b>：
  * <ol>
@@ -83,7 +84,7 @@ public final class SurvivalMining {
      * @param vanillaDimension 所在世界是原版維度
      * @param registryHealthy server 已附掛健康的 chamber registry
      * @param mayMutate {@code ChamberProtectionService.mayMutate(world, pos)}
-     * @param insideRegistered 這一格在某座已登記原艙的範圍內（定義第 5 點的 (b)）
+     * @param insideRegistered 這一格是某座已登記原艙的艙體格（定義第 5 點的 (b)；艙內 5×5×5 不算）
      * @param neighborhoodLoaded 那座原艙 Controller 的供電鄰域已載入（{@code ChamberRedstoneService.powerNeighborhoodLoaded}）
      * @param redstoneInput 那座原艙 Controller 此刻有紅石輸入
      * @param registeredController 這一格是那座已登記原艙的控制器
@@ -109,7 +110,7 @@ public final class SurvivalMining {
         var registry = protection.attachedRegistry(world).orElse(null);
         boolean healthy = registry != null && ChamberRegistryState.get(world.getServer()).loadError().isEmpty();
         var role = DimensionRole.fromVanillaKey(world.getRegistryKey());
-        var covering = registry == null || role.isEmpty() ? null : registry.findAt(role.get(), pos).orElse(null);
+        var covering = registry == null || role.isEmpty() ? null : registry.bodyAt(role.get(), pos).orElse(null);
         boolean registeredController = covering != null && state.isOf(ModBlocks.CHAMBER_CONTROLLER) && covering.anchorPos().equals(pos);
         return permits(player.isCreative(), isChamberBlock(state), role.isPresent(), healthy, protection.mayMutate(world, pos), covering != null,
                 () -> ChamberRedstoneService.powerNeighborhoodLoaded(world, covering.anchorPos()),

@@ -496,7 +496,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
             context.assertTrue(uuid != null, "有效開門空艙經原生拉桿供電即取得 UUID");
             context.assertEquals(ChamberPowerState.POWERED,
                     ChamberRegistryState.get(context.getWorld().getServer()).registry().records().get(uuid).powerState(), "先提交供電保護");
-            context.assertTrue(!context.getWorld().setBlockState(frame.controllerPos().add(0, -4, 3), Blocks.STONE.getDefaultState()), "進人前已禁止普通修改");
+            context.assertTrue(!context.getWorld().setBlockState(ChamberGeometry.localToWorld(frame, 0, 3, 3), Blocks.STONE.getDefaultState()), "進人前已禁止普通修改");
             state(context, ChamberState.IDLE, 3);
             finish(context, operator);
         });
@@ -544,7 +544,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
         state(context, ChamberState.INVALID, 0);
         nativeUse(context, frame, player, Hand.OFF_HAND);
         context.assertTrue(!registry.records().get(uuid).enabled(), "off-hand 不重複切換");
-        context.assertTrue(!context.getWorld().setBlockState(frame.controllerPos().add(0, -4, 3), Blocks.STONE.getDefaultState()), "停用仍保護 volume");
+        context.assertTrue(!context.getWorld().setBlockState(ChamberGeometry.localToWorld(frame, 0, 3, 3), Blocks.STONE.getDefaultState()), "停用仍保護艙體");
         finish(context, player);
     }
 
@@ -623,9 +623,10 @@ public final class M1ChamberGameTests implements FabricGameTest {
         for (int x = bounds.getMinX(); x <= bounds.getMaxX(); x++) for (int z = bounds.getMinZ(); z <= bounds.getMaxZ(); z++) {
             context.assertTrue(registry.findAt(DimensionRole.OVERWORLD, new BlockPos(x, bounds.getMinY(), z)).isEmpty(), "全部 bounds 無 ghost 保護");
         }
-        context.assertTrue(context.getWorld().setBlockState(frame.controllerPos().add(0, -4, 3), Blocks.STONE.getDefaultState()), "普通 volume 修改恢復");
+        var shell = ChamberGeometry.localToWorld(frame, 0, 3, 3);
+        context.assertTrue(context.getWorld().setBlockState(shell, Blocks.STONE.getDefaultState()), "普通外殼修改恢復");
         context.assertTrue(shellCellAt(context, frame.controllerPos().west(3)), "不自動拆其他 shell");
-        context.getWorld().removeBlock(frame.controllerPos().add(0, -4, 3), false);
+        context.getWorld().setBlockState(shell, ModBlocks.ADAPTIVE_ALLOY.getDefaultState());
         context.getWorld().setBlockState(frame.controllerPos(), ModBlocks.CHAMBER_CONTROLLER.getDefaultState()
                 .with(ChamberControllerBlock.FACING, frame.outwardFacing()));
         var interior = context.getAbsolutePos(new BlockPos(7, 2, 7));
@@ -710,7 +711,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
         var protection = ChamberProtectionService.get();
         var world = context.getWorld();
         var target = frame.controllerPos();
-        var other = target.add(0, -4, 3);
+        var other = ChamberGeometry.localToWorld(frame, 0, 3, 3);
         var nether = world.getServer().getWorld(World.NETHER);
         ChamberRegistryState.get(world.getServer()).registry().registerOrigin(World.NETHER.getValue(), DimensionRole.NETHER, frame);
         protection.authorizedMutation(world, target, () -> {
@@ -799,7 +800,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
             context.assertEquals(controller.chamberUuid(), record.chamberUuid(), "BE 與 record UUID 相同");
             player.removeStatusEffect(ModEffects.QUANTUM_STATE);
             context.useBlock(lever, player);
-            context.assertTrue(context.getWorld().setBlockState(frame.controllerPos().add(0, -4, 3),
+            context.assertTrue(context.getWorld().setBlockState(ChamberGeometry.localToWorld(frame, 0, 3, 3),
                     Blocks.STONE.getDefaultState()), "斷電返還後原艙允許普通修改");
             finish(context, player);
         });
@@ -873,21 +874,21 @@ public final class M1ChamberGameTests implements FabricGameTest {
         attempt(context);
         context.waitAndRun(2, () -> {
             try {
-                var interior = frame.controllerPos().add(0, -4, 3);
-                context.assertTrue(!context.getWorld().setBlockState(interior, Blocks.STONE.getDefaultState()), "互動前一般受保護寫入被拒絕");
+                var shell = ChamberGeometry.localToWorld(frame, 0, 3, 3);
+                context.assertTrue(!context.getWorld().setBlockState(shell, Blocks.STONE.getDefaultState()), "互動前一般受保護寫入被拒絕");
                 context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
                 state(context, ChamberState.ARMED, 11);
                 context.assertTrue(useController(context, frame, player).isAccepted(), "Controller 原生互動必須成功");
                 assertDoors(context, frame, true);
                 state(context, ChamberState.IDLE, 3);
-                context.assertTrue(!context.getWorld().setBlockState(interior, Blocks.STONE.getDefaultState()), "開門後授權不得洩漏");
+                context.assertTrue(!context.getWorld().setBlockState(shell, Blocks.STONE.getDefaultState()), "開門後授權不得洩漏");
                 context.assertTrue(useController(context, frame, player).isAccepted(), "Controller 可再次關門");
                 assertDoors(context, frame, false);
                 state(context, ChamberState.ARMED, 11);
                 context.getWorld().updateNeighborsAlways(frame.controllerPos().up(), Blocks.REDSTONE_BLOCK);
                 state(context, ChamberState.ARMED, 11);
-                context.assertTrue(!context.getWorld().setBlockState(interior, Blocks.STONE.getDefaultState()), "關門後一般受保護寫入仍被拒絕");
-                context.assertTrue(context.getWorld().getBlockState(interior).isAir(), "受保護內部保持 air");
+                context.assertTrue(!context.getWorld().setBlockState(shell, Blocks.STONE.getDefaultState()), "關門後一般受保護寫入仍被拒絕");
+                context.assertTrue(shellCellAt(context, shell), "受保護外殼不變");
                 context.complete();
             } finally {
                 context.getWorld().getServer().getPlayerManager().remove(player);
@@ -1305,10 +1306,22 @@ public final class M1ChamberGameTests implements FabricGameTest {
         var frame = build(context, false);
         registerEligibleFixture(context);
         M1LifecycleProbe.observeProtectedPosition(context.getWorld(), frame.controllerPos());
-        var interior = frame.controllerPos().add(0, -4, 3);
-        context.assertTrue(!context.getWorld().setBlockState(interior, Blocks.STONE.getDefaultState()), "registered interior 禁止 setBlock");
-        context.assertTrue(context.getWorld().getBlockState(interior).isAir(), "interior 保持 air");
-        context.assertTrue(!context.getWorld().setBlockState(frame.controllerPos(), Blocks.AIR.getDefaultState()), "controller 禁止刪除");
+        // 1.3.3 S2：只保護艙體自己的 218 格（外殼、門、Controller）；艙內 125 格照原版。
+        var world = context.getWorld();
+        int body = 0;
+        for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) {
+            var pos = ChamberGeometry.localToWorld(frame, x, y, z);
+            var before = world.getBlockState(pos);
+            boolean changed = world.setBlockState(pos, Blocks.STONE.getDefaultState());
+            if (x == 0 || x == 6 || y == 0 || y == 6 || z == 0 || z == 6) {
+                body++;
+                context.assertTrue(!changed && world.getBlockState(pos).equals(before), "S2_BODY_CHANGED：有電時艙體方塊改不了：" + pos.toShortString() + " " + world.getBlockState(pos));
+            } else {
+                context.assertTrue(changed && world.getBlockState(pos).isOf(Blocks.STONE), "S2_INTERIOR_GUARDED：有電時艙內照原版：" + pos.toShortString() + " " + world.getBlockState(pos));
+            }
+        }
+        context.assertEquals(body, 218, "艙體自己的格數");
+        context.assertTrue(!world.setBlockState(frame.controllerPos(), Blocks.AIR.getDefaultState()), "controller 禁止刪除");
         context.assertTrue(context.getWorld().setBlockState(frame.controllerPos().up(2), Blocks.STONE.getDefaultState()), "外部仍可修改");
         context.complete();
     }
@@ -1318,12 +1331,14 @@ public final class M1ChamberGameTests implements FabricGameTest {
         var frame = build(context, false);
         registerEligibleFixture(context);
         var target = frame.controllerPos().add(0, -4, 3);
-        ChamberProtectionService.get().authorizedMutation(() -> context.getWorld().setBlockState(target, Blocks.GLASS.getDefaultState()));
+        var body = bodyBlocks(context.getWorld(), frame);
+        context.assertTrue(context.getWorld().setBlockState(target, Blocks.GLASS.getDefaultState()), "S2_INTERIOR_GUARDED：有電時艙內放得下玻璃");
         var outside = frame.controllerPos().add(0, 2, 0);
         context.getWorld().setBlockState(outside, Blocks.GLASS.getDefaultState());
         context.getWorld().createExplosion(null, target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5, 3, World.ExplosionSourceType.BLOCK);
         context.getWorld().createExplosion(null, outside.getX() + 0.5, outside.getY() + 0.5, outside.getZ() + 0.5, 2, World.ExplosionSourceType.BLOCK);
-        context.assertTrue(context.getWorld().getBlockState(target).isOf(Blocks.GLASS), "registered 可破壞方塊免於爆炸");
+        context.assertTrue(bodyBlocks(context.getWorld(), frame).equals(body), "艙體自己的 218 格免於爆炸");
+        context.assertTrue(context.getWorld().getBlockState(target).isAir(), "S2_INTERIOR_GUARDED：艙內的玻璃照原版被炸掉");
         context.assertTrue(context.getWorld().getBlockState(outside).isAir(), "外部控制組確實被爆炸移除");
         context.complete();
     }
@@ -1365,14 +1380,204 @@ public final class M1ChamberGameTests implements FabricGameTest {
             context.getWorld().getServer().getPlayerManager().remove(player);
         }
         var source = frame.controllerPos().add(0, -3, 2);
+        var body = bodyBlocks(context.getWorld(), frame);
         ChamberProtectionService.get().authorizedMutation(() -> context.getWorld().setBlockState(source, Blocks.WATER.getDefaultState()));
         var control = frame.controllerPos().add(5, -3, 2);
         context.getWorld().setBlockState(control, Blocks.WATER.getDefaultState());
         context.waitAndRun(15, () -> {
-            context.assertTrue(context.getWorld().getBlockState(source.down()).isAir(), "fluid 排程不得覆蓋 protected air");
+            context.assertTrue(bodyBlocks(context.getWorld(), frame).equals(body), "fluid 不得換掉艙體自己的方塊（含開著的門）");
+            context.assertTrue(!context.getWorld().getFluidState(source.down()).isEmpty(), "S2_INTERIOR_GUARDED：艙內的流體照原版流動");
             context.assertTrue(!context.getWorld().getFluidState(control.down()).isEmpty(), "外部控制組確實流動");
             context.complete();
         });
+    }
+
+    // ---------------------------------------------------------------- 1.3.3 S2：有電的原艙只保護艙體自己的方塊
+    // 防的風險：原版很多流程先給或先收物品、再改方塊，而且不看 setBlockState 的回傳值。艙內的寫入一律被拒時，方塊留著、物品已經出來（無限複製）或已經收走（吞物）。
+
+    /** 有電的原艙內，裝滿的界伏盒被炸：盒子消失、內容只掉一份，再炸一次沒有東西。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s2_powered_origin")
+    public void s2_powered_interior_shulker_box_drops_once(TestContext context) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        var cell = ChamberGeometry.localToWorld(frame, 3, 2, 3);
+        int stored = fillShulkerBox(world, cell);
+        registerEligibleFixture(context);
+        blast(world, Vec3d.ofCenter(cell.up()));
+        context.assertEquals(count(takeDrops(world, cell), Items.DIAMOND), stored, "S2_SHULKER_DROPS：第一次爆炸掉出整盒內容");
+        context.assertTrue(world.getBlockState(cell).isAir(), "S2_SHULKER_STAYS：界伏盒要消失：" + world.getBlockState(cell));
+        blast(world, Vec3d.ofCenter(cell.up()));
+        context.assertEquals(count(takeDrops(world, cell), Items.DIAMOND), 0, "S2_SHULKER_DUPLICATED：再炸一次不得再掉");
+        context.complete();
+    }
+
+    /** 有電的原艙內，連續空手右鍵凋零玫瑰花盆：只拿到一朵，花盆變空。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s2_powered_origin")
+    public void s2_powered_interior_flower_pot_gives_once(TestContext context) {
+        s2InteriorUse(context, Blocks.POTTED_WITHER_ROSE, 5, slot -> ItemStack.EMPTY, (player, cell) -> {
+            context.assertEquals(player.getInventory().count(Items.WITHER_ROSE), 1, "S2_POT_DUPLICATED：只拿到一朵");
+            context.assertTrue(context.getWorld().getBlockState(cell).isOf(Blocks.FLOWER_POT), "S2_POT_STAYS：花盆變空：" + context.getWorld().getBlockState(cell));
+        });
+    }
+
+    /** 有電的原艙內，三個空桶舀同一個岩漿鍋釜：只得到一桶，鍋釜變空。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s2_powered_origin")
+    public void s2_powered_interior_lava_cauldron_gives_once(TestContext context) {
+        s2InteriorUse(context, Blocks.LAVA_CAULDRON, 3, slot -> new ItemStack(Items.BUCKET), (player, cell) -> {
+            context.assertEquals(player.getInventory().count(Items.LAVA_BUCKET), 1, "S2_CAULDRON_DUPLICATED：只舀到一桶");
+            context.assertTrue(context.getWorld().getBlockState(cell).isOf(Blocks.CAULDRON), "S2_CAULDRON_STAYS：鍋釜變空：" + context.getWorld().getBlockState(cell));
+        });
+    }
+
+    /** 有電的原艙內，打火石連點三次同一個 TNT：只點燃一顆，TNT 方塊消失。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s2_powered_origin")
+    public void s2_powered_interior_tnt_primes_once(TestContext context) {
+        s2InteriorUse(context, Blocks.TNT, 3, slot -> new ItemStack(Items.FLINT_AND_STEEL), (player, cell) -> {
+            var primed = context.getWorld().getEntitiesByType(net.minecraft.entity.EntityType.TNT, new net.minecraft.util.math.Box(cell).expand(2), any -> true);
+            primed.forEach(net.minecraft.entity.Entity::discard);
+            context.assertEquals(primed.size(), 1, "S2_TNT_DUPLICATED：只點燃一顆");
+            context.assertTrue(context.getWorld().getBlockState(cell).isAir(), "S2_TNT_STAYS：TNT 方塊消失：" + context.getWorld().getBlockState(cell));
+        });
+    }
+
+    /** 有電的原艙內，把書放上講台：講台記住有書，拆掉講台掉出那一本。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s2_powered_origin")
+    public void s2_powered_interior_lectern_returns_the_book(TestContext context) {
+        s2InteriorUse(context, Blocks.LECTERN, 1, slot -> new ItemStack(Items.WRITABLE_BOOK), (player, cell) -> {
+            var world = context.getWorld();
+            context.assertTrue(player.getInventory().count(Items.WRITABLE_BOOK) == 0 && world.getBlockState(cell).get(net.minecraft.block.LecternBlock.HAS_BOOK),
+                    "S2_LECTERN_SWALLOWED：書離開手上時，講台要記住有書：" + world.getBlockState(cell));
+            context.assertTrue(world.breakBlock(cell, true), "S2_INTERIOR_GUARDED：講台拆得掉");
+            context.assertEquals(count(takeDrops(world, cell), Items.WRITABLE_BOOK), 1, "S2_LECTERN_LOST_BOOK：拆掉講台掉出那一本書");
+        });
+    }
+
+    /**
+     * 斷電時把一格外殼換成裝滿的界伏盒再通電：那一格現在不是艙體方塊，炸一次就消失、內容只掉一份；旁邊的外殼照舊炸不掉、改不了。缺格在有電時補得回合金，補上之後立刻受保護。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s2_powered_origin", tickLimit = 100)
+    public void s2_powered_shell_shulker_box_drops_once(TestContext context) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        var hole = ChamberGeometry.localToWorld(frame, 0, 3, 3);
+        var outside = Vec3d.ofCenter(hole.add(hole.subtract(ChamberGeometry.localToWorld(frame, 1, 3, 3))));
+        context.waitAndRun(2, () -> {
+            var uuid = poweredThenOff(context, frame, "S2 外殼的界伏盒");
+            int stored = fillShulkerBox(world, hole);
+            context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+            ChamberControllerBlock.refreshState(world, frame.controllerPos());
+            var registry = ChamberRegistryState.get(world.getServer()).registry();
+            context.assertTrue(registry.records().get(uuid).powerState() == ChamberPowerState.POWERED && world.getBlockState(hole).isOf(Blocks.SHULKER_BOX), "前提：重新供電，那一格仍是界伏盒");
+            var body = bodyBlocks(world, frame);
+            blast(world, outside);
+            context.assertEquals(count(takeDrops(world, hole), Items.DIAMOND), stored, "S2_SHULKER_DROPS：第一次爆炸掉出整盒內容");
+            context.assertTrue(world.getBlockState(hole).isAir(), "S2_SHULKER_STAYS：界伏盒要消失：" + world.getBlockState(hole));
+            blast(world, outside);
+            context.assertEquals(count(takeDrops(world, hole), Items.DIAMOND), 0, "S2_SHULKER_DUPLICATED：再炸一次不得再掉");
+            body.put(hole, Blocks.AIR);
+            context.assertTrue(bodyBlocks(world, frame).equals(body), "S2_BODY_CHANGED：其他艙體方塊照舊炸不掉");
+            context.assertTrue(world.setBlockState(hole, ModBlocks.ADAPTIVE_ALLOY.getDefaultState()), "S2_GAP_GUARDED：有電時補得回缺格");
+            context.assertTrue(!world.setBlockState(hole, Blocks.AIR.getDefaultState()), "S2_REFILLED_GAP_UNGUARDED：補回的合金立刻受保護");
+            context.complete();
+        });
+    }
+
+    /**
+     * 有電的原艙內放的合金、艙門、沒登記的控制器都不是艙體自己的方塊：生存玩家挖得走、各掉一個；創造模式也拆得掉那顆控制器。外殼與艙體的控制器照舊挖不動
+     * （「拆控制器要先斷電並完成返還」不變）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s2_powered_origin", tickLimit = 100)
+    public void s2_powered_interior_chamber_blocks_can_be_mined(TestContext context) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        var cell = ChamberGeometry.localToWorld(frame, 3, 2, 1);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        hooks.add(() -> context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR));
+        context.waitAndRun(2, () -> {
+            try {
+                context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+                var uuid = ChamberGameTestBuilder.controller(context).chamberUuid();
+                var registry = ChamberRegistryState.get(world.getServer()).registry();
+                context.assertTrue(uuid != null && registry.records().get(uuid).powerState() == ChamberPowerState.POWERED, "前提：供電登記、POWERED");
+                var miner = miner(context, hooks, frame, Items.IRON_PICKAXE);
+                for (var item : List.of(dev.quantumchamber.registry.ModItems.ADAPTIVE_ALLOY, dev.quantumchamber.registry.ModItems.QUANTUM_BULKHEAD,
+                        dev.quantumchamber.registry.ModItems.CHAMBER_CONTROLLER)) {
+                    context.assertTrue(world.setBlockState(cell, Block.getBlockFromItem(item).getDefaultState()), "S2_INTERIOR_GUARDED：有電時艙內放得下：" + item);
+                    minedBack(context, miner, world, cell, item, "有電的艙內");
+                }
+                refused(context, miner, world, ChamberGeometry.localToWorld(frame, 0, 3, 0), ModBlocks.ADAPTIVE_ALLOY, "有電的外殼");
+                refused(context, miner, world, frame.controllerPos(), ModBlocks.CHAMBER_CONTROLLER, "有電的控制器");
+                miner.player().changeGameMode(GameMode.CREATIVE);
+                world.setBlockState(cell, ModBlocks.CHAMBER_CONTROLLER.getDefaultState());
+                startMining(miner.player(), world, cell);
+                context.assertTrue(world.getBlockState(cell).isAir(), "S2_STRAY_CONTROLLER_STUCK：創造模式拆得掉艙內沒登記的控制器：" + world.getBlockState(cell));
+                startMining(miner.player(), world, frame.controllerPos());
+                assertOriginRemains(context, frame, uuid);
+            } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+            hooks.release();
+            context.complete();
+        });
+    }
+
+    /** 有電的原艙內（local (3,2,3)）放 {@code block}，生存玩家在第 0～{@code uses}−1 格物品欄各拿 {@code held}、依序右鍵同一格，再執行 {@code verify}。 */
+    private static void s2InteriorUse(TestContext context, Block block, int uses, java.util.function.IntFunction<ItemStack> held,
+            java.util.function.BiConsumer<ServerPlayerEntity, BlockPos> verify) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        var cell = ChamberGeometry.localToWorld(frame, 3, 2, 3);
+        world.setBlockState(cell, block.getDefaultState());
+        registerEligibleFixture(context);
+        var player = participant(context, false);
+        try {
+            player.changeGameMode(GameMode.SURVIVAL);
+            player.getInventory().clear();
+            for (int use = 0; use < uses; use++) {
+                // 空手時一律用最後一格：拿到的東西放進前面的空格，手上仍是空的。
+                var stack = held.apply(use);
+                player.getInventory().selectedSlot = stack.isEmpty() ? 8 : use;
+                player.setStackInHand(Hand.MAIN_HAND, stack);
+                player.interactionManager.interactBlock(player, world, player.getMainHandStack(), Hand.MAIN_HAND,
+                        new BlockHitResult(Vec3d.ofCenter(cell), Direction.UP, cell, false));
+            }
+            verify.accept(player, cell);
+        } finally {
+            world.getServer().getPlayerManager().remove(player);
+        }
+        context.complete();
+    }
+
+    /** 艙體自己的 218 格（外殼、門、Controller）現在的方塊種類。 */
+    private static java.util.Map<BlockPos, Block> bodyBlocks(ServerWorld world, ChamberFrame frame) {
+        var blocks = new java.util.HashMap<BlockPos, Block>();
+        for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) {
+            if (x > 0 && x < 6 && y > 0 && y < 6 && z > 0 && z < 6) continue;
+            var pos = ChamberGeometry.localToWorld(frame, x, y, z);
+            blocks.put(pos, world.getBlockState(pos).getBlock());
+        }
+        return blocks;
+    }
+
+    /** 在 {@code pos} 放一個 27 格都是 64 顆鑽石的界伏盒；回傳鑽石總數。 */
+    private static int fillShulkerBox(ServerWorld world, BlockPos pos) {
+        world.setBlockState(pos, Blocks.SHULKER_BOX.getDefaultState());
+        var box = (net.minecraft.block.entity.ShulkerBoxBlockEntity) world.getBlockEntity(pos);
+        for (int slot = 0; slot < box.size(); slot++) box.setStack(slot, new ItemStack(Items.DIAMOND, 64));
+        return box.size() * 64;
+    }
+
+    private static void blast(ServerWorld world, Vec3d center) {
+        world.createExplosion(null, center.x, center.y, center.z, 4, World.ExplosionSourceType.TNT);
+    }
+
+    /** {@code stacks} 裡 {@code item} 的總數，包含裝在界伏盒裡的。 */
+    private static int count(List<ItemStack> stacks, net.minecraft.item.Item item) {
+        int total = 0;
+        for (var stack : stacks) {
+            if (stack.isOf(item)) total += stack.getCount();
+            var stored = stack.get(DataComponentTypes.CONTAINER);
+            if (stored != null) for (var each : stored.iterateNonEmpty()) if (each.isOf(item)) total += each.getCount();
+        }
+        return total;
     }
 
     @GameTest(templateName = "quantumchamber:m1_empty")
@@ -1649,7 +1854,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
         var frame = build(context, true);
         var world = context.getWorld();
         var pos = frame.controllerPos();
-        var interior = pos.add(0, -4, 3);
+        var shell = ChamberGeometry.localToWorld(frame, 0, 3, 3);
         context.waitAndRun(2, () -> {
             var power = context.getAbsolutePos(ChamberGameTestBuilder.CONTROLLER.up());
             context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
@@ -1659,12 +1864,12 @@ public final class M1ChamberGameTests implements FabricGameTest {
             context.assertTrue(new ChamberLifecycleService(registry).setEnabled(uuid, false), "停用（只寫 registry，不協調）");
             world.setBlockState(power, Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
             context.assertTrue(!world.isReceivingRedstonePower(pos) && M5GameTestSupport.lamp(world, frame) == 1
-                            && registry.records().get(uuid).powerState() == ChamberPowerState.POWERED && !ChamberProtectionService.get().mayMutate(world, interior),
+                            && registry.records().get(uuid).powerState() == ChamberPowerState.POWERED && !ChamberProtectionService.get().mayMutate(world, shell),
                     "前提：斷電與停用都還沒協調（燈號 1、POWERED、受保護）");
             ChamberControllerBlock.refreshState(world, pos);
             context.assertEquals(M5GameTestSupport.lamp(world, frame), 0, "這一次協調把燈號由 1 改成 0");
             context.assertEquals(registry.records().get(uuid).powerState(), ChamberPowerState.OFF, "斷電返還完成：OFF");
-            context.assertTrue(ChamberProtectionService.get().mayMutate(world, interior),
+            context.assertTrue(ChamberProtectionService.get().mayMutate(world, shell),
                     "M9_LAMP_BLOCKED_RECONCILIATION：同一次協調就完成核對、解除保護（燈號寫在事後核對之後）");
             context.complete();
         });
@@ -2340,8 +2545,8 @@ public final class M1ChamberGameTests implements FabricGameTest {
 
     /**
      * V27（A0r，v1.1 規格席 S-I1）：已登記、斷電協調到 OFF、閒置的原艙。生存玩家挖裝飾格（燈條格，掉一般合金）與一格艙門（掉艙門），registry 紀錄保留、結構不完整。重新供電：燈號 0、
-     * 比較器 0，挖另一格外殼被拒（{@code m9.mine_refused}），把合金補回裝飾格被保護擋下（方塊沒放上、物品不消耗）。斷電、協調到 OFF 之後補得上：放下的是一般合金
-     * （{@code deco=0}、{@code facing=north}；T6A），艙門也補回（關門、{@code panel=0}），結構恢復完整；下一次協調外殼逐格等於裝飾表。
+     * 比較器 0，挖另一格外殼被拒（{@code m9.mine_refused}）；缺格現在是空氣，不是艙體方塊，所以有電也補得上（1.3.3 S2），放下的是一般合金（{@code deco=0}、{@code facing=north}；
+     * T6A），補上之後立刻受保護。斷電、協調到 OFF 之後艙門也補回（關門、{@code panel=0}），結構恢復完整；下一次協調外殼逐格等於裝飾表。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m9_idle_origin_shell_drops_then_a0r", tickLimit = 100)
     public void m9_idle_origin_shell_drops_then_a0r(TestContext context) {
@@ -2375,15 +2580,14 @@ public final class M1ChamberGameTests implements FabricGameTest {
                 refused(context, miner, world, ChamberGeometry.localToWorld(frame, 0, 3, 0), ModBlocks.ADAPTIVE_ALLOY, "A0r 挖另一格外殼");
                 player.setStackInHand(Hand.MAIN_HAND, new ItemStack(dev.quantumchamber.registry.ModItems.ADAPTIVE_ALLOY));
                 placeInto(player, world, frame, new BlockPos(1, 6, 0), new BlockPos(2, 6, 0));
-                context.assertTrue(world.getBlockState(strip).isAir() && player.getMainHandStack().isOf(dev.quantumchamber.registry.ModItems.ADAPTIVE_ALLOY)
-                        && player.getMainHandStack().getCount() == 1, "M9_A0R_REFILLED：重新供電時補回缺格被保護擋下、物品不消耗：" + world.getBlockState(strip) + " " + player.getMainHandStack());
-                // 斷電、協調到 OFF 之後補得上。
+                context.assertTrue(world.getBlockState(strip).equals(ModBlocks.ADAPTIVE_ALLOY.getDefaultState()) && player.getMainHandStack().isEmpty(),
+                        "S2_GAP_GUARDED：重新供電時補得回缺格，放下的是一般合金（deco=0、facing=north）：" + world.getBlockState(strip) + " " + player.getMainHandStack());
+                context.assertTrue(!world.setBlockState(strip, Blocks.AIR.getDefaultState()) && world.getBlockState(strip).isOf(ModBlocks.ADAPTIVE_ALLOY),
+                        "S2_REFILLED_GAP_UNGUARDED：補回的合金是艙體方塊，立刻受保護");
+                // 斷電、協調到 OFF 之後補艙門。
                 context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR);
                 ChamberControllerBlock.refreshState(world, pos);
                 context.assertTrue(registry.records().get(uuid).powerState() == ChamberPowerState.OFF, "M9_T6_PRECONDITION：再斷電協調到 OFF");
-                placeInto(player, world, frame, new BlockPos(1, 6, 0), new BlockPos(2, 6, 0));
-                context.assertTrue(world.getBlockState(strip).equals(ModBlocks.ADAPTIVE_ALLOY.getDefaultState()) && player.getMainHandStack().isEmpty(),
-                        "M9_A0R_NOT_REFILLED：OFF 之後補得上，放下的是一般合金（deco=0、facing=north）：" + world.getBlockState(strip) + " " + player.getMainHandStack());
                 player.setStackInHand(Hand.MAIN_HAND, new ItemStack(dev.quantumchamber.registry.ModItems.QUANTUM_BULKHEAD));
                 placeInto(player, world, frame, new BlockPos(0, 1, 0), new BlockPos(1, 1, 0));
                 context.assertTrue(world.getBlockState(door).equals(ModBlocks.QUANTUM_BULKHEAD.getDefaultState()) && player.getMainHandStack().isEmpty(),

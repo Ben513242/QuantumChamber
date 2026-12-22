@@ -73,7 +73,7 @@ public final class ChamberRegistry {
 
     /**
      * 擁有 {@code pos} 的原艙（M10 spec 5.4、[D-8]）：空間索引以外框範圍找候選，再以 {@link ChamberTierGeometry#owns} 判斷。tier 7 的擁有格就是本體（結果和 M10 之前相同）；
-     * tier 11 是本體加外裝甲，夾層與門前通道不算。保護（{@code ChamberProtectionService.mayMutate}）、生存挖掘、維護互動都經這裡，所以語意一致。
+     * tier 11 是本體加外裝甲，夾層與門前通道不算。本體包含艙內 5×5×5；只問艙體自己的格時用 {@link #bodyAt}。
      */
     public Optional<ChamberRecord> findAt(DimensionRole role, BlockPos pos) {
         for (UUID chamberUuid : projectionIndex.candidates(role, pos)) {
@@ -84,6 +84,14 @@ public final class ChamberRegistry {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * {@code pos} 是哪一座原艙的艙體格（1.3.3 S2）：{@link #findAt} 之中的外殼面，也就是外殼、Controller、門，tier 11 另加外裝甲（{@link ChamberTierGeometry#invariant}）；
+     * 艙內 5×5×5 不算。只看幾何、不讀方塊。保護（{@code ChamberProtectionService.mayMutate}）、生存挖掘、維護互動都經這裡，所以語意一致。
+     */
+    public Optional<ChamberRecord> bodyAt(DimensionRole role, BlockPos pos) {
+        return findAt(role, pos).filter(record -> ChamberTierGeometry.invariant(frame(record), record.tier(), pos));
     }
 
     public Map<UUID, ChamberRecord> records() {

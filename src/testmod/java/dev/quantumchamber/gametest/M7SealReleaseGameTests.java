@@ -577,7 +577,7 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
             var registry = ChamberRegistryState.get(e.server).registry();
             var lifecycle = new ChamberLifecycleService(registry);
             var powerPos = pos.offset(e.frame.outwardFacing());
-            var interior = dev.quantumchamber.chamber.ChamberGeometry.localToWorld(e.frame, 3, 1, 3);
+            var shell = dev.quantumchamber.chamber.ChamberGeometry.localToWorld(e.frame, 3, 0, 3);
             int quiet = net.minecraft.block.Block.NOTIFY_LISTENERS | net.minecraft.block.Block.FORCE_STATE;
             e.hooks.add(() -> lifecycle.setEnabled(e.chamber, true));
             e.hooks.add(() -> a.setBlockState(powerPos, Blocks.AIR.getDefaultState(), quiet));
@@ -586,13 +586,13 @@ public final class M7SealReleaseGameTests implements FabricGameTest {
             c.assertTrue(!a.isReceivingRedstonePower(pos), "M9_T5_PRECONDITION：A 沒有供電");
             ChamberControllerBlock.refreshState(a, pos);
             ChamberControllerBlock.refreshState(a, pos);
-            c.assertTrue(power(registry, e.chamber) == ChamberPowerState.OFF && ChamberProtectionService.get().mayMutate(a, interior),
+            c.assertTrue(power(registry, e.chamber) == ChamberPowerState.OFF && ChamberProtectionService.get().mayMutate(a, shell),
                     "M9_T5_PRECONDITION：A 斷電核對到 OFF（保護解除）：power=" + power(registry, e.chamber));
             // 2. 一般門列以 A 為原艙，checked 進入永久封存。
             var row = M7ExploreFixture.collapsing(e, 191, e.server.getOverworld().getTime());
             var sealed = M7ExploreFixture.sealed(e, row, dev.quantumchamber.persistence.HomeSessionRecord.ExploreSeal.EXISTING_INELIGIBLE);
             c.assertTrue(gate().localPresence(a, pos) == dev.quantumchamber.chamber.ChamberSessionGateway.Presence.BUSY && gate().permanentlySealedOnly(e.server, e.chamber)
-                            && power(registry, e.chamber) == ChamberPowerState.OFF && !ChamberProtectionService.get().mayMutate(a, interior),
+                            && power(registry, e.chamber) == ChamberPowerState.OFF && !ChamberProtectionService.get().mayMutate(a, shell),
                     "M9_T5_PRECONDITION：一般門列的永久封存佔住 A（BUSY、只剩永久封存），registry 仍是旅程開始之前的 OFF，記憶體裡的核對已撤銷");
             // 3. 放回舊格、停用、接上電（都不觸發協調）。
             M5GameTestSupport.legacyShell(a, e.frame);

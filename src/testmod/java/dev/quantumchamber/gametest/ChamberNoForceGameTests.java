@@ -28,6 +28,33 @@ public final class ChamberNoForceGameTests implements FabricGameTest {
         verifyMissingNeighbor(context, true);
     }
 
+    /** 1.3.3 S2：保護判斷只讀已載入的 chunk。沒載入時艙體格維持拒絕，艙內格由幾何就放行；兩者都不得把 chunk 載入。 */
+    @GameTest(templateName = "quantumchamber:m1_empty")
+    public void protection_does_not_load_the_chunk_it_judges(TestContext context) {
+        var world = context.getWorld();
+        var manager = world.getChunkManager();
+        int chunkX = 2176, chunkZ = 2048;
+        var pos = new BlockPos(chunkX * 16 + 8, 70, chunkZ * 16 + 4);
+        var frame = new ChamberFrame(pos, Direction.NORTH);
+        var registry = ChamberRegistryState.get(world.getServer()).registry();
+        context.assertTrue(manager.getWorldChunk(chunkX, chunkZ) == null, "前提：chunk 沒有載入");
+        var uuid = registry.registerOrigin(world.getRegistryKey().getValue(), DimensionRole.OVERWORLD, frame).chamberUuid();
+        try {
+            registry.setPowerState(uuid, ChamberPowerState.POWERED);
+            var protection = ChamberProtectionService.get();
+            context.assertTrue(!protection.mayMutate(world, pos) && !protection.mayMutate(world, ChamberGeometry.localToWorld(frame, 0, 3, 3)),
+                    "S2_UNLOADED_BODY_UNGUARDED：chunk 沒載入時，艙體格維持拒絕");
+            context.assertTrue(protection.mayMutate(world, ChamberGeometry.localToWorld(frame, 3, 2, 3)), "S2_INTERIOR_GUARDED：艙內格放行");
+            context.assertTrue(manager.getWorldChunk(chunkX, chunkZ) == null, "S2_FORCED_LOAD：保護判斷不得載入 chunk");
+        } finally {
+            registry.setPowerState(uuid, ChamberPowerState.OFF);
+            new ChamberLifecycleService(registry).dismantleOrigin(new ChamberOriginAuthority(uuid, world.getRegistryKey().getValue(), DimensionRole.OVERWORLD,
+                    pos, Direction.NORTH, ChamberInstanceKind.ORIGIN), () -> true);
+        }
+        context.assertTrue(!registry.records().containsKey(uuid), "收尾：移除紀錄");
+        context.complete();
+    }
+
     private static void verifyMissingNeighbor(TestContext context, boolean strong) {
         var world = context.getWorld();
         var manager = world.getChunkManager();
