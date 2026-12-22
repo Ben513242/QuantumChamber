@@ -14,8 +14,9 @@
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
 - 工作樹：
-  - M5 門偶發修正工作樹 `.worktrees/m5-door-flake`（2026-12-19 從 main `fc055182` 開出）：使用者同意在整合紀錄併進 main 之後、等當時的工作階段結束才退役，分支 `codex/m5-door-flake` 保留（原文在 M5 門偶發 note 最上方「整合紀錄」節）。由下一個任務的 Step0 退役並記錄。
-  - 小收尾工作樹 `.worktrees/small-wrapup` 已在 2026-12-19 整合紀錄併進 main 之後退役，結果記在 M5 門偶發 note 的 Step0；分支 `codex/small-wrapup` 保留。內容已刪光，空的根目錄被當時的工作階段鎖住，等工作階段結束後再刪（下一次開工時先核 0 項目再刪）。
+  - 1.3.3 修復工作樹 `.worktrees/fix-1-3-3`（2026-12-22 從 main `f30970cf` 開出，分支 `codex/fix-1-3-3`）：使用中。
+  - M5 門偶發修正工作樹 `.worktrees/m5-door-flake` 已在 2026-12-22 退役，結果記在 1.3.3 note 的 Step0；分支 `codex/m5-door-flake` 保留。
+  - 小收尾工作樹 `.worktrees/small-wrapup` 已在 2026-12-19 退役，空的根目錄在 2026-12-22 刪除；分支 `codex/small-wrapup` 保留。
   - 世界觀文字工作樹 `.worktrees/worldview-text` 已在 2026-12-18 整合紀錄併進 main 之後退役，連同 smoke 世界 `Worldview-smoke`（結果記在小收尾 note 的 Step0）；分支 `codex/worldview-text` 保留。
   - G1 艙體狀態查詢工作樹 `.worktrees/g1-chamber-status` 已在 2026-12-18 整合紀錄併進 main 之後退役（結果記在世界觀文字 note 的 Step0）；分支 `codex/g1-chamber-status` 保留。
   - 投影艙電路工作樹 `.worktrees/projection-circuit` 已在 2026-12-17 整合紀錄併進 main 之後退役（結果記在 G1 note 的 Step0）；分支 `codex/projection-circuit` 保留。
@@ -79,10 +80,11 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **下一個任務**：尚未指定。開工時先在新任務 note 的 Step0 做三件事：
-  1. 退役 `.worktrees/m5-door-flake`；
-  2. 刪掉 `.worktrees/small-wrapup` 的空根目錄（先核仍是 0 項目）；
-  3. 記錄 main 前進到 M5 門偶發整合紀錄之後的 push CI 讀回。
+- **進行中：1.3.3 修復版**（2026-12-22 開工）。先讀這三份：
+  - note `docs/implementation-notes/2026-12-22-fix-1-3-3.md`：Step0（工作樹退役、main CI 讀回、三次裁示與追加指示的原文）、發現處置表、各片結案。
+  - 設計 `docs/superpowers/specs/2026-12-22-fix-1-3-3-design.md`：S1～S20。
+  - 全面審查的發現清單 `docs/reviews/2026-12-22-full-review.md`：含還沒處理的項目，排下一版時用。
+  - 長效標準（使用者 2026-12-22）：「會卡死、掉物品或壞檔的都併進 1.3.3」。
 - **M5 原艙門測試的偶發修正已完成並合併 main**（2026-12-19，沒有 tag、不發版）：
   - main 以 `--ff-only` 從 `fc055182` 前進到整合紀錄。依使用者裁示這次不跑重型 CI，只適用這一次。
   - 起因：main 的 Ubuntu CI（run 50447703063）有一案 M5 第一次偶發失敗，`prepare_door_use_failures…`。原因是測試在門口的 entity storage 還沒載入時，就斷言原艙門已封住。正式程式不改。
