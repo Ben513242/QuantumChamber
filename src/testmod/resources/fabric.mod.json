@@ -41,6 +41,7 @@
       "dev.quantumchamber.gametest.CorridorRemapJournalFaultGameTests",
       "dev.quantumchamber.gametest.ReturnLandingGameTests",
       "dev.quantumchamber.gametest.SleepingEntryGameTests",
+      "dev.quantumchamber.gametest.HostReturnSaveGameTests",
       "dev.quantumchamber.gametest.M3UniverseLifecycleGameTests",
       "dev.quantumchamber.gametest.M4CandidateDoorGameTests",
       "dev.quantumchamber.gametest.M5CollapseGameTests",

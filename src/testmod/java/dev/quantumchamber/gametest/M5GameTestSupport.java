@@ -204,7 +204,7 @@ final class M5GameTestSupport {
      * </ol>
      * 移除只在位置仍是這個值時生效（{@link M5TestHooks.Slot#remove}），所以安裝失敗時登記的移除不會動到持有者的值。
      */
-    private static <T> void installHook(TestContext context, M5TestHooks.Slot<T> slot, T value, M2CorridorGameTests.TestHooks hooks) {
+    static <T> void installHook(TestContext context, M5TestHooks.Slot<T> slot, T value, M2CorridorGameTests.TestHooks hooks) {
         Objects.requireNonNull(value, slot.name);
         var test = gameTestState(context);
         hooks.add(() -> slot.remove(value));

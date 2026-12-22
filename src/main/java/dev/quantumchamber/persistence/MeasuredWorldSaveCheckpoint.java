@@ -32,6 +32,10 @@ public final class MeasuredWorldSaveCheckpoint {
     private static Map<ServerWorld,Set<ChunkPos>> relevant(MinecraftServer server,SessionRecoveryRecord record) {
         if(!server.isOnThread() || MeasuredRecoveryPhase.from(record)!=MeasuredRecoveryPhase.RELEASE_GEOMETRY)
             throw new IllegalStateException("世界 checkpoint 必須在全員返還後的 server thread");
+        return chunks(server,record);
+    }
+    /** 一般（從原艙出發）旅程的相關範圍：來源艙與走廊 lease 的 chunks。 */
+    static Map<ServerWorld,Set<ChunkPos>> chunks(MinecraftServer server,SessionRecoveryRecord record) {
         var source=Objects.requireNonNull(server.getWorld(RegistryKey.of(RegistryKeys.WORLD,record.origin().worldKey())));
         var corridor=Objects.requireNonNull(server.getWorld(SuperpositionWorld.KEY));
         if(source==corridor) throw new IllegalStateException("來源艙不得位於走廊世界");

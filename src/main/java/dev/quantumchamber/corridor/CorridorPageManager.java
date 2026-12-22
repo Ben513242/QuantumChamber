@@ -1837,12 +1837,21 @@ public final class CorridorPageManager {
         for (var lease : space.leases.values()) {
             if (!clear(space,lease.slotId(),lease.bounds())) return;
         }
+        if (space.finalizing==null && !hostSaved(space,record)) return;
         space.finalizing=record;
         // 失敗後保留自己的前一份 durable 證據；不能從 in-memory 缺失推測成功。
         journal.remove(space.id); journal.flush(server);
         if (journal.flushedRecords().containsKey(space.id)) throw new IllegalStateException("最後 journal 移除未確認");
         for (int slot : space.leases.keySet()) { releaseTickets(space,slot); allocator.release(slot); protectedLeases.remove(slot); }
         spaces.remove(space.id); completedReleases.add(space.id);
+    }
+    /** 1.3.3 S14：單人主機參與時，移除紀錄之前先存檔；未就緒或存檔失敗時保留紀錄與走廊，失敗照 checkpoint 的退避重試。專用伺服器一律直接通過。 */
+    private boolean hostSaved(Space space,SessionRecoveryRecord record) {
+        if (!HostReturnCheckpoint.required(server,record)) return true;
+        if (space.checkpointFailedFor!=null && server.getTicks()<space.checkpointRetryTick || !HostReturnCheckpoint.ready(server,record)) return false;
+        try { HostReturnCheckpoint.save(server,record); }
+        catch(RuntimeException failure) { scheduleCheckpointRetry(space,record); warnMeasured(space,record.state(),failure); return false; }
+        resetCheckpointBackoff(space); return true;
     }
     private void tickMeasuredRelease(Space space) {
         if(!journal.recoveryWritesSafe()) return;
