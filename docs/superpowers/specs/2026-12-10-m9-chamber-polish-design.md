@@ -1838,3 +1838,9 @@ M9 的整分支規格席審查（M9 SDD `t15/review-branch-spec.md` 的 4.3 節�
 
 正文不動，以下取代對應字句。依據 [小收尾 spec](2026-12-19-small-wrapup-design.md) 3.1；使用者裁示原文在 note `docs/implementation-notes/2026-12-19-small-wrapup.md` 的 Step0 第 1 題。
 - **SW-1**（第 10 節字句表「出發被拒：資料」那一列，`M9:1011`）：`message.quantumchamber.m9.start_rejected.data_unavailable` 的字句改成「旅行資料無法讀取：剛重新載入設定就稍後再試，一直出現請找管理員。」，英文「Travel data can't be read. If settings were just reloaded, try again later; if it keeps happening, ask an admin.」。原因分類（`M9:411`，凍結候選 context 失敗的各種原因都歸這一類）與送出規則不變。
+
+## 修訂（2026-12-22，1.3.3；使用者同意）
+
+正文不動，以下取代對應字句。規則見 [1.3.3 設計](2026-12-22-fix-1-3-3-design.md) 的 S11。
+- **2.1 適用範圍表「RESOLVE、WAITING」那一列**：WAITING 改為有上限、有提示。理由「不困人」只對人成立，艙本身會無限期被占用。上限、總時間與自動繼續的規則見設計 S11 與 M5 spec 文末修訂。
+- **2.5 的提示表**：等待另有四則（沒有供電、被停用、結構不完整、即將繼續），節奏相同。逾時的字句沿用「目的地準備逾時，這趟已取消」。
