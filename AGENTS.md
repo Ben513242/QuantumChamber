@@ -14,7 +14,7 @@
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
 - 工作樹：
-  - 1.3.3 修復工作樹 `.worktrees/fix-1-3-3`（2026-12-22 從 main `f30970cf` 開出，分支 `codex/fix-1-3-3`）：使用中。
+  - 1.3.3 修復工作樹 `.worktrees/fix-1-3-3`（2026-12-22 從 main `f30970cf` 開出，分支 `codex/fix-1-3-3` 保留）：使用者同意在整合紀錄併進 main 之後刪除（原文在 1.3.3 note 最上方「整合裁示」第 3 題）；結果由下一個任務的 Step0 記錄。
   - M5 門偶發修正工作樹 `.worktrees/m5-door-flake` 已在 2026-12-22 退役，結果記在 1.3.3 note 的 Step0；分支 `codex/m5-door-flake` 保留。
   - 小收尾工作樹 `.worktrees/small-wrapup` 已在 2026-12-19 退役，空的根目錄在 2026-12-22 刪除；分支 `codex/small-wrapup` 保留。
   - 世界觀文字工作樹 `.worktrees/worldview-text` 已在 2026-12-18 整合紀錄併進 main 之後退役，連同 smoke 世界 `Worldview-smoke`（結果記在小收尾 note 的 Step0）；分支 `codex/worldview-text` 保留。
@@ -80,11 +80,18 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **進行中：1.3.3 修復版**（2026-12-22 開工）。先讀這三份：
-  - note `docs/implementation-notes/2026-12-22-fix-1-3-3.md`：Step0（工作樹退役、main CI 讀回、三次裁示與追加指示的原文）、發現處置表、各片結案。
-  - 設計 `docs/superpowers/specs/2026-12-22-fix-1-3-3-design.md`：S1～S21。
-  - 全面審查的發現清單 `docs/reviews/2026-12-22-full-review.md`：含還沒處理的項目，排下一版時用。
+- **下一個任務**：尚未指定。開工時先在新任務 note 的 Step0 做兩件事：
+  1. 記錄 `.worktrees/fix-1-3-3` 的退役結果（空的根目錄若還在，先核 0 項目再刪）；
+  2. 記錄 main 與 tag `v1.3.3` 的 push CI 讀回（run 51034808072、51034808006）。
+- 已裁示要在下一個任務做的：走廊還沒選門時硬當機的自動測試，加在 M5 跨重啟鏈（使用者 2026-12-22；新增 chain 時同時改 `build.yml` 的 `-Only` 清單與 `cross-restart-check.ps1`）。
+- 下一版要評估的：選好門之後離開世界、那一刻剛好準備完成時，重開後那一趟直接結束。
+- **1.3.3 修復版已完成並發布**（2026-12-22）：
+  - annotated tag `v1.3.3` 的 peeled 是 `2efa34a0`；GitHub Release（Latest）附 `quantumchamber-1.3.3.jar`；main 以 `--ff-only` 從 `f30970cf` 前進到 `953ace55`，再前進到整合紀錄文件。分支 `codex/fix-1-3-3` 保留。
+  - note `docs/implementation-notes/2026-12-22-fix-1-3-3.md`：最上方是整合紀錄，接著是 Step0（五次裁示與追加指示的原文）、發現處置表、各片結案、審查與測試紀錄。
+  - 設計 `docs/superpowers/specs/2026-12-22-fix-1-3-3-design.md`（S1～S21）；人工驗收 `docs/manual-acceptance/2026-12-22-fix-1-3-3-smoke.md`。
+  - 全面審查的發現清單 `docs/reviews/2026-12-22-full-review.md`：含還沒處理的項目，排下一版時用；標「要」先問使用者的要逐項問。
   - 長效標準（使用者 2026-12-22）：「會卡死、掉物品或壞檔的都併進 1.3.3」。
+  - 人工驗收的客戶端至少要有一次用正式 JAR（`runClient` 是開發版），做法見 note 的「執行結果」。
 - **M5 原艙門測試的偶發修正已完成並合併 main**（2026-12-19，沒有 tag、不發版）：
   - main 以 `--ff-only` 從 `fc055182` 前進到整合紀錄。依使用者裁示這次不跑重型 CI，只適用這一次。
   - 起因：main 的 Ubuntu CI（run 50447703063）有一案 M5 第一次偶發失敗，`prepare_door_use_failures…`。原因是測試在門口的 entity storage 還沒載入時，就斷言原艙門已封住。正式程式不改。
@@ -95,7 +102,7 @@
     - Step0 記了小收尾工作樹的退役；
     - main 與 tag `v1.3.2` 的 CI 讀回：兩個都紅，tag 那次是 runner 下載逾時，依使用者裁示不重跑。
 - **小收尾已完成並發布 1.3.2**（2026-12-19）：
-  - annotated tag `v1.3.2` 的 peeled 是 `83b25fe3`；GitHub Release（Latest）附 `quantumchamber-1.3.2.jar`；main 以 `--ff-only` 從 `5bd6a1cc` 前進到 `8488ebf7`，再前進到整合紀錄文件。分支 `codex/small-wrapup` 保留。
+  - annotated tag `v1.3.2` 的 peeled 是 `83b25fe3`；GitHub Release 附 `quantumchamber-1.3.2.jar`；main 以 `--ff-only` 從 `5bd6a1cc` 前進到 `8488ebf7`，再前進到整合紀錄文件。分支 `codex/small-wrapup` 保留。
   - 做了什麼：控制器、候選門與走廊的 14 則提示補英文；「旅行資料」兩句改字句；終界的基岩一律不轉成合金；M10 遺留以文字結案（spec 6.1 的 destroyed 紀錄正式流程走不到，不補 GameTest）。
   - note `docs/implementation-notes/2026-12-19-small-wrapup.md`（最上方是整合紀錄；Step0 有任務選擇、4 題裁示原文、世界觀文字工作樹的退役與 1.3.1 的 CI 讀回）；spec `docs/superpowers/specs/2026-12-19-small-wrapup-design.md`。
   - 發布前的證據：重型 CI run 50440358896（`83b25fe3`）13 個 job 全 success、push CI run 50440347664 success。依使用者裁示不做人工 smoke。
