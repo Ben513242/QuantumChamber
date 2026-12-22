@@ -293,6 +293,38 @@ class UniverseRegistryStateTest {
         assertEquals(record, state.find(UniverseId.of(ID)).orElseThrow());
     }
 
+    /** 1.3.3 S15：孤兒檔案的失敗訊息要指出是哪一個路徑；判定規則與 {@code inspectStorage} 相同。 */
+    @Test
+    void orphanLookupNamesTheExactOffendingPath() throws Exception {
+        var state = new UniverseRegistryState();
+        state.allocateOverworld(ID, 7);
+        var records = state.records().values();
+        assertEquals(java.util.Optional.empty(), UniverseRegistryState.findOrphan(root.resolve("absent"), records));
+
+        var known = root.resolve("save-a").resolve("dimensions/quantumchamber/universe").resolve(ID.toString());
+        Files.createDirectories(known.resolve("overworld/region"));
+        assertEquals(java.util.Optional.empty(), UniverseRegistryState.findOrphan(root.resolve("save-a"), records));
+
+        var copiedUniverse = known.resolveSibling(ID + " - 複製");
+        Files.createDirectories(copiedUniverse);
+        assertEquals(java.util.Optional.of(copiedUniverse.toAbsolutePath().normalize()),
+                UniverseRegistryState.findOrphan(root.resolve("save-a"), records), "不認得的宇宙資料夾");
+        assertEquals(UniverseRegistryState.StorageInventory.ORPHANED, UniverseRegistryState.inspectStorage(root.resolve("save-a"), records));
+
+        var knownB = root.resolve("save-b").resolve("dimensions/quantumchamber/universe").resolve(ID.toString());
+        Files.createDirectories(knownB.resolve("overworld"));
+        var strayWorld = knownB.resolve("backup");
+        Files.createDirectories(strayWorld);
+        assertEquals(java.util.Optional.of(strayWorld.toAbsolutePath().normalize()),
+                UniverseRegistryState.findOrphan(root.resolve("save-b"), records), "已知宇宙底下不認得的資料夾");
+
+        var ownedRootAsFile = root.resolve("save-c").resolve("dimensions/quantumchamber/universe");
+        Files.createDirectories(ownedRootAsFile.getParent());
+        Files.write(ownedRootAsFile, new byte[] {1});
+        assertEquals(java.util.Optional.of(ownedRootAsFile.toAbsolutePath().normalize()),
+                UniverseRegistryState.findOrphan(root.resolve("save-c"), records), "universe 本身不是資料夾");
+    }
+
     /**
      * M5 F2c（spec §6.2、決策 9 的 store 層注入）：catalog 配置的 atomic move 已完成、讀回失敗時，M3 的 save 本來就是 roll-forward——
      * current 保留這筆配置並維持 dirty、flushed 不前進；下一次寫出（這裡用原生 autosave 的入口）帶著它。

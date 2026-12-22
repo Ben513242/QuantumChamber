@@ -146,6 +146,12 @@ public final class UniverseRegistryState extends PersistentState {
     /** 純讀盤點動態 Universe world key 擁有的 storage；不採用、修改或刪除任何路徑。 */
     public static StorageInventory inspectStorage(
             Path saveRoot, Collection<UniverseRecord> catalogRecords) throws IOException {
+        return findOrphan(saveRoot, catalogRecords).isPresent() ? StorageInventory.ORPHANED : StorageInventory.READY;
+    }
+
+    /** {@link #inspectStorage} 的判定本體：回傳第一個不屬於 catalog 的路徑（讓失敗訊息指得出是哪一個），沒有時回空。同樣純讀。 */
+    public static java.util.Optional<Path> findOrphan(
+            Path saveRoot, Collection<UniverseRecord> catalogRecords) throws IOException {
         Objects.requireNonNull(saveRoot, "saveRoot");
         Objects.requireNonNull(catalogRecords, "catalogRecords");
         UniverseRegistry.validate(catalogRecords);
@@ -170,10 +176,10 @@ public final class UniverseRegistryState extends PersistentState {
                 .resolve("quantumchamber")
                 .resolve("universe");
         if (!Files.exists(ownedRoot, LinkOption.NOFOLLOW_LINKS)) {
-            return StorageInventory.READY;
+            return java.util.Optional.empty();
         }
         if (!Files.isDirectory(ownedRoot, LinkOption.NOFOLLOW_LINKS)) {
-            return StorageInventory.ORPHANED;
+            return java.util.Optional.of(ownedRoot);
         }
 
         try (var universeDirectories = Files.list(ownedRoot)) {
@@ -181,20 +187,20 @@ public final class UniverseRegistryState extends PersistentState {
                 var normalizedUniverse = universeDirectory.toAbsolutePath().normalize();
                 if (!expectedUniverseDirectories.contains(normalizedUniverse)
                         || !Files.isDirectory(normalizedUniverse, LinkOption.NOFOLLOW_LINKS)) {
-                    return StorageInventory.ORPHANED;
+                    return java.util.Optional.of(normalizedUniverse);
                 }
                 try (var worldDirectories = Files.list(normalizedUniverse)) {
                     for (var worldDirectory : worldDirectories.toList()) {
                         var normalizedWorld = worldDirectory.toAbsolutePath().normalize();
                         if (!expectedWorlds.contains(normalizedWorld)
                                 || !Files.isDirectory(normalizedWorld, LinkOption.NOFOLLOW_LINKS)) {
-                            return StorageInventory.ORPHANED;
+                            return java.util.Optional.of(normalizedWorld);
                         }
                     }
                 }
             }
         }
-        return StorageInventory.READY;
+        return java.util.Optional.empty();
     }
 
     public void requireHealthy() {

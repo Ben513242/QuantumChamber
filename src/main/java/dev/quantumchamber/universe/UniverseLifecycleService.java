@@ -66,7 +66,13 @@ public final class UniverseLifecycleService {
 
                 @Override public UniverseRegistryState.StorageInventory inspectStorage(Collection<UniverseRecord> records)
                         throws java.io.IOException {
-                    return UniverseRegistryState.inspectStorage(server.getSavePath(WorldSavePath.ROOT), records);
+                    // 判定與 inspectStorage 相同；這裡直接丟出，訊息才指得出是哪一個路徑（1.3.3 S15）。
+                    var orphan = UniverseRegistryState.findOrphan(server.getSavePath(WorldSavePath.ROOT), records);
+                    if (orphan.isPresent()) {
+                        throw new IllegalStateException("Universe storage 存在 orphan，拒絕物化且保留原始資料：" + orphan.get()
+                                + "（不屬於宇宙目錄的檔案或資料夾；移走它之後再開）");
+                    }
+                    return UniverseRegistryState.StorageInventory.READY;
                 }
 
                 @Override public ServerWorld materialize(UniverseRecord record, UniverseWorldDescriptor descriptor) {
@@ -98,6 +104,9 @@ public final class UniverseLifecycleService {
             } else {
                 LOGGER.error("M3_UNIVERSE_BOOTSTRAP_FAILED retainedReceipts={}；已請求正常停止，保留 catalog/storage",
                         result.retained().size(), result.failure());
+                // 整合伺服器只停服的話客戶端會永遠停在載入畫面；反向清理與停服請求都已在 bootstrap 裡做完，這裡才丟出。
+                var crash = UniverseBootstrapFailurePolicy.toThrow(server.isDedicated(), result.failure());
+                if (crash != null) throw crash;
             }
         } catch (Error fatal) {
             LOGGER.error("M3_UNIVERSE_BOOTSTRAP_FATAL；已請求正常停止", fatal);
