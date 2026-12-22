@@ -139,6 +139,14 @@ final class M7HomePassageSupport {
         return snapshot;
     }
 
+    /** 兩份 {@link #chamberSnapshot} 不同的格（最多 8 格，前 → 後），給失敗訊息用；相同時是空字串。 */
+    static String snapshotDifference(Map<String, Object> before, Map<String, Object> after) {
+        var keys = new java.util.TreeSet<>(before.keySet());
+        keys.addAll(after.keySet());
+        return keys.stream().filter(key -> !java.util.Objects.equals(before.get(key), after.get(key))).limit(8)
+                .map(key -> key + "：" + before.get(key) + " → " + after.get(key)).collect(java.util.stream.Collectors.joining("；"));
+    }
+
     /**
      * 測試收尾：投影 ledger 仍未確認時，清掉這個權威的收斂退避（testmod 反射）再收斂一次，讓失敗的案不把未確認的 ledger 留給之後的 batch（之後的 fixture 寫投影時會被拒）。
      * 讀取故障已移除或已用完時才會成功；仍未確認時不丟出（之後的案會以自己的前提失敗）。

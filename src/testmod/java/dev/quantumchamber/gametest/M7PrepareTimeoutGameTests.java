@@ -260,7 +260,8 @@ public final class M7PrepareTimeoutGameTests implements FabricGameTest {
                 held.expireAt(expiry);
                 clearHud(e);
                 afterCollapse(e, expiry, label, () -> witness.putAll(timedOut(e, capture, held)), () -> {
-                    witness.put("rootUnchanged", rootBefore.equals(M7HomePassageSupport.chamberSnapshot(e.a, e.frame)));
+                    var rootChange = M7HomePassageSupport.snapshotDifference(rootBefore, M7HomePassageSupport.chamberSnapshot(e.a, e.frame));
+                    witness.put("rootUnchanged", rootChange.isEmpty());
                     // 只斷電再供電：不出發，B 比較器 3，latch 仍為真。
                     M7HomePassageSupport.enableEntry(e.b, e.frame, e.hooks);
                     M7HomePassageSupport.power(e.b, e.frame, false);
@@ -282,7 +283,7 @@ public final class M7PrepareTimeoutGameTests implements FabricGameTest {
                             var next = e.homeRow();
                             witness.put("departedWithANewSidArming", next != null && !next.sessionUuid().equals(sid) && next.state() == SessionState.ARMING);
                             LOGGER.info("M9_GENERAL_TIMEOUT_CLOSES since={} expiry={} witness={}", held.since(), expiry, witness);
-                            requireAll(e, label, witness);
+                            requireAll(e, rootChange.isEmpty() ? label : label + "，原艙的改變＝" + rootChange, witness);
                             e.lowCancel(next.sessionUuid(), label, e::finish);
                         });
                     });
