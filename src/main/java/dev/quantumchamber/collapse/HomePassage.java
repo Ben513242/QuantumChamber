@@ -256,7 +256,7 @@ public final class HomePassage {
             case MEASURED -> {
                 switch (measuredStep(pages.homeMeasuredReleaseComplete(sid), startupHome.contains(sid), state.liveFailed, state.backoff.ready(now))) {
                     case WAIT -> { }
-                    case COMMIT_LIVE -> commit(row, state, journal, pages, now, false);
+                    case COMMIT_LIVE -> commit(row, state, journal, pages, now, false, false);
                     case DORMANT_EDGE -> dormant(row, state, journal, pages, now);
                 }
             }
@@ -296,6 +296,13 @@ public final class HomePassage {
      */
     private void dormant(HomeSessionRecord row, Row state, SessionRecoveryState journal, CorridorPageManager pages, int now) {
         tripWaiting(row, state, now);
+        // 1.3.3 S19：DORMANT 的等待滿上限（MEASURED 不能直接結案）：先走既有的 MEASURED→COLLAPSING 提交（不看人與電，寫入失敗照退避），等待的計時不重設；提交之後下一個 tick
+        // 由 WAITING 的到期規則處置（當站合法就取消、會封存就封存、「留在這裡」的列用重做條件收尾）。
+        if (state.tripWait.expired(now, PrepareTimeout.limitTicks())) {
+            state.wait.end();
+            if (state.backoff.ready(now)) commit(row, state, journal, pages, now, true, true);
+            return;
+        }
         // 技術等待的 WARN 只算連續的等待（T6-2 品質 M-7）：這個 tick 沒有走到技術等待就結束這一段。
         if (inside(row).stream().noneMatch(player -> journal.participantsAvailable(List.of(player))) || entrySignal(row) != SourceSignal.OK || !state.backoff.ready(now)) {
             state.wait.end();
@@ -303,18 +310,18 @@ public final class HomePassage {
         }
         var check = entryCheck(row);
         technicalWait(row, state, now, check, "DORMANT");
-        if (dormantEntry(check.status(), check.technicalWait()) == DormantEntry.COMMIT) commit(row, state, journal, pages, now, true);
+        if (dormantEntry(check.status(), check.technicalWait()) == DormantEntry.COMMIT) commit(row, state, journal, pages, now, true, false);
     }
 
     /**
-     * 1.3.3 S11：一般門列的等待已到期的一個 tick。取消之前先看當站（{@link GeneralPrepareTimeout#waitExpiry}）：結案（CLOSE）一旦凍結，要當站是合法投影才收得了尾，所以只有當站
+     * 1.3.3 S11、S19：從投影艙出發的旅程（一般門列與回家旅程）的等待已到期的一個 tick。取消之前先看當站（{@link GeneralPrepareTimeout#waitExpiry}）：結案（CLOSE）一旦凍結，要當站是合法投影才收得了尾，所以只有當站
      * 合法時才取消；當站權威已是會封存的失效時走既有的封存（{@link #seal}，有解除程序）；當站外殼不完整或還沒載入時繼續等待（照常計時與提示）。
      */
     private void waitExpired(HomeSessionRecord row, Row state, int now) {
         var signal = entrySignal(row);
         boolean physical = signal == SourceSignal.OK || signal == SourceSignal.LOW;
         var check = physical ? entryCheck(row) : null;
-        var seal = physical ? sealReason(check, true) : Optional.<SealCause>empty();
+        var seal = physical ? sealReason(check, state.general) : Optional.<SealCause>empty();
         switch (GeneralPrepareTimeout.waitExpiry(signal, physical ? check.status() : EntryStatus.UNKNOWN, seal.isPresent())) {
             case CANCEL -> timeouts.cancelWait(row, state.tripWait, now, state.cancelBackoff, signal);
             case SEAL -> seal(row, state, seal.orElseThrow(), check.status(), now);
@@ -353,7 +360,7 @@ public final class HomePassage {
      * 也照樣取，{@link CorridorPageManager#exclusiveOperation}）。成功之後清掉退避與進入觀察，請 SSM 登記 B 來源票的 owner（2.6）。被拒時記 WARN 與退避；live 的被拒另記
      * {@link Row#liveFailed}，之後不再 live 重試。
      */
-    private void commit(HomeSessionRecord row, Row state, SessionRecoveryState journal, CorridorPageManager pages, int now, boolean dormant) {
+    private void commit(HomeSessionRecord row, Row state, SessionRecoveryState journal, CorridorPageManager pages, int now, boolean dormant, boolean waitedOut) {
         var sid = row.sessionUuid();
         var h = row.home();
         // HomeSessionRecord 的「提交時間」要求 committedAt ≥ selectedAt：世界時間被調回時以選定時間為下限（比照 HomeRootFence 的 stoppedAt）。
@@ -374,11 +381,11 @@ public final class HomePassage {
         state.warnings.remove(COMMIT);
         state.backoff.reset();
         state.entry = null;
-        // 1.3.3 S11：DORMANT 的等待到提交為止是一段。
-        state.tripWait.resumed();
+        // 1.3.3 S11：DORMANT 的等待到提交為止是一段。S19：等待滿上限才提交的（waitedOut）不重設，讓 WAITING 的到期規則接著處置。
+        if (!waitedOut) state.tripWait.resumed();
         CollapseService.sideEffect(state.warnings, () -> state.warnings, sid, ADOPT, "本 server instance 不重試，開服接手時依 checked 列重新登記",
                 () -> sessions().adoptHomeSource(server, next));
-        LOGGER.info(LOG_MARKER, "{}塌縮已提交（MEASURED→COLLAPSING）：session={} chamber={} 觸發={}", trip(state), sid, row.chamberUuid(), dormant ? "DORMANT 續行" : "選門之後");
+        LOGGER.info(LOG_MARKER, "{}塌縮已提交（MEASURED→COLLAPSING）：session={} chamber={} 觸發={}", trip(state), sid, row.chamberUuid(), waitedOut ? "DORMANT 的等待滿上限（接著照等待到期處置）" : dormant ? "DORMANT 續行" : "選門之後");
         if (state.general) tell(next.participants().stream().map(SessionRecoveryRecord.Participant::playerUuid).toList(), CollapseService.MESSAGE_COLLAPSED);
     }
 
@@ -415,8 +422,10 @@ public final class HomePassage {
             startupDoor(row, state);
             if (!tripGate(row, state, journal, now)) {
                 releaseDoor(row, state, now);
-                // 1.3.3 S11：回家旅程的等待有提示、條件恢復會自動繼續；到期取消要改 T4 檔 HomeClosure（PREPARE_TIMEOUT 不收 HOME 列），這一版沒有做。
-                tripWaiting(row, state, now);
+                // 1.3.3 S19：回家旅程的等待也有上限（使用者第三次裁示第 1 題）；「準備中」仍不設上限（M9 第 24 題），所以只在這裡（閘門不成立的 WAITING）判斷。
+                state.tripWait.waiting(now);
+                if (state.tripWait.expired(now, PrepareTimeout.limitTicks())) waitExpired(row, state, now);
+                else tripWaiting(row, state, now);
                 return;
             }
             enterPrepare(row, state);
@@ -535,6 +544,13 @@ public final class HomePassage {
         if (state.stage != Stage.WAITING && state.stage != Stage.PREPARE) state.stage = Stage.WAITING;
         if (state.stage == Stage.WAITING) {
             startupDoor(row, state);
+            // 1.3.3 S19：等待已滿上限（DORMANT 滿上限才提交的列）而且條件這個 tick 仍不成立：不為一趟要取消的旅程配置宇宙，直接照等待到期處置。
+            if (!state.resolved && state.tripWait.expired(now, PrepareTimeout.limitTicks())
+                    && !EntryWatch.level(inside(row), player -> journal.participantsAvailable(List.of(player)), () -> entrySignal(row))) {
+                releaseDoor(row, state, now);
+                waitExpired(row, state, now);
+                return;
+            }
             if (!state.resolved && !resolve(row, state, now)) {
                 releaseDoor(row, state, now);
                 return;

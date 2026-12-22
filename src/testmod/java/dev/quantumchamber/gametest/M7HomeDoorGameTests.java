@@ -2113,4 +2113,148 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
     private static boolean sealedDoor(M7HomePassageSupport.Dormant d) { return doorIs(d, ChamberDoorService.DoorState.sealed(d.p.frame.outwardFacing())); }
 
     private static String door(M7HomePassageSupport.Dormant d) { return M7HomePassageSupport.door(d.p.b, d.p.frame); }
+
+    // ---- 1.3.3 S19：回家旅程（HOME 列）的等待也有上限 ----
+
+    private static final String S19_TIMED_OUT = "message.quantumchamber.m9.prepare_timed_out";
+
+    /** 這個 SID 的收據是 `PREPARE_TIMEOUT` 的結案。 */
+    private static boolean timeoutReceipt(M7HomePassageSupport.Dormant d) {
+        try {
+            return receipts(d.server).lookup(d.sid).filter(row -> row.home().closeIntent() instanceof Close close && close.reason() == CloseReason.PREPARE_TIMEOUT).isPresent();
+        } catch (java.io.IOException failure) { throw new GameTestException("收據讀取失敗：" + failure); }
+    }
+
+    private static void powerB(M7HomePassageSupport.Dormant d, boolean on) {
+        var power = d.p.frame.controllerPos().offset(d.p.frame.outwardFacing());
+        ChamberProtectionService.get().authorizedMutation(() -> d.p.b.setBlockState(power, (on ? Blocks.REDSTONE_BLOCK : Blocks.AIR).getDefaultState(), 3));
+    }
+
+    /**
+     * S19 的共同前段：HOME DORMANT → 參與者走進 B → PREPARE（延遲 FULL 擋住，A 準備票已取、B 門是 sealed 量子膜），上限的覆寫先設成不會到期。
+     */
+    private static void s19Prepared(M7HomePassageSupport.Dormant d, String label, java.util.function.Consumer<M9TestHooks.Limit> then) {
+        M7HomePassageSupport.blockRootFull(d.sid, 2, d.hooks);
+        var limit = M9TestHooks.overridePrepareTimeoutLimit(d.c, d.hooks, M9PrepareTimeoutSupport.UNSET);
+        d.hooks.add(() -> powerB(d, true));
+        d.enterFromOutside(() -> M7HomeClosureGameTests.until(d.c, label + "/prepare", 40, () -> tickets(d) > 0 && sealedDoor(d), d.step(() -> then.accept(limit)),
+                d.step(() -> { throw new GameTestException("S19_FIXTURE（" + label + "）：沒有進入 PREPARE：row=" + d.row()); })));
+    }
+
+    /**
+     * S19：回家旅程準備到一半 B 斷電，退回等待；{@code leave} 為真時參與者另外離開 B、不再回來，而且電恢復了（H4-1 的回家版）。等待的上限以 testmod 接點縮成 60 ticks：
+     * 滿上限之前列還在；滿上限之後取消：列移除、收據是 `PREPARE_TIMEOUT`、整座艙（投影艙與原艙）不再被占用、A 準備票與來源票都放開、在線的參與者收到恰一則
+     * 「目的地準備逾時，這趟已取消」。
+     */
+    private static void s19WaitExpires(TestContext c, int slot, String label, boolean leave) {
+        var d = new M7HomePassageSupport.Dormant(c, slot);
+        d.guard(() -> s19Prepared(d, label, limit -> {
+            var participant = d.p.f.players.getFirst();
+            limit.set(60);
+            powerB(d, false);
+            int lost = d.server.getTicks();
+            d.nextTick(() -> {
+                c.assertTrue(collapsing(d) && tickets(d) == 0, "S19_FIXTURE（" + label + "）：B 斷電之後退回 WAITING：row=" + d.row());
+                M9PrepareTimeoutSupport.m9(participant);
+                if (leave) {
+                    d.leaveB();
+                    powerB(d, true);
+                }
+                d.hold(50, () -> {
+                    if (!collapsing(d) || !(d.row().home().closeIntent() instanceof None))
+                        throw new GameTestException("HOME_WAIT_CANCELLED_EARLY（" + label + "）：滿上限之前列不變：now=" + d.server.getTicks() + " lost=" + lost + " row=" + d.row());
+                }, () -> M7HomeClosureGameTests.until(c, label + "/cancelled", 60, () -> d.row() == null && !d.journal.allSessions().containsKey(d.sid)
+                        && !((SuperpositionSessionManager) ChamberSessions.gateway()).globalChamberBusy(d.server, d.p.chamber), d.step(() -> {
+                    c.assertTrue(d.server.getTicks() >= lost + 60 && timeoutReceipt(d), "HOME_WAIT_CLOSE_WRONG（" + label + "）：滿上限才取消，收據是 PREPARE_TIMEOUT：now=" + d.server.getTicks()
+                            + " lost=" + lost);
+                    var seen = M9PrepareTimeoutSupport.m9(participant);
+                    c.assertTrue(seen.stream().filter(S19_TIMED_OUT::equals).count() == 1, "HOME_WAIT_PROMPT（" + label + "）：參與者收到恰一則逾時取消的提示：" + seen);
+                    c.assertTrue(tickets(d) == 0, "HOME_WAIT_ROOT_TICKET_LEFT（" + label + "）：A 準備票已放開：" + tickets(d));
+                    d.assertNoSourceTicket();
+                    d.finish();
+                }), d.step(() -> { throw new GameTestException("HOME_WAIT_NOT_CANCELLED（" + label + "）：回家旅程的等待滿上限之後沒有取消、整座艙仍被占用：row=" + d.row()); })));
+            });
+        }));
+    }
+
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_door_s19_home_wait_expiry_cancels_windows", tickLimit = 1200)
+    public void s19_home_wait_expiry_cancels_and_frees_both_chambers(TestContext c) {
+        s19WaitExpires(c, 241, "s19_home_wait_expiry_cancels_and_frees_both_chambers", false);
+    }
+
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_door_s19_home_wait_expires_after_everyone_left_windows", tickLimit = 1200)
+    public void s19_home_wait_expires_after_everyone_left(TestContext c) {
+        s19WaitExpires(c, 242, "s19_home_wait_expires_after_everyone_left", true);
+    }
+
+    /** S19（M9 第 24 題不變）：回家旅程「準備中」不設上限：上限縮成 20 ticks，準備中停 80 ticks，列不變、不結案、A 準備票還在。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_door_s19_home_prepare_never_times_out_windows", tickLimit = 1200)
+    public void s19_home_prepare_never_times_out(TestContext c) {
+        var label = "s19_home_prepare_never_times_out";
+        var d = new M7HomePassageSupport.Dormant(c, 243);
+        d.guard(() -> s19Prepared(d, label, limit -> {
+            limit.set(20);
+            var start = d.counts();
+            d.hold(80, () -> {
+                if (!collapsing(d) || !(d.row().home().closeIntent() instanceof None) || tickets(d) == 0)
+                    throw new GameTestException("HOME_PREPARE_TIMED_OUT：回家旅程準備中不得因上限取消：row=" + d.row() + " refs=" + tickets(d));
+            }, () -> {
+                d.requireAdvanced(start, "準備中超過上限");
+                limit.set(M9PrepareTimeoutSupport.UNSET);
+                d.closeOut(label, d::finish);
+            });
+        }));
+    }
+
+    /**
+     * S19：等待到期時投影艙缺一格外殼（也沒電）：不凍結結案（結案要當站是合法投影才收得了尾）、不封存，列不變。補回、復電之後以原艙停止收尾（沒有卡住）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_door_s19_home_wait_expiry_broken_station_keeps_waiting_windows", tickLimit = 1200)
+    public void s19_home_wait_expiry_broken_station_keeps_waiting(TestContext c) {
+        var label = "s19_home_wait_expiry_broken_station_keeps_waiting";
+        var d = new M7HomePassageSupport.Dormant(c, 244);
+        d.guard(() -> s19Prepared(d, label, limit -> {
+            var wall = ChamberGeometry.localToWorld(d.p.frame, 0, 3, 3);
+            var original = d.p.b.getBlockState(wall);
+            d.hooks.add(() -> { if (!d.p.b.getBlockState(wall).equals(original)) ChamberProtectionService.get().authorizedMutation(() -> d.p.b.setBlockState(wall, original, 3)); });
+            limit.set(40);
+            powerB(d, false);
+            ChamberProtectionService.get().authorizedMutation(() -> d.p.b.setBlockState(wall, Blocks.AIR.getDefaultState(), 3));
+            var start = d.counts();
+            d.hold(100, () -> {
+                var row = d.row();
+                if (row == null || row.state() != SessionState.COLLAPSING || !(row.home().closeIntent() instanceof None))
+                    throw new GameTestException("HOME_WAIT_FROZEN_ON_BROKEN_STATION：當站外殼不完整時不得凍結結案、不封存：row=" + row);
+            }, () -> {
+                d.requireAdvanced(start, "等待到期、當站外殼不完整");
+                limit.set(M9PrepareTimeoutSupport.UNSET);
+                ChamberProtectionService.get().authorizedMutation(() -> d.p.b.setBlockState(wall, original, 3));
+                powerB(d, true);
+                d.closeOut(label, d::finish);
+            });
+        }));
+    }
+
+    /**
+     * S19：從投影艙出發、停在 DORMANT 的回家旅程（參與者不在 B 艙內、不再回來）。等待的上限縮成 40 ticks：滿上限之前維持 DORMANT、沒有提交；滿上限之後先走既有的
+     * MEASURED→COLLAPSING 提交（恰一筆），再照等待到期取消：列移除、收據是 `PREPARE_TIMEOUT`、整座艙不再被占用。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_door_s19_home_dormant_wait_expires_windows", tickLimit = 1200)
+    public void s19_home_dormant_wait_expires(TestContext c) {
+        var label = "s19_home_dormant_wait_expires";
+        var d = new M7HomePassageSupport.Dormant(c, 245);
+        d.guard(() -> {
+            var limit = M9TestHooks.overridePrepareTimeoutLimit(c, d.hooks, M9PrepareTimeoutSupport.UNSET);
+            M7HomePassageSupport.enableHomePassage(d.sid, d.hooks);
+            d.hold(3, d::requireDormant, () -> {
+                limit.set(40);
+                d.hold(30, d::requireDormant, () -> M7HomeClosureGameTests.until(c, label + "/cancelled", 80, () -> d.row() == null && !d.journal.allSessions().containsKey(d.sid)
+                        && !((SuperpositionSessionManager) ChamberSessions.gateway()).globalChamberBusy(d.server, d.p.chamber), d.step(() -> {
+                    c.assertTrue(d.writes.collapsingAttempts == 1 && timeoutReceipt(d), "HOME_DORMANT_CLOSE_WRONG：先提交 COLLAPSING 恰一筆，再以 PREPARE_TIMEOUT 結案：writes=" + d.writes.kinds());
+                    d.assertNoSourceTicket();
+                    d.finish();
+                }), d.step(() -> { throw new GameTestException("HOME_DORMANT_NOT_CANCELLED：DORMANT 的等待滿上限之後沒有取消：row=" + d.row() + " writes=" + d.writes.kinds()); })));
+            });
+        });
+    }
 }

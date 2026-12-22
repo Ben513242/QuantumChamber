@@ -210,6 +210,19 @@ public final class HomeClosure {
         return valid(row, new Close(CloseReason.PREPARE_TIMEOUT, observedAt, DoorGoal.OPEN, new PrepareTimedOut(observedAt)));
     }
 
+    /**
+     * 1.3.3 S19（使用者 2026-12-22 第三次裁示第 1 題）：選門之後的「等待」到期的結案，和準備逾時（{@link #prepareTimeout}）分開決策：準備逾時對 HOME 列照舊拒絕（回家旅程
+     * 「準備中」不設上限，M9 第 24 題），等待到期則 HOME 列（M7 列與選了回家門的 M8 列）與一般門 UNIVERSE 列都接受。條件：{@code observedAt==now}、已選、COLLAPSING（因此不是
+     * SEALED）、全員 Returned、lease 空、CloseIntent＝NONE、StopReason 空（原艙已停止的列交原艙停止的結案）；SOURCE 列不回。沿用既有的結案原因與證據
+     * （{@code Close(PREPARE_TIMEOUT, observedAt, OPEN, PrepareTimedOut(observedAt))}），不新增。「現在是等待、不是準備中」只在記憶體，由呼叫端（{@code HomePassage}）負責。
+     */
+    public static Optional<Close> waitTimeout(HomeSessionRecord row, long observedAt, long now) {
+        var h = row.home();
+        if (observedAt != now || !row.selected() || row.state() != SessionState.COLLAPSING || !(h.closeIntent() instanceof None) || h.stopReason().isPresent() || !cleaned(row)
+                || !row.homeSelected() && row.explore().filter(explore -> explore.destination() instanceof Destination.Universe).isEmpty()) return Optional.empty();
+        return valid(row, new Close(CloseReason.PREPARE_TIMEOUT, observedAt, DoorGoal.OPEN, new PrepareTimedOut(observedAt)));
+    }
+
     private static Optional<Close> valid(HomeSessionRecord row, Close close) {
         if (close == null) return Optional.empty();
         try { row.withClose(close); return Optional.of(close); }
@@ -331,13 +344,25 @@ public final class HomeClosure {
         if (!server.isOnThread()) return PrepareTimeoutResult.NOT_MINTED;
         var pages = CorridorPageManager.forServer(server);
         if (refusedUnderGuard(server, pages, row, "準備逾時被拒")) return PrepareTimeoutResult.NOT_MINTED;
-        return pages.exclusiveOperation(row.sessionUuid(), () -> prepareTimeoutInGuard(server, row, observedAt));
+        return pages.exclusiveOperation(row.sessionUuid(), () -> prepareTimeoutInGuard(server, row, observedAt, false));
     }
 
-    private static PrepareTimeoutResult prepareTimeoutInGuard(MinecraftServer server, HomeSessionRecord row, long observedAt) {
+    /**
+     * 1.3.3 S19 正式事件入口：選門之後的等待到期（由 {@code HomePassage} 在等待到期、而且當站是合法投影的 tick 呼叫）。和 {@link #onPrepareTimedOut} 走同一段（guard、settled、
+     * 沒有排隊中的原艙根事件、latch、當場 converge），只有決策換成 {@link #waitTimeout}，所以 HOME 列也能結案。
+     */
+    public static PrepareTimeoutResult onWaitTimedOut(MinecraftServer server, HomeSessionRecord row, long observedAt) {
+        if (!server.isOnThread()) return PrepareTimeoutResult.NOT_MINTED;
+        var pages = CorridorPageManager.forServer(server);
+        if (refusedUnderGuard(server, pages, row, "等待到期被拒")) return PrepareTimeoutResult.NOT_MINTED;
+        return pages.exclusiveOperation(row.sessionUuid(), () -> prepareTimeoutInGuard(server, row, observedAt, true));
+    }
+
+    private static PrepareTimeoutResult prepareTimeoutInGuard(MinecraftServer server, HomeSessionRecord row, long observedAt, boolean waiting) {
         var journal = SessionRecoveryState.get(server);
         if (!settled(journal, row) || HomeRootFence.queued(server, row.sessionUuid())) return PrepareTimeoutResult.NOT_MINTED;
-        var close = prepareTimeout(row, observedAt, server.getOverworld().getTime());
+        long now = server.getOverworld().getTime();
+        var close = waiting ? waitTimeout(row, observedAt, now) : prepareTimeout(row, observedAt, now);
         if (close.isEmpty()) return PrepareTimeoutResult.NOT_MINTED;
         var latched = latch(server, journal, row, close.get());
         if (latched == null) return PrepareTimeoutResult.NOT_CHECKED;

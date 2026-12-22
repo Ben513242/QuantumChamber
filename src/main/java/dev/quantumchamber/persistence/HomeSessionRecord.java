@@ -59,7 +59,7 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
         ENTRY_AUTHORITY_INVALID, AUTHORITY_CORRUPT, AUTHORITY_UNREADABLE, TRANSFER_RECOVERY_REQUIRED;
         @Override public boolean permanent() { return this != AUTHORITY_UNREADABLE; }
     }
-    /** {@code PREPARE_TIMEOUT} 是 M9 追加的（M9 spec 7.2、D-4）：只用於一般門 UNIVERSE 列的準備逾時，M7 列（含 HOME 列）不用。 */
+    /** {@code PREPARE_TIMEOUT} 是 M9 追加的（M9 spec 7.2、D-4）：一般門 UNIVERSE 列的準備逾時；1.3.3 S11／S19 起也用於選門之後等待到期的取消（一般門列與 HOME 列）。 */
     public enum CloseReason { ALL_CROSSED, EXPIRED, PARTICIPANT_CLOSED, ENTRY_STOPPED, RESTART_CLOSED,
         ROOT_DISABLED, ROOT_INVALID_STRUCTURE, ROOT_DESTROYED, ROOT_IDENTITY_MISMATCH, PREPARE_TIMEOUT }
     public enum DoorGoal { OPEN, CLOSE_IF_CLEAR_ELSE_OPEN }
@@ -246,7 +246,7 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
 
     /**
      * CLOSE 與收據共用的原因驗證表（M7 spec §9.2；M9 spec 7.2 加 {@code PREPARE_TIMEOUT}）。{@code explore} 只用來分辨 M7 列與一般門列。
-     * <p>{@code PREPARE_TIMEOUT} 在這裡只多核「有 Explore」「state＝COLLAPSING」「證據是 {@code PrepareTimedOut}」「ClosedAt ≥ ObservedAt ≥ CommittedAt」；M9 spec 7.2 其餘的條件由建構子既有的
+     * <p>{@code PREPARE_TIMEOUT} 在這裡只多核「state＝COLLAPSING」（1.3.3 S19 起不再要求有 Explore：HOME 列的等待到期也用它，StopReason 空由「結案停止原因」保證）「證據是 {@code PrepareTimedOut}」「ClosedAt ≥ ObservedAt ≥ CommittedAt」；M9 spec 7.2 其餘的條件由建構子既有的
      * 檢查保證：已選（「選擇與狀態」）、全員返還與 lease 空（本方法的「結案來源」）、RecoveryRequired 空（「移動恢復」）、StopReason 空（{@link #validateExplore}）、
      * timing −1 與 Crossed 空（「通道時間」「跨越者」）、DoorGoal＝OPEN（「結案門目標」）、目的地是 UNIVERSE（塌縮狀態的目的地只會是 SOURCE 或 UNIVERSE，
      * 而 SOURCE 列不得有 CLOSE，見 {@link #validateExplore}）。
@@ -275,7 +275,8 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
                     c.evidence() instanceof RootStop e && e.reason() == h.stopReason().orElse(null)
                     && c.reason().name().equals(e.reason().name()) && e.observedAtGameTime() == h.stoppedAtGameTime()
                     && closed >= h.stoppedAtGameTime();
-            case PREPARE_TIMEOUT -> explore.isPresent() && state == COLLAPSING && c.evidence() instanceof PrepareTimedOut e
+            // 1.3.3 S19：回家旅程的等待到期也用這個原因，所以不再要求有 Explore（M7 列也接受）；其餘條件不變。1.3.2 以前的版本讀到帶這種結案的 M7 列會拒絕。
+            case PREPARE_TIMEOUT -> state == COLLAPSING && c.evidence() instanceof PrepareTimedOut e
                     && between(e.observedAtGameTime(), committed, closed);
         };
         check(valid, "結案原因與證據");

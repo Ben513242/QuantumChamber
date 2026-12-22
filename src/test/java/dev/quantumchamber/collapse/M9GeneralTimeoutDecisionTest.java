@@ -1,6 +1,7 @@
 package dev.quantumchamber.collapse;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
@@ -134,6 +135,33 @@ class M9GeneralTimeoutDecisionTest {
                 assertEquals(Optional.empty(), HomeClosure.prepareTimeout(row, now, now), () -> "HOME 列 " + row.state() + " " + row.home().stopReason() + " now=" + now);
         var general = general(ELSEWHERE, SessionState.COLLAPSING, -1, List.of(), true, Optional.empty());
         assertEquals(CloseReason.PREPARE_TIMEOUT, HomeClosure.prepareTimeout(general, 6021, 6021).orElseThrow().reason(), "對照：同一組時間的一般門列會逾時");
+    }
+
+    /**
+     * 1.3.3 S19：等待到期的決策（{@code waitTimeout}）和準備逾時（{@code prepareTimeout}）分開：等待到期接受 COLLAPSING、已清理、沒有 CLOSE 與 StopReason 的 HOME 列與一般門
+     * UNIVERSE 列；準備逾時對 HOME 列照舊拒絕（上一案，M9 第 24 題）。其他狀態、已停止、已結案、觀察時間不是現在的都不回。
+     */
+    @Test
+    void waitTimeoutAcceptsHomeRowsWhilePrepareTimeoutStillRefusesThem() {
+        long now = 6021;
+        var home = home(SessionState.COLLAPSING, -1, List.of(), Optional.empty(), Optional.empty());
+        var close = HomeClosure.waitTimeout(home, now, now).orElseThrow();
+        assertAll(
+                () -> assertEquals(CloseReason.PREPARE_TIMEOUT, close.reason(), "沿用既有的結案原因，不新增"),
+                () -> assertEquals(DoorGoal.OPEN, close.doorGoal()),
+                () -> assertDoesNotThrow(() -> home.withClose(close), "回傳的 Close 通過正式矩陣"),
+                () -> assertEquals(Optional.empty(), HomeClosure.prepareTimeout(home, now, now), "同一列的準備逾時照舊拒絕"),
+                () -> assertEquals(Optional.empty(), HomeClosure.waitTimeout(home, now - 1, now), "觀察時間不是現在"),
+                () -> assertEquals(Optional.empty(), HomeClosure.waitTimeout(home(SessionState.PASSAGE_READY, OPENED, List.of(), Optional.empty(), Optional.empty()), now, now),
+                        "通道已開"),
+                () -> assertEquals(Optional.empty(), HomeClosure.waitTimeout(home(SessionState.COLLAPSING, -1, List.of(), Optional.of(RootReason.ROOT_DISABLED), Optional.empty()),
+                        now, now), "原艙已停止的列交原艙停止的結案"),
+                () -> assertEquals(Optional.empty(), HomeClosure.waitTimeout(home(SessionState.SEALED, -1, List.of(), Optional.empty(), Optional.of(Seal.AUTHORITY_UNREADABLE)),
+                        now, now), "封存的列"),
+                () -> assertEquals(CloseReason.PREPARE_TIMEOUT, HomeClosure.waitTimeout(general(ELSEWHERE, SessionState.COLLAPSING, -1, List.of(), true, Optional.empty()), now, now)
+                        .orElseThrow().reason(), "一般門 UNIVERSE 列也經同一個決策"),
+                () -> assertEquals(Optional.empty(), HomeClosure.waitTimeout(general(ELSEWHERE, SessionState.COLLAPSING, -1, List.of(), false, Optional.empty()), now, now),
+                        "還有人沒返還"));
     }
 
     // ---- 列與事實（比照 M7ExploreCloseDecisionTest） ----

@@ -44,7 +44,10 @@ class M9PrepareTimeoutBudgetTest {
     @TempDir Path directory;
     @BeforeAll static void version() { net.minecraft.SharedConstants.createGameVersion(); }
 
-    @Test void m7RowShapesExcludeTimeout() {
+    /**
+     * 1.3.3 S19：回家旅程的等待到期也以 `PREPARE_TIMEOUT` 結案，所以 HOME 的形狀多一個：COLLAPSING、全員返還、lease 空、沒有通道時間與跨越者（原本這一案斷言 M7 列沒有這個形狀）。
+     */
+    @Test void m7RowShapesHaveOneWaitTimeoutShape() {
         var rows = new LinkedHashMap<String, NbtCompound>();
         rows.put("M7 未選定", M7BudgetSpikeTest.home(1)); rows.put("M7 MEASURED", M7HomeJournalTest.measured(1)); rows.put("M7 COLLAPSING", homeCollapsing());
         rows.put("M7 PASSAGE_READY", HomeJournalCodec.encode(M7CloseMatrixTest.ready(0, "", -1)));
@@ -52,9 +55,13 @@ class M9PrepareTimeoutBudgetTest {
         rows.put("M8 未選定（HOME 的部分）", active()); rows.put("M8 空 ledger（HOME 的部分）", ledger(active(), List.of()));
         rows.forEach((label, row) -> {
             var home = shapes(row).stream().filter(shape -> shape.explore().isEmpty()).toList();
-            assertEquals(M8_REASONS, reasons(home), label);
-            assertTrue(home.stream().noneMatch(M9PrepareTimeoutBudgetTest::timeout), label);
-            if (row.getInt("RecordVersion") == 2) assertTrue(shapes(row).stream().allMatch(shape -> shape.explore().isEmpty()), label + "：M7 列沒有一般門的形狀");
+            assertEquals(Set.of(CloseReason.values()), reasons(home), label);
+            var timeouts = home.stream().filter(M9PrepareTimeoutBudgetTest::timeout).toList();
+            assertEquals(1, timeouts.size(), label);
+            var waited = timeouts.getFirst();
+            assertTrue(waited.state() == SessionState.COLLAPSING && waited.spaceLeases().isEmpty() && waited.home().passageOpenedAtGameTime() == -1 && waited.home().crossed().isEmpty()
+                    && waited.home().stopReason().isEmpty() && waited.participants().stream().allMatch(SessionRecoveryRecord.Participant::returned), label);
+            if (row.getInt("RecordVersion") == 2) assertTrue(shapes(row).stream().allMatch(each -> each.explore().isEmpty()), label + "：M7 列沒有一般門的形狀");
         });
     }
 
@@ -68,7 +75,7 @@ class M9PrepareTimeoutBudgetTest {
         rows.put("PASSAGE_READY", open(collapsing(NEW))); rows.put("SEALED 可重試", seal(collapsing(NEW), "PROJECTION_FAILED"));
         rows.put("SEALED 重啟限定", seal(collapsing(NEW), "AUTHORITY_UNREADABLE"));
         rows.forEach((label, row) -> {
-            var shapes = shapes(row); var timeouts = shapes.stream().filter(M9PrepareTimeoutBudgetTest::timeout).toList();
+            var shapes = shapes(row); var timeouts = shapes.stream().filter(shape -> shape.explore().isPresent()).filter(M9PrepareTimeoutBudgetTest::timeout).toList();
             assertEquals(1, timeouts.size(), label);
             var shape = timeouts.getFirst(); var h = shape.home(); var close = (Close) h.closeIntent();
             assertTrue(shape.explore().isPresent() && shape.explore().get().destination() instanceof Destination.Universe, label);
@@ -89,7 +96,7 @@ class M9PrepareTimeoutBudgetTest {
         rows.put("COLLAPSING", collapsing(SOURCE)); rows.put("SEALED 重啟限定", seal(collapsing(SOURCE), "AUTHORITY_UNREADABLE"));
         rows.forEach((label, row) -> {
             var shapes = shapes(row);
-            assertTrue(shapes.stream().noneMatch(M9PrepareTimeoutBudgetTest::timeout), label);
+            assertTrue(shapes.stream().filter(shape -> shape.explore().isPresent()).noneMatch(M9PrepareTimeoutBudgetTest::timeout), label);
             assertTrue(shapes.stream().filter(shape -> shape.explore().isPresent()).noneMatch(shape -> shape.home().closeIntent() instanceof Close), label + "：SOURCE 不結案");
         });
     }

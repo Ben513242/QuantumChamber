@@ -467,4 +467,26 @@ public final class M7ExploreSourceGameTests implements FabricGameTest {
             });
         }));
     }
+
+    /**
+     * 1.3.3 S11／S19：「留在這裡」的列等人進艙、等供電滿上限之後，改用重做條件收尾。B 斷電、甲離開 B 不再回來，上限縮成 40 ticks：滿上限之前列不變、門不動；滿上限之後
+     * 沒有人、沒有電也收完（門一般開門、列移除、整座艙解除占用、沒有收據與 latch，參與者看到「量子態塌縮。」恰一則）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_source_wait_limit_windows", tickLimit = 1200)
+    public void source_wait_limit_finishes_without_power_and_participants(TestContext c) {
+        var label = "source_wait_limit_finishes_without_power_and_participants";
+        var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> staying(e, 197, label, row -> {
+            var sid = row.sessionUuid();
+            M9TestHooks.overridePrepareTimeoutLimit(c, e.hooks, 40);
+            M7HomePassageSupport.power(e.b, e.frame, false);
+            M7HomePassageSupport.moveLive(e, 0, e.a, M7HomePassageSupport.OUTSIDE_A, "甲離開 B");
+            hud(e, 0, label + "（離開之後）");
+            M7HomePassageSupport.enableHomePassage(sid, e.hooks);
+            e.hold(30, () -> {
+                if (!checked(e, row) || !door(e.b, e.frame).equals(CLOSED))
+                    throw new GameTestException("SOURCE_FINISHED_BEFORE_THE_LIMIT（" + label + "）：滿上限之前列不變、門不動：door=" + door(e.b, e.frame) + " " + e.homeRow());
+            }, () -> awaitFinished(e, sid, 60, "SOURCE_WAIT_LIMIT_NOT_APPLIED", label, e::finish));
+        }));
+    }
 }

@@ -145,7 +145,7 @@ public final class HomeJournalBudget {
             var held=new Home(selection,0,-1,-1,List.of(),List.of(),Optional.of(root),0,new None(),Optional.empty());
             result.add(row(r,r.participants(),leases,COLLAPSING,held,Optional.empty()));
         }
-        // 清租約後的上界按合法形狀取最大值，不能將 TRR 與全員 Crossed 拼在同一列。M7 列走不到 PREPARE_TIMEOUT（M9 spec 7.2、D-5）。
+        // 清租約後的上界按合法形狀取最大值，不能將 TRR 與全員 Crossed 拼在同一列。PREPARE_TIMEOUT 只在 COLLAPSING 合法，另列在迴圈之後。
         for(var reason:CloseReason.values()) {
             if(reason==CloseReason.PREPARE_TIMEOUT) continue;
             boolean stopped=rootReason(reason);
@@ -156,6 +156,10 @@ public final class HomeJournalBudget {
             if(stopped || reason==CloseReason.RESTART_CLOSED) result.add(row(r,returned,List.of(),SEALED,
                     new Home(selection,0,0,1200,cohort,List.of(),stop,stopped?0:-1,close,Optional.of(Seal.AUTHORITY_UNREADABLE)),Optional.empty()));
         }
+        // 1.3.3 S19：回家旅程等待到期的取消：全員返還、lease 空、COLLAPSING、timing −1、Crossed 空、沒有 StopReason。比通道開了之後的結案形狀小，不改變峰值；
+        // 仍列進來，讓這個形狀也經建構子驗證、也算進收據的上界。
+        result.add(row(r,returned,List.of(),COLLAPSING,new Home(selection,0,-1,-1,List.of(),List.of(),Optional.empty(),-1,close(r,CloseReason.PREPARE_TIMEOUT),Optional.empty()),
+                Optional.empty()));
         for(var seal:Seal.values()) {
             boolean trr=seal==Seal.TRANSFER_RECOVERY_REQUIRED;
             var crossed=trr?cohort.subList(0,cohort.size()-1):cohort;

@@ -77,16 +77,35 @@ class M9PrepareTimeoutRecordTest {
         assertEquals(Optional.of(frozen), store.lookup(frozen.sessionUuid()));
     }
 
-    @Test void rejectsHomeRow() {
+    /**
+     * 1.3.3 S19（使用者 2026-12-22 第三次裁示第 1 題）：回家旅程的等待到期也以 `PREPARE_TIMEOUT` 結案，所以 M7 列（HOME 列）在 COLLAPSING 接受它；PASSAGE_READY 與 SEALED 照舊拒絕。
+     * 原本這一案斷言 M7 列一律拒絕。帶這種結案的列降回 1.3.2 會讀不進去（1.3.2 的這條規則仍要求有 Explore），這是已告知使用者的限制。
+     */
+    @Test void homeRowAcceptsOnlyWhileCollapsing() {
         // M7 列（RecordVersion 2）的 COLLAPSING 一定是選了 HOME 的列。
         var home = M7HomeJournalTest.measured(1); home = settle(state(home, "COLLAPSING")); home.getCompound("Home").putLong("CommittedAtGameTime", COMMITTED);
         assertEquals(2, home.getInt("RecordVersion"));
         var row = home; assertDoesNotThrow(() -> HomeJournalCodec.decode(row), "前提：合法的 M7 COLLAPSING 列");
         var participant = participant("PREPARE");
         assertDoesNotThrow(() -> HomeJournalCodec.decode(close(row, "PARTICIPANT_CLOSED", participant)), "前提：同一列可以參與者關門結案");
-        rejected("結案原因與證據", timedOut(row, 1230));
+        var closed = assertDoesNotThrow(() -> HomeJournalCodec.decode(timedOut(row, 1230)), "HOME 列在 COLLAPSING（全員返還、lease 空）接受等待到期的結案");
+        assertEquals(timedOut(row, 1230), HomeJournalCodec.encode(closed), "編碼來回不變，沒有新欄位");
+        assertTrue(HomeSessionRecord.edge(HomeJournalCodec.decode(row), closed, false), "COLLAPSING→CLOSE 是 roll-forward 的單步邊");
+        // 重啟接手：停在已凍結結案的 HOME 列在 journal envelope 裡讀得回（schema 不升），收據也能發佈與讀回，之後才收得了尾。
+        var journal = SessionRecoveryState.fromNbt(M7BudgetSpikeTest.wrap(List.of(timedOut(row, 1230))).getCompound("data"), intents -> { });
+        assertDoesNotThrow(journal::requireHealthy);
+        assertEquals(closed, journal.allSessions().get(closed.sessionUuid()));
+        var store = assertDoesNotThrow(() -> new HomeReceiptStore(Files.createDirectory(directory.resolve("home-save"))));
+        assertDoesNotThrow(() -> store.publishOrVerify(closed));
+        assertEquals(Optional.of(closed), assertDoesNotThrow(() -> store.lookup(closed.sessionUuid())));
         var ready = HomeJournalCodec.encode(M7CloseMatrixTest.ready(0, "", -1));
         rejected("結案原因與證據", timedOut(ready, 1230));
+        var live = HomeJournalCodec.decode(row); var h = live.home();
+        var sealed = HomeJournalCodec.encode(live.withHome(dev.quantumchamber.superposition.SessionState.SEALED, new HomeSessionRecord.Home(h.selection(), h.committedAtGameTime(),
+                h.passageOpenedAtGameTime(), h.passageExpiresAtGameTime(), h.crossed(), h.recoveryRequired(), h.stopReason(), h.stoppedAtGameTime(), h.closeIntent(),
+                Optional.of(HomeSessionRecord.Seal.AUTHORITY_UNREADABLE))));
+        rejected("結案原因與證據", timedOut(sealed, 1230));
+        rejected("結案來源", timedOut(M7HomeJournalTest.measured(1), 1230));
     }
 
     @Test void rejectsSourceRow() {

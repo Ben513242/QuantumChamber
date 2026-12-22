@@ -182,19 +182,19 @@ final class GeneralPrepareTimeout {
         if (!wait.timeoutWarned) {
             wait.timeoutWarned = true;
             int limit = PrepareTimeout.limitTicks();
-            LOGGER.warn(LOG_MARKER, "等待逾時：一般門旅程選門之後的等待滿上限仍不能繼續（這一段自 tick {} 起，上限 {} ticks；這一趟第一次等待在 tick {}，總上限 {} ticks），接著嘗試取消這一趟"
+            LOGGER.warn(LOG_MARKER, "等待逾時：從投影艙出發的旅程選門之後的等待滿上限仍不能繼續（這一段自 tick {} 起，上限 {} ticks；這一趟第一次等待在 tick {}，總上限 {} ticks），接著嘗試取消這一趟"
                     + "（取消成立時要親手重新關門才再出發）：session={} chamber={} 目的地={} 當站的訊號={}", wait.since(), limit, wait.first(), (long) TripWait.TOTAL_FACTOR * limit, sid,
                     row.chamberUuid(), destination(row), signal);
         }
         if (!cancel.ready(now)) return;
-        var result = HomeClosure.onPrepareTimedOut(server, row, server.getOverworld().getTime());
+        var result = HomeClosure.onWaitTimedOut(server, row, server.getOverworld().getTime());
         switch (afterCancel(result, unchanged(row))) {
-            case ENDED -> LOGGER.info(LOG_MARKER, "等待逾時，這一趟已取消（一般門旅程；checked 結案 PREPARE_TIMEOUT，由回程終局 owner 收尾：當站的門改為一般開門；不重抽，目的宇宙保留）："
+            case ENDED -> LOGGER.info(LOG_MARKER, "等待逾時，這一趟已取消（從投影艙出發的旅程；checked 結案 PREPARE_TIMEOUT，由回程終局 owner 收尾：當站的門改為一般開門；不重抽，目的宇宙保留）："
                     + "session={} chamber={} 目的地={}", sid, row.chamberUuid(), destination(row));
             case ADVANCE -> {
                 cancel.failed(now);
                 if (result == HomeClosure.PrepareTimeoutResult.NOT_MINTED && notMintedWarned.put(sid, Boolean.TRUE) == null)
-                    LOGGER.warn(LOG_MARKER, "一般門旅程等待逾時的取消沒有提交（結案的前提這個 tick 不成立，沒有 mint）：依取消自己的退避（{} ticks 後，tick {}）重試；這個 tick 照常等待：session={} "
+                    LOGGER.warn(LOG_MARKER, "從投影艙出發的旅程等待逾時的取消沒有提交（結案的前提這個 tick 不成立，沒有 mint）：依取消自己的退避（{} ticks 後，tick {}）重試；這個 tick 照常等待：session={} "
                             + "chamber={}", cancel.delayTicks(), cancel.retryAtTick(), sid, row.chamberUuid());
             }
             case HALT -> { }
