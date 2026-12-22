@@ -55,6 +55,46 @@ public final class ChamberNoForceGameTests implements FabricGameTest {
         context.complete();
     }
 
+    /**
+     * 1.3.3 S17：和新艙重疊的舊紀錄，錨點 chunk 沒有載入時照舊拒絕，而且不把它載入；載入之後確定那裡沒有控制器，才由新艙接手。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", tickLimit = 100)
+    public void stale_record_in_an_unloaded_chunk_still_blocks_the_new_chamber(TestContext context) {
+        var world = context.getWorld();
+        var manager = world.getChunkManager();
+        var chunkPos = new ChunkPos(2240, 2048);
+        manager.addTicket(TICKET, chunkPos, 0, chunkPos);
+        try {
+            var chunk = world.getChunk(chunkPos.x, chunkPos.z);
+            // 新艙整座（x 9～15）在這個 chunk；舊艙的本體蓋到 x 15，錨點在東邊的 chunk。
+            var frame = new ChamberFrame(new BlockPos(chunkPos.getStartX() + 12, 70, chunkPos.getStartZ() + 4), Direction.NORTH);
+            var pos = frame.controllerPos();
+            for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) for (int z = 0; z < 7; z++) {
+                var state = ChamberGeometry.isShellCell(x, y, z) ? ModBlocks.ADAPTIVE_ALLOY.getDefaultState() : Blocks.AIR.getDefaultState();
+                if (z == 0 && x > 0 && x < 6 && y > 0 && y < 6) state = ModBlocks.QUANTUM_BULKHEAD.getDefaultState();
+                chunk.setBlockState(ChamberGeometry.localToWorld(frame, x, y, z), state, false);
+            }
+            chunk.setBlockState(pos, ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, Direction.NORTH), false);
+            chunk.setBlockState(pos.up(), Blocks.REDSTONE_BLOCK.getDefaultState(), false);
+            var controller = (ChamberControllerBlockEntity) chunk.getBlockEntity(pos);
+            var registry = ChamberRegistryState.get(world.getServer()).registry();
+            var old = registry.registerOrigin(world.getRegistryKey().getValue(), DimensionRole.OVERWORLD, new ChamberFrame(pos.east(6), Direction.NORTH)).chamberUuid();
+            context.assertTrue(manager.getWorldChunk(chunkPos.x + 1, chunkPos.z) == null, "前提：舊艙的錨點 chunk 沒有載入");
+            new ChamberRedstoneService().onLoad(world, pos);
+            context.assertTrue(controller.wasPowered() && controller.chamberUuid() == null && registry.records().containsKey(old), "S17_TAKEN_OVER：錨點 chunk 沒載入時照舊拒絕");
+            context.assertTrue(manager.getWorldChunk(chunkPos.x + 1, chunkPos.z) == null, "S17_FORCED_LOAD：判斷舊紀錄不得載入 chunk");
+            world.getChunk(chunkPos.x + 1, chunkPos.z);
+            new ChamberRedstoneService().onLoad(world, pos);
+            context.assertTrue(controller.chamberUuid() != null && !registry.records().containsKey(old), "S17_STILL_BLOCKED：錨點 chunk 載入、確定沒有控制器之後接手");
+            chunk.setBlockState(pos.up(), Blocks.AIR.getDefaultState(), false);
+            new ChamberRedstoneService().onLoad(world, pos);
+            context.assertTrue(world.removeBlock(pos, false) && registry.records().keySet().stream().noneMatch(controller.chamberUuid()::equals), "收尾：斷電拆除新艙");
+        } finally {
+            manager.removeTicket(TICKET, chunkPos, 0, chunkPos);
+        }
+        context.complete();
+    }
+
     private static void verifyMissingNeighbor(TestContext context, boolean strong) {
         var world = context.getWorld();
         var manager = world.getChunkManager();

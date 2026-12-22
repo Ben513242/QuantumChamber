@@ -2412,6 +2412,59 @@ public final class M2CorridorGameTests implements FabricGameTest {
         },true);
     }
 
+    /** 1.3.3 S17：登記之後控制器從沒有識別碼的存檔載入，認領回原本的識別碼之後照常出發。 */
+    @GameTest(templateName="quantumchamber:m1_empty",batchId="s17_adopted_chamber_departs",tickLimit=100000)
+    public void s17_adopted_chamber_departs(TestContext context) {
+        if(!Platform.isWindows()) { M9StartRejectionSupport.platformSkip(context,"s17_adopted_chamber_departs"); return; }
+        // 先不給藥效：上電只登記、不出發。
+        var fixture=new NativeEntry(context,1,Direction.NORTH,false);
+        context.waitAndRun(2,() -> {
+            fixture.power();
+            var chamber=fixture.controller().chamberUuid();
+            context.assertTrue(chamber!=null && fixture.record()==null,"前提：已登記、還沒出發");
+            M1ChamberGameTests.controllerWithoutId(context.getWorld(),fixture.frame);
+            fixture.players.getFirst().player().addStatusEffect(new StatusEffectInstance(ModEffects.QUANTUM_STATE,1_000_000));
+            M5GameTestSupport.whenTicks(context,(int)context.getTick()+1,60,() -> fixture.record()!=null,tick -> {
+                context.assertEquals(fixture.record().chamberUuid(),chamber,"以原本的識別碼出發");
+                fixture.trustedTeardown(tick+1,context::complete);
+            },() -> "S17_NOT_DEPARTED：認領之後要能出發：chamber="+fixture.controller().chamberUuid()+" state="+fixture.controller().chamberState(),null);
+        });
+    }
+
+    /**
+     * 1.3.3 S17：旅程正在返還時重啟，控制器從沒有識別碼的存檔載入（剛登記就出發、chunk 還沒存就當機）。返還要核對控制器的識別碼，認領之後才做得完：全員回到原艙、旅程紀錄移除、保護解除。
+     * 重啟以「拿掉記憶體裡的 session、換上重新讀回的控制器」模擬；journal 的 RETURNING 是 checked 的。
+     */
+    @GameTest(templateName="quantumchamber:m1_empty",batchId="s17_return_completes_after_adoption",tickLimit=100000)
+    public void s17_return_completes_after_adoption(TestContext context) {
+        if(!Platform.isWindows()) { M9StartRejectionSupport.platformSkip(context,"s17_return_completes_after_adoption"); return; }
+        var fixture=new NativeEntry(context,2);
+        context.waitAndRun(2,() -> {
+            fixture.power();
+            when(context,(int)context.getTick()+1,fixture::activeReady,tick -> {
+                var journal=SessionRecoveryState.get(fixture.server);
+                var sid=fixture.record().sessionUuid();
+                var chamber=fixture.record().chamberUuid();
+                fixture.power();
+                context.assertTrue(journal.flushedRecords().get(sid).state()==SessionState.RETURNING && fixture.players.stream().allMatch(value -> value.player().getServerWorld()==fixture.target),
+                        "前提：旅程正在返還、全員還在走廊");
+                ((Map<?,?>)M4CandidateTestAccess.get(dev.quantumchamber.chamber.ChamberSessions.gateway(),"sessions")).remove(chamber);
+                M1ChamberGameTests.controllerWithoutId(context.getWorld(),fixture.frame);
+                M5GameTestSupport.whenTicks(context,tick+1,200,() -> dev.quantumchamber.chamber.ChamberSessions.gateway().presence(fixture.server,chamber)
+                        ==dev.quantumchamber.chamber.ChamberSessionGateway.Presence.NONE,done -> {
+                    context.assertTrue(!journal.records().containsKey(sid) && !journal.flushedRecords().containsKey(sid),"旅程紀錄移除");
+                    context.assertTrue(fixture.players.stream().allMatch(value -> value.player().getServerWorld()==context.getWorld()
+                            && dev.quantumchamber.chamber.ChamberOccupantService.contains(dev.quantumchamber.chamber.ChamberGeometry.interiorBox(fixture.frame),value.player().getBoundingBox())),
+                            "全員回到原艙");
+                    M5GameTestSupport.whenTicks(context,done+1,40,() -> dev.quantumchamber.chamber.ChamberProtectionService.get().mayMutate(context.getWorld(),fixture.frame.controllerPos()),released -> {
+                        fixture.close();
+                        context.complete();
+                    },() -> "S17_STILL_PROTECTED：斷電、返還完成之後保護解除",null);
+                },() -> "S17_RETURN_STUCK：控制器沒有識別碼時返還做不完：controller="+fixture.controller().chamberUuid()+" record="+journal.records().get(sid),null);
+            });
+        });
+    }
+
     /** 走廊目前的保留數（反射讀 {@code CorridorPageManager.spaces}，只讀）。 */
     private static int reservations(NativeEntry fixture) { return ((Map<?,?>)M4CandidateTestAccess.get(fixture.pages,"spaces")).size(); }
 
@@ -4158,8 +4211,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
             target=server.getWorld(dev.quantumchamber.superposition.SuperpositionWorld.KEY);
             if(run!=null)run.fixture=this;
             var frame=ChamberGameTestBuilder.build(context,false,facing,false);
-            var chamber=dev.quantumchamber.chamber.ChamberRegistryState.get(server).registry()
-                    .registerOrigin(World.OVERWORLD.getValue(),DimensionRole.OVERWORLD,frame).chamberUuid();
+            var chamber=registerUncoordinated(context,frame);
             var people=new java.util.ArrayList<SessionRecoveryRecord.Participant>();
             for(int i=0;i<count;i++) {
                 if(run!=null)run.connectionConstructing=true;
@@ -4244,9 +4296,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
         var fixture = new ConnectedGameTestPlayer(context.getWorld());
         var player = fixture.player();
         var frame = ChamberGameTestBuilder.build(context, false, Direction.NORTH, false);
-        var registration = dev.quantumchamber.chamber.ChamberRegistryState.get(server).registry()
-                .registerOrigin(context.getWorld().getRegistryKey().getValue(), DimensionRole.OVERWORLD, frame);
-        var chamber = registration.chamberUuid();
+        var chamber = registerUncoordinated(context, frame);
         player.teleport(context.getWorld(), frame.controllerPos().getX()+.5, frame.controllerPos().getY()-5,
                 frame.controllerPos().getZ()+3.5, java.util.Set.of(), 0,0);
         player.addStatusEffect(new StatusEffectInstance(ModEffects.QUANTUM_STATE, 1234));
@@ -4307,6 +4357,17 @@ public final class M2CorridorGameTests implements FabricGameTest {
             context.complete();
             });
         });
+    }
+
+    /**
+     * 直接登記 {@code frame}，旅程由測試自己寫 journal、不經供電協調器：控制器給一個和登記不符的識別碼，協調器一律判無效、不碰這座艙。
+     * 控制器沒有識別碼時會被認領（1.3.3 S17），協調器看到沒電就照規則把旅程返還。
+     */
+    private static UUID registerUncoordinated(TestContext context, dev.quantumchamber.chamber.ChamberFrame frame) {
+        var world = context.getWorld();
+        ((dev.quantumchamber.chamber.ChamberControllerBlockEntity) world.getBlockEntity(frame.controllerPos())).setChamberUuid(UUID.randomUUID());
+        return dev.quantumchamber.chamber.ChamberRegistryState.get(world.getServer()).registry()
+                .registerOrigin(world.getRegistryKey().getValue(), DimensionRole.OVERWORLD, frame).chamberUuid();
     }
 
     private static void assertRejected(TestContext context, Runnable action, String message) {

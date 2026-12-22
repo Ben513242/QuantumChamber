@@ -1559,6 +1559,146 @@ public final class M1ChamberGameTests implements FabricGameTest {
         });
     }
 
+    // ---------------------------------------------------------------- 1.3.3 S17：登記紀錄與控制器對不上時，自動認領或接手
+    // 防的風險：登記檔立刻落盤，控制器的識別碼要等 chunk 存檔；這段時間硬當機、或只還原某個 region 檔，重啟後整座艙鎖死——外殼與控制器都改不了，新艙也登記不了。
+
+    /** 控制器從沒有識別碼的存檔載入，登記檔還有這座艙：載入後的第一次協調就認領原本的識別碼（一則 INFO），之後照常供電、斷電、拆除。識別碼不同的控制器仍判無效。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s17_identity_repair", tickLimit = 100)
+    public void s17_controller_without_an_id_takes_back_its_record(TestContext context) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        context.waitAndRun(2, () -> {
+            var uuid = registeredByPower(context, frame);
+            var capture = new LogCapture("quantumchamber");
+            var restored = controllerWithoutId(world, frame);
+            context.waitAndRun(3, () -> {
+                try (capture) {
+                    context.assertTrue(uuid.equals(restored.chamberUuid()), "S17_NOT_ADOPTED：控制器取回登記檔的識別碼：" + restored.chamberUuid());
+                    state(context, ChamberState.IDLE, 3);
+                    context.assertEquals(ChamberRegistryState.get(world.getServer()).registry().records().get(uuid).powerState(), ChamberPowerState.POWERED, "照常供電");
+                    ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                    context.assertEquals(capture.matching(org.apache.logging.log4j.Level.INFO, "認領", uuid.toString()).size(), 1, "S17_ADOPT_LOG：認領恰記一則 INFO");
+                }
+                var stranger = UUID.randomUUID();
+                restored.setChamberUuid(stranger);
+                ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                state(context, ChamberState.INVALID, 0);
+                context.assertEquals(restored.chamberUuid(), stranger, "S17_STRANGER_ADOPTED：識別碼不同的控制器維持無效、不改");
+                restored.setChamberUuid(uuid);
+                dismantledByRemoval(context, frame, uuid);
+                context.complete();
+            });
+        });
+    }
+
+    /** 同上，但載入時已斷電、外殼缺一格：照樣認領並協調到 OFF，外殼改得了、控制器拆得掉、紀錄跟著移除（不再鎖死）。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s17_identity_repair", tickLimit = 100)
+    public void s17_unpowered_broken_chamber_without_an_id_can_be_dismantled(TestContext context) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        var shell = ChamberGeometry.localToWorld(frame, 0, 3, 3);
+        context.waitAndRun(2, () -> {
+            var uuid = registeredByPower(context, frame);
+            ChamberProtectionService.get().authorizedMutation(() -> world.removeBlock(ChamberGeometry.localToWorld(frame, 6, 3, 3), false));
+            quietPower(world, context.getAbsolutePos(ChamberGameTestBuilder.CONTROLLER.up()), false);
+            controllerWithoutId(world, frame);
+            context.waitAndRun(3, () -> {
+                var registry = ChamberRegistryState.get(world.getServer()).registry();
+                context.assertTrue(registry.records().get(uuid).powerState() == ChamberPowerState.OFF && world.setBlockState(shell, Blocks.AIR.getDefaultState()),
+                        "S17_SHELL_LOCKED：斷電之後協調到 OFF、外殼改得了：" + registry.records().get(uuid).powerState());
+                context.assertTrue(world.removeBlock(frame.controllerPos(), false) && !registry.records().containsKey(uuid), "S17_CONTROLLER_LOCKED：控制器拆得掉、紀錄移除");
+                context.complete();
+            });
+        });
+    }
+
+    /**
+     * 新艙和一筆舊紀錄重疊。舊紀錄的錨點還有控制器、那座艙有旅程紀錄、或有進行中的旅程時，照舊拒絕；都沒有時移除舊紀錄、登記新艙（一則 INFO）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s17_identity_repair", tickLimit = 100)
+    public void s17_record_without_a_controller_yields_to_a_new_chamber(TestContext context) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        var server = world.getServer();
+        // 舊艙和新艙共用一層外殼；它的錨點在新艙外面。
+        var oldFrame = new ChamberFrame(frame.controllerPos().east(6), frame.outwardFacing());
+        context.waitAndRun(2, () -> {
+            var registry = ChamberRegistryState.get(server).registry();
+            var old = registry.registerOrigin(World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, oldFrame).chamberUuid();
+            registry.setPowerState(old, ChamberPowerState.POWERED);
+            java.util.function.Consumer<String> refused = why -> {
+                ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                context.assertTrue(ChamberGameTestBuilder.controller(context).chamberUuid() == null && registry.records().containsKey(old), "S17_TAKEN_OVER：" + why + "時照舊拒絕");
+                state(context, ChamberState.INVALID, 0);
+            };
+            ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(oldFrame.controllerPos(),
+                    ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, oldFrame.outwardFacing()), Block.NOTIFY_LISTENERS));
+            context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+            refused.accept("錨點還有控制器");
+            ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(oldFrame.controllerPos(), Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS));
+
+            var journal = dev.quantumchamber.persistence.SessionRecoveryState.get(server);
+            var row = returningRow(context, old, oldFrame);
+            journal.put(row);
+            try { refused.accept("舊艙有旅程紀錄"); } finally { journal.remove(row.sessionUuid()); }
+
+            var manager = (dev.quantumchamber.superposition.SuperpositionSessionManager) ChamberSessions.gateway();
+            var sid = UUID.randomUUID();
+            context.assertTrue(manager.claimProvisional(server, old, sid), "前提：舊艙的旅程正在開始");
+            try { refused.accept("舊艙有進行中的旅程"); } finally { manager.cancelProvisional(server, old, sid); }
+
+            try (var capture = new LogCapture("quantumchamber")) {
+                ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                var uuid = ChamberGameTestBuilder.controller(context).chamberUuid();
+                context.assertTrue(uuid != null && !registry.records().containsKey(old) && registry.records().containsKey(uuid), "S17_STILL_BLOCKED：控制器已不在、沒有旅程的舊紀錄讓出位置");
+                state(context, ChamberState.IDLE, 3);
+                context.assertEquals(capture.matching(org.apache.logging.log4j.Level.INFO, "接手", old.toString()).size(), 1, "S17_TAKEOVER_LOG：接手恰記一則 INFO");
+                context.assertTrue(registryOnDisk(world).containsKey(uuid) && !registryOnDisk(world).containsKey(old), "接手之後登記檔立刻落盤");
+            }
+            context.complete();
+        });
+    }
+
+    /** 舊紀錄在同一個位置、朝向不同（例如地獄重置之後在原地重蓋）：那一格現在是這顆新控制器，舊的一定不在了，新艙照常登記。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s17_identity_repair", tickLimit = 100)
+    public void s17_record_with_another_facing_at_the_same_spot_yields(TestContext context) {
+        var frame = build(context, false);
+        context.waitAndRun(2, () -> {
+            var registry = ChamberRegistryState.get(context.getWorld().getServer()).registry();
+            var old = registry.registerOrigin(World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, new ChamberFrame(frame.controllerPos(), Direction.EAST)).chamberUuid();
+            registry.setPowerState(old, ChamberPowerState.POWERED);
+            context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+            ChamberControllerBlock.refreshState(context.getWorld(), frame.controllerPos());
+            context.assertTrue(ChamberGameTestBuilder.controller(context).chamberUuid() != null && !registry.records().containsKey(old), "S17_STILL_BLOCKED：同位置、不同朝向的舊紀錄讓出位置");
+            state(context, ChamberState.IDLE, 3);
+            context.complete();
+        });
+    }
+
+    /** 模擬「登記檔已落盤、控制器的識別碼還沒存就當機」之後的載入：換上從沒有識別碼的 NBT 讀回的控制器方塊實體（觸發真正的載入同步）。 */
+    static ChamberControllerBlockEntity controllerWithoutId(ServerWorld world, ChamberFrame frame) {
+        var pos = frame.controllerPos();
+        var original = world.getBlockEntity(pos);
+        var nbt = original.createNbt(world.getRegistryManager());
+        nbt.remove("ChamberUuid");
+        world.removeBlockEntity(pos);
+        var restored = new ChamberControllerBlockEntity(pos, original.getCachedState());
+        restored.read(nbt, world.getRegistryManager());
+        world.addBlockEntity(restored);
+        return restored;
+    }
+
+    /** 以 {@code chamber} 為原艙、正在返還的旅程紀錄（一位不在線的參與者；只放進記憶體，不落盤）。 */
+    private static dev.quantumchamber.persistence.SessionRecoveryRecord returningRow(TestContext context, UUID chamber, ChamberFrame frame) {
+        var effect = (net.minecraft.nbt.NbtCompound) new StatusEffectInstance(ModEffects.QUANTUM_STATE, 1200).writeNbt();
+        var person = new dev.quantumchamber.persistence.SessionRecoveryRecord.Participant(UUID.randomUUID(), Vec3d.ofBottomCenter(frame.controllerPos().add(0, -5, 3)),
+                Vec3d.ZERO, 0, 0, effect, false);
+        return M4CandidateTestAccess.candidateAware(new dev.quantumchamber.persistence.SessionRecoveryRecord(UUID.randomUUID(), chamber,
+                new ChamberOriginAuthority(chamber, World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, frame.controllerPos(), frame.outwardFacing(), ChamberInstanceKind.ORIGIN),
+                List.of(person), List.of(new dev.quantumchamber.persistence.SessionRecoveryRecord.SpaceLease(0, new net.minecraft.util.math.BlockBox(997, 64, 1328, 1003, 70, 2767))),
+                dev.quantumchamber.superposition.SessionState.RETURNING, true), context.getWorld().getServer());
+    }
+
     /** 供電（協調器登記）：回傳 chamber UUID。 */
     private static UUID registeredByPower(TestContext context, ChamberFrame frame) {
         context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);

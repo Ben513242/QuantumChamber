@@ -285,6 +285,40 @@ class M10ChamberTierJudgmentTest {
         assertEquals(ChamberTier.STANDARD, closer.records().get(shared.result().chamberUuid()).tier(), "外框範圍重疊 1 層（x＝5）：後登記的那座是 7");
     }
 
+    // ---------------------------------------------------------------- 1.3.3 S17：接手控制器已不在的舊紀錄
+
+    /** 舊紀錄可以接手時，不論它擋住的是 7 的本體，或只擋住 11 的外框範圍，新艙都照判定的等級登記，舊紀錄移除。 */
+    @Test
+    void abandonedRecordYieldsToTheNewChamberAtBothTiers() {
+        var registry = new ChamberRegistry();
+        UUID outer = standard(registry, frameAt(8), ChamberPowerState.POWERED);
+        var advanced = register(registry, ORIGIN, new WorldFacts(), id -> id.equals(outer) && registry.removeOrigin(id));
+        assertEquals(ChamberRegistrationResult.Status.CREATED, advanced.result().status());
+        assertEquals(java.util.Set.of(advanced.result().chamberUuid()), registry.records().keySet(), "舊紀錄移除");
+        assertEquals(ChamberTier.ADVANCED, registry.records().get(advanced.result().chamberUuid()).tier(), "舊紀錄只擋住 11 的外框範圍：仍登記成 11");
+
+        var facts = new WorldFacts();
+        facts.complete = false;
+        var other = new ChamberRegistry();
+        UUID body = standard(other, frameAt(1), ChamberPowerState.POWERED);
+        var standard = register(other, ORIGIN, facts, id -> id.equals(body) && other.removeOrigin(id));
+        assertEquals(ChamberRegistrationResult.Status.CREATED, standard.result().status());
+        assertEquals(java.util.Set.of(standard.result().chamberUuid()), other.records().keySet());
+    }
+
+    /** 同時撞到一筆可以接手的舊紀錄和一座真的鄰艙：照舊回 OVERLAP，鄰艙不受影響。 */
+    @Test
+    void aLiveNeighborStillBlocksTheRegistration() {
+        var registry = new ChamberRegistry();
+        UUID abandoned = standard(registry, frameAt(-6), ChamberPowerState.POWERED);
+        UUID neighbor = standard(registry, frameAt(6), ChamberPowerState.POWERED);
+
+        var registration = register(registry, ORIGIN, new WorldFacts(), id -> id.equals(abandoned) && registry.removeOrigin(id));
+
+        assertEquals(ChamberRegistrationResult.Status.OVERLAP, registration.result().status());
+        assertTrue(registry.records().containsKey(neighbor));
+    }
+
     // ---------------------------------------------------------------- 共用
 
     /** NORTH、Controller 在 (x, 70, 0) 的艙：本體 x−3..x+3。 */
@@ -293,7 +327,12 @@ class M10ChamberTierJudgmentTest {
     }
 
     private static ChamberTierJudgment.Registration register(ChamberRegistry registry, ChamberFrame frame, WorldFacts probe) {
-        return ChamberTierJudgment.register(registry, World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, frame, probe);
+        return register(registry, frame, probe, other -> false);
+    }
+
+    private static ChamberTierJudgment.Registration register(ChamberRegistry registry, ChamberFrame frame, WorldFacts probe,
+            java.util.function.Predicate<UUID> reclaim) {
+        return ChamberTierJudgment.register(registry, World.OVERWORLD.getValue(), DimensionRole.OVERWORLD, frame, probe, reclaim);
     }
 
     private static UUID standard(ChamberRegistry registry, ChamberFrame frame, ChamberPowerState power) {

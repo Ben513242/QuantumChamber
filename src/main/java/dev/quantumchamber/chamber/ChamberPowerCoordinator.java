@@ -120,6 +120,8 @@ public final class ChamberPowerCoordinator {
         var registry = state.registry();
         var frame = new ChamberFrame(controllerPos, block.get(ChamberControllerBlock.FACING));
         var existing = registry.findOrigin(world.getRegistryKey().getValue(), role.get(), frame).orElse(null);
+        // 1.3.3 S17：控制器沒有識別碼、登記檔有這座艙時先認領；載入同步也走這裡，返還的身分核對因此等得到。
+        if (existing != null) ChamberRecordRepair.adopt(world, controller, existing);
         if ((controller.chamberUuid() != null && (existing == null || !controller.chamberUuid().equals(existing.chamberUuid())))
                 || (existing != null && (controller.chamberUuid() == null || existing.destroyed()
                 || existing.instanceKind() != ChamberInstanceKind.ORIGIN))) {
@@ -137,7 +139,8 @@ public final class ChamberPowerCoordinator {
                 settle(world, controller, ChamberState.INVALID);
                 return;
             }
-            var registration = ChamberTierJudgment.register(registry, world.getRegistryKey().getValue(), role.get(), frame, probe);
+            var registration = ChamberTierJudgment.register(registry, world.getRegistryKey().getValue(), role.get(), frame, probe,
+                    other -> ChamberRecordRepair.reclaim(world, registry, other, controllerPos));
             if (registration.result().status() != ChamberRegistrationResult.Status.CREATED) {
                 settle(world, controller, ChamberState.INVALID);
                 return;

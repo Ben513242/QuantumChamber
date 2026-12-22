@@ -9,6 +9,7 @@ import dev.quantumchamber.chamber.ChamberInstanceKind;
 import dev.quantumchamber.chamber.ChamberOccupantService;
 import dev.quantumchamber.chamber.ChamberOriginAuthority;
 import dev.quantumchamber.chamber.ChamberRecord;
+import dev.quantumchamber.chamber.ChamberRecordRepair;
 import dev.quantumchamber.chamber.ChamberRegistryState;
 import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.chamber.ChamberState;
@@ -141,7 +142,7 @@ final class ChamberStatusReader {
 
     /**
      * 原版世界裡的控制器（原艙）。乙表的來源（brief R1a 改動 2）：1 登記檔的 {@code loadError()}；3 身分（{@link StatusMapping#identity}）；5 {@code validate} 的缺項；
-     * 6 {@code overlappingStandard}，只在還沒登記時算；7 快取的有沒有電；8 登記紀錄的啟用；10 {@code activationBlocked}；11 {@code rearmRequiresPlayerClose}；
+     * 6 {@code overlappingStandard}（扣掉已棄置的舊紀錄），只在還沒登記時算；7 快取的有沒有電；8 登記紀錄的啟用；10 {@code activationBlocked}；11 {@code rearmRequiresPlayerClose}；
      * 13 原艙的 {@code candidateRetryRequiresLow}。登記讀不到或身分不符時不顯示大小與啟用（不猜）。
      */
     private static ChamberStatusSnapshot origin(ServerWorld world, Controller controller, DimensionRole role, BodyStructure structure) {
@@ -169,7 +170,9 @@ final class ChamberStatusReader {
                 }
                 case UNREGISTERED -> {
                     kind = Kind.ORIGIN_UNREGISTERED;
-                    if (registry.overlappingStandard(role, frame).isPresent()) blockers.add(Blocker.OVERLAP);
+                    // 1.3.3 S17：控制器已不在、沒有旅程的舊紀錄，供電時會讓出位置，不算重疊
+                    if (registry.overlappingStandard(role, frame).filter(other -> !ChamberRecordRepair.abandoned(world, registry.records().get(other), pos)).isPresent())
+                        blockers.add(Blocker.OVERLAP);
                 }
                 case MISMATCH -> blockers.add(Blocker.IDENTITY);
             }

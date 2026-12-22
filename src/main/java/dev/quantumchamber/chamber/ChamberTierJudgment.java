@@ -3,6 +3,7 @@ package dev.quantumchamber.chamber;
 import dev.quantumchamber.universe.DimensionRole;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Predicate;
 import net.minecraft.util.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -75,18 +76,30 @@ final class ChamberTierJudgment {
     /**
      * 第一次登記（spec 3.3 第一點；呼叫端已確認有電、本體 bounds 已載入、本體 {@code validate} 有效）。外框範圍已載入而且外裝甲成立時，先以 11 登記；撞到其他已登記艙
      * 就改用 7 登記（不讓高階艙因 11 重疊而不能用，[D-4]）。其他情況直接以 7 登記。7 也撞到時回 OVERLAP（現行行為）。
+     *
+     * @param reclaim 撞到的舊紀錄可以接手時移除它並回 true（1.3.3 S17，{@link ChamberRecordRepair#reclaim}）；回 true 就以同一個等級再登記一次
      */
-    static Registration register(ChamberRegistry registry, Identifier worldKey, DimensionRole role, ChamberFrame frame, WorldFacts probe) {
+    static Registration register(ChamberRegistry registry, Identifier worldKey, DimensionRole role, ChamberFrame frame, WorldFacts probe,
+            Predicate<UUID> reclaim) {
         Objects.requireNonNull(registry, "registry");
         Objects.requireNonNull(probe, "probe");
+        Objects.requireNonNull(reclaim, "reclaim");
         Verdict verdict = judge(probe);
         if (verdict.tier() == ChamberTier.ADVANCED) {
-            var advanced = registry.registerOrigin(worldKey, role, frame, ChamberTier.ADVANCED);
+            var advanced = registerReclaiming(registry, worldKey, role, frame, ChamberTier.ADVANCED, reclaim);
             if (advanced.status() != ChamberRegistrationResult.Status.OVERLAP)
                 return new Registration(advanced, new Outcome(true, ChamberTier.ADVANCED, verdict.armorBedrock()));
         }
-        var standard = registry.registerOrigin(worldKey, role, frame, ChamberTier.STANDARD);
+        var standard = registerReclaiming(registry, worldKey, role, frame, ChamberTier.STANDARD, reclaim);
         return new Registration(standard, new Outcome(verdict.tier() != null, ChamberTier.STANDARD, verdict.armorBedrock()));
+    }
+
+    /** 以 {@code tier} 登記；每接手一筆重疊的舊紀錄就再試一次，直到登記成功或撞到不能接手的艙。 */
+    private static ChamberRegistrationResult registerReclaiming(ChamberRegistry registry, Identifier worldKey, DimensionRole role, ChamberFrame frame, ChamberTier tier,
+            Predicate<UUID> reclaim) {
+        var result = registry.registerOrigin(worldKey, role, frame, tier);
+        while (result.status() == ChamberRegistrationResult.Status.OVERLAP && reclaim.test(result.chamberUuid())) result = registry.registerOrigin(worldKey, role, frame, tier);
+        return result;
     }
 
     /**

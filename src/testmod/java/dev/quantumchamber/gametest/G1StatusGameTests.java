@@ -349,6 +349,29 @@ public final class G1StatusGameTests implements FabricGameTest {
         context.complete();
     }
 
+    // ---------------------------------------------------------------- 重疊（乙 6）
+
+    /** 1.3.3 S17：還沒登記的艙和一筆舊紀錄重疊時，只有舊艙的控制器還在才報告「重疊、無法登記」；控制器已不在的舊紀錄供電時會自動讓出位置，不叫玩家移開艙。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "g1_status_overlap")
+    public void status_reports_overlap_only_while_the_other_chamber_exists(TestContext context) {
+        var world = context.getWorld();
+        var frame = ChamberGameTestBuilder.build(context, true, Direction.NORTH, false);
+        var other = new ChamberFrame(frame.controllerPos().east(6), Direction.NORTH);
+        ChamberRegistryState.get(world.getServer()).registry().registerOrigin(world.getRegistryKey().getValue(), DimensionRole.OVERWORLD, other);
+        var connection = outsideLookingAtController(context, frame);
+        try {
+            var abandoned = statusAsSelf(connection);
+            context.assertTrue(!abandoned.isEmpty() && abandoned.stream().noneMatch(line -> line.contains(s("reason.overlap"))), "G1_STATUS_ABANDONED_OVERLAP：控制器已不在的舊紀錄不算重疊：" + abandoned);
+            dev.quantumchamber.chamber.ChamberProtectionService.get().authorizedMutation(() -> world.setBlockState(other.controllerPos(),
+                    dev.quantumchamber.registry.ModBlocks.CHAMBER_CONTROLLER.getDefaultState().with(ChamberControllerBlock.FACING, Direction.NORTH), Block.NOTIFY_LISTENERS));
+            var occupied = statusAsSelf(connection);
+            context.assertTrue(occupied.stream().anyMatch(line -> line.contains(s("reason.overlap"))), "G1_STATUS_OVERLAP：另一座艙的控制器還在時報告重疊：" + occupied);
+        } finally {
+            connection.close();
+        }
+        context.complete();
+    }
+
     // ---------------------------------------------------------------- 身分不符（乙 3）
 
     /**
