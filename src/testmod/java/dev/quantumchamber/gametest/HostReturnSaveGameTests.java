@@ -2,6 +2,7 @@ package dev.quantumchamber.gametest;
 
 import dev.quantumchamber.chamber.ChamberGeometry;
 import dev.quantumchamber.mixin.PlayerManagerSaveInvoker;
+import dev.quantumchamber.persistence.SessionRecoveryManager;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.superposition.SuperpositionWorld;
 import java.io.IOException;
@@ -68,6 +69,32 @@ public final class HostReturnSaveGameTests implements FabricGameTest {
             var saves = M5GameTestSupport.installChunkCheckpointProbe(c, SuperpositionWorld.KEY, 0, ignored -> "", t.hooks);
             t.finish(() -> c.assertTrue(saves.calls().isEmpty(), "S14_EXTRA_SAVE：沒有主機參與時不存檔：" + saves.calls()));
         });
+    }
+
+    /**
+     * 1.3.3 S18：{@code /save-off} 期間返還。人照樣回到原艙、不被凍結，但收尾（這裡是主機的世界存檔與移除紀錄）等到 {@code /save-on} 才做。防的風險：線上備份途中世界檔被改寫，
+     * 或反過來為了等備份而把人凍結在走廊。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s18_return_while_saving_is_off", tickLimit = 100000)
+    public void return_while_saving_is_off_frees_the_player_and_finishes_after_save_on(TestContext c) {
+        if (!NativeCheckpointCases.begin(c)) return;
+        var trip = new ReturnLandingGameTests.Trip(c, "s18_return_while_saving_is_off", 1);
+        var saves = new java.util.concurrent.atomic.AtomicReference<M5TestHooks.ChunkCheckpointProbe>();
+        trip.run(t -> {
+            pauseInCorridor(c, t, t.f.players.getFirst().player());
+            saves.set(M5GameTestSupport.installChunkCheckpointProbe(c, SuperpositionWorld.KEY, 0, ignored -> "", t.hooks));
+            t.hooks.add(() -> t.f.server.getWorlds().forEach(world -> world.savingDisabled = false));
+            t.f.server.getWorlds().forEach(world -> world.savingDisabled = true);
+        }, t -> c.runAtTick(c.getTick() + 60, t.step.apply(() -> {
+            var server = t.f.server;
+            var player = t.f.players.getFirst().player();
+            c.assertTrue(ChamberGeometry.interiorBox(t.f.frame).contains(player.getPos()) && !SessionRecoveryManager.blocks(player.getUuid(), server),
+                    "S18_FROZEN：人要在原艙內而且能動：" + player.getPos());
+            c.assertTrue(saves.get().calls().isEmpty() && SessionRecoveryState.get(server).flushedRecords().containsKey(t.sid),
+                    "S18_SAVED_WHILE_OFF：停止自動存檔期間不做世界存檔，紀錄保留：" + saves.get().calls());
+            server.getWorlds().forEach(world -> world.savingDisabled = false);
+            t.finish(() -> c.assertTrue(saves.get().calls().size() == 1, "S18_NOT_SAVED：恢復之後存檔一次再收尾：" + saves.get().calls()));
+        })));
     }
 
     /** 裝上模擬的主機，並做一次「在走廊裡按 Esc」的存檔；回傳 {@code level.dat} 裡主機的世界。 */

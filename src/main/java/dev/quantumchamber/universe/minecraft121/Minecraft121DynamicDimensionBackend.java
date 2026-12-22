@@ -97,6 +97,8 @@ public final class Minecraft121DynamicDimensionBackend implements DynamicDimensi
         boolean loadStarted = false;
         try {
             created = factory.create(server, descriptor);
+            // 1.3.3 S18：/save-off 只對當下存在的世界設定；備份途中才建立的宇宙跟著停止自動存檔，/save-on 會一起恢復。
+            created.savingDisabled = server.getOverworld().savingDisabled;
             var sourceBorder = server.getOverworld().getWorldBorder();
             var listener = new WorldBorderListener.WorldBorderSyncer(created.getWorldBorder());
             borders.put(created, new BorderBinding(sourceBorder, listener));

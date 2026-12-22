@@ -700,6 +700,41 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
     // ---- F4b-2：PREPARE 的目的宇宙側 ----
 
     /**
+     * 1.3.3 S18：伺服器執行 {@code /save-off}（線上備份的標準做法）之後才選門。防的風險：備份程式正在複製世界資料夾時，旅程強制全伺服器存檔，備份裡的 region 檔新舊混雜。
+     * 這段期間建立的宇宙同樣停止自動存檔；準備停在寫投影之前，一次世界存檔都沒有；{@code /save-on} 之後不必做任何事，準備自動完成、通道打開。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_s18_save_off", tickLimit = 1500)
+    public void m5_universe_s18_save_off_holds_the_trip_until_save_on(TestContext context) {
+        begin(context, "m5_universe_s18_save_off_holds_the_trip_until_save_on");
+        var server = context.getWorld().getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        hooks.add(() -> saving(server, true));
+        saving(server, false);
+        passageToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
+            var witness = new LinkedHashMap<String, Boolean>();
+            witness.put("newUniverseAlsoStopsSaving", universe.savingDisabled);
+            var probe = M5GameTestSupport.installChunkCheckpointProbe(context, universe.getRegistryKey(), 0, call -> "", hooks);
+            at(context, resolved + 80, hooks, () -> {
+                witness.put("stillPreparing", M5GameTestSupport.state(journal, sid).equals("COLLAPSING") && entered(origin.capture, sid) == 1);
+                witness.put("nothingWritten", probe.calls().isEmpty()
+                        && ProjectionWriter.controllerPresence(universe, origin.frame) == ProjectionWriter.ControllerPresence.ABSENT);
+                saving(server, true);
+                whenTicks(context, resolved + 81, 400, () -> passageOpened(origin.capture, sid) == 1, opened -> {
+                    witness.put("savedAfterSaveOn", !probe.calls().isEmpty());
+                    releaseThenComplete(context, hooks, witness, "停止自動存檔期間旅程要等：" + witness + " checkpoints=" + probe.calls(), 20,
+                            () -> M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
+                }, () -> "S18_NOT_RESUMED：恢復自動存檔之後沒有自動完成準備：record=" + M5GameTestSupport.state(journal, sid) + " witness=" + witness, hooks);
+            });
+        });
+    }
+
+    /** 等同 {@code /save-on}（true）與 {@code /save-off}（false）：原版對當下存在的每個世界設定。 */
+    private static void saving(net.minecraft.server.MinecraftServer server, boolean on) {
+        server.getWorlds().forEach(world -> world.savingDisabled = !on);
+    }
+
+    /**
      * F4b-2（spec §9.1、§7.3；plan Step 1 第 1 組）：DORMANT NEW 收據 → RESOLVE 物化宇宙 U → 下一個 tick 閘門成立（P 在艙內、已供電），進入 PREPARE：
      * <ul>
      * <li>預載：塌縮流程在 U 對預載範圍（F5-1 起與傳送時的 FULL 檢查同一個推導：艙體 bbox 水平外擴 1 格、再外擴 2 格，{@code M5GameTestSupport.preloadArea}）涵蓋的每個 chunk 加上自己的 ticket（{@code quantumchamber_destination}，argument 是 session，
