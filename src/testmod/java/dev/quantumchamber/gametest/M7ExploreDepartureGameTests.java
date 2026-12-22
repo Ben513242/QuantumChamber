@@ -849,6 +849,33 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
         });
     }
 
+    /**
+     * 1.3.3 S21：從投影艙出發的一趟，走廊裡放 300 把木劍（不能堆疊；加玩家超過每趟 256 的上限）：這一趟返還，照樣收尾，300 把劍全部回到 B 艙內、走廊沒有留下。
+     * 防的風險：超量時返還因為同一個上限被拒，收不了尾，掉落物放到消失。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_s21_over_limit_returns_windows", tickLimit = 3000)
+    public void s21_over_limit_trip_returns_to_station_with_every_item(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new HomeEntry(c, 1, hooks, true);
+        e.guard(() -> {
+            var step = "超量返還";
+            entered(c, e, step, (sid, rootBefore) -> {
+                for (int i = 0; i < 300; i++) {
+                    var at = e.pages.toPhysical(sid, 3.5, 1.1, 8 + 0.25 * i);
+                    c.assertTrue(e.corridor().spawnEntity(new ItemEntity(e.corridor(), at.x, at.y, at.z, new net.minecraft.item.ItemStack(Items.WOODEN_SWORD), 0, 0, 0)), "前提：劍放進走廊");
+                }
+                awaitReturning(c, e, sid, step, () -> e.awaitReleased(sid, "s21/" + step, null, () -> {
+                    var inB = e.b.getEntitiesByClass(ItemEntity.class, ChamberGeometry.interiorBox(e.frame), item -> item.getStack().isOf(Items.WOODEN_SWORD));
+                    int left = 0;
+                    for (var entity : e.corridor().iterateEntities()) if (entity instanceof ItemEntity item && !item.isRemoved() && item.getStack().isOf(Items.WOODEN_SWORD)) left++;
+                    c.assertTrue(inB.size() == 300 && left == 0, "S21_ITEMS_LOST（" + step + "）：300 把劍全部回到 B 艙內：艙內 " + inB.size() + "、走廊還有 " + left);
+                    inB.forEach(ItemEntity::discard);
+                    e.finish();
+                }));
+            });
+        });
+    }
+
     private static int torchesInB(HomeEntry e) {
         return e.b.getEntitiesByClass(ItemEntity.class, ChamberGeometry.interiorBox(e.frame), item -> item.getStack().isOf(Items.TORCH)).stream().mapToInt(item -> item.getStack().getCount()).sum();
     }

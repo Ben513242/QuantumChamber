@@ -193,13 +193,14 @@ public final class CorridorPageManager {
         requireThread();
         if (lastTick==server.getTicks()) return;
         lastTick=server.getTicks(); resetBudget();
-        try { requirePinCapacity(); }
-        catch (IllegalStateException capacity) {
-            for (var space : List.copyOf(spaces.values())) if (!space.failed && !space.releasing && space.operations==0) fail(space,capacity);
-        }
         for (var space : List.copyOf(spaces.values())) {
             try {
                 if (space.operations!=0) continue;
+                // 1.3.3 S21：上限每一趟各自計算，超量只讓那一趟返還；已在返還或收尾的不再檢查（返還要分批把實體送回去）。
+                if (!space.failed && !space.releasing) {
+                    try { requirePinCapacity(space); }
+                    catch (IllegalStateException capacity) { fail(space,capacity); }
+                }
                 // M7 T5-2：從投影艙出發的 Space 走自己的分支（候選寫在 M8 列，不寫 M4 ledger；收尾要 HOME checkpoint）。
                 if (space.home) { tickHome(space); continue; }
                 if (measured(space)) {
@@ -611,7 +612,8 @@ public final class CorridorPageManager {
                 && !(record.state()==SessionState.MEASURED && space.measuredRecoveryRequested))
             throw new IllegalStateException("未請求安全返還不可取得 pins");
         if(space.leases.values().stream().anyMatch(lease -> !leaseReady(lease.bounds()))) return Optional.empty();
-        requirePinCapacity(); var result=new LinkedHashSet<UUID>();
+        // 1.3.3 S21：返還不因超量而拒絕。pins 每份租約最多回 257 個，超量時這裡是一批；呼叫端每個 tick 再取，走廊要等全部送完（沒有 pin）才清空。
+        var result=new LinkedHashSet<UUID>();
         for(var lease : space.leases.values()) for(var entity : pins(space,lease.bounds())) result.add(entity.getUuid());
         return Optional.of(List.copyOf(result));
     }
@@ -623,7 +625,7 @@ public final class CorridorPageManager {
         durable(space);
         if(space.current.instances().isEmpty() || space.current.instances().stream().anyMatch(view -> !leaseReady(view.bounds())))
             return Optional.empty();
-        requirePinCapacity(); var owners=new LinkedHashMap<UUID,MappingRef>();
+        requirePinCapacity(space); var owners=new LinkedHashMap<UUID,MappingRef>();
         for(var view : space.current.instances()) for(var entity : pins(space,view.bounds())) {
             if(!contains(box(view.bounds()),entity.getBoundingBox()) || owners.put(entity.getUuid(),view.ref())!=null)
                 throw new IllegalStateException("entity 沒有唯一完整 current bbox owner");
@@ -637,7 +639,7 @@ public final class CorridorPageManager {
         durable(space);
         if(!ready(prepared) || changedSources(space).stream().anyMatch(view -> !leaseReady(view.bounds())))
             throw new IllegalStateException("affected owners 尚未實體就緒");
-        requirePinCapacity(); return affectedOwners(space);
+        requirePinCapacity(space); return affectedOwners(space);
     }
     Optional<SessionEntranceDoorService.ToggleResult> toggleEntrance(ServerWorld target,BlockPos pos) {
         requireThread();
@@ -695,7 +697,7 @@ public final class CorridorPageManager {
         long oldInstanceEpoch=space.instanceEpoch;
         space.operations++;
         try {
-            requirePageCapacity(space,occupiedPages); requirePinCapacity();
+            requirePageCapacity(space,occupiedPages); requirePinCapacity(space);
             var prepared=reserve(space,expectedCurrentEpoch,occupiedPages);
             try {
                 journal.put(record.withProgress(record.participants(),List.copyOf(space.leases.values()),record.state(),record.restoreEntryEffectOnReturn()));
@@ -747,7 +749,7 @@ public final class CorridorPageManager {
         if (prepared.baseEpoch()==0 || !ready(prepared) || space.batch!=null || space.operations!=0) throw new IllegalStateException("remap 尚未就緒");
         if (durable(space).state()!=SessionState.SUPERPOSITION) throw new IllegalStateException("session 正在安全返還");
         requireActiveBuff(space);
-        requirePinCapacity();
+        requirePinCapacity(space);
         var owners=affectedOwners(space);
         if (!owners.equals(affectedEntityOwners)) throw new IllegalArgumentException("affected entity 清單不等於最新完整 live pins");
         for (var target : changedTargets(space)) if (!pins(space,target.bounds()).isEmpty()) throw new IllegalStateException("新 target 已出現額外 pin");
@@ -773,7 +775,7 @@ public final class CorridorPageManager {
         if (space.batch!=batch || space.batchTick!=server.getTicks()) throw new IllegalArgumentException("過期或偽造 remap batch");
         if (space.failed || space.releasing || space.operations!=0 || measured(space) || durable(space).state()!=SessionState.SUPERPOSITION) throw new IllegalStateException("session 不再允許發布");
         requireActiveBuff(space);
-        requirePinCapacity();
+        requirePinCapacity(space);
         var expected=batch.moves().stream().map(EntityMove::entityUuid).collect(java.util.stream.Collectors.toSet());
         if (!movingPins(space).equals(expected)) throw new IllegalStateException("begin 後出現新的 pin 或遺失 entity");
         for (var move : batch.moves()) {
@@ -1215,7 +1217,7 @@ public final class CorridorPageManager {
         // T5-4（C12）：未選定的 RETURNING，或選定之後的 MEASURED／COLLAPSING（保留式返還）。
         if (!homeReturnable(record)) throw new IllegalStateException("HOME 未請求安全返還不可取得 pins");
         if (space.leases.values().stream().anyMatch(lease -> !leaseReady(lease.bounds()))) return Optional.empty();
-        requirePinCapacity(); var result=new LinkedHashSet<UUID>();
+        var result=new LinkedHashSet<UUID>();
         for (var lease : space.leases.values()) for (var entity : pins(space,lease.bounds())) result.add(entity.getUuid());
         return Optional.of(List.copyOf(result));
     }
@@ -1291,7 +1293,7 @@ public final class CorridorPageManager {
         RuntimeException failed;
         space.operations++;
         try {
-            requirePageCapacity(space,occupiedPages); requirePinCapacity();
+            requirePageCapacity(space,occupiedPages); requirePinCapacity(space);
             var prepared=reserve(space,expectedCurrentEpoch,occupiedPages);
             var next=record.withLeases(List.copyOf(space.leases.values()));
             var result=journal.commitHomeRollForward(server,record,next);
@@ -1363,7 +1365,7 @@ public final class CorridorPageManager {
         homeDurable(space);
         if (space.current.instances().isEmpty() || space.current.instances().stream().anyMatch(view -> !leaseReady(view.bounds())))
             return Optional.empty();
-        requirePinCapacity(); var owners=new LinkedHashMap<UUID,MappingRef>();
+        requirePinCapacity(space); var owners=new LinkedHashMap<UUID,MappingRef>();
         for (var view : space.current.instances()) for (var entity : pins(space,view.bounds())) {
             if (!contains(box(view.bounds()),entity.getBoundingBox()) || owners.put(entity.getUuid(),view.ref())!=null)
                 throw new IllegalStateException("HOME entity 沒有唯一完整 current bbox owner");
@@ -1375,14 +1377,14 @@ public final class CorridorPageManager {
         homeDurable(space);
         if (!homeRemapReady(space,prepared) || changedSources(space).stream().anyMatch(view -> !leaseReady(view.bounds())))
             throw new IllegalStateException("HOME affected owners 尚未實體就緒");
-        requirePinCapacity(); return affectedOwners(space);
+        requirePinCapacity(space); return affectedOwners(space);
     }
 
     /** 比照 {@link #beginRemap}：durable 核對換成未選定的 HOME 列，Buff 核對換成 {@link #homeCohortHasBuff}。 */
     private RemapBatch beginHomeRemap(Space space,PreparedMappings prepared,Map<UUID,MappingRef> affectedEntityOwners) {
         if (prepared.baseEpoch()==0 || !homeRemapReady(space,prepared) || space.batch!=null || space.operations!=0) throw new IllegalStateException("HOME remap 尚未就緒");
         requireHomeBuff(space);
-        requirePinCapacity();
+        requirePinCapacity(space);
         var owners=affectedOwners(space);
         if (!owners.equals(affectedEntityOwners)) throw new IllegalArgumentException("affected entity 清單不等於最新完整 live pins");
         for (var target : changedTargets(space)) if (!pins(space,target.bounds()).isEmpty()) throw new IllegalStateException("新 target 已出現額外 pin");
@@ -1409,7 +1411,7 @@ public final class CorridorPageManager {
         if (space.failed || space.releasing || space.operations!=0 || !homeRemappable(space,homeDurable(space)))
             throw new IllegalStateException("HOME session 不再允許發布");
         requireHomeBuff(space);
-        requirePinCapacity();
+        requirePinCapacity(space);
         var expected=batch.moves().stream().map(EntityMove::entityUuid).collect(java.util.stream.Collectors.toSet());
         if (!movingPins(space).equals(expected)) throw new IllegalStateException("begin 後出現新的 pin 或遺失 entity");
         for (var move : batch.moves()) {
@@ -1941,10 +1943,11 @@ public final class CorridorPageManager {
         space.retiredViews.entrySet().removeIf(entry -> entry.getKey().slotId()==slot);
         space.retireTokens.values().removeIf(token -> token.instances().stream().noneMatch(space.retiredViews::containsKey));
     }
-    private void requirePinCapacity() {
+    /** 1.3.3 S21：這一趟自己的租約裡的受管實體（玩家只算這趟的參與者）不得超過 256；每一趟各自計算，別趟有多少不影響。 */
+    private void requirePinCapacity(Space space) {
         var ids=new HashSet<UUID>();
-        for (var bounds : protectedLeases.values()) for (var entity : pins(null,bounds)) ids.add(entity.getUuid());
-        if (ids.size()>256) throw new IllegalStateException("全域 managed entity pin 已超過 256");
+        for (var lease : space.leases.values()) for (var entity : pins(space,lease.bounds())) ids.add(entity.getUuid());
+        if (ids.size()>256) throw new IllegalStateException("這一趟走廊的 managed entity pin 已超過 256");
     }
     private static void validateFacingBounds(BlockBox bounds,Direction facing) {
         SlotAllocator.validateShape(bounds);
@@ -2041,7 +2044,7 @@ public final class CorridorPageManager {
                 && Math.abs(net.minecraft.util.math.MathHelper.wrapDegrees(a.yaw()-b.yaw()))<1e-4 && Math.abs(a.pitch()-b.pitch())<1e-4;
     }
     /**
-     * {@code bounds} 裡的受管實體。1.3.3 S9：玩家只算 {@code space} 這趟的凍結參與者（{@code space} 為 null 時是任何一趟的參與者，供全域容量用）；其他玩家
+     * {@code bounds} 裡的受管實體。1.3.3 S9：玩家只算 {@code space} 這趟的凍結參與者（{@code space} 為 null 時是任何一趟的參與者）；其他玩家
      * （旁觀者、被傳送進來的人、已經不屬於任何旅程的人）不是 pin，不影響這趟的換頁、返還與清理，非旁觀的由 {@code CorridorStrayRescue} 送走。
      * 參與者自己切成旁觀仍是 pin（照現行規則整組返還）。停在死亡畫面的玩家不是 pin（1.3.3 S10：他被放開之後不能再擋住走廊的清理；重生時原版會把他帶離走廊）。
      */
