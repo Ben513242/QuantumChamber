@@ -415,7 +415,7 @@ function Assert-Scope([string]$xmlPath,[string]$scope,[string]$SourceRoot=(Join-
 }
 # M5 run 的 GameTest class（F6-3c-2 由 M5UniverseGameTests 依主題拆成四個；testmod fabric.mod.json 的 fabric-gametest entrypoint 同步列出，README「新增 M5 GameTest」）。
 # M10 P5 加第五個：M10UniverseGameTests（高階投影，spec 10.1 的 V09～V13）。G1 R1b 加第六個：G1ProjectionStatusGameTests（查看投影艙，G1 spec 9.1 的 V06、V07）。
-$M5RunClasses=@('M5UniverseGameTests','M5UniverseProjectionGameTests','M5UniverseDoorGameTests','M5UniversePassageGameTests','M10UniverseGameTests','G1ProjectionStatusGameTests')
+$M5RunClasses=@('M5UniverseGameTests','M5UniverseProjectionGameTests','M5UniverseDoorGameTests','M5UniversePassageGameTests','M5TripWaitGameTests','M10UniverseGameTests','G1ProjectionStatusGameTests')
 # M5 run 的 oracle（取代 default run 的 M4 boundary oracle）：JVM 帶 m5Only、沒有 boundary receipt；m5_universe 的 test 都宣告在 $M5RunClasses 的 class、
 # 各自一個 batch；每個 test 都留下恰一行 PASS 的 M5_UNIVERSE_CATALOG_DELTA。依 log 順序串接：fresh 世界從 0 筆開始，前一個 test 的 after（筆數與
 # digest）等於下一個 test 的 before；suite 結束時（SERVER_STOPPED）恰一行 M5_UNIVERSE_SUITE_END，筆數與 digest 等於最後一個 test 的 after、

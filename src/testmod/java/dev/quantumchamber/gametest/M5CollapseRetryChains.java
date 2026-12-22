@@ -112,16 +112,18 @@ final class M5CollapseRetryChains extends M5CollapseRestartChains {
     }
 
     /**
-     * W8 的 crash：參與者先進入艙內，再寫 DORMANT 的 NEW 收據、原生存檔（playerdata 在艙內）。執行期間寫入的 session 第一次觀察只記下狀態（spec §7.1：只有開服 attach
-     * 當下就在 journal 的 session，第一次觀察到在艙內才算觸發），所以觀察 {@link M5CollapsePassage#WATCH_TICKS} 個 tick 都沒有提交（{@code notCommittedWithoutAnEdge}）；之後
-     * 裝上 crash 點，塌縮流程下一次處理這個 DORMANT 之前 halt。
+     * W8 的 crash：參與者先進入艙內，再寫 DORMANT 的 NEW 收據、原生存檔（playerdata 在艙內），同一個 step 裝上 crash 點：塌縮流程第一次處理這個 DORMANT 之前 halt。
+     * 1.3.3 S11：DORMANT 的續行改看位準（條件成立、參與者在艙內就提交），所以 crash 點要在同一個 tick 的塌縮流程之前裝上；原本「執行期間寫入的 session 第一次觀察只記下
+     * 狀態、觀察 40 個 tick 都沒有提交」（{@code notCommittedWithoutAnEdge}）斷言的是舊規則，已拿掉。halt 時磁碟上是收據 exact（窗口表的 {@code dormantAtHalt}）。
      */
     Phase w8Crash() {
         var steps = new ArrayList<>(origin());
         steps.add(new Step("inside", 1, () -> { fixture.moveInside(); return true; }));
-        steps.add(new Step("receipt", 1, () -> { fixture.writeCrashReceipt(fixture.dormantNewReceipt()); return true; }));
-        steps.add(M5CollapsePassage.watch("notCommitted", M5CollapsePassage.WATCH_TICKS, tick -> notCommittedWithoutAnEdge()));
-        steps.add(arm(CrashWindow.DORMANT_STEP));
+        steps.add(new Step("receipt", 1, () -> {
+            fixture.writeCrashReceipt(fixture.dormantNewReceipt());
+            M5CollapseWindows.arm(run, fixture, CrashWindow.DORMANT_STEP);
+            return true;
+        }));
         steps.add(new Step("halt", 5, () -> false));
         return crashPhase(steps);
     }
@@ -185,18 +187,6 @@ final class M5CollapseRetryChains extends M5CollapseRestartChains {
     /** step：依窗口表裝上 {@code id} 的 crash 點（觀察完之後才裝，所以 halt 一定在觀察之後）。 */
     private Step arm(CrashWindow id) {
         return new Step("arm", 1, () -> { M5CollapseWindows.arm(run, fixture, id); return true; });
-    }
-
-    /**
-     * W8 的 crash：每個 tick record 都與收據 exact 相同（flushed 與 current）、沒有「塌縮已提交」的 INFO、參與者在艙內（{@code notCommittedWithoutAnEdge}）；由 step
-     * {@code notCommitted}（{@link M5CollapsePassage#watch}）觀察 {@link M5CollapsePassage#WATCH_TICKS} 個 tick。
-     */
-    private void notCommittedWithoutAnEdge() {
-        var sid = fixture.sid();
-        var committed = run.capture().matching(Level.INFO, "塌縮已提交", sid.toString()).size();
-        boolean inside = fixture.players().stream().allMatch(M5CollapseFixture::inside);
-        run.expect("notCommittedWithoutAnEdge", fixture.receipt().equals(run.journal().flushedRecords().get(sid)) && fixture.receipt().equals(run.journal().records().get(sid))
-                && committed == 0 && inside, () -> "state=" + M5GameTestSupport.state(run.journal(), sid) + " 提交的 INFO=" + committed + " 在艙內=" + inside);
     }
 
     /**

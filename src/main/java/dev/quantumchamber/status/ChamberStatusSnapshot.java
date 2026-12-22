@@ -95,8 +95,11 @@ public record ChamberStatusSnapshot(
 
     public enum Lamp { OFF, IDLE, READY, TRIP, PASSAGE, DEAD }
 
-    /** 旅程狀態（spec 4.3 甲）：TRIP 涵蓋 ARMING、ACTIVE、RETURNING、COLLAPSE、UNKNOWN；OTHER_END_BUSY 是 BUSY。 */
-    public enum Activity { NONE, TRIP, OTHER_END_BUSY, PASSAGE, SEALED }
+    /**
+     * 旅程狀態（spec 4.3 甲）：TRIP 涵蓋 ARMING、ACTIVE、RETURNING、COLLAPSE、UNKNOWN；OTHER_END_BUSY 是 BUSY。1.3.3 S11：WAITING 是選門之後（COLLAPSE）、正在等這座艙的條件
+     * 恢復的旅程，和一般的旅程進行中分開。
+     */
+    public enum Activity { NONE, TRIP, WAITING, OTHER_END_BUSY, PASSAGE, SEALED }
 
     /** 原艙登記紀錄的最後電位（spec 4.2 第 5 點）。 */
     public enum LastPower { POWERED, OFF, RETURNING, UNKNOWN }

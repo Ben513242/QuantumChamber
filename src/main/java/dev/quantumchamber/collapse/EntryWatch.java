@@ -20,8 +20,16 @@ import java.util.function.Supplier;
  * 的話，chunk 要在 JOIN 之後幾個 tick 才由玩家（或 COLLAPSING 的來源）ticket 載入；在這時消耗觸發，開服之後的第一次觀察（或 JOIN 在艙內的邊緣）就會落空，玩家要離開再
  * 進入，而且沒有任何訊息。其他條件不成立時（結構不合法、未供電、Origin 停用；不符合參與者條件的人；呼叫端的退避期）照樣消耗這次觸發，維持邊緣觸發的語意。只查詢、
  * 不寫入、不記 log（來源艙未載入期間每個 tick 都會判斷）。
+ * <p>1.3.3 S11：邊緣不再是唯一的觸發。呼叫端另外以位準（{@link #level}）自動繼續，受 {@link TripWait} 的退避限制；這裡的邊緣照舊，成立時立即繼續。
  */
 final class EntryWatch {
+    /**
+     * 1.3.3 S11 的位準（純函式，不改任何觀察）：有 {@code ready} 的原參與者在艙內，而且 {@code source} 是 {@code OK}。沒有這樣的人時不查詢 {@code source}。
+     */
+    static boolean level(Set<UUID> insideNow, Predicate<UUID> ready, Supplier<SourceSignal> source) {
+        return insideNow.stream().anyMatch(ready) && source.get() == SourceSignal.OK;
+    }
+
     private final boolean armedAtStartup;
     private Set<UUID> inside;
     /**

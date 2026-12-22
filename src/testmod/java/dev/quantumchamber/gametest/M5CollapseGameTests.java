@@ -613,14 +613,14 @@ public final class M5CollapseGameTests implements FabricGameTest {
 
     /**
      * F3d（spec §7.1、§7.3、§7.4、§11.1）：真原艙上的 DORMANT SOURCE 收據（參與者 P 在線、Q 是活動中 synthetic session B 的參與者）。
-     * 邊緣觸發：未供電時 P 進入不觸發；停用時 P 進入不觸發；P 一直待在艙內不觸發（不是每個 tick）；供電而且 enabled、P 由艙外進入才提交
-     * COLLAPSING——Q 在別的 session 不影響。提交之後在閘門第一次評估前斷電：停在 WAITING，P 開關門不結束塌縮，恢復供電也不自行繼續；
-     * P 再次由艙外進入，才走 SOURCE fast path。最後，另一份 DORMANT 收據若是「開服 attach 當下就在 journal」，第一次觀察到 P 已在艙內即觸發。
+     * 未供電時 P 進入不觸發；停用時 P 進入不觸發。1.3.3 S11（H1-1）：條件恢復（供電而且 enabled）、P 一直待在艙內沒有移動，就提交 COLLAPSING，不必走出去再走進來——Q 在別的
+     * session 不影響。提交之後在閘門第一次評估前斷電：停在 WAITING，P 開關門不結束塌縮；恢復供電之後 P 仍沒有移動，自動走 SOURCE fast path（原本這兩處都要 P 由艙外進入的
+     * 邊緣才續行，所以改名）。最後，另一份 DORMANT 收據若是「開服 attach 當下就在 journal」，第一次觀察到 P 已在艙內即觸發。
      * 不需要原生 checkpoint（沒有玩家移動），各平台都執行。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_collapse_dormant_edge", tickLimit = 100000)
-    public void dormant_source_receipt_resumes_only_on_a_powered_enabled_entry_edge(TestContext context) {
-        M4PerTestUniverseProbe.begin(context,"dormant_source_receipt_resumes_only_on_a_powered_enabled_entry_edge");
+    public void dormant_source_receipt_resumes_when_powered_and_enabled_without_reentry(TestContext context) {
+        M4PerTestUniverseProbe.begin(context,"dormant_source_receipt_resumes_when_powered_and_enabled_without_reentry");
         var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
         var power = DormantOrigin.POWER;
         var hooks = new M2CorridorGameTests.TestHooks();
@@ -647,62 +647,57 @@ public final class M5CollapseGameTests implements FabricGameTest {
             });
             // (b) 停用：P 由艙外進入，不觸發。
             at(context, t + 6, hooks, () -> moveInside(p, frame));
+            var stood = new net.minecraft.util.math.Vec3d[1];
             at(context, t + 9, hooks, () -> {
-                witness.put("disabledEntryIgnored", dormant.equals(journal.flushedRecords().get(sid)));
+                witness.put("disabledEntryIgnored", dormant.equals(journal.flushedRecords().get(sid))
+                        && capture.matching(org.apache.logging.log4j.Level.INFO, "塌縮已提交", sid.toString()).isEmpty());
+                stood[0] = p.getPos();
+                overlayKeys(connection);
+                // (c) 重新啟用（已供電）：P 一直在艙內、不移動。
                 ChamberMaintenanceInteraction.toggleEnabled(world, frame.controllerPos(), p);
                 witness.put("enabledAgain", originEnabled(server, chamber));
             });
-            // (c) 供電、enabled，但 P 一直在艙內：沒有新的邊緣，不觸發。
-            at(context, t + 13, hooks, () -> {
-                witness.put("stayingInsideIgnored", dormant.equals(journal.flushedRecords().get(sid)));
-                witness.put("noCommitYet", capture.matching(org.apache.logging.log4j.Level.INFO, "塌縮已提交", sid.toString()).isEmpty());
-                moveOutside(p, frame);
-                overlayKeys(connection);
-            });
-            // (d) P 由艙外進入：同一個 tick 結束時提交（Q 在別的 session 不影響）。
-            at(context, t + 14, hooks, () -> moveInside(p, frame));
-            at(context, t + 15, hooks, () -> {
+            // (d) 條件恢復的那個 tick 結束時就提交（1.3.3 S11：位準，不必由艙外進入；Q 在別的 session 不影響）。
+            at(context, t + 10, hooks, () -> {
                 var committed = journal.flushedRecords().get(sid);
-                witness.put("entryEdgeCommits", committed != null && committed.state() == SessionState.COLLAPSING
-                        && committed.collapse().destination() instanceof CollapseDestination.Source);
+                witness.put("conditionsRestoredCommitsWithoutReentry", committed != null && committed.state() == SessionState.COLLAPSING
+                        && committed.collapse().destination() instanceof CollapseDestination.Source && p.getPos().equals(stood[0]));
                 witness.put("busyParticipantDidNotBlock", other.equals(journal.flushedRecords().get(other.sessionUuid())));
                 witness.put("dormantResumeTakesTicket", M4CandidateTestAccess.sourceTicketHeld(sid));
                 witness.put("collapsedMessage", overlayKeys(connection).contains(COLLAPSED_KEY));
                 // 在閘門第一次評估之前斷電：停在 WAITING。
                 context.setBlockState(power, Blocks.AIR);
             });
-            at(context, t + 17, hooks, () -> {
+            at(context, t + 12, hooks, () -> {
                 witness.put("waitingWhileUnpowered", state(journal, sid).equals("COLLAPSING"));
                 var cell = ChamberGeometry.localToWorld(frame, 3, 3, 0);
                 witness.put("waitingDoorOpens", interact(world, cell, p).isAccepted() && doorAll(world, frame, true, MembraneState.NONE));
                 witness.put("doorDoesNotEndWaiting", state(journal, sid).equals("COLLAPSING"));
             });
-            at(context, t + 18, hooks, () -> {
+            at(context, t + 13, hooks, () -> {
                 var cell = ChamberGeometry.localToWorld(frame, 3, 3, 0);
                 witness.put("waitingDoorCloses", interact(world, cell, p).isAccepted() && doorAll(world, frame, false, MembraneState.NONE));
+                witness.put("stillWaitingBeforePowerReturns", state(journal, sid).equals("COLLAPSING"));
+                // 恢復供電：P 一直在艙內、不移動。
                 context.setBlockState(power, Blocks.REDSTONE_BLOCK);
             });
-            at(context, t + 22, hooks, () -> {
-                witness.put("powerBackStillWaiting", state(journal, sid).equals("COLLAPSING"));
-                moveOutside(p, frame);
-            });
-            at(context, t + 23, hooks, () -> moveInside(p, frame));
-            at(context, t + 25, hooks, () -> {
-                witness.put("entryEdgeEndsWaiting", !journal.flushedRecords().containsKey(sid) && !journal.records().containsKey(sid));
+            at(context, t + 15, hooks, () -> {
+                witness.put("powerBackEndsWaitingWithoutReentry", !journal.flushedRecords().containsKey(sid) && !journal.records().containsKey(sid)
+                        && p.getPos().equals(stood[0]));
                 witness.put("doorPlainOpen", doorAll(world, frame, true, MembraneState.NONE));
                 witness.put("oneSourceInfo", capture.matching(org.apache.logging.log4j.Level.INFO, "SOURCE 塌縮完成", sid.toString()).size() == 1);
                 witness.put("presenceNone", ChamberSessions.gateway().presence(server, chamber) == ChamberSessionGateway.Presence.NONE);
                 witness.put("ticketReleased", !M4CandidateTestAccess.sourceTicketHeld(sid) && !M4CandidateTestAccess.runtimeHeld(sid));
-                context.assertTrue(!witness.containsValue(false), "DORMANT 的邊緣觸發與 WAITING（a～d）：" + witness);
+                context.assertTrue(!witness.containsValue(false), "DORMANT 與 WAITING 的自動繼續（a～d）：" + witness);
                 // (e) 開服 attach 當下就在 journal 的 DORMANT 收據：第一次觀察到 P 已在艙內即觸發（P 不必進出）。
                 var startup = origin.own(origin.receipt(chamber, Map.of(p.getUuid(), true), false));
                 M4CandidateTestAccess.markStartup(server, startup.sessionUuid(), false);
-                at(context, t + 28, hooks, () -> {
+                at(context, t + 18, hooks, () -> {
                     witness.put("startupFirstObservationResumes", !journal.flushedRecords().containsKey(startup.sessionUuid())
                             && capture.matching(org.apache.logging.log4j.Level.INFO, "SOURCE 塌縮完成", startup.sessionUuid().toString()).size() == 1);
                     witness.put("noWarnOrError", noWarnOrError(capture, sid)
                             && capture.matching(org.apache.logging.log4j.Level.ERROR, startup.sessionUuid().toString()).isEmpty());
-                    context.assertTrue(!witness.containsValue(false), "DORMANT 的邊緣觸發與 WAITING：" + witness);
+                    context.assertTrue(!witness.containsValue(false), "DORMANT 與 WAITING 的自動繼續：" + witness);
                     journal.remove(other.sessionUuid()); journal.flush(server);
                     hooks.release();
                     M4PerTestUniverseProbe.complete(context);
@@ -788,23 +783,68 @@ public final class M5CollapseGameTests implements FabricGameTest {
     }
 
     /**
-     * F6-3c-2（盤點 #12；spec §7.1 的邊緣觸發、§11.2 的退避）：DORMANT 續行的提交失敗之後，退避期內的觸發<b>照樣消耗</b>，退避期過後不會因為退避期內的進入而提交。
-     * 能殺掉 F6-2d-2 Step 0 的 mutation {@code mut-backoff-first}（{@code resumeDormant} 先看退避、再觀察 {@code EntryWatch}：退避期內完全不觀察，快照停在退避開始時，
-     * 退避期過後第一次觀察就把退避期內進入的人當成新的邊緣）。兩位參與者 A、B 的 DORMANT SOURCE 收據（都已返還、都在線，起初都在艙外）：
+     * 1.3.3 S11：DORMANT 的等待也有上限（防的是 H1-1：選門之後條件一直不成立、艙永久占用）。原艙沒有供電、P 在艙內的 DORMANT SOURCE 收據，上限以 testmod 接點縮成 60 ticks：
+     * 滿 60 ticks 之前收據不變、沒有提示；滿 60 ticks 的那個 tick 取消：收據移除（沒有提交過 COLLAPSING）、要親手關門才再出發（latch；等待期間門本來就是一般門，取消不改門）、P 收到恰一則
+     * 「目的地準備逾時，這趟已取消」、占用放開。不配置宇宙（SOURCE），屬 default run；沒有玩家的原生移動，各平台都執行。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_collapse_dormant_wait_timeout", tickLimit = 1000)
+    public void dormant_receipt_wait_times_out_and_cancels(TestContext context) {
+        M4PerTestUniverseProbe.begin(context,"dormant_receipt_wait_times_out_and_cancels");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = DormantOrigin.open(context, hooks);
+        var frame = origin.frame; var capture = origin.capture; var connection = origin.connection;
+        var p = origin.player();
+        origin.whenRegistered((registered, chamber) -> {
+            int limit = 60;
+            SessionRecoveryRecord dormant;
+            try {
+                M9TestHooks.overridePrepareTimeoutLimit(context, hooks, limit);
+                context.setBlockState(DormantOrigin.POWER, Blocks.AIR);
+                moveInside(p, frame);
+                dormant = origin.own(origin.receipt(chamber, Map.of(p.getUuid(), true), false));
+            } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+            var sid = dormant.sessionUuid();
+            var witness = new LinkedHashMap<String, Boolean>();
+            at(context, registered + 1, hooks, () -> M5GameTestSupport.hud(connection));
+            // 收據在 test tick registered 寫入，那個 tick 的塌縮流程第一次看到它在等待；滿上限的是 registered+limit 那個 tick 的塌縮流程（callback 早於它）。
+            at(context, registered + limit, hooks, () -> witness.put("unchangedBeforeTheLimit", dormant.equals(journal.flushedRecords().get(sid))
+                    && dormant.equals(journal.records().get(sid)) && M5GameTestSupport.hud(connection).m9Overlays().isEmpty()
+                    && capture.matching(org.apache.logging.log4j.Level.WARN, "等待逾時：", sid.toString()).isEmpty()));
+            at(context, registered + limit + 1, hooks, () -> {
+                witness.put("cancelledAtTheLimit", !journal.flushedRecords().containsKey(sid) && !journal.records().containsKey(sid));
+                witness.put("neverCommitted", capture.matching(org.apache.logging.log4j.Level.INFO, "塌縮已提交", sid.toString()).isEmpty());
+                witness.put("oneTimeoutWarnOneCancelledInfo", capture.matching(org.apache.logging.log4j.Level.WARN, "等待逾時：", sid.toString()).size() == 1
+                        && capture.matching(org.apache.logging.log4j.Level.INFO, "等待逾時，這一趟已取消", sid.toString()).size() == 1);
+                witness.put("onePrompt", M5GameTestSupport.hud(connection).m9Overlays().equals(List.of("message.quantumchamber.m9.prepare_timed_out")));
+                var controller = M5GameTestSupport.controller(world, frame);
+                witness.put("latched", controller != null && controller.rearmRequiresPlayerClose());
+                witness.put("presenceNone", ChamberSessions.gateway().presence(server, chamber) == ChamberSessionGateway.Presence.NONE);
+                witness.put("ticketReleased", !M4CandidateTestAccess.sourceTicketHeld(sid) && !M4CandidateTestAccess.runtimeHeld(sid));
+                context.assertTrue(!witness.containsValue(false), "DORMANT 的等待滿上限取消（S11）：" + witness);
+                hooks.release();
+                M4PerTestUniverseProbe.complete(context);
+            });
+        });
+    }
+
+    /**
+     * 1.3.3 S11（H1-1；原 F6-3c-2，spec §11.2 的退避）：DORMANT 續行的提交失敗之後，退避期內<b>不重試</b>（不是每個 tick 重寫 journal，別人在退避期內進艙也不觸發），退避期滿的
+     * 那個 tick <b>自動重試</b>，不必有人走出去再走進來。兩位參與者 A、B 的 DORMANT SOURCE 收據（都已返還、都在線，起初都在艙外）：
      * <ol>
-     * <li>A 由艙外進入，觸發提交；提交 COLLAPSING 的 journal 寫出在 flush 開頭受控失敗<b>恰一次</b>（DORMANT 維持原狀，啟動 200 tick 的退避；只 {@code backoff.failed}、
-     *     不 {@code resetGate}，快照是 {A}）。</li>
-     * <li>B 在退避期內由艙外進入（這次觸發被消耗、不提交），之後 A、B 都一直待在艙內，直到退避期過後 20 tick：沒有新的邊緣，斷言<b>不提交</b>
-     *     （{@code notCommittedPastTheBackoffWithoutANewEdge}：提交的寫出仍只有失敗的那一次、record 仍是原本的 DORMANT 收據、沒有「塌縮已提交」）。</li>
-     * <li>B 離開再進入（新的邊緣、退避已過）：這時才提交，接著走 SOURCE fast path 結束，收據移除。</li>
+     * <li>A 進入，條件成立，提交 COLLAPSING；journal 寫出在 flush 開頭受控失敗<b>恰一次</b>（DORMANT 維持原狀，啟動 200 tick 的退避）。</li>
+     * <li>B 在退避期內進入（不提交），之後 A、B 都一直待在艙內。退避期滿的前一個 tick 結束時，提交的寫出仍只有失敗的那一次
+     *     （{@code notRetriedWithinTheBackoff}）。</li>
+     * <li>退避期滿的那個 tick 自動重試並提交（寫出的 tick 恰為失敗的 tick＋200，{@code retriedExactlyWhenTheBackoffEnded}；沒有人移動），接著走 SOURCE fast path 結束，
+     *     收據移除。</li>
      * </ol>
-     * SEALED 與單人 DORMANT 不是這個 mutation 的載體（SEALED 封存時換新的 watch；單人 DORMANT 的快照已含那位參與者），見 M5 note F6-2d-2 Step 0 第 7 列的更正。
+     * 原本這一案斷言的是相反的規則（退避期過後沒有新的邊緣就不提交、要 B 離開再進入）；使用者 2026-12-22「旅程等待」題改成自動繼續，所以照新規則改寫並改名。
      * 退避以 server tick 計、排程以 test tick 計，兩者每個 tick 都加一，差值固定（比照 {@code native_commit_failure_falls_back_to_dormant_and_backs_off_windows}）。
      * 沒有玩家的原生移動（以傳送進出），各平台都執行；不配置宇宙（SOURCE），屬 default run。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_collapse_dormant_backoff_edge", tickLimit = 1000)
-    public void dormant_entry_within_the_commit_backoff_is_consumed_without_a_commit(TestContext context) {
-        M4PerTestUniverseProbe.begin(context,"dormant_entry_within_the_commit_backoff_is_consumed_without_a_commit");
+    public void dormant_commit_failure_retries_by_itself_when_the_backoff_ends(TestContext context) {
+        M4PerTestUniverseProbe.begin(context,"dormant_commit_failure_retries_by_itself_when_the_backoff_ends");
         var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
         var hooks = new M2CorridorGameTests.TestHooks();
         var origin = DormantOrigin.open(context, hooks);
@@ -841,36 +881,34 @@ public final class M5CollapseGameTests implements FabricGameTest {
                 int offset = server.getTicks() - Math.toIntExact(context.getTick());
                 int failedAt = fault.ticks().getFirst();
                 int expired = failedAt + CollapseBackoff.INITIAL_TICKS - offset;
-                // (2) B 在退避期內由艙外進入：這次觸發被消耗，不提交。
+                // (2) B 在退避期內進入：不提交。
                 at(context, registered + 3, hooks, () -> moveInside(b, frame));
                 at(context, registered + 5, hooks, () -> witness.put("entryWithinTheBackoffNotCommitted", fault.ticks().size() == 1
                         && dormant.equals(journal.flushedRecords().get(sid)) && registered + 3 < expired));
-                // 退避期過後 20 tick：A、B 一直在艙內，沒有新的邊緣，仍不提交（目標斷言）。
-                at(context, expired + 20, hooks, () -> {
+                // 退避期滿的那個 tick 的 callback（早於那個 tick 的塌縮流程）：A、B 一直在艙內，退避期內沒有重試過（不是每個 tick 重寫）。
+                at(context, expired, hooks, () -> {
                     boolean bothInside = ChamberOccupantService.contains(ChamberGeometry.interiorBox(frame), a.getBoundingBox())
                             && ChamberOccupantService.contains(ChamberGeometry.interiorBox(frame), b.getBoundingBox());
                     var committed = capture.matching(org.apache.logging.log4j.Level.INFO, "塌縮已提交", sid.toString()).size();
                     context.assertTrue(fault.ticks().size() == 1 && committed == 0 && dormant.equals(journal.flushedRecords().get(sid))
                                     && dormant.equals(journal.records().get(sid)) && bothInside,
-                            "notCommittedPastTheBackoffWithoutANewEdge：退避期（server tick " + failedAt + " 起 " + CollapseBackoff.INITIAL_TICKS
-                                    + " tick）過後 20 tick，B 在退避期內進入之後一直在艙內、沒有新的邊緣，不得提交：提交的寫出=" + fault.ticks() + " 塌縮已提交=" + committed
+                            "notRetriedWithinTheBackoff：退避期（server tick " + failedAt + " 起 " + CollapseBackoff.INITIAL_TICKS
+                                    + " tick）內不得重試提交：提交的寫出=" + fault.ticks() + " 塌縮已提交=" + committed
                                     + " record=" + state(journal, sid) + " 都在艙內=" + bothInside + " witness=" + witness);
-                    // (3) B 離開再進入：新的邊緣、退避已過，這時才提交，接著走 SOURCE fast path 結束。
-                    moveOutside(b, frame);
                 });
-                at(context, expired + 22, hooks, () -> moveInside(b, frame));
-                whenTicks(context, expired + 23, 20, () -> !journal.flushedRecords().containsKey(sid) && !journal.records().containsKey(sid), gone -> {
-                    witness.put("committedOnlyAfterLeavingAndReentering", fault.ticks().size() == 2 && fault.ticks().get(1) >= failedAt + CollapseBackoff.INITIAL_TICKS
+                // (3) 退避期滿的那個 tick 自動重試（沒有人移動），接著走 SOURCE fast path 結束。
+                whenTicks(context, expired + 1, 20, () -> !journal.flushedRecords().containsKey(sid) && !journal.records().containsKey(sid), gone -> {
+                    witness.put("retriedExactlyWhenTheBackoffEnded", fault.ticks().equals(List.of(failedAt, failedAt + CollapseBackoff.INITIAL_TICKS))
                             && capture.matching(org.apache.logging.log4j.Level.INFO, "塌縮已提交", sid.toString()).size() == 1);
                     witness.put("sourceFastPathEnded", capture.matching(org.apache.logging.log4j.Level.INFO, "SOURCE 塌縮完成", sid.toString()).size() == 1);
                     witness.put("commitFailureStillWarnedOnce", capture.matching(org.apache.logging.log4j.Level.WARN, "提交 MEASURED→COLLAPSING", sid.toString()).size() == 1);
                     witness.put("doorPlainOpen", doorAll(world, frame, true, MembraneState.NONE));
                     witness.put("presenceNone", ChamberSessions.gateway().presence(server, chamber) == ChamberSessionGateway.Presence.NONE);
                     witness.put("ticketReleased", !M4CandidateTestAccess.sourceTicketHeld(sid) && !M4CandidateTestAccess.runtimeHeld(sid));
-                    context.assertTrue(!witness.containsValue(false), "退避期內的觸發照樣消耗：" + witness + " attempts=" + fault.ticks() + " offset=" + offset);
+                    context.assertTrue(!witness.containsValue(false), "提交失敗之後照退避自動重試：" + witness + " attempts=" + fault.ticks() + " offset=" + offset);
                     hooks.release();
                     M4PerTestUniverseProbe.complete(context);
-                }, () -> "B 離開再進入之後沒有提交並結束：record=" + state(journal, sid) + " attempts=" + fault.ticks(), hooks);
+                }, () -> "退避期滿之後沒有自動提交並結束：record=" + state(journal, sid) + " attempts=" + fault.ticks(), hooks);
             });
         });
     }

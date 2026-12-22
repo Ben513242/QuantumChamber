@@ -298,30 +298,28 @@ public final class M7HomePassageGameTests implements FabricGameTest {
     }
 
     /**
-     * T6-2 RED（設計稿 2.3 DORMANT、2.4、2.7 I-4、5.1 I-5、R3-M1）：HOME DORMANT 只在原參與者由 B 艙外進入 B 艙內的邊緣提交。
+     * 設計稿 2.3 DORMANT、2.4、2.7 I-4、5.1 I-5、R3-M1；1.3.3 S11（H1-1）起 HOME DORMANT 看位準：有原參與者在 B 艙內、B 的條件成立就提交，不必由艙外再進入（方法名稱沿用，
+     * 避免改動 M7 案例清單；原本第 1 步斷言的是「已在艙內不觸發」的舊規則）。
      * <ol>
-     * <li>登記之前已在 B 艙內：之後不觸發（HomePassage 在推進、計數增加的窗口內，列仍是 DORMANT）；</li>
-     * <li>走出（回到 A 艙內）：不提交；</li>
-     * <li>B 暫時不是 exact live（lifecycle 未就緒，物理訊號 NOT_LOADED）時走進：不提交，而且<b>不消耗</b>這次觸發；</li>
-     * <li>B 恢復之後，下一個 tick 就以保留的觸發提交 COLLAPSING：寫入恰一筆、在 guard 內；之後由 SSM 的 HomeResume 持 B 來源票（2.6）。</li>
+     * <li>原參與者不在 B 艙內：不提交（HomePassage 在推進、計數增加的窗口內，列仍是 DORMANT）；</li>
+     * <li>B 暫時不是 exact live（lifecycle 未就緒，物理訊號 NOT_LOADED）時走進：不提交；</li>
+     * <li>B 恢復之後參與者沒有再移動，幾個 tick 內提交 COLLAPSING：寫入恰一筆、在 guard 內；之後由 SSM 的 HomeResume 持 B 來源票（2.6）。</li>
      * </ol>
-     * RED（no-op stub）：{@code DORMANT_EDGE_NOT_COMMITTED}。
+     * RED：{@code DORMANT_EDGE_NOT_COMMITTED}。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_passage_dormant_resumes_only_on_b_entry_edge_windows", tickLimit = 600)
     public void dormant_resumes_only_on_b_entry_edge(TestContext c) {
         var d = new Dormant(c, 71);
         d.guard(() -> {
             var label = "dormant_resumes_only_on_b_entry_edge";
-            d.enterB();
             d.nextTick(() -> {
                 enableHomePassage(d.sid, d.hooks);
                 var inside = d.counts();
-                d.hold(10, d::requireDormant, () -> {
-                    d.requireAdvanced(inside, "已在 B 艙內");
-                    d.leaveB();
+                d.hold(1, d::requireDormant, () -> {
+                    d.requireAdvanced(inside, "開始推進");
                     var outside = d.counts();
-                    d.hold(3, d::requireDormant, () -> {
-                        d.requireAdvanced(outside, "走出 B 艙");
+                    d.hold(5, d::requireDormant, () -> {
+                        d.requireAdvanced(outside, "原參與者不在 B 艙內");
                         d.unreadyLifecycle();
                         c.assertTrue(HomeEndpointAuthority.inspectEntry(d.server, d.p.entry) == HomeEndpointAuthority.EntryStatus.UNKNOWN, "前提：B 暫時不是 exact live");
                         d.enterB();
@@ -343,7 +341,7 @@ public final class M7HomePassageGameTests implements FabricGameTest {
                                 d.assertSourceTicketOnB();
                                 d.closeOut(label, d::finish);
                             }), d.step(() -> {
-                                throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：B 恢復之後，B 未載入期間的進入觸發必須保留並提交：row=" + d.row() + " writes=" + d.writes.kinds());
+                                throw new GameTestException("DORMANT_EDGE_NOT_COMMITTED：B 恢復之後，在艙內的參與者不必再移動就要提交：row=" + d.row() + " writes=" + d.writes.kinds());
                             }));
                         });
                     });
@@ -355,8 +353,8 @@ public final class M7HomePassageGameTests implements FabricGameTest {
     /**
      * 設計稿 2.3 LIVE_COMMIT 的失敗、10.2、M-14：選門之後的 live 提交在寫出開頭被拒（testmod 的 flush 探針讓第一次 MEASURED→COLLAPSING 的寫出失敗，checked restore 還原），
      * 記 WARN。返還窗口內只有這一次提交嘗試（不退避、每 tick 重試的程式會有第二次；T6-3 併入 T6-2 品質 M-1：窗口內另斷言 HomePassage 持續推進），T5 的保留式返還照常把參與者
-     * 送回 exact B、清 lease 成 DORMANT。T6-3 併入 T6-2 規格 M-2：live 被拒時的退避也作用在 DORMANT 的進入觸發上，退避期內走出再走進 B 不提交（觸發照樣消耗）；退避期滿之後
-     * 再走出走進才提交 COLLAPSING。之後在 HomePassage 持續推進的窗口內不再有多餘的提交。
+     * 送回 exact B、清 lease 成 DORMANT。T6-3 併入 T6-2 規格 M-2：live 被拒時的退避也作用在 DORMANT 的續行上，退避期內走出再走進 B 不提交。1.3.3 S11（H1-1）：退避期滿之後
+     * 參與者留在 B 艙內、不必再走出走進，自動提交 COLLAPSING（不早於被拒之後 200 ticks）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_passage_live_commit_failure_falls_back_to_dormant_windows", tickLimit = 2400)
     public void live_commit_failure_falls_back_to_dormant(TestContext c) {
@@ -404,21 +402,22 @@ public final class M7HomePassageGameTests implements FabricGameTest {
                             c.assertTrue(e.server.getTicks() < failedAt[0] + 190, "LIVE_FAILURE_BACKOFF_WINDOW_MISSED（前提）：退避期內的進入要在被拒之後 200 tick 內：failedAt="
                                     + failedAt[0] + " now=" + e.server.getTicks());
                             c.assertTrue(dormantSelected(e.homeRow(), e.journal, e.pages, sid), "DORMANT 維持：" + e.homeRow());
-                            M7HomeClosureGameTests.until(c, label + "/backoff-over", 260, () -> e.server.getTicks() > failedAt[0] + 205, e.step(() -> {
-                                moveLive(e, 0, e.a, OUTSIDE_A, "退避期滿：參與者原生移動到 A 艙外");
-                                e.nextTick(() -> {
-                                    moveLive(e, 0, e.b, INSIDE_B, "退避期滿：參與者原生移動回 B 艙內");
-                                    M7HomeClosureGameTests.until(c, label + "/retried", 40, () -> writes.collapsingAttempts == 2 && collapsing(e.homeRow(), e.journal, sid), e.step(() -> {
-                                        // 被注入失敗的 live 嘗試也在寫出開頭記下一筆，所以恰兩筆：live 被拒的一筆、退避期滿之後 DORMANT 提交的一筆，都在 guard 內。
-                                        c.assertTrue(writes.kinds().stream().filter(write -> write.startsWith("state:COLLAPSING")).toList()
-                                                        .equals(List.of("state:COLLAPSING guard=true", "state:COLLAPSING guard=true")),
-                                                "HOME_WRITE_OUTSIDE_GUARD：live 被拒的一筆與退避期滿之後的 DORMANT 提交一筆，都在 guard 內：" + writes.kinds());
-                                        M7HomeSelectGameTests.closeOut(e, sid, label, e::finish);
-                                    }), e.step(() -> {
-                                        throw new GameTestException("LIVE_FAILURE_BACKOFF_NEVER_RETRIED：退避期滿之後的進入觸發沒有提交：attempts=" + writes.collapsingAttempts + " row=" + e.homeRow());
-                                    }));
-                                });
-                            }), e.step(() -> { throw new GameTestException("LIVE_FAILURE_BACKOFF_WAIT：等不到退避期滿"); }));
+                            // 1.3.3 S11：參與者留在 B 艙內。退避期內不得重試（不是每個 tick 重寫 journal）；期滿之後自動提交。
+                            M7HomeClosureGameTests.until(c, label + "/retried", 260, () -> {
+                                if (writes.collapsingAttempts > 1 && e.server.getTicks() < failedAt[0] + 200)
+                                    throw new GameTestException("LIVE_FAILURE_BACKOFF_SKIPPED：退避期內不得重試提交：now=" + e.server.getTicks() + " failedAt=" + failedAt[0] + " writes=" + writes.kinds());
+                                return writes.collapsingAttempts == 2;
+                            }, e.step(() -> {
+                                c.assertTrue(e.inB(player) && e.server.getTicks() >= failedAt[0] + 200 && e.homeRow() != null && e.homeRow().state() != SessionState.MEASURED,
+                                        "LIVE_FAILURE_BACKOFF_NEVER_RETRIED：退避期滿之後參與者留在艙內就要自動提交：now=" + e.server.getTicks() + " failedAt=" + failedAt[0] + " row=" + e.homeRow());
+                                // 被注入失敗的 live 嘗試也在寫出開頭記下一筆，所以恰兩筆：live 被拒的一筆、退避期滿之後 DORMANT 提交的一筆，都在 guard 內。
+                                c.assertTrue(writes.kinds().stream().filter(write -> write.startsWith("state:COLLAPSING")).toList()
+                                                .equals(List.of("state:COLLAPSING guard=true", "state:COLLAPSING guard=true")),
+                                        "HOME_WRITE_OUTSIDE_GUARD：live 被拒的一筆與退避期滿之後的 DORMANT 提交一筆，都在 guard 內：" + writes.kinds());
+                                M7HomeSelectGameTests.closeOut(e, sid, label, e::finish);
+                            }), e.step(() -> {
+                                throw new GameTestException("LIVE_FAILURE_BACKOFF_NEVER_RETRIED：退避期滿之後沒有自動提交：attempts=" + writes.collapsingAttempts + " row=" + e.homeRow());
+                            }));
                         });
                     });
                 }), e.step(() -> { throw new GameTestException("MEASURED_NOT_DORMANT：提交被拒之後保留式返還沒有到 DORMANT：row=" + e.homeRow() + " writes=" + writes.kinds()); }));

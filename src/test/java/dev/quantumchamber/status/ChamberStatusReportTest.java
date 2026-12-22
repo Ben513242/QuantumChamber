@@ -253,6 +253,7 @@ class ChamberStatusReportTest {
     void v01_projection_rootNotLoaded_wholeLineActivity_hasNoNote() {
         var expected = List.of(
                 new Object[] {Activity.TRIP, "depart.trip"},
+                new Object[] {Activity.WAITING, "depart.waiting"},
                 new Object[] {Activity.OTHER_END_BUSY, "depart.busy"},
                 new Object[] {Activity.PASSAGE, "depart.passage"},
                 new Object[] {Activity.SEALED, "depart.sealed"});
@@ -312,6 +313,7 @@ class ChamberStatusReportTest {
     void v01_wholeLine_tripOtherEndBusyPassageSealed_replaceDepartureLine_withoutNext() {
         var expected = List.of(
                 new Object[] {Activity.TRIP, "depart.trip"},
+                new Object[] {Activity.WAITING, "depart.waiting"},
                 new Object[] {Activity.OTHER_END_BUSY, "depart.busy"},
                 new Object[] {Activity.PASSAGE, "depart.passage"},
                 new Object[] {Activity.SEALED, "depart.sealed"});
@@ -423,7 +425,7 @@ class ChamberStatusReportTest {
 
     @Test
     void v02_wholeLineGroup_ignoresReasonsStructureUnknownAndSteps() {
-        for (var activity : List.of(Activity.TRIP, Activity.OTHER_END_BUSY, Activity.PASSAGE, Activity.SEALED)) {
+        for (var activity : List.of(Activity.TRIP, Activity.WAITING, Activity.OTHER_END_BUSY, Activity.PASSAGE, Activity.SEALED)) {
             var lines = compose(origin().activity(activity).structure(Structure.UNKNOWN).occupants(0).doorOpen(true)
                     .blockers(Blocker.UNPOWERED, Blocker.DISABLED, Blocker.REARM, Blocker.DOOR_FAULT));
             assertEquals(5, lines.size(), activity.name());

@@ -2857,12 +2857,15 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
      * M9 T12 V14 (3)（spec 4.2、[Q18]「這段等待算在 5 分鐘上限內」、2.3、V04）：同 (2)，但那筆列不移除，等到逾時（上限以 testmod 接點縮短）：舊列的逾時取消照 V04 成立（列移除、
      * 門一般開門、latch、P 恰一則 {@code m9.prepare_timed_out}、逾時 WARN 一則而且寫明最後一次等待的是接管、取消成立的 INFO 一則、目的宇宙保留、票已釋放）；沒有接管（ledger 不變）。
      * catalog 增量 1。
+     * <p>1.3.3 S11：擋著接管的那筆列是 X 的 DORMANT 收據，它自己的等待現在也有同一個上限（滿了就取消，之後接管不必再等）。這一案量的是「Y 的準備先到期」，所以縮短上限的同一個
+     * callback 把那筆列的等待重新計時（{@link M9PrepareWaitSupport#restartLegacyWait}）：它比 Y 這一段準備晚開始，Y 先到期。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_m9_takeover_wait_then_timeout", tickLimit = 2400)
     public void m5_universe_m9_takeover_wait_then_timeout(TestContext context) {
         begin(context, "m5_universe_m9_takeover_wait_then_timeout");
         var hooks = new M2CorridorGameTests.TestHooks();
-        M9TakeoverFixture.rebuilt(context, hooks, M9TakeoverFixture.Old.COMPLETE, (origin, old) -> M9TakeoverFixture.activeRow(origin, old), stage -> {
+        var oldRow = new UUID[1];
+        M9TakeoverFixture.rebuilt(context, hooks, M9TakeoverFixture.Old.COMPLETE, (origin, old) -> oldRow[0] = M9TakeoverFixture.activeRow(origin, old), stage -> {
             var server = stage.server(); var journal = stage.journal(); var frame = stage.frame(); var capture = stage.capture();
             var witness = new LinkedHashMap<String, Boolean>();
             var limit = M9TestHooks.overridePrepareTimeoutLimit(context, hooks, M9PrepareTimeoutSupport.UNSET);
@@ -2871,6 +2874,7 @@ public final class M5UniverseProjectionGameTests implements FabricGameTest {
                 int since = M9PrepareWaitSupport.legacySince(server, sid);
                 var held = new M9PrepareTimeoutSupport.Held(since, stage.universe(), sid, stage.rebuilt(), stage.id(), null, limit);
                 int expiry = server.getTicks() + 20;
+                M9PrepareWaitSupport.restartLegacyWait(server, oldRow[0]);
                 held.expireAt(expiry);
                 M9PrepareTimeoutSupport.atServerTick(context, hooks, expiry, () -> {
                     M9PrepareTimeoutSupport.m9(stage.origin().connection);

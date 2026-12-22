@@ -203,7 +203,7 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
      * <li>走廊期間（SUPERPOSITION）：非參與者按 B 門兩次，照一般門切換、沒有 chamber_busy；</li>
      * <li>返還中（COLLAPSING、還沒清理）：同上；這時切斷 B 的供電；</li>
      * <li>B 斷電等待（清理完成、閘門不成立的 WAITING）：參與者與非參與者按門都照一般門、不結案；</li>
-     * <li>恢復供電、參與者走出再走進 → PREPARE（延遲 FULL 擋住）：期間內非參與者被拒（對照）；</li>
+     * <li>恢復供電、參與者留在艙內不移動 → 自動回到 PREPARE（1.3.3 S11；原本要走出再走進。延遲 FULL 擋住）：期間內非參與者被拒（對照）；</li>
      * <li>SEALED（含「用門取消待關門」）：非參與者在艙內讓門維持一般開門，B 門一格暫時換成石頭，列 checked 進入 SEALED(AUTHORITY_UNREADABLE)。HomePassage 的進入 SEALED 關門因
      *     門板不完整（DOOR_INCOMPLETE）而退避、待套用（WARN 字句是「回程的 B 門」，D4）；放回門板之後，非參與者照一般方式開關門兩次 → 取消待套用的關門，退避期滿之後門仍是他留下的一般開門；</li>
      * <li>CLOSE 收尾中（原艙停止 checked latch、回程終局 owner 凍結 CLOSE，checked 移除受控失敗、退避中）：參與者與非參與者按門都照一般門；解除故障之後收尾移除。</li>
@@ -263,16 +263,17 @@ public final class M7HomeDoorGameTests implements FabricGameTest {
                             requireNoBusy(c, outsider, "WAITING_OUTSIDER_BUSY：期間外不顯示 chamber_busy");
                             move(c, visitor, outsider, e.a, frontOf(e.frame), "非參與者回到 A");
                             ChamberProtectionService.get().authorizedMutation(() -> e.b.setBlockState(power, Blocks.REDSTONE_BLOCK.getDefaultState(), 3));
-                            M7HomePassageSupport.moveLive(e, 0, e.a, M7HomePassageSupport.OUTSIDE_A, "恢復供電：參與者走出 B（到 A 艙外）");
+                            // 1.3.3 S11（H1-1）：恢復供電之後參與者留在 B 艙內、不移動，回程自動回到 PREPARE（原本要走出再走進）。
+                            var stood = player.getPos();
                             e.nextTick(() -> {
-                                M7HomePassageSupport.moveLive(e, 0, e.b, M7HomePassageSupport.INSIDE_B, "參與者走回 B 艙內");
+                                c.assertTrue(e.inB(player) && player.getPos().equals(stood), "M7_T65_PRECONDITION：前提：恢復供電之後參與者留在 B 艙內、沒有移動");
                                 var sealedState = ChamberDoorService.DoorState.sealed(e.frame.outwardFacing());
                                 M7HomeClosureGameTests.until(c, label + "/prepare", 40, () -> M7HomePassageSupport.rootTickets(e.server, sid) > 0
                                         && M7HomePassageSupport.doorIs(e.b, e.frame, sealedState), e.step(() -> {
                                     move(c, visitor, outsider, e.b, insideB(e.frame), "非參與者原生移動進 B 艙內");
                                     requireRefused(c, e.b, e.frame, outsider, true, "PREPARE_OUTSIDER_NOT_REFUSED：恢復之後的 PREPARE 期間非參與者按門被拒（對照）");
                                     e.nextTick(() -> sealedSubScenario(c, e, sid, label, capture, outsider));
-                                }), e.step(() -> { throw new GameTestException("WAITING_NOT_RESUMED：恢復供電、走出再走進之後沒有回到 PREPARE：row=" + e.homeRow() + " door="
+                                }), e.step(() -> { throw new GameTestException("WAITING_NOT_RESUMED：恢復供電之後（參與者留在艙內）沒有自動回到 PREPARE：row=" + e.homeRow() + " door="
                                         + M7HomePassageSupport.door(e.b, e.frame)); }));
                             });
                         });

@@ -168,6 +168,8 @@ public final class CollapseService {
     final PassageService passages = new PassageService(this);
     /** M9 T10：這個 server instance 的舊列準備逾時（spec 2.2～2.4、[D-29]）；與 {@link OriginDoors} 一樣經這裡共用每個 tick 的 context。package-private：{@link OriginDoors} 在系統改門之前補設 latch。 */
     final LegacyPrepareTimeout timeouts = new LegacyPrepareTimeout(this);
+    /** 1.3.3 S11：這個 server instance 的舊列在選門之後的等待（自動繼續、提示、到期取消）；與 {@link #timeouts} 一樣經這裡共用每個 tick 的 context。 */
+    private final LegacyTripWait waits = new LegacyTripWait(this);
     /**
      * M7 T6：這個 server instance 的回程塌縮流程（HOME 列，T6 設計稿 2.1）。每個 tick 在 legacy 迴圈之後推進每一筆 flushed HOME 列；開服時擷取當下的 HOME 列（2.5），
      * 停服時隨本 instance 移除。
@@ -198,6 +200,28 @@ public final class CollapseService {
     static HomePassage homePassage(MinecraftServer server) {
         var service = INSTANCES.get(server);
         return service == null ? null : service.homePassage;
+    }
+
+    /**
+     * 1.3.3 S11（狀態報告用；只讀、不改任何狀態）：以 {@code worldKey} 世界 {@code controllerPos} 的控制器為出發艙的旅程，在這個 server instance 是不是正在選門之後的等待
+     * （{@link TripWait#since} 不是負數：COLLAPSING 的 WAITING 或 DORMANT，還沒進入準備）。原艙看舊列，投影艙看 {@link HomePassage}。這個 server 沒有塌縮流程、不在 server thread，
+     * 或 journal 讀不到時回 false（報告照舊寫「旅程進行中」）。
+     */
+    public static boolean tripWaiting(MinecraftServer server, net.minecraft.util.Identifier worldKey, net.minecraft.util.math.BlockPos controllerPos) {
+        var service = INSTANCES.get(server);
+        if (service == null || !server.isOnThread()) return false;
+        try {
+            var journal = SessionRecoveryState.get(server);
+            for (var record : journal.flushedRecords().values()) {
+                var origin = record.origin();
+                if (!origin.worldKey().equals(worldKey) || !origin.controllerPos().equals(controllerPos)) continue;
+                var track = service.tracks.get(record.sessionUuid());
+                if (track != null && track.wait.since() >= 0 && (record.state() == SessionState.COLLAPSING || record.state() == SessionState.MEASURED)) return true;
+            }
+            return service.homePassage.tripWaiting(journal, worldKey, controllerPos);
+        } catch (RuntimeException unreadable) {
+            return false;
+        }
     }
 
     private static Marker childMarker(String name, Marker parent) {
@@ -415,13 +439,14 @@ public final class CollapseService {
         var sid = record.sessionUuid();
         // M4 的保留式清理剛完成時，record 可能先於走廊 space 變成 DORMANT：等 space 真的釋放。
         if (!pages.measuredRecoveryComplete(sid)) return;
-        // §7.1 的邊緣觸發；來源艙還沒載入時不消耗這次觸發，其他條件與退避期仍消耗（EntryWatch#trigger，H7）。
-        if (!track.entry(startupSessions.contains(sid)).trigger(inside(record), this::triggerReady, () -> sourceSignal(record))) return;
-        if (!track.backoff.ready(now)) {
-            LOGGER.debug(LOG_MARKER, "DORMANT 續行在退避期內，這次觸發不提交：session={} 下一次可在 tick {} 之後", sid, track.backoff.retryAtTick());
+        // 1.3.3 S11：等待逾時的取消寫出結果不明之後收斂回 DORMANT 的 SID，等待重新計時（比照 collapsing 的 resumeAfterHalt）。
+        timeouts.resumeAfterHalt(record, track);
+        // 1.3.3 S11：條件成立（位準）而且在提交失敗之後的退避期之外就提交，不必由艙外再進入；寫入失敗時照退避，不是每個 tick 重試。條件不成立或還在退避期內的 tick 算等待。
+        if (track.backoff.ready(now) && waits.dormantReady(record)) {
+            commit(record, track, true);
             return;
         }
-        commit(record, track, true);
+        waits.waiting(record, track);
     }
 
     private void commit(SessionRecoveryRecord record, Track track, boolean dormant) {
@@ -444,6 +469,8 @@ public final class CollapseService {
         track.warnings.remove("提交 MEASURED→COLLAPSING");
         track.backoff.reset();
         track.resetGate();
+        // 1.3.3 S11：DORMANT 的等待到提交為止是一段；之後 RESOLVE 的時間不算等待，WAITING 另起一段（總時間照算）。
+        track.wait.resumed();
         // DORMANT 續行沒有來源 ticket（live 的 runtime 入場時已取得，這裡冪等）。
         sideEffect(sid, ACQUIRE_TICKET, ACQUIRE_TICKET_NEXT, () -> sessions.acquireCollapseTicket(server, next));
         notifyParticipants(next, MESSAGE_COLLAPSED);
@@ -482,8 +509,8 @@ public final class CollapseService {
             // recovery 與走廊清理依收據推進（F3a）；這裡不重複驅動。
             case RETURN_PLAYERS, RELEASE_GEOMETRY -> { }
             case RESOLVE -> resolve(view, track);
-            // WAITING：等 §7.1 的邊緣觸發（gate 在下一個 tick 再看）。
-            case WAITING -> { }
+            // WAITING：閘門這個 tick 不成立（下一個 tick 再看）。1.3.3 S11：等待的計時、提示與到期取消在 LegacyTripWait。
+            case WAITING -> waits.waiting(view, track);
             // M9 T10（[D-2]）：UNIVERSE 的 PREPARE 在推導確認仍在 PREPARE 之後、推進之前判斷逾時（LegacyPrepareTimeout#advance）。
             case PREPARE -> { if (!universe) sourceFastPath(view, track); else if (timeouts.advance(view, track)) prepareUniverse(view, track); }
         }
@@ -532,6 +559,7 @@ public final class CollapseService {
     /** 進入 PREPARE（閘門剛成立，§7.3）：開始這一段準備的簿記；之後每個 tick 依 collapse view 推導下一步（不另存進度）。 */
     private void enterPrepare(SessionRecoveryRecord view, Track track) {
         track.prepare = new Prepare(now);
+        track.wait.resumed();
         LOGGER.info(LOG_MARKER, "進入 PREPARE（閘門成立）：預載目的世界並寫入投影：session={} chamber={} 目的地={}", view.sessionUuid(), view.chamberUuid(),
                 describe(view.collapse().destination()));
     }
@@ -547,11 +575,13 @@ public final class CollapseService {
     private void leavePrepare(SessionRecoveryRecord view, Track track, CollapsePhase phase) {
         track.prepare = null;
         track.entry(false).prime(inside(view));
+        // 1.3.3 S11：之後條件恢復會自動繼續；這裡記一次退避（200→12000，同一趟不重設），電路閃爍時不會每個 tick 進出 PREPARE。由艙外進入的邊緣不受它限制。
+        track.wait.gateLost(now);
         boolean released = releaseDestination(view.sessionUuid());
         originDoors.releasePrepareDoor(view, track);
-        LOGGER.info(LOG_MARKER, "{}（已寫入的投影都保留{}；原艙門改為一般開門）：session={} chamber={}",
+        LOGGER.info(LOG_MARKER, "{}（已寫入的投影都保留{}；原艙門改為一般開門；條件恢復之後最早在 tick {} 自動繼續，原參與者由艙外進入則立即繼續）：session={} chamber={}",
                 phase == CollapsePhase.WAITING ? "PREPARE 的閘門不再成立，退回 WAITING，已完成的 RESOLVE 保留" : "PREPARE 的目的地需要重新確認，回到 " + phase,
-                released ? "；已釋放目的世界的 ticket" : "", view.sessionUuid(), view.chamberUuid());
+                released ? "；已釋放目的世界的 ticket" : "", track.wait.holdUntil(), view.sessionUuid(), view.chamberUuid());
     }
 
     /**
@@ -825,8 +855,11 @@ public final class CollapseService {
         }
         track.resolved = false;
         track.resetGate();
-        // 封存時已在艙內的人不算觸發：重試要等原參與者再次由艙外進入（§11.2 的邊緣觸發）。
+        // 封存時已在艙內的人不算邊緣觸發（§11.2）。1.3.3 S11：可重試的原因另外會自動重試，受 sealRetry 的退避限制（每次封存加倍，不因 RESOLVE 成功而重設）。
         track.entry = new EntryWatch(false);
+        // 1.3.3 S11：SEALED 不算等待、沒有上限；之後重試回到 WAITING 時，等待的兩個計時重新起算。
+        track.wait.restart();
+        if (reason.retryable()) track.sealRetry.failed(now);
         if (reason.retryable()) track.backoff.failed(now);
         if (reason.restartOnly()) track.restartRetryConsumed = true;
         originDoors.queueDoor(view, 0, OriginDoors.DoorGoal.CLOSE_ON_SEALED);
@@ -887,9 +920,9 @@ public final class CollapseService {
         var track = track(sid);
         remindAtStartup(view, track, reason);
         if (sealedRetry(reason, startupSessions.contains(sid), track.restartRetryConsumed) == SealedRetry.NONE) return;
-        // §11.2：與 DORMANT 相同的邊緣觸發（§7.1，來源艙還沒載入時不消耗，其他條件與退避期仍消耗：EntryWatch#trigger，H7）；開服 attach 當下就在 journal 的 session，
-        // 第一次觀察到原參與者在艙內也算。
-        if (!track.entry(startupSessions.contains(sid)).trigger(inside(view), this::triggerReady, () -> sourceSignal(view))) return;
+        // §11.2：邊緣觸發（§7.1，來源艙還沒載入時不消耗，其他條件與退避期仍消耗：EntryWatch#trigger，H7）；開服 attach 當下就在 journal 的 session，第一次觀察到
+        // 原參與者在艙內也算。1.3.3 S11：條件成立而且在自動重試的退避期之外時也觸發，不必由艙外再進入（LegacyTripWait#sealedRetry）。
+        if (!waits.sealedRetry(view, track, startupSessions.contains(sid))) return;
         if (!track.backoff.ready(now)) {
             LOGGER.debug(LOG_MARKER, "SEALED 的重試在退避期內，這次觸發不重試：session={} 下一次可在 tick {} 之後", sid, track.backoff.retryAtTick());
             return;
@@ -969,7 +1002,7 @@ public final class CollapseService {
          * 評估方式與「是否已評估過」都在 {@link EntryWatch#gate}（F6-2d-2 Step 0 由這裡與 {@code Track.gateEvaluated} 移過去，行為不變）。
          */
         @Override public boolean edge() {
-            return track.entry(false).gate(inside(view), CollapseService.this::triggerReady, () -> sourceSignal(view));
+            return waits.gate(view, track);
         }
     }
 
@@ -1064,7 +1097,7 @@ public final class CollapseService {
     }
 
     /** 原參與者中在線、存活、非旁觀、位於來源 world 而且 bbox 完整在來源艙 interior 內的人（只在這裡使用；F5-1 fix round 1，quality Q-m7 改回 private）。 */
-    private Set<UUID> inside(SessionRecoveryRecord record) {
+    Set<UUID> inside(SessionRecoveryRecord record) {
         var result = new LinkedHashSet<UUID>();
         var world = server.getWorld(RegistryKey.of(RegistryKeys.WORLD, record.origin().worldKey()));
         if (world == null) return result;
@@ -1079,7 +1112,7 @@ public final class CollapseService {
     }
 
     /** 觸發的參與者沒有被其他 session 佔用（spec §5 的唯一性規則；DORMANT 與已返還的塌縮參與者不佔用）。 */
-    private boolean triggerReady(UUID player) {
+    boolean triggerReady(UUID player) {
         return journal.participantsAvailable(List.of(player));
     }
 
@@ -1236,6 +1269,16 @@ public final class CollapseService {
          * 之後的 per-session 退避（§7.1、§11.2；被拒的一項由 F4b-1 Step 0 補進說明，F4a fix round 2 quality Q2-m4）；RESOLVE 完成時清除。
          */
         final CollapseBackoff backoff = new CollapseBackoff();
+        /**
+         * 1.3.3 S11：選門之後等待的計時與自動繼續的退避（{@link TripWait}）。跟著 Track：終局或離開 journal 時移除，不隨 {@link #resetGate} 重設（同一趟旅程反覆在等待與準備之間
+         * 切換時，總時間與退避都要累計）。
+         */
+        final TripWait wait = new TripWait();
+        /**
+         * 1.3.3 S11：可重試的 SEALED 自動重試的退避（200→12000）：每次以可重試的原因進入 SEALED 記一次，不重設（{@link #backoff} 在 RESOLVE 完成時會清除，不能用來擋
+         * 「重試 → RESOLVE 成功 → PREPARE 又封存」的循環）。新的 server instance 沒有退避。
+         */
+        final CollapseBackoff sealRetry = new CollapseBackoff();
         /** WARN 的去重：寫入種類 → 最近一次的 {@link FailureText#dedupeKey}；成功時移除。 */
         final Map<String, String> warnings = new HashMap<>();
         EntryWatch entry;

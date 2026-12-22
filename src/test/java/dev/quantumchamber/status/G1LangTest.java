@@ -33,7 +33,7 @@ class G1LangTest {
             "lamp", "lamp.off", "lamp.idle", "lamp.ready", "lamp.trip", "lamp.passage", "lamp.dead", "corridor", "separator.list", "separator.reason",
             "root.ready", "root.low", "root.disabled", "root.invalid", "root.destroyed", "root.identity", "root.unloaded", "root.unknown",
             "last.powered", "last.off", "last.returning", "last.unknown", "last.enabled", "last.disabled",
-            "depart.sealed", "depart.passage", "depart.trip", "depart.busy", "depart.ready_notice", "depart.ready", "depart.blocked", "depart.can",
+            "depart.sealed", "depart.passage", "depart.trip", "depart.waiting", "depart.busy", "depart.ready_notice", "depart.ready", "depart.blocked", "depart.can",
             "depart.soon", "depart.soon_root", "depart.unknown", "next",
             "reason.registry", "reason.dead", "reason.identity", "reason.entry_unverified", "reason.structure", "reason.overlap",
             "reason.unpowered", "reason.disabled", "reason.root_unpowered", "reason.root_disabled", "reason.root_invalid", "reason.root_identity",

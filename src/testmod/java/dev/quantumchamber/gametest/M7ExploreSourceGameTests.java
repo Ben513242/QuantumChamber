@@ -123,7 +123,7 @@ public final class M7ExploreSourceGameTests implements FabricGameTest {
     }
 
     /**
-     * V09：兩人從 B 正式出發，甲選「留在這裡」的門。全員返還、走廊還沒清完之前，B 有電也不收尾。這時 B 斷電：清完之後閘門不成立，列停著、門不動；恢復供電也不動，直到甲走出再走進艙內。收尾
+     * V09：兩人從 B 正式出發，甲選「留在這裡」的門。全員返還、走廊還沒清完之前，B 有電也不收尾。這時 B 斷電：清完之後閘門不成立，列停著、門不動；1.3.3 S11（H1-1）：恢復供電之後兩人留在艙內、不必走出再走進，自動收尾。收尾
      * 依序是改門、原生存檔、在 guard 內移除，最後才有提示。四份宇宙權威的檔案與內容都不變，A 沒有被碰過。等待期間另核：別種移除入口、前一個 tick 的 proof、沒有 proof，都移除不了它。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_source_close_windows", tickLimit = 2600)
@@ -188,13 +188,13 @@ public final class M7ExploreSourceGameTests implements FabricGameTest {
             M7HomePassageSupport.requireAdvanced(c, sid, before, label + "/斷電");
             requireOtherEntriesRefused(e, row, label);
             M7HomePassageSupport.power(e.b, e.frame, true);
-            e.hold(10, waiting, () -> M7ExploreSealGameTests.reenter(e, waiting, label, () -> awaitFinished(e, sid, 20, "SOURCE_NOT_FINISHED", label, () -> {
+            e.nextTick(() -> awaitFinished(e, sid, 20, "SOURCE_NOT_FINISHED", label, () -> {
                 c.assertTrue(events.equals(List.of("door row=true", "save door=" + OPEN, "remove door=" + OPEN + " guard=true")), "SOURCE_ORDER_WRONG（" + label + "）：改門、存檔、移除依序各一次：" + events);
                 var now = M7HomePassageSupport.stores(e.server);
                 c.assertTrue(now.equals(authorities), "AUTHORITIES_CHANGED（" + label + "）：不配置宇宙、不寫 discovery 與投影：" + authorities.keySet().stream().filter(key -> !authorities.get(key).equals(now.get(key))).toList());
                 M7ExploreFixture.requireRootUntouched(e, label);
                 e.finish();
-            })));
+            }));
         });
     }
 

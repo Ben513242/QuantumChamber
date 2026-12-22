@@ -1112,7 +1112,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
      * <ul>
      * <li>RESOLVE 之後、第一次閘門評估之前斷電：閘門不成立，停在 WAITING（沒有進入 PREPARE）；Controller 協調之後 registry 的 power state 是 RETURNING（保護不解除）、比較器 11
      *     （presence 是 COLLAPSE）。</li>
-     * <li>恢復供電：registry 回到 POWERED，仍在 WAITING、比較器仍是 11（P 一直在艙內，沒有新的邊緣）。P 出艙再進艙（§7.1 的邊緣觸發）→ PREPARE → PASSAGE_READY：Controller 是
+     * <li>恢復供電：registry 回到 POWERED。1.3.3 S11：P 一直在艙內、沒有移動，自動繼續 → PREPARE → PASSAGE_READY（原本要 P 出艙再進艙的邊緣才續行，H1-1）：Controller 是
      *     PASSAGE、比較器 15，門是 passable 量子膜。</li>
      * <li>強制刷新 Controller（{@code ChamberControllerBlock.refreshState}）、門板頂排中間那格對 Controller 的 neighbor update（門板改 membrane 時的那一種，spec §10.7），以及之後
      *     25 ticks（跨過一次每 20 tick 的排程刷新）：一直是 PASSAGE／15，record 一直是 PASSAGE_READY，沒有「量子通道已結束」，門仍是 passable。</li>
@@ -1142,13 +1142,11 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                 witness.put("comparatorElevenWhileUnpowered", ChamberSessions.gateway().presence(server, chamber) == ChamberSessionGateway.Presence.COLLAPSE
                         && controllerSignal(world, frame, ChamberState.ARMED, 11));
                 context.setBlockState(DormantOrigin.POWER, Blocks.REDSTONE_BLOCK);
+                var stood = p.getPos();
                 whenTicks(context, cut + 1, 60, () -> power.get() == dev.quantumchamber.chamber.ChamberPowerState.POWERED, repowered -> {
-                    witness.put("stillWaitingAfterTheRepower", M5GameTestSupport.state(journal, sid).equals("COLLAPSING") && entered(capture, sid) == 0
-                            && controllerSignal(world, frame, ChamberState.ARMED, 11));
-                    // §7.1 的邊緣觸發：P 出艙（兩個塌縮流程的 tick 看到他在艙外）再進艙。
-                    at(context, repowered + 1, hooks, () -> moveOutside(p, frame));
-                    at(context, repowered + 3, hooks, () -> moveInside(p, frame));
-                    whenTicks(context, repowered + 4, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                    // 1.3.3 S11：恢復供電之後 P 留在艙內、不移動，旅程自動繼續。
+                    whenTicks(context, repowered + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                        witness.put("resumedAfterTheRepowerWithoutReentry", entered(capture, sid) == 1 && p.getPos().equals(stood));
                         witness.put("comparatorFifteenWhenReady", controllerSignal(world, frame, ChamberState.PASSAGE, 15));
                         witness.put("passableMembrane", M5GameTestSupport.doorPassable(world, frame));
                         ChamberControllerBlock.refreshState(world, frame.controllerPos());
@@ -1170,7 +1168,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                                     M5GameTestSupport.controller(world, frame).chamberState(), power.get());
                             releaseThenComplete(context, hooks, witness, "比較器 15（Review Focus 5）：" + witness, 20, () -> true);
                         });
-                    }, () -> "恢復供電、P 再進艙之後沒有提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid) + " witness=" + witness, hooks);
+                    }, () -> "恢復供電之後（P 留在艙內）沒有自動提交 PASSAGE_READY：record=" + M5GameTestSupport.state(journal, sid) + " witness=" + witness, hooks);
                 }, () -> "恢復供電之後 registry 沒有回到 POWERED：power=" + power.get() + " witness=" + witness, hooks);
             }, () -> "斷電之後 registry 沒有改為 RETURNING：power=" + power.get() + " record=" + M5GameTestSupport.state(journal, sid), hooks);
         });

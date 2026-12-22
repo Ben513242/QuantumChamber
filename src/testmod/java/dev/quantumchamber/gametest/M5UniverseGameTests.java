@@ -232,13 +232,13 @@ public final class M5UniverseGameTests implements FabricGameTest {
      * 完成 allocation entry（推導值，恰一筆）、catalog（EAGER_ENABLED，恰好多 1 筆）、lifecycle 物化（exact ACTIVE world）與 discovery
      * （firstObserver＝P、gameplayEligible），記一則 INFO「目的地已確定」，不進 SEALED。期間 P 開關門不影響塌縮（spec §3 詮釋 3）。
      * <p>F4b-2（spec §7.3、§7.1；F4a quality Q2-m6）：RESOLVE 之後的 PREPARE 閘門要求已供電。第一次評估（RESOLVE 的下一個 tick）時沒有供電 → 停在 WAITING，
-     * 不進入 PREPARE、不加目的世界的 ticket；之後恢復供電，但 P 一直在艙內，沒有 §7.1 的邊緣觸發，仍停在 WAITING（F4a 的 PREPARE stub 已移除，所以改名）。
+     * 不進入 PREPARE、不加目的世界的 ticket。1.3.3 S11：之後恢復供電，P 一直在艙內、沒有移動，自動進入 PREPARE（原本要 P 走出去再走進來的邊緣才續行，H1-1；所以改名）。
      * 這個 session 從頭到尾沒有任何 WARN／ERROR（{@code noWarnOrError}），也沒有塌縮流程的 WARN／ERROR（{@code collapseFlowNeverWarned}，含不帶 sid 的
      * tick 層級 log）。收尾以終局 API 移除 record（宇宙保留），catalog 增量 1。不需要原生 checkpoint，各平台都執行。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_resolve_new", tickLimit = 400)
-    public void dormant_new_receipt_resolves_without_power_then_waits_for_an_entry_edge(TestContext context) {
-        begin(context, "dormant_new_receipt_resolves_without_power_then_waits_for_an_entry_edge");
+    public void dormant_new_receipt_resolves_without_power_then_resumes_when_power_returns(TestContext context) {
+        begin(context, "dormant_new_receipt_resolves_without_power_then_resumes_when_power_returns");
         var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
         var hooks = new M2CorridorGameTests.TestHooks();
         DormantOrigin origin;
@@ -282,15 +282,16 @@ public final class M5UniverseGameTests implements FabricGameTest {
                 var universe = UniverseLifecycleService.resolveActive(server, id).orElseThrow();
                 witness.put("waitingWithoutPower", capture.matching(Level.INFO, "進入 PREPARE", sid.toString()).isEmpty()
                         && M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
-                // 恢復供電：P 一直在艙內，沒有邊緣觸發。
+                // 恢復供電：P 一直在艙內、不移動（1.3.3 S11：條件恢復就自動繼續）。
                 context.setBlockState(DormantOrigin.POWER, Blocks.REDSTONE_BLOCK);
             });
             at(context, registered + 9, hooks, () -> {
                 var held = journal.flushedRecords().get(sid);
-                witness.put("stillWaiting", held != null && held.state() == SessionState.COLLAPSING && held.equals(journal.records().get(sid)));
+                witness.put("stillCollapsing", held != null && held.state() == SessionState.COLLAPSING && held.equals(journal.records().get(sid)));
                 var universe = UniverseLifecycleService.resolveActive(server, id).orElseThrow();
-                witness.put("noPrepareWithoutAnEntryEdge", world.isReceivingRedstonePower(frame.controllerPos())
-                        && capture.matching(Level.INFO, "進入 PREPARE", sid.toString()).isEmpty() && M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
+                witness.put("resumedIntoPrepareWithoutAnEntryEdge", world.isReceivingRedstonePower(frame.controllerPos())
+                        && dev.quantumchamber.chamber.ChamberOccupantService.contains(ChamberGeometry.interiorBox(frame), p.getBoundingBox())
+                        && capture.matching(Level.INFO, "進入 PREPARE", sid.toString()).size() == 1 && !M5GameTestSupport.destinationTickets(universe, sid).isEmpty());
                 // F4a quality Q2-m6：依 sid 篩選（不分 marker），另以 marker 涵蓋塌縮流程不帶 sid 的 tick 層級 WARN／ERROR。
                 witness.put("noWarnOrError", M5GameTestSupport.noWarnOrError(capture, sid));
                 witness.put("collapseFlowNeverWarned", M5GameTestSupport.collapseFlowNeverWarned(capture, sid));

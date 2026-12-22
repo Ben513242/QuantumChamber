@@ -790,6 +790,33 @@ class SessionRecoverySchema4Test {
         assertAll(cases);
     }
 
+    /**
+     * 1.3.3 S11：選門之後等待逾時的取消（記憶體內的 {@code WAIT_TIMED_OUT}）。等待只發生在「全員已返還、lease 已清空」之後：COLLAPSING（不分目的地，含 SOURCE）與 DORMANT 都接受；
+     * 有人未返還、還有 lease、PASSAGE_READY、SEALED 都拒絕（那些不是等待，取消它們會吞掉還在走廊的人或已開的通道）。和其他終局一樣只移除 record、不寫入任何新欄位。
+     */
+    @Test void waitTimedOutAcceptsOnlySettledCollapsingAndDormant() {
+        record Row(String label, SessionRecoveryRecord record, boolean accepted) {}
+        var universeSettled = settled(collapsing(measured(NEW, 1)));
+        var rows = List.of(
+                new Row("COLLAPSING NEW，已返還、lease 空", universeSettled, true),
+                new Row("COLLAPSING EXISTING，已返還、lease 空", settled(collapsing(measured(EXISTING, 1))), true),
+                new Row("COLLAPSING SOURCE，已返還、lease 空", settled(collapsing(measured(SOURCE, 1))), true),
+                new Row("DORMANT NEW", settled(measured(NEW, 1)), true),
+                new Row("DORMANT SOURCE", settled(measured(SOURCE, 1)), true),
+                new Row("COLLAPSING，已返還但還有 lease", returned(collapsing(measured(NEW, 1)), A), false),
+                new Row("COLLAPSING，有人未返還", collapsing(measured(NEW, 1)), false),
+                new Row("MEASURED，還沒返還（不是 DORMANT）", measured(NEW, 1), false),
+                new Row("PASSAGE_READY", ready(settled(collapsing(measured(EXISTING, 1)))), false),
+                new Row("SEALED", universeSettled.withCollapse(SessionState.SEALED, universeSettled.collapse().sealed(SealedReason.PROJECTION_FAILED)), false));
+        assertAll(rows.stream().map(row -> () -> {
+            var state = journal(row.record());
+            var file = directory.resolve("wait-" + UUID.randomUUID() + ".dat");
+            var result = state.terminate(save(state, file), row.record(), TerminalOrigin.WAIT_TIMED_OUT);
+            assertEquals(row.accepted() ? TerminalResult.Status.REMOVED : TerminalResult.Status.REJECTED, result.status(), row.label());
+            assertEquals(!row.accepted(), state.records().containsKey(SESSION), "接受時移除、拒絕時保留：" + row.label());
+        }));
+    }
+
     /** §11.3：flushed DORMANT MEASURED、來源 SourceFamilyRef.role() 不是 OVERWORLD、選中 NEW 或 EXISTING。 */
     @Test void unsupportedSourceCancelAcceptsOnlyNonOverworldDormantNewOrExisting() {
         record Row(String label, SessionRecoveryRecord record, boolean accepted) {}

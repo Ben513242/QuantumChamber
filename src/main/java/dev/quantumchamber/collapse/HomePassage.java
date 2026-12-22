@@ -290,40 +290,50 @@ public final class HomePassage {
     }
 
     /**
-     * DORMANT 的續行（設計稿 2.3 DORMANT 列、2.4；§7.1 沿 M5）：原參與者由 B 艙外進入 B 艙內（開服當下就在的 SID 第一次觀察到在艙內也算）而且沒有被其他 session 佔用。
-     * B 的物理訊號是 NOT_LOADED 時不消耗這次觸發（之後每個 tick 再判斷，H7）；其他物理條件不成立、或在退避期內時照樣消耗，維持邊緣觸發。觸發成立之後核 B 權威
-     * （{@link #dormantEntry}）：UNKNOWN 或只是有未確認的寫入（技術等待）時不提交、不消耗；其他一律提交 COLLAPSING（持久錯配與其他來源的 AUTHORITY_UNREADABLE 由 PREPARE 封存）。
+     * DORMANT 的續行（設計稿 2.3 DORMANT 列、2.4；§7.1 沿 M5）。1.3.3 S11：只看位準，不必由 B 艙外再進入：有沒有被其他 session 佔用的原參與者在 B 艙內、B 的物理訊號 OK、
+     * 在提交被拒之後的退避期之外（寫入失敗時照退避，不是每個 tick 重試）。成立之後核 B 權威（{@link #dormantEntry}）：UNKNOWN 或只是有未確認的寫入（技術等待）時不提交，下一個
+     * tick 再看；其他一律提交 COLLAPSING（持久錯配與其他來源的 AUTHORITY_UNREADABLE 由 PREPARE 封存）。還不能提交的每個 tick 都算等待（計時與提示，{@link #tripWaiting}）。
      */
     private void dormant(HomeSessionRecord row, Row state, SessionRecoveryState journal, CorridorPageManager pages, int now) {
-        var sid = row.sessionUuid();
-        var watch = state.entry(startupHome.contains(sid));
-        var entered = watch.observe(inside(row)).stream().filter(player -> journal.participantsAvailable(List.of(player))).toList();
+        tripWaiting(row, state, now);
         // 技術等待的 WARN 只算連續的等待（T6-2 品質 M-7）：這個 tick 沒有走到技術等待就結束這一段。
-        if (entered.isEmpty()) {
+        if (inside(row).stream().noneMatch(player -> journal.participantsAvailable(List.of(player))) || entrySignal(row) != SourceSignal.OK || !state.backoff.ready(now)) {
             state.wait.end();
-            return;
-        }
-        var signal = entrySignal(row);
-        if (signal == SourceSignal.NOT_LOADED) {
-            watch.forget(entered);
-            state.wait.end();
-            return;
-        }
-        if (signal != SourceSignal.OK) {
-            state.wait.end();
-            return;
-        }
-        if (!state.backoff.ready(now)) {
-            state.wait.end();
-            LOGGER.debug(LOG_MARKER, "{} DORMANT 續行在退避期內，這次觸發不提交：session={} 下一次可在 tick {} 之後", trip(state), sid, state.backoff.retryAtTick());
             return;
         }
         var check = entryCheck(row);
         technicalWait(row, state, now, check, "DORMANT");
-        switch (dormantEntry(check.status(), check.technicalWait())) {
-            case COMMIT -> commit(row, state, journal, pages, now, true);
-            case WAIT -> watch.forget(entered);
+        if (dormantEntry(check.status(), check.technicalWait()) == DormantEntry.COMMIT) commit(row, state, journal, pages, now, true);
+    }
+
+    /**
+     * 1.3.3 S11：一般門列的等待已到期的一個 tick。取消之前先看當站（{@link GeneralPrepareTimeout#waitExpiry}）：結案（CLOSE）一旦凍結，要當站是合法投影才收得了尾，所以只有當站
+     * 合法時才取消；當站權威已是會封存的失效時走既有的封存（{@link #seal}，有解除程序）；當站外殼不完整或還沒載入時繼續等待（照常計時與提示）。
+     */
+    private void waitExpired(HomeSessionRecord row, Row state, int now) {
+        var signal = entrySignal(row);
+        boolean physical = signal == SourceSignal.OK || signal == SourceSignal.LOW;
+        var check = physical ? entryCheck(row) : null;
+        var seal = physical ? sealReason(check, true) : Optional.<SealCause>empty();
+        switch (GeneralPrepareTimeout.waitExpiry(signal, physical ? check.status() : EntryStatus.UNKNOWN, seal.isPresent())) {
+            case CANCEL -> timeouts.cancelWait(row, state.tripWait, now, state.cancelBackoff, signal);
+            case SEAL -> seal(row, state, seal.orElseThrow(), check.status(), now);
+            case KEEP_WAITING -> {
+                timeouts.waitKept(row, state.tripWait, signal, physical ? check.status() : null);
+                tripWaiting(row, state, now);
+            }
         }
+    }
+
+    /** 1.3.3 S11：當站的閘門（上一個 tick 不在 PREPARE）這個 tick 是否成立：由艙外進入的邊緣，或條件的位準加上 {@link TripWait} 的退避（{@link TripWait#gate}）。 */
+    private boolean tripGate(HomeSessionRecord row, Row state, SessionRecoveryState journal, int now) {
+        return TripWait.gate(state.entry(false), state.tripWait, now, inside(row), player -> journal.participantsAvailable(List.of(player)), () -> entrySignal(row));
+    }
+
+    /** 1.3.3 S11：等待的一個 tick（DORMANT，或閘門不成立的 WAITING）：計時，並在提示的時點對艙內的原參與者說明在等什麼（{@link TripWaitNotices}）。 */
+    private void tripWaiting(HomeSessionRecord row, Row state, int now) {
+        state.tripWait.waiting(now);
+        TripWaitNotices.send(server, state.tripWait.since(), now, () -> entrySignal(row), () -> inside(row));
     }
 
     /** DORMANT 的進入觸發成立之後，依 B 權威（{@link #entryCheck}）的處置（{@link #dormantEntry}）。 */
@@ -364,6 +374,8 @@ public final class HomePassage {
         state.warnings.remove(COMMIT);
         state.backoff.reset();
         state.entry = null;
+        // 1.3.3 S11：DORMANT 的等待到提交為止是一段。
+        state.tripWait.resumed();
         CollapseService.sideEffect(state.warnings, () -> state.warnings, sid, ADOPT, "本 server instance 不重試，開服接手時依 checked 列重新登記",
                 () -> sessions().adoptHomeSource(server, next));
         LOGGER.info(LOG_MARKER, "{}塌縮已提交（MEASURED→COLLAPSING）：session={} chamber={} 觸發={}", trip(state), sid, row.chamberUuid(), dormant ? "DORMANT 續行" : "選門之後");
@@ -401,8 +413,10 @@ public final class HomePassage {
         if (state.stage != Stage.WAITING && state.stage != Stage.PREPARE) state.stage = Stage.WAITING;
         if (state.stage == Stage.WAITING) {
             startupDoor(row, state);
-            if (!state.entry(false).gate(inside(row), player -> journal.participantsAvailable(List.of(player)), () -> entrySignal(row))) {
+            if (!tripGate(row, state, journal, now)) {
                 releaseDoor(row, state, now);
+                // 1.3.3 S11：回家旅程的等待有提示、條件恢復會自動繼續；到期取消要改 T4 檔 HomeClosure（PREPARE_TIMEOUT 不收 HOME 列），這一版沒有做。
+                tripWaiting(row, state, now);
                 return;
             }
             enterPrepare(row, state);
@@ -521,9 +535,16 @@ public final class HomePassage {
         if (state.stage != Stage.WAITING && state.stage != Stage.PREPARE) state.stage = Stage.WAITING;
         if (state.stage == Stage.WAITING) {
             startupDoor(row, state);
-            if (!state.resolved && !resolve(row, state, now)
-                    || !state.entry(false).gate(inside(row), player -> journal.participantsAvailable(List.of(player)), () -> entrySignal(row))) {
+            if (!state.resolved && !resolve(row, state, now)) {
                 releaseDoor(row, state, now);
+                return;
+            }
+            if (!tripGate(row, state, journal, now)) {
+                releaseDoor(row, state, now);
+                // 1.3.3 S11：等待滿上限就取消（和準備逾時同一條結案，GeneralPrepareTimeout#cancelWait）；否則計時與提示。判斷排在閘門之後：同一個 tick 條件恢復就先繼續。
+                state.tripWait.waiting(now);
+                if (state.tripWait.expired(now, PrepareTimeout.limitTicks())) waitExpired(row, state, now);
+                else tripWaiting(row, state, now);
                 return;
             }
             enterPrepare(row, state);
@@ -686,6 +707,7 @@ public final class HomePassage {
     private void enterPrepare(HomeSessionRecord row, Row state) {
         state.stage = Stage.PREPARE;
         state.prepareSince = server.getTicks();
+        state.tripWait.resumed();
         state.checkWaiting = false;
         state.releasing = false;
         state.sealedLogged = state.openLogged = state.rootEventLogged = false;
@@ -708,12 +730,15 @@ public final class HomePassage {
         // T6-4（T6-3 品質 M-1／規格 M-2）：readyPaused 跨過 leavePrepare 保留（比照 M5 readyRetryPending）：READY 被拒之後的退避期內離開又回到 PREPARE，仍不擁有門。
         state.wait.end();
         state.entry(false).prime(inside(row));
+        // 1.3.3 S11：之後條件恢復會自動繼續；這裡記一次退避（200→12000，同一趟不重設），B 的電路閃爍時不會每個 tick 進出 PREPARE。等待從這個 tick 起算。
+        state.tripWait.gateLost(now);
+        state.tripWait.waiting(now);
         releasePreparation(row, state);
         state.door = null;
         state.releasing = true;
         releaseDoor(row, state, now);
-        LOGGER.info(LOG_MARKER, "{} PREPARE 的閘門不再成立（B 斷電、結構失效或未載入），退回 WAITING：{}已釋放、B 門改為一般開門，之後依原參與者由 B 艙外進入的邊緣續做："
-                + "session={} chamber={}", trip(state), ticket(state), row.sessionUuid(), row.chamberUuid());
+        LOGGER.info(LOG_MARKER, "{} PREPARE 的閘門不再成立（B 斷電、結構失效或未載入），退回 WAITING：{}已釋放、B 門改為一般開門；條件恢復之後最早在 tick {} 自動繼續，原參與者由 B 艙外"
+                + "進入則立即繼續：session={} chamber={}", trip(state), ticket(state), state.tripWait.holdUntil(), row.sessionUuid(), row.chamberUuid());
     }
 
     /**
@@ -1379,6 +1404,9 @@ public final class HomePassage {
         else warn(sid, state, what, result.failure().orElseThrow(), result.status().name(), "SEALED 已依 current 生效（B 門照 SEALED 處理）；寫出由 recovery 帶退避重試，確認之前只收斂");
         if (restartOnly(reason)) state.restartRetryConsumed = true;
         state.retryEntry = new EntryWatch(false);
+        // 1.3.3 S11：封存不算等待（沒有上限）；之後重試回到 WAITING 時等待重新計時。非永久原因另記一次自動重試的退避。
+        state.tripWait.restart();
+        if (!reason.permanent()) state.sealRetry.failed(now);
         // log 先記（它設 sealedReported），sealed() 的開服提醒才不會以「開服時的提醒」的字句取代進入時的 ERROR。
         switch (reason) {
             case ExploreSeal seal -> exploreSealedLog(sealedRow, state, seal, cause);
@@ -1509,8 +1537,10 @@ public final class HomePassage {
         var journal = SessionRecoveryState.get(server);
         if (state.retryEntry == null) state.retryEntry = new EntryWatch(startup);
         var watch = state.retryEntry;
-        var entered = watch.observe(inside(row)).stream().filter(player -> journal.participantsAvailable(List.of(player))).toList();
-        if (entered.isEmpty()) return;
+        var insideNow = inside(row);
+        var entered = watch.observe(insideNow).stream().filter(player -> journal.participantsAvailable(List.of(player))).toList();
+        // 1.3.3 S11：沒有邊緣時，有可用的原參與者在艙內、而且在自動重試的退避期之外也觸發（不必走出去再走進來）；之後的條件與 per-SID 退避相同。
+        if (entered.isEmpty() && !(state.sealRetry.ready(now) && insideNow.stream().anyMatch(player -> journal.participantsAvailable(List.of(player))))) return;
         var signal = entrySignal(row);
         if (signal == SourceSignal.NOT_LOADED) {
             watch.forget(entered);
@@ -1941,10 +1971,21 @@ public final class HomePassage {
             return;
         }
         state.stage = Stage.WAITING;
-        boolean redo = state.sourceDoorTried || startupHome.contains(row.sessionUuid());
+        // 1.3.3 S11：等人進艙、等供電滿上限之後改用重做條件（當站已載入、結構合法就收尾）：這一趟不開通道，收尾就是把門開著、移除列，等於「取消」。
+        boolean waitedOut = state.tripWait.expired(now, PrepareTimeout.limitTicks());
+        if (waitedOut && !state.tripWait.timeoutWarned) {
+            state.tripWait.timeoutWarned = true;
+            LOGGER.info(LOG_MARKER, "一般門旅程 {}的等待滿上限（自 tick {} 起）：不再等原參與者進艙與供電，當站已載入、結構合法就收尾：session={} chamber={}", SOURCE_PHASE,
+                    state.tripWait.since(), row.sessionUuid(), row.chamberUuid());
+        }
+        boolean redo = state.sourceDoorTried || startupHome.contains(row.sessionUuid()) || waitedOut;
         if (!redo && !state.sourceReady) {
-            if (!state.entry(false).gate(inside(row), player -> journal.participantsAvailable(List.of(player)), () -> entrySignal(row))) return;
+            if (!tripGate(row, state, journal, now)) {
+                tripWaiting(row, state, now);
+                return;
+            }
             state.sourceReady = true;
+            state.tripWait.resumed();
             LOGGER.info(LOG_MARKER, "一般門旅程 {}（閘門成立：原參與者在 B 艙內，B 已載入、結構合法、已供電）：session={} chamber={}", SOURCE_PHASE, row.sessionUuid(), row.chamberUuid());
         }
         var signal = entrySignal(row);
@@ -1958,8 +1999,10 @@ public final class HomePassage {
             }
             state.sourceReady = false;
             state.entry(false).prime(inside(row));
-            LOGGER.info(LOG_MARKER, "一般門旅程 {}的閘門不再成立（B 的訊號是 {}），還沒有動 B 門，退回等待：之後依原參與者由 B 艙外進入再評估：session={} chamber={}", SOURCE_PHASE, signal,
-                    row.sessionUuid(), row.chamberUuid());
+            state.tripWait.gateLost(now);
+            state.tripWait.waiting(now);
+            LOGGER.info(LOG_MARKER, "一般門旅程 {}的閘門不再成立（B 的訊號是 {}），還沒有動 B 門，退回等待：條件恢復之後最早在 tick {} 自動再評估，原參與者由 B 艙外進入則立即再評估："
+                    + "session={} chamber={}", SOURCE_PHASE, signal, state.tripWait.holdUntil(), row.sessionUuid(), row.chamberUuid());
             return;
         }
         state.sourceWait.end();
@@ -2192,6 +2235,21 @@ public final class HomePassage {
         LOGGER.warn(LOG_MARKER, "{}的推進丟出例外，下一個 tick 重試：session={}：{}", state != null && state.general ? "一般門旅程" : "回程塌縮流程", sid, FailureText.describe(failure), failure);
     }
 
+    /**
+     * 1.3.3 S11（狀態報告用；只讀）：以這座投影艙（{@code worldKey} 世界 {@code controllerPos} 的控制器）為當站的列，在本 instance 是不是正在選門之後的等待
+     * （{@link CollapseService#tripWaiting}）。
+     */
+    boolean tripWaiting(SessionRecoveryState journal, net.minecraft.util.Identifier worldKey, net.minecraft.util.math.BlockPos controllerPos) {
+        for (var session : journal.allFlushedSessions().values()) {
+            if (!(session instanceof HomeSessionRecord row) || row.state() != SessionState.COLLAPSING && row.state() != SessionState.MEASURED) continue;
+            var entry = row.entryEndpoint();
+            if (!entry.worldKey().equals(worldKey) || !entry.controllerPos().equals(controllerPos) || !(row.home().closeIntent() instanceof None)) continue;
+            var state = rows.get(row.sessionUuid());
+            if (state != null && state.tripWait.since() >= 0) return true;
+        }
+        return false;
+    }
+
     /** {@link #tick} 正常回傳：清掉推進例外的去重鍵。 */
     void stepSucceeded(UUID sid) { stepFailures.remove(sid); }
 
@@ -2206,6 +2264,10 @@ public final class HomePassage {
         EntryWatch entry;
         /** 提交被拒之後的退避（200→12000 ticks，新 instance 沒有退避）。 */
         final CollapseBackoff backoff = new CollapseBackoff();
+        /** 1.3.3 S11：選門之後等待的計時與自動繼續的退避（{@link TripWait}）；跟著這個 SID 的簿記，不隨階段重設。 */
+        final TripWait tripWait = new TripWait();
+        /** 1.3.3 S11：可重試的封存自動重試的退避（200→12000）：每次以非永久原因封存記一次，不重設（{@link #backoff} 在 RESOLVE 成功時會清除）。 */
+        final CollapseBackoff sealRetry = new CollapseBackoff();
         /** M9 T11（spec 2.3、[D-2]）：一般門列準備逾時的取消自己的退避（200→12000）；獨立於 {@link #backoff}，取消失敗不讓列進 PAUSED（{@link GeneralPrepareTimeout}）。 */
         final CollapseBackoff cancelBackoff = new CollapseBackoff();
         /** 本 instance 的 live 提交被拒過：之後不再 live 重試，等返還到 DORMANT。 */

@@ -87,8 +87,20 @@ class StatusMappingTest {
         expected.put(Presence.BUSY, Activity.OTHER_END_BUSY);
         assertEquals(Set.of(Presence.values()), expected.keySet(), "每一種旅程狀態都要有對應");
         for (var presence : Presence.values()) {
-            assertEquals(expected.get(presence), StatusMapping.activity(false, presence), presence.name());
-            assertEquals(Activity.SEALED, StatusMapping.activity(true, presence), "永久封存優先：" + presence);
+            assertEquals(expected.get(presence), StatusMapping.activity(false, presence, () -> false), presence.name());
+            assertEquals(Activity.SEALED, StatusMapping.activity(true, presence, () -> true), "永久封存優先：" + presence);
+        }
+    }
+
+    /** 1.3.3 S11：選門之後在等待條件恢復的旅程和一般的「旅程進行中」分開；只有 COLLAPSE（選門之後）才問是不是在等待。 */
+    @Test
+    void waitingTripIsToldApartFromATripInProgress() {
+        assertEquals(Activity.WAITING, StatusMapping.activity(false, Presence.COLLAPSE, () -> true));
+        assertEquals(Activity.TRIP, StatusMapping.activity(false, Presence.COLLAPSE, () -> false));
+        for (var presence : Presence.values()) {
+            if (presence == Presence.COLLAPSE) continue;
+            assertEquals(StatusMapping.activity(false, presence, () -> false),
+                    StatusMapping.activity(false, presence, () -> { throw new AssertionError("不是選門之後的旅程時不查詢等待：" + presence); }), presence.name());
         }
     }
 

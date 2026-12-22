@@ -573,7 +573,8 @@ public final class SessionRecoveryState extends PersistentState {
     }
 
     /**
-     * checked 終局唯一接受的五種起點（spec §5；第五種 {@link #PREPARE_TIMED_OUT} 是 M9 T10 加的）。journal 只檢查能由 record 推導的條件（{@link #accepts}）；
+     * checked 終局唯一接受的六種起點（spec §5；第五種 {@link #PREPARE_TIMED_OUT} 是 M9 T10 加的，第六種 {@link #WAIT_TIMED_OUT} 是 1.3.3 S11 加的）。journal 只檢查能由 record
+     * 推導的條件（{@link #accepts}）；
      * 「現在處於哪個推導階段」「參與者是否關門」「通道是否結束」由 caller 判斷並負責。
      */
     public enum TerminalOrigin {
@@ -595,13 +596,19 @@ public final class SessionRecoveryState extends PersistentState {
          * M9 T10（spec 2.3 舊列第 2 點、[D-3]）：Destination=UNIVERSE 的 COLLAPSING，同一段 PREPARE 滿上限仍未提交 PASSAGE_READY。判定與 {@link #PREPARE_DOOR_CLOSED}
          * 相同；只是記憶體內的參數，不寫入任何檔案（舊列的終局本來就只移除 record），另立一個值讓 log 與測試分得出是逾時。
          */
-        PREPARE_TIMED_OUT;
+        PREPARE_TIMED_OUT,
+        /**
+         * 1.3.3 S11：選門之後的等待滿上限（COLLAPSING 的 WAITING，或 DORMANT）。journal 只能檢查「全員已返還、lease 已清空」的 COLLAPSING（不分目的地）或 DORMANT；
+         * 「現在在等待、不在準備」由 caller 負責。和 {@link #PREPARE_TIMED_OUT} 一樣只是記憶體內的參數，不寫入任何檔案。
+         */
+        WAIT_TIMED_OUT;
 
         boolean accepts(SessionRecoveryRecord record) {
             return switch(this) {
                 case PASSAGE_ENDED -> record.state()==SessionState.PASSAGE_READY;
                 case SOURCE_FAST_PATH -> preparing(record) && record.collapse().destination() instanceof CollapseDestination.Source;
                 case PREPARE_DOOR_CLOSED, PREPARE_TIMED_OUT -> preparing(record) && record.collapse().destination() instanceof CollapseDestination.Universe;
+                case WAIT_TIMED_OUT -> preparing(record) || dormant(record) && record.selectedCandidate().isPresent();
                 case UNSUPPORTED_SOURCE_CANCEL -> dormant(record)
                         && record.candidateContext().orElseThrow().sourceFamilyRef().role()!=DimensionRole.OVERWORLD
                         && record.selectedCandidate().filter(chosen -> chosen instanceof QuantumCandidate.New

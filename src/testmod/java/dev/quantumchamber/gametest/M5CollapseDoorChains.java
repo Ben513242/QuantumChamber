@@ -682,8 +682,8 @@ final class M5CollapseDoorChains extends M5CollapseRestartChains {
      * <li>{@code resolved}：RESOLVE 完成，這時沒有電、沒有進 PREPARE、參與者沒有移動（{@code resolvedWithoutPower}）。</li>
      * <li>{@code waitingWithoutPower}：{@link M5CollapsePassage#WATCH_TICKS} 個 tick，每個 tick 一般開門、record 是 COLLAPSING、沒有「進入 PREPARE」、這個 session 沒有 ERROR（沒有開服時的
      *     提醒）、沒有待套用的門、參與者沒有移動（{@code plainOpenWhileWaitingWithoutPower}；閘門走「來源艙沒有電」這條路徑保持不成立）；之後放回紅石塊。</li>
-     * <li>{@code left}：恢復供電之後的下一個 tick 仍沒有進 PREPARE（閘門已評估過，之後只看邊緣；{@code poweredWithoutAnEdge}），參與者離開艙內 → 由艙外進入（§7.1 的邊緣）→ PREPARE →
-     *     PASSAGE_READY → 跨越 → (b) 終局；終局時「進入 PREPARE」恰一則（{@code preparedOnlyAfterTheEdge}）。</li>
+     * <li>{@code resumed}（1.3.3 S11）：恢復供電之後參與者沒有移動，幾個 tick 內自動進 PREPARE（{@code resumedWithoutAnEdge}；原本要離開艙內再由艙外進入）→ PASSAGE_READY →
+     *     跨越 → (b) 終局；終局時「進入 PREPARE」恰一則（{@code preparedOnce}）。</li>
      * </ol>
      */
     Phase membraneSealedJoinedRestart(String crashPhase) {
@@ -698,13 +698,12 @@ final class M5CollapseDoorChains extends M5CollapseRestartChains {
         steps.add(M5CollapsePassage.awaiting("normalized", APPLY_WAIT_TICKS, tick -> doorNotClosedAfterTheRestart(), () -> plainOpen(run), this::normalizedAfterTheRetry));
         steps.add(new Step("resolved", 400, this::resolvedWithoutPower));
         steps.add(M5CollapsePassage.watch("waitingWithoutPower", M5CollapsePassage.WATCH_TICKS, this::plainOpenWhileWaitingWithoutPower, this::powerRestored));
-        steps.add(new Step("left", 1, this::poweredThenLeave));
-        steps.add(enter());
+        steps.add(new Step("resumed", 20, this::resumedWithoutAnEdge));
         steps.add(passage.ready(null, M5CollapseFixture.EVERYONE));
         steps.addAll(passage.cross(M5CollapseFixture.EVERYONE));
         steps.add(passage.ended(() -> {
             int prepares = prepares();
-            run.expect("preparedOnlyAfterTheEdge", prepares == 1, () -> "「進入 PREPARE」=" + prepares);
+            run.expect("preparedOnce", prepares == 1, () -> "「進入 PREPARE」=" + prepares);
             return End.crossed(fixture);
         }));
         return restartPhase(crashPhase, id, ChamberAtStart.PRELOADED, steps, () -> joinedBeforeTheFirstObservation(door));
@@ -796,12 +795,12 @@ final class M5CollapseDoorChains extends M5CollapseRestartChains {
         run.recordProof("poweredAgainAtServerTick", run.server().getTicks());
     }
 
-    /** sealmembranejoined 的 step {@code left}：見 {@link #membraneSealedJoinedRestart} 第 5 點（之後參與者離開艙內）。 */
-    private boolean poweredThenLeave() {
-        boolean powered = run.source().isReceivingRedstonePower(FRAME.controllerPos()), still = notMovedSinceTheJoin();
+    /** sealmembranejoined 的 step {@code resumed}：見 {@link #membraneSealedJoinedRestart} 第 5 點（恢復供電之後參與者沒有移動就自動進 PREPARE；最多等 20 個 tick）。 */
+    private boolean resumedWithoutAnEdge() {
         int prepares = prepares();
-        run.expect("poweredWithoutAnEdge", powered && prepares == 0 && still, () -> "恢復供電之後：有電=" + powered + "「進入 PREPARE」=" + prepares + " 沒有移動=" + still);
-        fixture.moveOutside();
+        if (prepares == 0) return false;
+        boolean powered = run.source().isReceivingRedstonePower(FRAME.controllerPos()), still = notMovedSinceTheJoin();
+        run.expect("resumedWithoutAnEdge", powered && prepares == 1 && still, () -> "恢復供電之後：有電=" + powered + "「進入 PREPARE」=" + prepares + " 沒有移動=" + still);
         return true;
     }
 

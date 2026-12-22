@@ -46,6 +46,24 @@ final class M9PrepareWaitSupport {
     }
 
     /**
+     * 1.3.3 S11：把舊列在選門之後等待的計時重新起算（{@code CollapseService.Track.wait.restart()}，反射）。只給「另一筆列擋著、要量的是別的時限」的案例用；沒有簿記時丟出。
+     */
+    @SuppressWarnings("unchecked")
+    static void restartLegacyWait(MinecraftServer server, UUID sid) {
+        var service = ((Map<MinecraftServer, ?>) M4CandidateTestAccess.get(CollapseService.class, "INSTANCES")).get(server);
+        var track = service == null ? null : ((Map<UUID, ?>) M4CandidateTestAccess.get(service, "tracks")).get(sid);
+        if (track == null) throw new IllegalStateException("S11_FIXTURE：這個 session 在本 instance 沒有塌縮簿記：" + sid);
+        var wait = M4CandidateTestAccess.get(track, "wait");
+        try {
+            var restart = wait.getClass().getDeclaredMethod("restart");
+            restart.setAccessible(true);
+            restart.invoke(wait);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("S11_FIXTURE：等待的計時沒有重新起算", failure);
+        }
+    }
+
+    /**
      * M9 T13 Step 0（T12 規格席 M-2）：舊列這一段 PREPARE 最後一次等待的字句（{@code CollapseService.Track.prepare.lastWait}，反射、只讀；它是 {@code DestinationPreparer.Step.Waiting}
      * 帶的字句，等待產生點與它的類別一一對應）；沒有簿記、不在 PREPARE 或還沒等過時為 null。
      */

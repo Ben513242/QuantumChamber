@@ -17,6 +17,7 @@ import dev.quantumchamber.chamber.ChamberStatusSignal;
 import dev.quantumchamber.chamber.ChamberTier;
 import dev.quantumchamber.chamber.StartRejectionNotices;
 import dev.quantumchamber.chamber.WorldChamberBlockView;
+import dev.quantumchamber.collapse.CollapseService;
 import dev.quantumchamber.collapse.HomeEndpointAuthority;
 import dev.quantumchamber.collapse.ProjectionProtectionIndex;
 import dev.quantumchamber.corridor.SessionSpaceProtection;
@@ -185,7 +186,8 @@ final class ChamberStatusReader {
         // 甲：永久封存用這座控制器自己的 UUID（和協調器相同）；沒有 UUID 就沒有旅程
         var uuid = entity.chamberUuid();
         boolean sealedOnly = uuid != null && ChamberSessions.gateway().permanentlySealedOnly(server, uuid);
-        var activity = StatusMapping.activity(sealedOnly, ChamberSessions.localPresence(world, pos));
+        var activity = StatusMapping.activity(sealedOnly, ChamberSessions.localPresence(world, pos),
+                () -> CollapseService.tripWaiting(server, world.getRegistryKey().getValue(), pos));
         var occupancy = occupancy(world, frame, structure);
         return new ChamberStatusSnapshot(kind, size, StatusMapping.place(role), Optional.empty(), entity.wasPowered(), enabled,
                 structure.structure(), structure.faults(), StatusMapping.lamp(controller.block().get(ChamberControllerBlock.LAMP)),
@@ -221,7 +223,8 @@ final class ChamberStatusReader {
         if (entity.candidateRetryRequiresLow()) blockers.add(Blocker.ENTRY_RETRY);
         // 甲：永久封存用原艙的 UUID（投影艙的旅程記在原艙名下）；端點讀不到就沒有可查的旅程
         boolean sealedOnly = root.isPresent() && gateway.permanentlySealedOnly(server, root.get().chamberUuid());
-        var activity = StatusMapping.activity(sealedOnly, ChamberSessions.localPresence(world, pos));
+        var activity = StatusMapping.activity(sealedOnly, ChamberSessions.localPresence(world, pos),
+                () -> CollapseService.tripWaiting(server, world.getRegistryKey().getValue(), pos));
         var occupancy = occupancy(world, frame, structure);
         return new ChamberStatusSnapshot(Kind.PROJECTION, ProjectionProtectionIndex.projectionTier(server, world.getRegistryKey(), pos), Place.UNIVERSE,
                 universeCode(world), entity.wasPowered(), Optional.empty(), structure.structure(), structure.faults(),

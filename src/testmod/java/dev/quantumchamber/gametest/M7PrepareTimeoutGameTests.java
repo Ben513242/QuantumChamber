@@ -59,6 +59,186 @@ public final class M7PrepareTimeoutGameTests implements FabricGameTest {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber-testmod");
     /** HomeClosure 的 latch 沒有 checked 的 WARN 開頭（後接狀態）。 */
     private static final String LATCH_WARN = "回程結案尚未 checked（";
+    /** 1.3.3 S11：等待逾時的 WARN 開頭、取消成立的 INFO、「沒有供電」的等待提示。 */
+    private static final String WAIT_TIMEOUT_WARN = "等待逾時：", WAIT_CANCELLED_INFO = "等待逾時，這一趟已取消",
+            WAIT_UNPOWERED = "message.quantumchamber.m9.trip_wait.unpowered", WAIT_KEPT_WARN = "等待已滿上限，但當站";
+
+    /**
+     * 1.3.3 S11（H1-1；一般門列）：準備到一半 B 斷電，退回等待。斷電滿 200 ticks 的那個 tick，艙內的兩位參與者各收到恰一則「沒有供電」的等待提示，列不變。恢復供電之後兩人都沒有
+     * 移動，幾個 tick 內自動回到準備（原本要有人走出去再走進來）。之後以準備逾時收尾。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_s11_general_wait_resumes_when_power_returns_windows", tickLimit = 3000)
+    public void m7_home_s11_general_wait_resumes_when_power_returns_windows(TestContext c) {
+        var label = "m7_home_s11_general_wait_resumes_when_power_returns_windows";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> {
+            var capture = capture(e);
+            M7ExploreDoorGameTests.prepare(e, 228, label, station -> held(e, station, label, held -> {
+                var sid = held.sid();
+                var witness = new LinkedHashMap<String, Boolean>();
+                int lost = e.server.getTicks() + 5;
+                atServerTick(e, lost, () -> {
+                    clearHud(e);
+                    M7HomePassageSupport.power(e.b, e.frame, false);
+                    afterCollapse(e, lost + 200, label + "/斷電滿 200 ticks", () -> {
+                        witness.put("waitingWhileUnpowered", untouched(e, held) && M9PrepareWaitSupport.homeSince(e.server, sid) < 0);
+                        witness.put("oneUnpoweredPromptEach", m9(e.f.players.get(0)).equals(List.of(WAIT_UNPOWERED)) && m9(e.f.players.get(1)).equals(List.of(WAIT_UNPOWERED)));
+                    }, () -> {
+                        var stood = List.of(e.player(0).getPos(), e.player(1).getPos());
+                        M7HomePassageSupport.power(e.b, e.frame, true);
+                        M7HomeClosureGameTests.until(e.c, label + "/resumed", 20, () -> M9PrepareWaitSupport.homeSince(e.server, sid) >= 0, e.step(() -> {
+                            witness.put("resumedWithoutMoving", untouched(e, held) && stood.equals(List.of(e.player(0).getPos(), e.player(1).getPos()))
+                                    && e.inB(e.player(0)) && e.inB(e.player(1)) && M9PrepareWaitSupport.homeSince(e.server, sid) > lost + 200);
+                            witness.put("notCancelled", warns(capture, sid, WAIT_TIMEOUT_WARN) == 0 && infos(capture, sid, WAIT_CANCELLED_INFO) == 0);
+                            requireAll(e, label, witness);
+                            int expiry = e.server.getTicks() + 10;
+                            held.limit().set(expiry - M9PrepareWaitSupport.homeSince(e.server, sid));
+                            afterCollapse(e, expiry, label + "/以準備逾時收尾", () -> witness.put("endedByThePrepareTimeout", gone(e, sid)), () -> {
+                                LOGGER.info("S11_GENERAL_WAIT_RESUMES lost={} witness={}", lost, witness);
+                                requireAll(e, label, witness);
+                                M7ExploreFixture.awaitGone(e, sid, held.destination(), label, e::finish);
+                            });
+                        }), e.timeout(label + "/恢復供電之後沒有自動回到準備"));
+                    });
+                });
+            }));
+        });
+    }
+
+    /**
+     * 1.3.3 S11（一般門列）：等待滿上限就取消。準備到一半 B 斷電，等待的上限以 testmod 接點縮成 80 ticks：第 79 個 tick 列不變、沒有提示；第 80 個 tick 取消，走和準備逾時同一條
+     * 結案（`PREPARE_TIMEOUT`、DoorGoal OPEN）：列移除、收據 exact、B 門一般開門、B latch 為真、兩位在線參與者各恰一則 {@code m9.prepare_timed_out}，等待逾時的 WARN 與取消成立的
+     * INFO 各恰一則。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_s11_general_wait_timeout_closes_windows", tickLimit = 3000)
+    public void m7_home_s11_general_wait_timeout_closes_windows(TestContext c) {
+        var label = "m7_home_s11_general_wait_timeout_closes_windows";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> {
+            var capture = capture(e);
+            M7ExploreDoorGameTests.prepare(e, 229, label, station -> held(e, station, label, held -> {
+                var sid = held.sid();
+                var witness = new LinkedHashMap<String, Boolean>();
+                int lost = e.server.getTicks() + 5;
+                int limit = 80;
+                atServerTick(e, lost, () -> {
+                    held.limit().set(limit);
+                    clearHud(e);
+                    M7HomePassageSupport.power(e.b, e.frame, false);
+                    afterCollapse(e, lost + limit - 1, label + "/到期前一個 tick", () -> witness.put("notCancelledBeforeTheLimit", untouched(e, held)
+                            && warns(capture, sid, WAIT_TIMEOUT_WARN) == 0 && m9(e.f.players.get(0)).isEmpty() && m9(e.f.players.get(1)).isEmpty()),
+                            () -> afterCollapse(e, lost + limit, label + "/到期", () -> {
+                                long t = e.server.getOverworld().getTime();
+                                witness.put("rowRemoved", gone(e, sid));
+                                witness.put("receiptExact", held.row().withClose(new Close(CloseReason.PREPARE_TIMEOUT, t, DoorGoal.OPEN, new PrepareTimedOut(t)))
+                                        .equals(M7ExploreDoorGameTests.receipt(e, sid)));
+                                witness.put("bDoorPlainOpen", M7HomePassageSupport.plainDoor(e.b, e.frame, true));
+                                witness.put("bLatched", latched(e));
+                                for (var connection : e.f.players) witness.put("onePrompt." + connection.player().getName().getString(), m9(connection).equals(List.of(TIMED_OUT)));
+                                witness.put("oneWaitTimeoutWarn", warns(capture, sid, WAIT_TIMEOUT_WARN) == 1);
+                                witness.put("oneCancelledInfo", infos(capture, sid, WAIT_CANCELLED_INFO) == 1);
+                                witness.put("noError", capture.matching(Level.ERROR, sid.toString()).isEmpty());
+                            }, () -> {
+                                LOGGER.info("S11_GENERAL_WAIT_TIMEOUT lost={} limit={} witness={}", lost, limit, witness);
+                                requireAll(e, label, witness);
+                                M7ExploreFixture.awaitGone(e, sid, held.destination(), label, e::finish);
+                            }));
+                });
+            }));
+        });
+    }
+
+    /**
+     * 1.3.3 S11（一般門列）：等待到期時當站權威已是會封存的失效（ENTRY_AUTHORITY_INVALID；當站外殼完好、只是沒電）。不能取消：結案（CLOSE）凍結之後要當站是合法投影才收得了尾，
+     * 永久失效時這一列會一直停在 CLOSE、沒有解除的辦法。所以比照準備逾時（「進入 SEALED 先於逾時」）改走既有的封存：SEALED(ENTRY_AUTHORITY_INVALID)、CloseIntent 仍是 NONE、
+     * 沒有 `PREPARE_TIMEOUT` 的收據與提示；封存有既有的解除程序（整座艙只剩永久封存的列）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_s11_general_wait_expiry_failed_station_seals_windows", tickLimit = 3000)
+    public void m7_home_s11_general_wait_expiry_failed_station_seals_windows(TestContext c) {
+        var label = "m7_home_s11_general_wait_expiry_failed_station_seals_windows";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> {
+            var capture = capture(e);
+            M7ExploreDoorGameTests.prepare(e, 230, label, station -> held(e, station, label, held -> {
+                var sid = held.sid();
+                var witness = new LinkedHashMap<String, Boolean>();
+                int lost = e.server.getTicks() + 5;
+                int limit = 60;
+                atServerTick(e, lost, () -> {
+                    held.limit().set(limit);
+                    clearHud(e);
+                    M7HomePassageSupport.power(e.b, e.frame, false);
+                    atServerTick(e, lost + limit, () -> {
+                        EntryAuthorityFault.arm(e.c, e.entry, EntryStatus.ENTRY_AUTHORITY_INVALID, e.hooks);
+                        afterCollapse(e, lost + limit, label + "/到期", () -> {
+                            var row = e.homeRow();
+                            witness.put("sealedNotClosed", row != null && row.sessionUuid().equals(sid) && row.state() == SessionState.SEALED
+                                    && row.sealCause().equals(Optional.of(ExploreSeal.ENTRY_AUTHORITY_INVALID)) && row.home().closeIntent() instanceof None);
+                            witness.put("noTimeoutClosure", infos(capture, sid, WAIT_CANCELLED_INFO) == 0 && M7ExploreDoorGameTests.receipt(e, sid) == null);
+                            witness.put("noTimeoutPrompt", !m9(e.f.players.get(0)).contains(TIMED_OUT) && !m9(e.f.players.get(1)).contains(TIMED_OUT));
+                            witness.put("releasableByTheExistingProcedure", dev.quantumchamber.chamber.ChamberSessions.gateway().permanentlySealedOnly(e.server, held.row().chamberUuid()));
+                        }, () -> {
+                            LOGGER.info("S11_GENERAL_WAIT_EXPIRY_SEALS lost={} witness={}", lost, witness);
+                            requireAll(e, label, witness);
+                            EntryAuthorityFault.disarm(e.entry);
+                            M4CandidateTestAccess.removeMeasuredForTeardown(e.server, sid);
+                            M7ExploreFixture.awaitGone(e, sid, held.destination(), label, e::finish);
+                        });
+                    });
+                });
+            }));
+        });
+    }
+
+    /**
+     * 1.3.3 S11（一般門列）：等待到期時投影艙缺了一格外殼（結構不完整；也沒電）。這時不能取消（結案要當站是合法投影才收得了尾，會停在 CLOSE），也不封存（結構失效照既有規則只是等待）：
+     * 列不變、CloseIntent 仍是 NONE、沒有收據與提示，記一則「繼續等待」的 WARN。補回那一格、恢復供電之後照樣自動回到準備（沒有卡住）。之後以準備逾時收尾。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_s11_general_wait_expiry_broken_station_keeps_waiting_windows", tickLimit = 3000)
+    public void m7_home_s11_general_wait_expiry_broken_station_keeps_waiting_windows(TestContext c) {
+        var label = "m7_home_s11_general_wait_expiry_broken_station_keeps_waiting_windows";
+        var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), false);
+        e.guard(() -> {
+            var capture = capture(e);
+            M7ExploreDoorGameTests.prepare(e, 231, label, station -> held(e, station, label, held -> {
+                var sid = held.sid();
+                var witness = new LinkedHashMap<String, Boolean>();
+                int lost = e.server.getTicks() + 5;
+                int limit = 60;
+                var wall = ChamberGeometry.localToWorld(e.frame, 0, 3, 3);
+                var original = e.b.getBlockState(wall);
+                e.hooks.add(() -> { if (!e.b.getBlockState(wall).equals(original)) ChamberProtectionService.get().authorizedMutation(() -> e.b.setBlockState(wall, original, 3)); });
+                atServerTick(e, lost, () -> {
+                    held.limit().set(limit);
+                    clearHud(e);
+                    M7HomePassageSupport.power(e.b, e.frame, false);
+                    ChamberProtectionService.get().authorizedMutation(() -> e.b.setBlockState(wall, Blocks.AIR.getDefaultState(), 3));
+                    afterCollapse(e, lost + limit + 5, label + "/到期之後", () -> {
+                        witness.put("stillWaitingNotClosedNotSealed", untouched(e, held) && held.row().home().closeIntent() instanceof None
+                                && M9PrepareWaitSupport.homeSince(e.server, sid) < 0);
+                        witness.put("noClosure", infos(capture, sid, WAIT_CANCELLED_INFO) == 0 && M7ExploreDoorGameTests.receipt(e, sid) == null
+                                && !m9(e.f.players.get(0)).contains(TIMED_OUT) && !m9(e.f.players.get(1)).contains(TIMED_OUT));
+                        witness.put("oneKeptWaitingWarn", warns(capture, sid, WAIT_KEPT_WARN) == 1);
+                    }, () -> {
+                        requireAll(e, label + "：等待到期、當站結構不完整時不得凍結結案", witness);
+                        held.limit().set(M9PrepareTimeoutSupport.UNSET);
+                        ChamberProtectionService.get().authorizedMutation(() -> e.b.setBlockState(wall, original, 3));
+                        M7HomePassageSupport.power(e.b, e.frame, true);
+                        M7HomeClosureGameTests.until(e.c, label + "/resumed", 260, () -> M9PrepareWaitSupport.homeSince(e.server, sid) >= 0, e.step(() -> {
+                            witness.put("resumedAfterTheRepair", untouched(e, held));
+                            int expiry = e.server.getTicks() + 10;
+                            held.limit().set(expiry - M9PrepareWaitSupport.homeSince(e.server, sid));
+                            afterCollapse(e, expiry, label + "/以準備逾時收尾", () -> witness.put("endedByThePrepareTimeout", gone(e, sid)), () -> {
+                                LOGGER.info("S11_GENERAL_WAIT_EXPIRY_BROKEN lost={} witness={}", lost, witness);
+                                requireAll(e, label, witness);
+                                M7ExploreFixture.awaitGone(e, sid, held.destination(), label, e::finish);
+                            });
+                        }), e.timeout(label + "/補回結構、恢復供電之後沒有自動回到準備"));
+                    });
+                });
+            }));
+        });
+    }
 
     /**
      * V05：到期的那個 tick（塌縮流程結束時）：checked 結案 `PREPARE_TIMEOUT`、DoorGoal OPEN、Evidence 的 ObservedAt＝ClosedAt＝當下 game time，之後單 SID 收據 exact、列移除；B 門 25 格一般開門；

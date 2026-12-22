@@ -119,6 +119,25 @@ class M9LangTest {
                         "en_us 等於 spec 第 10 節"));
     }
 
+    /**
+     * 1.3.3 S11：選門之後等待的提示。{@link M9Feedback.Message} 的每一個 key 兩份 locale 都有、不是空白（少一個 key 玩家會看到原始 key）；等待的四則不寫「關門可以取消」
+     * （等待期間門是一般門，關門不會取消這趟）。
+     */
+    @Test
+    void everyFeedbackMessageInBothLocalesAndTripWaitDoesNotPromiseDoorCancel() throws IOException {
+        JsonObject zh = lang("zh_tw");
+        JsonObject en = lang("en_us");
+        var checks = new java.util.ArrayList<org.junit.jupiter.api.function.Executable>();
+        for (var message : M9Feedback.Message.values()) {
+            String key = message.key();
+            checks.add(() -> assertTrue(zh.has(key) && !zh.get(key).getAsString().isBlank() && en.has(key) && !en.get(key).getAsString().isBlank(), "兩份 locale 都有 " + key));
+            if (!message.name().startsWith("TRIP_WAIT_")) continue;
+            checks.add(() -> assertTrue(!zh.get(key).getAsString().contains("關門") && !en.get(key).getAsString().toLowerCase(java.util.Locale.ROOT).contains("door"),
+                    "等待提示不寫關門取消：" + key));
+        }
+        assertAll(checks);
+    }
+
     private static JsonObject lang(String locale) throws IOException {
         String path = "/assets/quantumchamber/lang/" + locale + ".json";
         try (InputStream stream = M9LangTest.class.getResourceAsStream(path)) {

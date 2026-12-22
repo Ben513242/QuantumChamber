@@ -10,7 +10,8 @@ import org.slf4j.LoggerFactory;
  * {@code M9LangTest} 與 {@code M7HomeFeedbackTest} 核）。送出集中在 {@link #actionbar}：玩家是 null 或送出丟出時不做事（只記 DEBUG），提示不影響流程（比照
  * {@code M7HomeFeedback.actionbar}）。{@code M7HomeFeedback} 與它的 key 不動。
  * <p>T6 先有放置與生存挖掘被拒的三則（spec 6.1.7、[D-37]、[D-40]、[D-44]）；T8 加出發被拒的五則（spec 3.2，經 {@link StartRejection}）；T9 加準備的等待提示五則
- * （spec 2.5，經 {@code WaitReason.Category}）；T10 加準備逾時的一則（spec 2.3）；T12 加接管的等待提示（spec 2.5 的 TAKEOVER）。
+ * （spec 2.5，經 {@code WaitReason.Category}）；T10 加準備逾時的一則（spec 2.3）；T12 加接管的等待提示（spec 2.5 的 TAKEOVER）。1.3.3 S11 加選門之後等待的四則
+ * （{@code TripWaitNotices}）。
  */
 public final class M9Feedback {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
@@ -52,7 +53,15 @@ public final class M9Feedback {
         /** HOME 列的等待：確認原艙能不能回（ROOT）。 */
         HOME_WAIT_ROOT("home_wait.root"),
         /** 準備逾時，這一趟已取消（spec 2.3；舊列：在線參與者，一般門列：未跨越的在線參與者）。 */
-        PREPARE_TIMED_OUT("prepare_timed_out");
+        PREPARE_TIMED_OUT("prepare_timed_out"),
+        /** 1.3.3 S11：選門之後的等待，出發艙沒有供電。 */
+        TRIP_WAIT_UNPOWERED("trip_wait.unpowered"),
+        /** 1.3.3 S11：選門之後的等待，出發艙被停用。 */
+        TRIP_WAIT_DISABLED("trip_wait.disabled"),
+        /** 1.3.3 S11：選門之後的等待，出發艙的結構不完整。 */
+        TRIP_WAIT_STRUCTURE("trip_wait.structure"),
+        /** 1.3.3 S11：選門之後的等待，條件已恢復、即將自動繼續。 */
+        TRIP_WAIT_RESUMING("trip_wait.resuming");
 
         private final String key;
 

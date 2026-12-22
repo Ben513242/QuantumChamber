@@ -50,6 +50,8 @@ final class LegacyPrepareTimeout {
      * 後者不被前者吞掉）；字句仍含「準備逾時的取消沒有完成」。
      */
     static final String CANCEL_UNKNOWN = "寫出結果不明的準備逾時的取消";
+    /** 1.3.3 S11：等待逾時的取消（checked 終局 {@code WAIT_TIMED_OUT}）的兩種寫入種類，比照 {@link #CANCEL}、{@link #CANCEL_UNKNOWN}（去重鍵分開）。 */
+    static final String WAIT_CANCEL = "等待逾時的取消", WAIT_CANCEL_UNKNOWN = "寫出結果不明的等待逾時的取消";
     /** {@link #afterTick} 的逐筆處置丟出例外時，WARN 的開頭（T11 Step 0，T10 品質 M-1）。 */
     private static final String CONVERGED_FAILED = "準備逾時的取消之後的逐筆處置";
 
@@ -107,25 +109,60 @@ final class LegacyPrepareTimeout {
         }
         var backoff = cancelBackoff.computeIfAbsent(sid, ignored -> new CollapseBackoff());
         if (!attemptCancel(progress.since, now, limit, backoff)) return true;
-        var result = service.journal.terminate(service.server, view, TerminalOrigin.PREPARE_TIMED_OUT);
-        return switch (afterTerminate(result.status())) {
-            case ENDED -> {
-                cancelled(view);
-                yield false;
-            }
+        return cancel(view, backoff, false) == Next.ADVANCE;
+    }
+
+    /**
+     * 1.3.3 S11：等待已到期的一個 tick（{@link TripWait#expired}：COLLAPSING 的 WAITING，或 DORMANT；呼叫端已確認閘門這個 tick 不成立、current＝flushed＝{@code view}、journal
+     * 沒有未 checked 的 authority）。取消走和準備逾時同一條路（{@link #cancel}：同一份取消的退避、同樣的三種結果、同樣的收尾與 latch、同樣的提示），只有終局的起點是
+     * {@code WAIT_TIMED_OUT}、log 的字句是「等待逾時」。回傳這個 tick 要不要照常等待（寫出之前被拒、寫出失敗而還原、或還在取消的退避期內：條件恢復時照樣自動繼續）；
+     * 已取消或寫出結果不明時回 false。
+     */
+    boolean cancelWait(SessionRecoveryRecord view, Track track) {
+        var wait = track.wait;
+        var sid = view.sessionUuid();
+        int now = service.now;
+        if (!wait.timeoutWarned) {
+            wait.timeoutWarned = true;
+            int limit = PrepareTimeout.limitTicks();
+            LOGGER.warn(LOG_MARKER, "等待逾時：選門之後的等待滿上限仍不能繼續（這一段自 tick {} 起，上限 {} ticks；這一趟第一次等待在 tick {}，總上限 {} ticks），取消這一趟（"
+                    + "要親手重新關門才再出發）：session={} chamber={} 狀態={} 目的地={} 來源艙的訊號={}", wait.since(), limit, wait.first(), (long) TripWait.TOTAL_FACTOR * limit, sid,
+                    view.chamberUuid(), view.state(), destination(view), service.sourceSignal(view));
+        }
+        var backoff = cancelBackoff.computeIfAbsent(sid, ignored -> new CollapseBackoff());
+        if (!backoff.ready(now)) return true;
+        return cancel(view, backoff, true) == Next.ADVANCE;
+    }
+
+    /**
+     * 取消的一次嘗試（checked 終局）與它的三種結果（{@link #afterTerminate}）。{@code waiting}：等待逾時（1.3.3 S11，起點 {@code WAIT_TIMED_OUT}）；否則是準備逾時
+     * （起點 {@code PREPARE_TIMED_OUT}）。
+     */
+    private Next cancel(SessionRecoveryRecord view, CollapseBackoff backoff, boolean waiting) {
+        var sid = view.sessionUuid();
+        int now = service.now;
+        var result = service.journal.terminate(service.server, view, waiting ? TerminalOrigin.WAIT_TIMED_OUT : TerminalOrigin.PREPARE_TIMED_OUT);
+        var next = afterTerminate(result.status());
+        switch (next) {
+            case ENDED -> cancelled(view, waiting);
             case ADVANCE -> {
                 backoff.failed(now);
-                service.warn(sid, CANCEL, result.failure().orElseThrow(), result.status().name(), "依取消自己的退避（" + backoff.delayTicks() + " ticks 後，tick "
-                        + backoff.retryAtTick() + "）重試；這個 tick 照常準備（門、等待、提交 PASSAGE_READY 都照舊）");
-                yield true;
+                service.warn(sid, waiting ? WAIT_CANCEL : CANCEL, result.failure().orElseThrow(), result.status().name(), "依取消自己的退避（" + backoff.delayTicks() + " ticks 後，tick "
+                        + backoff.retryAtTick() + "）重試；" + (waiting ? "這個 tick 照常等待（條件恢復時照樣自動繼續）" : "這個 tick 照常準備（門、等待、提交 PASSAGE_READY 都照舊）"));
             }
             case HALT -> {
                 unresolved.put(sid, view);
-                service.warn(sid, CANCEL_UNKNOWN, result.failure().orElseThrow(), result.status().name(), "寫出結果不明，這個 tick 停止推進（不改門、不提交 PASSAGE_READY），交給既有的收斂；"
-                        + "收斂成移除時視同已取消並補設原艙 latch，收斂回 COLLAPSING 時 PREPARE 從 0 重新起算");
-                yield false;
+                service.warn(sid, waiting ? WAIT_CANCEL_UNKNOWN : CANCEL_UNKNOWN, result.failure().orElseThrow(), result.status().name(), waiting
+                        ? "寫出結果不明，這個 tick 停止推進，交給既有的收斂；收斂成移除時視同已取消並補設原艙 latch，收斂回原狀時等待重新計時"
+                        : "寫出結果不明，這個 tick 停止推進（不改門、不提交 PASSAGE_READY），交給既有的收斂；收斂成移除時視同已取消並補設原艙 latch，收斂回 COLLAPSING 時 PREPARE 從 0 重新起算");
             }
-        };
+        }
+        return next;
+    }
+
+    /** log 用的目的地：COLLAPSING 讀列上的 Destination；DORMANT 還沒有，依選中的候選推導。 */
+    private static String destination(SessionRecoveryRecord view) {
+        return CollapseService.describe(view.state() == SessionState.COLLAPSING ? view.collapse().destination() : CollapseService.destination(view));
     }
 
     /** 逾時 WARN 裡「最後一次等待的原因」。 */
@@ -136,12 +173,15 @@ final class LegacyPrepareTimeout {
     }
 
     /** spec 2.3 舊列第 3 點：終局確認之後依序上鎖 → 釋放 → 一般開門 → 刷新 Controller → 對在線參與者提示。 */
-    private void cancelled(SessionRecoveryRecord view) {
+    private void cancelled(SessionRecoveryRecord view, boolean waiting) {
         latchOrDefer(view);
         service.terminated(view);
-        LOGGER.info(LOG_MARKER, "PREPARE 逾時，這一趟已取消（checked 終局 PREPARE_TIMED_OUT；不重抽，目的宇宙保留；原艙門改為一般開門，要親手重新關門才再出發）：session={} chamber={} "
+        if (waiting) LOGGER.info(LOG_MARKER, "等待逾時，這一趟已取消（checked 終局 WAIT_TIMED_OUT；不重抽，已配置的目的宇宙保留；等待期間原艙門本來就照一般門、不改門；要親手重新關門才再出發）：session={} "
+                + "chamber={} 目的地={}", view.sessionUuid(), view.chamberUuid(), destination(view));
+        else LOGGER.info(LOG_MARKER, "PREPARE 逾時，這一趟已取消（checked 終局 PREPARE_TIMED_OUT；不重抽，目的宇宙保留；原艙門改為一般開門，要親手重新關門才再出發）：session={} chamber={} "
                 + "目的地={}", view.sessionUuid(), view.chamberUuid(), CollapseService.describe(view.collapse().destination()));
-        service.originDoors.openDoor(view, 0);
+        // 1.3.3 S11：等待（WAITING、DORMANT）期間門不由旅程管，閘門失效時已交還一般開門；取消不再改門。原艙這時可能已拆除或原地重建成另一座艙，也不該替它開門。
+        if (!waiting) service.originDoors.openDoor(view, 0);
         service.refresh(view);
         for (var person : view.participants()) {
             var player = service.server.getPlayerManager().getPlayer(person.playerUuid());
@@ -156,7 +196,10 @@ final class LegacyPrepareTimeout {
     void resumeAfterHalt(SessionRecoveryRecord view, Track track) {
         if (unresolved.remove(view.sessionUuid()) == null) return;
         if (track.prepare != null) track.prepare = new Prepare(service.now);
-        LOGGER.info(LOG_MARKER, "準備逾時的取消沒有成立，已收斂回 COLLAPSING：PREPARE 從 0 重新起算：session={} chamber={}", view.sessionUuid(), view.chamberUuid());
+        // 1.3.3 S11：等待逾時的取消也走這裡（DORMANT 由 CollapseService.resumeDormant 呼叫）：等待的兩個計時重新起算。
+        track.wait.restart();
+        LOGGER.info(LOG_MARKER, "準備逾時的取消沒有成立，已收斂回 COLLAPSING：PREPARE 從 0 重新起算：session={} chamber={}（等待逾時的取消也是：收斂回原狀 {}，等待重新計時）", view.sessionUuid(),
+                view.chamberUuid(), view.state());
     }
 
     /**
@@ -178,7 +221,8 @@ final class LegacyPrepareTimeout {
             var sid = view.sessionUuid();
             var row = current.containsKey(sid) ? current.get(sid) : flushed.get(sid);
             if (row == null) removed.add(view);
-            else if (row.state() != SessionState.COLLAPSING) {
+            // 1.3.3 S11：等待逾時的取消也可能從 DORMANT（MEASURED）發起，所以和取消當下的狀態比，不寫死 COLLAPSING。
+            else if (row.state() != view.state()) {
                 unresolved.remove(sid);
                 LOGGER.info(LOG_MARKER, "準備逾時的取消原本寫出結果不明，之後這一趟已是 {}（不是收斂回 COLLAPSING，也不是移除）：不再當成逾時發起的取消：session={} chamber={}", row.state(), sid,
                         view.chamberUuid());

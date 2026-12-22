@@ -77,6 +77,8 @@ final class GeneralPrepareTimeout {
     private final Map<UUID, Segment> segments = new HashMap<>();
     /** 「結案的前提不成立、沒有 mint」的 WARN 已記過的 SID（每個 SID 一則；離開 journal 時移除）。 */
     private final Map<UUID, Boolean> notMintedWarned = new HashMap<>();
+    /** 1.3.3 S11：「等待已滿上限卻不能取消」的 WARN 已記過的 SID（{@link #waitKept}；離開 journal 時移除）。 */
+    private final Map<UUID, Boolean> keptWarned = new HashMap<>();
 
     /** 一段 PREPARE 的簿記：段開始的 server tick、逾時 WARN 記過沒有、「不取消」的 INFO 記過沒有、最後一次等待的原因。 */
     private static final class Segment {
@@ -134,6 +136,71 @@ final class GeneralPrepareTimeout {
         };
     }
 
+    /** 一般門列的等待到期時怎麼處置（{@link #waitExpiry}）。 */
+    enum WaitExpiry {
+        /** 當站是合法投影（只是沒電，或沒有原參與者在艙內）：取消（{@link #cancelWait}）。 */
+        CANCEL,
+        /** 當站外殼完好，但當站權威已是會封存的失效：不取消，走既有的封存（{@code HomePassage.seal}；M7 v1.6 D 的解除程序）。 */
+        SEAL,
+        /** 當站外殼不完整、還沒載入，或當站權威暫時讀不到（技術等待）：不取消也不封存，繼續等待。 */
+        KEEP_WAITING
+    }
+
+    /**
+     * 1.3.3 S11：一般門列的等待到期時的處置（純函式）。取消會凍結 CLOSE，之後 {@code HomeClosure.converge} 要求當站 {@code inspectEntry == VALID} 才收得了尾；當站不合法時凍結，
+     * 這一列就停在 CLOSE、整座艙一直被占用，而且沒有解除的辦法（封存才有）。所以：
+     * <ol>
+     * <li>當站的物理訊號是 INVALID（外殼或控制器不完整）或 NOT_LOADED：{@link WaitExpiry#KEEP_WAITING}。結構失效照既有規則只是等待（M7 T6-6 M-15：不封存），這裡不因為到期而改成
+     *     永久封存；現有的終局都要求當站合法，沒有能安全結束它的路。</li>
+     * <li>外殼完好而當站權威是會封存的失效（{@code sealable}：{@code HomePassage.sealReason} 有原因）：{@link WaitExpiry#SEAL}，比照準備逾時的「永久失效優先封存」
+     *     （M9 spec 2.6、{@link #defer}）。</li>
+     * <li>當站權威 VALID：{@link WaitExpiry#CANCEL}；其他（UNKNOWN、未確認的寫入）：{@link WaitExpiry#KEEP_WAITING}，下一個 tick 再判斷。</li>
+     * </ol>
+     */
+    static WaitExpiry waitExpiry(SourceSignal signal, HomeEndpointAuthority.EntryStatus status, boolean sealable) {
+        if (signal == SourceSignal.INVALID || signal == SourceSignal.NOT_LOADED) return WaitExpiry.KEEP_WAITING;
+        if (sealable) return WaitExpiry.SEAL;
+        return status == HomeEndpointAuthority.EntryStatus.VALID ? WaitExpiry.CANCEL : WaitExpiry.KEEP_WAITING;
+    }
+
+    /** {@link WaitExpiry#KEEP_WAITING}：每個 SID 記一則 WARN（等待已滿上限卻不能取消的原因）；{@code status} 在沒有核當站權威時是 null。 */
+    void waitKept(HomeSessionRecord row, TripWait wait, SourceSignal signal, HomeEndpointAuthority.EntryStatus status) {
+        if (keptWarned.put(row.sessionUuid(), Boolean.TRUE) != null) return;
+        LOGGER.warn(LOG_MARKER, "等待已滿上限，但當站現在不是可以收尾的合法投影（當站的訊號={}，當站權威={}）：不取消（結案要當站合法才收得了尾）、不封存，繼續等待；當站恢復之後自動繼續，"
+                + "或在下一次判斷時取消（這一段自 tick {} 起）：session={} chamber={}", signal, status == null ? "沒有核" : status, wait.since(), row.sessionUuid(), row.chamberUuid());
+    }
+
+    /**
+     * 1.3.3 S11：一般門列在選門之後的等待已到期、而且當站是合法投影（{@link WaitExpiry#CANCEL}）的一個 tick（呼叫端已確認閘門這個 tick 不成立、列 settled）。
+     * 取消走和準備逾時同一條結案（T4 檔 {@link HomeClosure#onPrepareTimedOut}：`PREPARE_TIMEOUT`、DoorGoal OPEN、B latch、提示都在那裡），用同一份取消的退避（{@code cancel}），
+     * 結果同樣依 {@link #afterCancel}：已結案 → 由 HomeClosure 收尾；沒有 mint 或寫出失敗而列不變 → 記一次退避失敗，照常等待（條件恢復時照樣自動繼續）；寫出結果不明 → 交給既有的收斂。
+     * 每段等待一則「等待逾時：」WARN。凍結與第一次收尾在同一次呼叫裡（{@code HomeClosure} 的 latch 之後立刻 converge），和準備逾時相同；凍結之後當站才變成不合法的話，和準備逾時
+     * 一樣要等它恢復才收得完。
+     */
+    void cancelWait(HomeSessionRecord row, TripWait wait, int now, CollapseBackoff cancel, SourceSignal signal) {
+        var sid = row.sessionUuid();
+        if (!wait.timeoutWarned) {
+            wait.timeoutWarned = true;
+            int limit = PrepareTimeout.limitTicks();
+            LOGGER.warn(LOG_MARKER, "等待逾時：一般門旅程選門之後的等待滿上限仍不能繼續（這一段自 tick {} 起，上限 {} ticks；這一趟第一次等待在 tick {}，總上限 {} ticks），接著嘗試取消這一趟"
+                    + "（取消成立時要親手重新關門才再出發）：session={} chamber={} 目的地={} 當站的訊號={}", wait.since(), limit, wait.first(), (long) TripWait.TOTAL_FACTOR * limit, sid,
+                    row.chamberUuid(), destination(row), signal);
+        }
+        if (!cancel.ready(now)) return;
+        var result = HomeClosure.onPrepareTimedOut(server, row, server.getOverworld().getTime());
+        switch (afterCancel(result, unchanged(row))) {
+            case ENDED -> LOGGER.info(LOG_MARKER, "等待逾時，這一趟已取消（一般門旅程；checked 結案 PREPARE_TIMEOUT，由回程終局 owner 收尾：當站的門改為一般開門；不重抽，目的宇宙保留）："
+                    + "session={} chamber={} 目的地={}", sid, row.chamberUuid(), destination(row));
+            case ADVANCE -> {
+                cancel.failed(now);
+                if (result == HomeClosure.PrepareTimeoutResult.NOT_MINTED && notMintedWarned.put(sid, Boolean.TRUE) == null)
+                    LOGGER.warn(LOG_MARKER, "一般門旅程等待逾時的取消沒有提交（結案的前提這個 tick 不成立，沒有 mint）：依取消自己的退避（{} ticks 後，tick {}）重試；這個 tick 照常等待：session={} "
+                            + "chamber={}", cancel.delayTicks(), cancel.retryAtTick(), sid, row.chamberUuid());
+            }
+            case HALT -> { }
+        }
+    }
+
     /** HomePassage 的目的端等待（{@code destinationWait}）：記下這一段最後一次等待的原因，給逾時 WARN 用。不在 PREPARE（{@code since < 0}）時不記。 */
     void waited(UUID sid, int since, String what) {
         if (since >= 0) segment(sid, since).lastWait = what;
@@ -143,6 +210,7 @@ final class GeneralPrepareTimeout {
     void retainAll(Set<UUID> sids) {
         segments.keySet().retainAll(sids);
         notMintedWarned.keySet().retainAll(sids);
+        keptWarned.keySet().retainAll(sids);
     }
 
     private Segment segment(UUID sid, int since) {

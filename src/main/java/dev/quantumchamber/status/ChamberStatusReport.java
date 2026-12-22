@@ -173,6 +173,7 @@ public final class ChamberStatusReport {
             case SEALED: return Departure.of(t("depart.sealed"));
             case PASSAGE: return Departure.of(t("depart.passage"));
             case TRIP: return Departure.of(t("depart.trip"));
+            case WAITING: return Departure.of(t("depart.waiting"));
             case OTHER_END_BUSY: return Departure.of(t("depart.busy"));
             case NONE: break;
         }
@@ -268,7 +269,7 @@ public final class ChamberStatusReport {
     /** 「出發」行被甲整行取代成旅程中、通道開著、已封存、另一端忙碌（switch 列全，新增 Activity 時編譯會要求決定）。 */
     private static boolean replacedByActivity(ChamberStatusSnapshot s) {
         return switch (s.activity()) {
-            case TRIP, PASSAGE, SEALED, OTHER_END_BUSY -> true;
+            case TRIP, WAITING, PASSAGE, SEALED, OTHER_END_BUSY -> true;
             case NONE -> false;
         };
     }
