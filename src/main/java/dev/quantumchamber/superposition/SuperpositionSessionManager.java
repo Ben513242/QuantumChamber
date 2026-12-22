@@ -1017,7 +1017,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             for(var person : runtime.initial.participants()) {
                 var player=server.getPlayerManager().getPlayer(person.playerUuid());
                 if(player!=null && !runtime.moveAttempted.contains(person.playerUuid()) && player.getServerWorld()!=corridor) continue;
-                if(player!=null && (!transfers.move(player,runtime.entryWorld,person.sourcePosition(),person.sourceVelocity(),person.yaw(),person.pitch())
+                if(player!=null && (!rollback(player,runtime.entryWorld,runtime.frame,sid,runtime.initial.participants(),person)
                         || !ChamberOccupantService.contains(ChamberGeometry.interiorBox(runtime.frame),player.getBoundingBox())))
                     failure.addSuppressed(new IllegalStateException("rollback pose 尚未確認："+person.playerUuid()));
             }
@@ -1762,6 +1762,14 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         if(runtime!=null) runtime.state=SessionState.RETURNING;
         return false;
     }
+    /** 入場失敗的回復：移回入場前的原位；原位這時不安全（例如 ARMING 期間被倒了岩漿）就和返還一樣挑落點（1.3.3 S12）。 */
+    private boolean rollback(ServerPlayerEntity player,ServerWorld world,ChamberFrame frame,UUID sid,
+            List<SessionRecoveryRecord.Participant> people,SessionRecoveryRecord.Participant person) {
+        var sources=new LinkedHashMap<UUID,Vec3d>();
+        people.forEach(value -> sources.put(value.playerUuid(),value.sourcePosition()));
+        var position=recovery.landings().rollback(sid,world,frame,sources,person.playerUuid());
+        return transfers.move(player,world,position,position.equals(person.sourcePosition()) ? person.sourceVelocity() : Vec3d.ZERO,person.yaw(),person.pitch());
+    }
     private void fail(SuperpositionSession runtime,Exception failure) {
         var durable=journal.flushedRecords().get(runtime.initial.sessionUuid());
         var authority=durable==null ? runtime.initial : durable;
@@ -1775,7 +1783,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
                 var player=server.getPlayerManager().getPlayer(person.playerUuid());
                 // 只拉回本 session 確實嘗試移動過、或目前真的在固定走廊世界的參與者；從未進走廊的在線成員保持原地。
                 if(player!=null && !runtime.moveAttempted.contains(person.playerUuid()) && player.getServerWorld()!=corridor) continue;
-                if(player!=null && (!transfers.move(player,runtime.source,person.sourcePosition(),person.sourceVelocity(),person.yaw(),person.pitch())
+                if(player!=null && (!rollback(player,runtime.source,runtime.sourceFrame,runtime.initial.sessionUuid(),runtime.initial.participants(),person)
                         || !ChamberOccupantService.contains(ChamberGeometry.interiorBox(runtime.sourceFrame),player.getBoundingBox())))
                     failure.addSuppressed(new IllegalStateException("rollback pose 尚未確認："+person.playerUuid()));
             }

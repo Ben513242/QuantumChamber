@@ -153,6 +153,7 @@
       "quantumchamber:m1_empty|m7homecorridorgametests.last_checkpoint_fails_after_native_moves",
       "quantumchamber:m1_empty|m7homecorridorgametests.milk_or_buff_lapse_returns_whole_cohort_to_b_without_refund",
       "quantumchamber:m1_empty|m7homecorridorgametests.offline_participant_returns_to_b_after_join",
+      "quantumchamber:m1_empty|m7homecorridorgametests.returning_to_b_clears_an_unsafe_chamber",
       "quantumchamber:m1_empty|m7homecorridorgametests.returning_waits_for_exact_b_without_fallback",
       "quantumchamber:m1_empty|m7homecorridorgametests.returning_checkpoint_failure_keeps_row_and_lock",
       "quantumchamber:m1_empty|m7homecorridorgametests.unchecked_home_arming_keeps_chamber_busy_until_converged",

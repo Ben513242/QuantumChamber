@@ -5,7 +5,7 @@ import dev.quantumchamber.corridor.CorridorPageManager;
 import dev.quantumchamber.registry.ModEffects;
 import dev.quantumchamber.superposition.SessionState;
 import dev.quantumchamber.superposition.SuperpositionWorld;
-import dev.quantumchamber.transfer.ChamberReturnPlacement;
+import dev.quantumchamber.transfer.ReturnLanding;
 import dev.quantumchamber.transfer.SessionTransferService;
 import java.io.IOException;
 import java.util.*;
@@ -44,6 +44,7 @@ public final class SessionRecoveryManager {
     // 所以只留最近 CORRECTION_INTERVAL_TICKS 內修正過的玩家；斷線或 session 結束後最多再留一個間隔。
     private final Map<UUID,Integer> corrections=new HashMap<>();
     private final SessionTransferService transfers=new SessionTransferService();
+    private final ReturnLanding landings=new ReturnLanding();
     // M7 HOME（T5-2）：未選定 RETURNING 的返回 B。與 legacy 的同名 map 分開（legacy 的每 tick 以 flushedRecords() 修剪，不含 HOME 列）。
     private final Map<UUID,Integer> homeReturnTicks=new HashMap<>();
     private final Map<UUID,String> homeFailures=new HashMap<>();
@@ -149,6 +150,7 @@ public final class SessionRecoveryManager {
         returnTicks.keySet().retainAll(journal.flushedRecords().keySet());
         moveWarnings.keySet().retainAll(journal.flushedRecords().keySet());
         landingWarnings.keySet().retainAll(journal.flushedRecords().keySet());
+        landings.retain(journal.allFlushedSessions().keySet());
         var pages=CorridorPageManager.forServer(owner);
         int now=owner.getTicks();
         boolean rollForwardOutstanding=false;
@@ -303,6 +305,9 @@ public final class SessionRecoveryManager {
         return CorridorPageManager.forServer(server).releaseComplete(session);
     }
 
+    /** 艙內落點的挑選（1.3.3 S12）；入場失敗的回復也用這一份，同一個人一趟只清一次。 */
+    public ReturnLanding landings() { requireServer(server); return landings; }
+
     public void requestMeasuredRecovery(UUID session) {
         requireServer(server);
         CorridorPageManager.forServer(server).requestMeasuredRecovery(session);
@@ -330,20 +335,20 @@ public final class SessionRecoveryManager {
         var frame=new ChamberFrame(initial.origin().controllerPos(),initial.origin().facing());
         var positions=new LinkedHashMap<UUID,Vec3d>();
         initial.participants().forEach(person -> positions.put(person.playerUuid(),person.sourcePosition()));
-        // R2 M6：落點避開原艙內裝飾的碰撞；所有候選都被擋時沿用原本的地板 slot（舊行為），並記一次 WARN。
-        var slots=ChamberReturnPlacement.plan(frame,List.copyOf(positions.keySet()),positions,position -> landingClear(source,position));
         var record=initial;
         for(var person : initial.participants()) {
             if(person.returned() || joinTicks.containsKey(person.playerUuid())) continue;
             var player=server.getPlayerManager().getPlayer(person.playerUuid());
             if(player==null || player.isRemoved()) continue;
-            if(!inside(player,source,frame) && !landingClear(source,slots.get(person.playerUuid()))) warnLandingBlocked(record.sessionUuid(),person.playerUuid(),source);
             var marker=new PlayerRecoveryCheckpoint(record.sessionUuid(),record.restoreEntryEffectOnReturn()
                     ? PlayerRecoveryCheckpoint.AppliedPolicy.RESTORE_ENTRY : PlayerRecoveryCheckpoint.AppliedPolicy.KEEP_CURRENT);
             var access=(PlayerRecoveryCheckpointAccess)player;
             var previous=access.quantumchamber$getRecoveryCheckpoint();
             boolean applyMarker=shouldApplyMarker(marker,previous);
-            if(!inside(player,source,frame) && !transfers.move(player,source,slots.get(person.playerUuid()),Vec3d.ZERO,person.yaw(),person.pitch())
+            // R2 M6、1.3.3 S12：落點避開碰撞與會傷人的方塊；整座艙都不安全時清一次，清過仍沒有才沿用預設的地板 slot 並記一次 WARN。
+            var landing=inside(player,source,frame) ? null : landings.player(record.sessionUuid(),source,frame,positions,person.playerUuid());
+            if(landing!=null && !landing.safe()) warnLandingBlocked(record.sessionUuid(),person.playerUuid(),source);
+            if(landing!=null && !transfers.move(player,source,landing.position(),Vec3d.ZERO,person.yaw(),person.pitch())
                     || !inside(player,source,frame)) {
                 // 跨維度 teleport 不重設速度，原生 move 可能回報 pose 未確認但人已在原艙內；這是下一 tick 自然接續的暫態，
                 // 只有嘗試後仍不在原艙 interior 才是真的移動失敗而記 WARN。
@@ -374,7 +379,7 @@ public final class SessionRecoveryManager {
         for(var id : pins.get()) {
             var entity=corridor.getEntity(id);
             if(entity==null || entity instanceof ServerPlayerEntity) return;
-            var position=ChamberSpaceCoordinates.position(frame,3.5,1,3.5);
+            var position=landings.entity(record.sessionUuid(),source,frame,entity);
             if(!ChamberOccupantService.contains(ChamberGeometry.interiorBox(frame),entity.getBoundingBox().offset(position.subtract(entity.getPos())))
                     || !sourceAuthority.test(record) || !transfers.move(entity,source,position,Vec3d.ZERO,entity.getYaw(),entity.getPitch())) return;
             source.getEntity(id).removeCommandTag("quantumchamber_session:"+record.sessionUuid());
@@ -393,15 +398,10 @@ public final class SessionRecoveryManager {
                     session,player,source.getRegistryKey().getValue());
     }
 
-    /** 站在 {@code position}（腳底中心）的標準玩家 bbox 是否不與方塊或實心 entity 碰撞（R2 M6 的返還落點檢查）。 */
-    private static boolean landingClear(ServerWorld world,Vec3d position) {
-        return world.isSpaceEmpty(net.minecraft.entity.EntityType.PLAYER.getDimensions().getBoxAt(position));
-    }
-
-    /** 原艙內沒有無碰撞的返還落點、沿用預設地板 slot 時記 WARN；同一 session 的同一玩家只記一次（與移動失敗的去重相同的重置時機）。 */
+    /** 原艙內沒有安全的返還落點、沿用預設地板 slot 時記 WARN；同一 session 的同一玩家只記一次（與移動失敗的去重相同的重置時機）。 */
     private void warnLandingBlocked(UUID session,UUID player,ServerWorld source) {
         if(landingWarnings.computeIfAbsent(session,ignored -> new HashSet<>()).add(player))
-            org.slf4j.LoggerFactory.getLogger("quantumchamber").warn("原艙內沒有無碰撞的返還落點，沿用預設地板落點：session={} player={} source={}",
+            org.slf4j.LoggerFactory.getLogger("quantumchamber").warn("原艙內沒有安全的返還落點，沿用預設地板落點：session={} player={} source={}",
                     session,player,source.getRegistryKey().getValue());
     }
 
@@ -510,19 +510,18 @@ public final class SessionRecoveryManager {
         var frame=new ChamberFrame(initial.entryEndpoint().controllerPos(),initial.entryEndpoint().facing());
         var positions=new LinkedHashMap<UUID,Vec3d>();
         initial.participants().forEach(person -> positions.put(person.playerUuid(),person.sourcePosition()));
-        var slots=ChamberReturnPlacement.plan(frame,List.copyOf(positions.keySet()),positions,position -> landingClear(world,position));
         var record=initial;
         for(var person : initial.participants()) {
             if(person.returned() || joinTicks.containsKey(person.playerUuid())) continue;
             var player=server.getPlayerManager().getPlayer(person.playerUuid());
             // T5-4（使用者 2026-11-25「照原版，記為已知行為」）：死亡中的玩家不移動、不記 Returned，等他照原版重生之後再送回 exact B。
             if(player==null || player.isRemoved() || !player.isAlive()) continue;
-            if(!inside(player,world,frame) && !landingClear(world,slots.get(person.playerUuid())))
-                warnOnce(homeLandingWarnings,sid,person.playerUuid(),"B 艙內沒有無碰撞的返還落點，沿用預設地板落點");
             var marker=new PlayerRecoveryCheckpoint(sid,PlayerRecoveryCheckpoint.AppliedPolicy.KEEP_CURRENT);
             var access=(PlayerRecoveryCheckpointAccess)player;
             boolean applyMarker=shouldApplyMarker(marker,access.quantumchamber$getRecoveryCheckpoint());
-            if(!inside(player,world,frame) && !transfers.move(player,world,slots.get(person.playerUuid()),Vec3d.ZERO,person.yaw(),person.pitch())
+            var landing=inside(player,world,frame) ? null : landings.player(sid,world,frame,positions,person.playerUuid());
+            if(landing!=null && !landing.safe()) warnOnce(homeLandingWarnings,sid,person.playerUuid(),"B 艙內沒有安全的返還落點，沿用預設地板落點");
+            if(landing!=null && !transfers.move(player,world,landing.position(),Vec3d.ZERO,person.yaw(),person.pitch())
                     || !inside(player,world,frame)) {
                 if(!inside(player,world,frame)) warnOnce(homeMoveWarnings,sid,person.playerUuid(),"返回 B 的移動尚未確認，保留 pending 並於下一 tick 重試");
                 continue;
@@ -548,7 +547,7 @@ public final class SessionRecoveryManager {
         for(var id : pins.get()) {
             var entity=corridor.getEntity(id);
             if(entity==null || entity instanceof ServerPlayerEntity) return;
-            var position=ChamberSpaceCoordinates.position(frame,3.5,1,3.5);
+            var position=landings.entity(sid,world,frame,entity);
             if(!ChamberOccupantService.contains(ChamberGeometry.interiorBox(frame),entity.getBoundingBox().offset(position.subtract(entity.getPos())))
                     || !entryValid(record) || !transfers.move(entity,world,position,Vec3d.ZERO,entity.getYaw(),entity.getPitch())) return;
             world.getEntity(id).removeCommandTag("quantumchamber_session:"+sid);

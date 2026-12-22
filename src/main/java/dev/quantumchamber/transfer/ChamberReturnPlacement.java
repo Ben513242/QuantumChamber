@@ -55,6 +55,12 @@ public final class ChamberReturnPlacement {
         return -1;
     }
     private static final int SLOTS = 25, LEVELS = 4;
+    /** 全部候選位置，依挑選順序：先地板層的 25 格，再依序往上（最高 y=4）。 */
+    static List<Vec3d> candidates(ChamberFrame frame) {
+        var all = new ArrayList<Vec3d>(SLOTS*LEVELS);
+        for (int level=1;level<=LEVELS;level++) for (int i=0;i<SLOTS;i++) all.add(slot(frame,i,level));
+        return List.copyOf(all);
+    }
     private static List<UUID> ordered(ChamberFrame frame,List<UUID> people,Map<UUID,Vec3d> sources) {
         var ordered = new ArrayList<>(validated(people));
         var local = new HashMap<UUID,Vec3d>();

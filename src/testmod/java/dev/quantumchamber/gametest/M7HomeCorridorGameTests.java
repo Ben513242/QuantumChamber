@@ -260,6 +260,35 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         });
     }
 
+    /**
+     * 1.3.3 S12：旅程中 B 艙內被倒滿岩漿，取消返還時清掉岩漿再放人，兩人都不在岩漿裡。防的風險：投影艙的返還把人直接放進岩漿（掉物品）。落點規則的細節由
+     * {@link ReturnLandingGameTests} 驗，這裡只確認投影艙走同一套。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_corridor_unsafe_landing_windows", tickLimit = 2000)
+    public void returning_to_b_clears_an_unsafe_chamber(TestContext c) {
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var e = new HomeEntry(c, 2, hooks, true);
+        e.guard(() -> {
+            e.requireStarted();
+            e.awaitSuperposition("returning_to_b_clears_an_unsafe_chamber", row -> {
+                var interior = ChamberGeometry.interiorBox(e.frame).contract(0.5);
+                var cells = BlockPos.stream(BlockPos.ofFloored(interior.minX, interior.minY, interior.minZ), BlockPos.ofFloored(interior.maxX, interior.maxY, interior.maxZ))
+                        .map(BlockPos::toImmutable).toList();
+                c.assertTrue(cells.size() == 125, "前提：艙內 125 格：" + cells.size());
+                cells.forEach(pos -> e.b.setBlockState(pos, Blocks.LAVA.getDefaultState(), 3));
+                c.assertTrue(!gate().returnToOrigin(e.b, e.bController), "取消開始返還");
+                e.awaitReleased(row.sessionUuid(), "returning_to_b_clears_an_unsafe_chamber", null, () -> {
+                    for (int i = 0; i < 2; i++) {
+                        var danger = ReturnLandingGameTests.danger(e.b, e.player(i).getBoundingBox(), e.frame.controllerPos().getY() - 6);
+                        c.assertTrue(e.inB(e.player(i)) && danger.isEmpty(), "S12_UNSAFE_LANDING_B：" + e.player(i).getPos() + " " + danger);
+                    }
+                    c.assertTrue(cells.stream().allMatch(pos -> e.b.getFluidState(pos).isEmpty()), "艙內的岩漿已清掉");
+                    e.finish();
+                });
+            });
+        });
+    }
+
     /** 走廊中一人斷線：其他人先回 B，離線者的列保留未返還；他重新登入（JOIN）的下一個 tick 才由正式 recovery 送回 exact B，之後才收尾。 */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_corridor_offline_windows", tickLimit = 2000)
     public void offline_participant_returns_to_b_after_join(TestContext c) {
