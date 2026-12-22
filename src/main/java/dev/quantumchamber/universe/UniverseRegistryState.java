@@ -11,7 +11,6 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Set;
 import java.util.Map;
@@ -144,63 +143,13 @@ public final class UniverseRegistryState extends PersistentState {
     }
 
     /** 純讀盤點動態 Universe world key 擁有的 storage；不採用、修改或刪除任何路徑。 */
-    public static StorageInventory inspectStorage(
-            Path saveRoot, Collection<UniverseRecord> catalogRecords) throws IOException {
+    public static StorageInventory inspectStorage(Path saveRoot, Collection<UniverseRecord> catalogRecords) {
         return findOrphan(saveRoot, catalogRecords).isPresent() ? StorageInventory.ORPHANED : StorageInventory.READY;
     }
 
-    /** {@link #inspectStorage} 的判定本體：回傳第一個不屬於 catalog 的路徑（讓失敗訊息指得出是哪一個），沒有時回空。同樣純讀。 */
-    public static java.util.Optional<Path> findOrphan(
-            Path saveRoot, Collection<UniverseRecord> catalogRecords) throws IOException {
-        Objects.requireNonNull(saveRoot, "saveRoot");
-        Objects.requireNonNull(catalogRecords, "catalogRecords");
-        UniverseRegistry.validate(catalogRecords);
-
-        var expectedWorlds = new HashSet<Path>();
-        var expectedUniverseDirectories = new HashSet<Path>();
-        for (var record : catalogRecords) {
-            for (var descriptor : record.definition().worlds().values()) {
-                var identifier = descriptor.worldKey().getValue();
-                var worldStorage = saveRoot.toAbsolutePath().normalize()
-                        .resolve("dimensions")
-                        .resolve(identifier.getNamespace())
-                        .resolve(identifier.getPath())
-                        .normalize();
-                expectedWorlds.add(worldStorage);
-                expectedUniverseDirectories.add(worldStorage.getParent());
-            }
-        }
-
-        var ownedRoot = saveRoot.toAbsolutePath().normalize()
-                .resolve("dimensions")
-                .resolve("quantumchamber")
-                .resolve("universe");
-        if (!Files.exists(ownedRoot, LinkOption.NOFOLLOW_LINKS)) {
-            return java.util.Optional.empty();
-        }
-        if (!Files.isDirectory(ownedRoot, LinkOption.NOFOLLOW_LINKS)) {
-            return java.util.Optional.of(ownedRoot);
-        }
-
-        try (var universeDirectories = Files.list(ownedRoot)) {
-            for (var universeDirectory : universeDirectories.toList()) {
-                var normalizedUniverse = universeDirectory.toAbsolutePath().normalize();
-                if (!expectedUniverseDirectories.contains(normalizedUniverse)
-                        || !Files.isDirectory(normalizedUniverse, LinkOption.NOFOLLOW_LINKS)) {
-                    return java.util.Optional.of(normalizedUniverse);
-                }
-                try (var worldDirectories = Files.list(normalizedUniverse)) {
-                    for (var worldDirectory : worldDirectories.toList()) {
-                        var normalizedWorld = worldDirectory.toAbsolutePath().normalize();
-                        if (!expectedWorlds.contains(normalizedWorld)
-                                || !Files.isDirectory(normalizedWorld, LinkOption.NOFOLLOW_LINKS)) {
-                            return java.util.Optional.of(normalizedWorld);
-                        }
-                    }
-                }
-            }
-        }
-        return java.util.Optional.empty();
+    /** {@link #inspectStorage} 的判定本體（{@link UniverseStorageScan}）：回傳第一個要擋住開服的路徑，沒有時回空。只警告的不算。 */
+    public static java.util.Optional<Path> findOrphan(Path saveRoot, Collection<UniverseRecord> catalogRecords) {
+        return UniverseStorageScan.inspect(saveRoot, catalogRecords).blocked().map(UniverseStorageScan.Blocked::path);
     }
 
     public void requireHealthy() {

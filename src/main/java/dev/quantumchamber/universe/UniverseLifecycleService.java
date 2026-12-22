@@ -64,16 +64,9 @@ public final class UniverseLifecycleService {
                     return catalog;
                 }
 
-                @Override public UniverseRegistryState.StorageInventory inspectStorage(Collection<UniverseRecord> records)
-                        throws java.io.IOException {
-                    // 判定與 inspectStorage 相同；這裡直接丟出，訊息才指得出是哪一個路徑（1.3.3 S15）。
-                    var saveRoot = server.getSavePath(WorldSavePath.ROOT).toAbsolutePath().normalize();
-                    var orphan = UniverseRegistryState.findOrphan(saveRoot, records);
-                    if (orphan.isPresent()) {
-                        // 只寫存檔內的相對路徑：這則會進 crash report，玩家分享時不該帶出本機的使用者資料夾名稱。
-                        throw new IllegalStateException("Universe storage 存在 orphan，拒絕物化且保留原始資料：" + saveRoot.relativize(orphan.get())
-                                + "（存檔資料夾裡不屬於宇宙目錄的檔案或資料夾；移走它之後再開）");
-                    }
+                @Override public UniverseRegistryState.StorageInventory inspectStorage(Collection<UniverseRecord> records) {
+                    // 要擋的在這裡直接丟出，訊息才指得出是哪一個路徑（1.3.3 S15）；每次開服只走一次，所以只警告的也只記一則（1.4.0 W3）。
+                    UniverseStorageScan.requireReady(server.getSavePath(WorldSavePath.ROOT), records, LOGGER::warn);
                     return UniverseRegistryState.StorageInventory.READY;
                 }
 

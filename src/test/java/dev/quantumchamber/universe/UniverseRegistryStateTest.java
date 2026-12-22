@@ -315,8 +315,10 @@ class UniverseRegistryStateTest {
         Files.createDirectories(knownB.resolve("overworld"));
         var strayWorld = knownB.resolve("backup");
         Files.createDirectories(strayWorld);
+        assertEquals(java.util.Optional.empty(), UniverseRegistryState.findOrphan(root.resolve("save-b"), records), "1.4.0 W3：已知宇宙底下的空資料夾只警告");
+        Files.createDirectories(strayWorld.resolve("region"));
         assertEquals(java.util.Optional.of(strayWorld.toAbsolutePath().normalize()),
-                UniverseRegistryState.findOrphan(root.resolve("save-b"), records), "已知宇宙底下不認得的資料夾");
+                UniverseRegistryState.findOrphan(root.resolve("save-b"), records), "已知宇宙底下不認得、有世界資料的資料夾");
 
         var ownedRootAsFile = root.resolve("save-c").resolve("dimensions/quantumchamber/universe");
         Files.createDirectories(ownedRootAsFile.getParent());
