@@ -82,7 +82,7 @@
 ## 目前接手入口
 - **進行中：1.3.3 修復版**（2026-12-22 開工）。先讀這三份：
   - note `docs/implementation-notes/2026-12-22-fix-1-3-3.md`：Step0（工作樹退役、main CI 讀回、三次裁示與追加指示的原文）、發現處置表、各片結案。
-  - 設計 `docs/superpowers/specs/2026-12-22-fix-1-3-3-design.md`：S1～S20。
+  - 設計 `docs/superpowers/specs/2026-12-22-fix-1-3-3-design.md`：S1～S21。
   - 全面審查的發現清單 `docs/reviews/2026-12-22-full-review.md`：含還沒處理的項目，排下一版時用。
   - 長效標準（使用者 2026-12-22）：「會卡死、掉物品或壞檔的都併進 1.3.3」。
 - **M5 原艙門測試的偶發修正已完成並合併 main**（2026-12-19，沒有 tag、不發版）：

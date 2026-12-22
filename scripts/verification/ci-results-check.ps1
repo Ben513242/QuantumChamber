@@ -3,19 +3,19 @@
 #    GameTest XML 的 failure／error／skipped 一律算失敗（沒有 required=false 的案例，skipped 只會是失敗的選用案例）；
 #    JUnit 的 skipped 是平台條件略過（@EnabledOnOs／@DisabledOnOs），不算失敗、也不算通過，所以 Windows 原生的 checkpoint 測試若被略過，通過數會掉到下限以下。
 # 2. 同一個 GameTest 案例不得出現在兩份 XML：scope flag 接錯時，某個 run 會跑到別的 run 的案例，案數照樣過下限。
-# 下限是 2026-12-22（1.3.3）Windows 的實際數（JUnit 1,697 案其中 12 案在 Windows 依平台略過）。Linux 支援 L1（2026-12-16）之後，
+# 下限是 2026-12-22（1.3.3）Windows 的實際數（JUnit 1,698 案其中 12 案在 Windows 依平台略過）。Linux 支援 L1（2026-12-16）之後，
 # Windows 依平台略過的是兩個 POSIX checkpoint 測試類別（PosixPlayerCheckpointStoreTest、PosixPlayerCheckpointVerifierTest）。刪測試時同步調低，新增測試不必改。
 # -Only 只核對列出的項目（本機只跑了部分 run 時用）；-Root 預設是本 checkout。
 param([string]$Root='', [string[]]$Only=@())
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $floors=[ordered]@{
-    default=@{path='build/gametest-results.xml';min=291}
+    default=@{path='build/gametest-results.xml';min=293}
     normal=@{path='build/gametest-m4-normal-results.xml';min=13}
     legacy=@{path='build/gametest-legacy-results.xml';min=1}
     m5=@{path='build/gametest-m5-results.xml';min=123}
     m6=@{path='build/gametest-m6-results.xml';min=38}
-    junit=@{path='build/test-results/test';min=1685}
+    junit=@{path='build/test-results/test';min=1686}
 }
 if(-not $Root){$Root=Join-Path $PSScriptRoot '../..'}
 $Root=[IO.Path]::GetFullPath($Root)
