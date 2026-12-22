@@ -4,7 +4,7 @@
 #   M3：-EvidenceRoot 下恰一個 gate-m3-<id>，gate.json 是 M3 PASS，九份 receipt 都 PASS。
 #   M4：恰一份 recovery-run-<id>.json，PASS、沒有 -Only、恰 25 個 phase，每個 phase 正常停止（Gradle exit 0）。
 #   M5：恰一份 collapse-run-<id>.json，PASS（CI 一律帶 -Only，summary 的 only 欄位不是空的，不核它）。phases 依序恰為下方 67 列（chain:phase:結束:窗口；
-#       W10 不在 CI 跑），m9Phases 恰為 takeover 2 列，m10Phases 恰為 advanced 2 列（M10 P6）；halt 的 JVM exit 77、stop 的 JVM exit 0。另核 probe 的 phase 表（receipt 的 phaseTable，probe 已核它與
+#       W10 不在 CI 跑），m9Phases 恰為 takeover 2 列，m10Phases 恰為 advanced 與 corridorunselected 各 2 列（M10 P6、1.4.0 W6）；halt 的 JVM exit 77、stop 的 JVM exit 0。另核 probe 的 phase 表（receipt 的 phaseTable，probe 已核它與
 #       chain 表相同）去掉 W10 之後等於本檔清單：probe 新增或刪除 chain 而本檔與 build.yml 的 -Only 沒有跟上時紅燈。
 param([Parameter(Mandatory)][string]$EvidenceRoot)
 $ErrorActionPreference='Stop'
@@ -29,7 +29,8 @@ $expectedM5=@('w1:w1-crash:halt:COLLAPSING_COMMITTED','w1:w1-restart:stop:','w2:
     'sealmembranejoined:sealmembranejoined-restart:stop:',
     'w11:w11-setup:stop:','w11:w11-crash:halt:FIRST_LEDGER_CREATED','w11:w11-unreadable:stop:','w11:w11-restart:stop:','w12:w12-crash:halt:DISCOVERY_CONVERGED','w12:w12-restart:stop:')
 $expectedM9=@('takeover:takeover-crash:halt:DESTINATION_CHECKPOINT','takeover:takeover-restart:stop:')
-$expectedM10=@('advanced:advanced-crash:halt:PROJECTION_CELL_WRITTEN','advanced:advanced-restart:stop:')
+$expectedM10=@('advanced:advanced-crash:halt:PROJECTION_CELL_WRITTEN','advanced:advanced-restart:stop:',
+    'corridorunselected:corridorunselected-crash:halt:CORRIDOR_UNSELECTED','corridorunselected:corridorunselected-restart:stop:')
 $problems=[Collections.Generic.List[string]]::new()
 function Read-Json([string]$Path){Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -DateKind String}
 function Find-One([string]$Filter,[switch]$Directory){
@@ -74,7 +75,7 @@ Check 'M5' {
     if($s.status -cne 'PASS'){throw "summary status=$($s.status)"}
     Assert-Rows 'M5' @($s.phases) $expectedM5
     Assert-Rows 'M9 接管' @($s.m9Phases) $expectedM9
-    Assert-Rows 'M10 高階' @($s.m10Phases) $expectedM10
+    Assert-Rows 'M10 另立表' @($s.m10Phases) $expectedM10
     "phases=$(@($s.phases).Count) m9=$(@($s.m9Phases).Count) m10=$(@($s.m10Phases).Count)"
 }
 if($problems.Count){throw ("CROSS_RESTART_FAIL（$($problems.Count) 項）：`n"+($problems -join "`n"))}

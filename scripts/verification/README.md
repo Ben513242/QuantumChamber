@@ -4,8 +4,9 @@
 
 - Tier 1（每片）：`.\gradlew.bat test`，加受影響的 GameTest（`gates.ps1 -Mode GameTest|M5GameTest|M6GameTest|M4NormalGameTest`；M7 段用 `m7-ci-gametest.ps1 -Segment <段名>`）。判定看 Gradle exit code 與 JUnit／GameTest XML。
 - Tier 2（開發分支 push）：CI 跑 `windows-native` 與 Ubuntu `build`，兩個都擋（2026-12-17 起，Linux spec 6.2；Ubuntu 以步驟 exit code 判定）。Windows 各 run 是否真的跑到由 `ci-results-check.ps1` 核：通過數不少於下限、0 失敗、同一案例不跨 run；本機只跑了部分 run 時用 `-Only`（例如 `-Only default,m5`）只核那幾項。
-- milestone 合併 `main` 之前（取代 Tier 3）：在分支上 dispatch 重型 CI，`gh workflow run build.yml --ref <分支> -f run_heavy_probes=true`。含 `m7-validation`、`m6-native`、`m7-home-native`＋aggregate 與 `cross-restart-native`（M3、M4 恢復、M5 塌縮＋M9 takeover＋M10 advanced，不含 W10）；`cross-restart-check.ps1` 核三條鏈都跑到、失敗 0。2026-12-17 起重型 job 只在手動 dispatch 時跑，`main` 與 tag 的 push 不再自動重跑；只改 `docs/` 或 `*.md` 的 push 不觸發 CI（使用者 CI 精簡裁示）。
+- milestone 合併 `main` 之前（取代 Tier 3）：在分支上 dispatch 重型 CI，`gh workflow run build.yml --ref <分支> -f run_heavy_probes=true`。含 `m7-validation`、`m6-native`、`m7-home-native`＋aggregate 與 `cross-restart-native`（M3、M4 恢復、M5 塌縮＋M9 takeover＋M10 advanced＋1.4.0 corridorunselected，不含 W10）；`cross-restart-check.ps1` 核三條鏈都跑到、失敗 0。2026-12-17 起重型 job 只在手動 dispatch 時跑，`main` 與 tag 的 push 不再自動重跑；只改 `docs/` 或 `*.md` 的 push 不觸發 CI（使用者 CI 精簡裁示）。
 - W10（m5 舊版存檔 → 現版）只在存檔格式或塌縮流程有改動時本機跑：`pwsh -NoProfile -File scripts/verification/m5-collapse-probe.ps1 -Only w10`（先照「W10 每輪固定 m5 producer → 現版 consumer」核 producer 身分與 UTF-8 console）。
+- 升級檢查（已發布版本的世界 → 現在的程式）只在本機跑：`pwsh -NoProfile -File scripts/verification/upgrade-check.ps1`；什麼時候要跑見「升級檢查（`upgrade-check.ps1`）」。
 - 新增或刪除 M5 collapse chain 時，同時改 `build.yml` `cross-restart-native` 的 `-Only` 清單與 `cross-restart-check.ps1` 的預期清單，漏改時 CI 紅燈。
 - 2026-12-15 已刪除：`run-all.ps1`、`m8-accept-check.ps1`、`ci-rule-check.ps1`、`m6-focused.ps1`、`m6-harness-safety-check.ps1`、`m6-deadline-check.ps1`、`m6-refresh-seal-check.ps1`、`gradle-task-guard-check.ps1`、`source-remap-check.ps1`、`source-remap-init-check.ps1`、`m2-cohort-failure-*`；各腳本的 `-SelfTest`、收據 hash 重驗與日誌鑑識也已拿掉（M4 `readback-fault` 的當次日誌判定保留）。下文仍提到它們或 Tier 3、完整回歸的段落，沒有另外改寫的都是歷史紀錄，不是現行做法。
 - 2026-12-15 S5（使用者第 5～7 題）：M5 的三條 late chain（`w8late`、`unreadablelate`、`waitinglate`）改成先等原艙附近載入（最多 200 tick），再由載入的 tick 起算 20 tick 內觸發；`m7-validation` 的 M7 規模段（`-Segment Scale`、`gates.ps1 -Mode M7ScaleTest／M7ScaleRuntime`、`m7-inventory.json` 的 `scale`，inventory 升為 schema 7）拿掉，兩個規模測試類別只在 `windows-native` 的全套 JUnit 跑；`m7-home-probe.ps1` 拿掉 phase 當次日誌的串接與 `M7_HOME_BEGIN`／`M7_HOME_END` 核對。
@@ -108,9 +109,10 @@ F6-3e 的 CI 固定明列 default run 在 M5 期間新增的 33 個案例，以�
 | `main-oracle.ps1` | 讀 `-Mode Main` 的 gate root：Fabric mod list、runtime classpath／argfiles／DLI、exact server PID class-load 三層都不得有 testmod／clientProbe；另核對 world keys、正常停止與 exact restore |
 | `probe-common.ps1` | M4/M5 共用 owned-phase 程序生命週期、具名 Context/State 與診斷；`New-OwnedRoot` 建檔前以 `Assert-OwnedRunAncestor` 驗 canonical Project、run 與全部祖先非 reparse，root 必須直接位於 run 內；dot-source 本身沒有啟動或世界副作用 |
 | `m4-recovery-probe.ps1` | M4 retained recovery 跨 JVM probe，25 phases（24 正常停止＋1 預期 pending 停寫），每個 phase 一個 JVM；CI 的 `cross-restart-native` 跑全部 25 phase |
-| `m5-collapse-probe.ps1` | M5 塌縮的跨 JVM crash／restart probe（spec §12 的 crash 窗口），每個 phase 一個 JVM；CI 的 `cross-restart-native` 以 `-Only` 跑 W10 以外的全部 chain、M9 `takeover` 與 M10 `advanced`。見「M5 collapse probe」 |
+| `m5-collapse-probe.ps1` | M5 塌縮的跨 JVM crash／restart probe（spec §12 的 crash 窗口），每個 phase 一個 JVM；CI 的 `cross-restart-native` 以 `-Only` 跑 W10 以外的全部 chain、M9 `takeover`、M10 `advanced` 與 1.4.0 `corridorunselected`。見「M5 collapse probe」 |
 | `ci-results-check.ps1` | `windows-native` 最後一步（測試分層整理 S2a）：各 GameTest XML 與 JUnit 的通過數不少於下限、0 失敗、同一個 GameTest 案例不出現在兩個 run 的 XML；防 filter 或 scope 寫錯、測試沒跑到卻是綠燈。下限寫在腳本裡，刪測試時同步調低。`-Only` 只核列出的項目（本機只跑了部分 run 時用） |
-| `cross-restart-check.ps1` | `cross-restart-native` 最後一步（測試分層整理 S3）：`-EvidenceRoot` 下 M3 九份 receipt PASS、M4 恰 25 phase 正常停止、M5 phase 依序恰為 W10 以外的 67 列、M9 takeover 恰 2 列、M10 advanced 恰 2 列，並核 probe 的 phase 表去掉 W10 之後等於這份清單；不重驗 receipt hash 或 JVM 身分 |
+| `cross-restart-check.ps1` | `cross-restart-native` 最後一步（測試分層整理 S3）：`-EvidenceRoot` 下 M3 九份 receipt PASS、M4 恰 25 phase 正常停止、M5 phase 依序恰為 W10 以外的 67 列、M9 takeover 恰 2 列、M10 另立表恰 4 列（advanced、corridorunselected 各 2），並核 probe 的 phase 表去掉 W10 之後等於這份清單；不重驗 receipt hash 或 JVM 身分 |
+| `upgrade-check.ps1` | 升級檢查（1.4.0 W6）：已發布 tag 的程式產生世界並當機，再由現在的程式接手。只在本機跑，見「升級檢查」 |
 | `runtime.init.gradle` | 所有 gate 的 Gradle 呼叫都以 `-I` 載入：run* 接 stdin、寫 `classload-<pid>.log` |
 | `probe.init.gradle` | M3 gate 另外載入：把 `-Ptask9.*` 轉成 probe 的 system property |
 | `SourceRemapOracle.java` | `verifySourceRemap` 的靜態欄位身分檢查：讀 sources／release JAR，要求 `ChamberControllerBlock.CODEC` 的宣告、引用與發布 Fieldref 同屬本類；不載入 JAR 內 class |
@@ -390,7 +392,7 @@ restart phase 讀回 crash phase 的 `halt.json` 與 `receipt.nbt`（crash 前�
    - 斷言用 `run.expect(名稱, 條件, 細節)`：失敗訊息以名稱開頭，RED 依名稱判定是否失敗在目標斷言。條件本身會讀磁碟（可能丟出）時用 lambda 版本 `run.expect(名稱, () -> ..., 細節)`，讀取失敗也算這個斷言失敗。
 4. 多名參與者（W7 起）：`fixture.buildOrigin(n)` 建立並連線 n 位參與者（移到艙外）。收據（`dormantNewReceipt`、`existingReceiptForTheUniverse`）以清單順序建立 cohort，restart 由收據讀回清單（`receiptIdentity` 比對清單順序）；選門者不依清單順序，由收據的 selection（`CandidateSelection.Selected.selectedBy`）推導（`fixture.selectorId()`、`fixture.selector()`；選門之前還沒有收據，W1 由 chain 自己決定誰去選門）。參與者的子集以 `M5CollapseFixture.Who` 表示（`EVERYONE`、`NOBODY`、`SELECTOR`、`OTHERS`，在 step 執行時才決定）：`passage.ready`／`passage.cross`、`fixture.arm(who)`（W1 與 W7 的 LOW→HIGH 供電與 Buff）、`fixture.joinInTheUniverse(who)`（JOIN 在 U，`joinedInTheUniverse`）與 `fixture.joinInTheSourceWorld(who, Inside.INSIDE／OUTSIDE)`（JOIN 在來源世界的艙內或艙外；全員是 `fixture.joinAllInTheSourceWorld(Inside…)`。F6-2d Step 0 由 `joinAll(inUniverse, boolean)`、`join(who, inUniverse, boolean)` 拆開，換位置不能編譯；F6-2d-1 由 `joinInTheSource`／`joinAll` 改名，與 `End.inTheSourceWorld`、斷言 `joinedInTheSourceWorld` 一致；同一個 step 裡先後呼叫就是同一個 tick JOIN）、`fixture.moveInside(who)`（F6-2c fix round 1）、`AtRestart.withCrossedAtHalt`、`End.placed` 都接受它。要從子集取一位時用 `fixture.first(who)`／`fixture.inListOrder(who)`（依清單順序；`Who` 的 Set 的迭代順序未定義）。要讓選門者不是清單的第一位時，以 `fixture.dormantNewReceiptSelectedByTheSecond()` 建立收據（`w7`）。門口的 local x 依清單順序錯開（3.5、1.5、5.5，最多三人；第一位與拆段之前相同）。`moveInside`／`moveOutside`、`players()`、每個 tick 的位置斷言仍對清單裡的每一位。`w7` 與 `trr` 用兩人，其餘的 chain 都只用一人。
 5. 在 probe 內安裝 fault：`run.install(slot, value)` 把既有的故障注入裝進 `M5TestHooks` 的 Slot（例如 `run.install(M5TestHooks.JOURNAL_PUT_FAULT, new M5TestHooks.JournalPutFault(run.server(), sid, SessionState.COLLAPSING, 1))`、`MATERIALIZE_FAULT`、`CHECKED_READ_FAULT`、`PROJECTION_WRITE_FAULT`、`NATIVE_MOVE_FAULT`、`FLUSH_PROBE`（`M5GameTestSupport.FlushFault`）；建構子與 `M5GameTestSupport.install*` 相同，只是沒有 `TestContext`）。crash 點也經它安裝；probe 請求停服之前依安裝的相反順序全部移除（halt 時 JVM 直接結束），停服一開始也再移除一次（F6-2c Step 0）。所以停服期間要保留的 hook 不得經 `run.install`，要由 chain 自己以 `Slot.install` 安裝、在 `SERVER_STOPPED` 之後移除（例如 `unload` 的卸載工作 witness，F6-2c 補上說明）。注意 mixin 的順序（F6-2a 實驗，`f6/f62a/`）：`ProjectionWriteFaultMixin` 與 `ProjectionWriterCrashWindowMixin` 都掛在 `ProjectionWriter.write` 的 RETURN，前者在 `quantumchamber-test.mixins.json` 排在前面；fault 把結果換掉（`setReturnValue`，即取消）的那一次，`PROJECTION_REPAIRED` 的 crash 窗口 hook **不會被呼叫**（實測：沒有 fault 時呼叫 1 次，fault 生效的那一次 0 次，fault 用完之後又是 1 次）。所以「投影寫入失敗之後」的窗口不能用 `PROJECTION_REPAIRED` 觀察，要選之後的程式點（例如 SEALED 的提交）。`MaterializeFaultMixin` 掛在 `Minecraft121DynamicDimensionBackend.materialize` 的 HEAD，那個方法上沒有 crash 窗口的 hook，不受影響。
-6. 在 `m5-collapse-probe.ps1` 的 `$chains` 加同名的 phase、預期的結束（`stop`／`halt`）與 halt 的窗口（chain 名稱就是 `-Only` 的值），並同時更新 `.github/workflows/build.yml` `cross-restart-native` 的 `-Only` 清單與 `cross-restart-check.ps1` 的 `$expectedM5`（漏改時 CI 的核對紅燈）。receipt 的 `phaseTable` 與 `$chains` 不一致時腳本判 FAIL。另立 phase 表的鏈（M9 `takeover`、M10 `advanced`）改的是各自的表與 `$expectedM9`／`$expectedM10`，見「M9 T14」「M10 P6」兩節。
+6. 在 `m5-collapse-probe.ps1` 的 `$chains` 加同名的 phase、預期的結束（`stop`／`halt`）與 halt 的窗口（chain 名稱就是 `-Only` 的值），並同時更新 `.github/workflows/build.yml` `cross-restart-native` 的 `-Only` 清單與 `cross-restart-check.ps1` 的 `$expectedM5`（漏改時 CI 的核對紅燈）。receipt 的 `phaseTable` 與 `$chains` 不一致時腳本判 FAIL。另立 phase 表的鏈（M9 `takeover`、M10 `advanced`、1.4.0 `corridorunselected`）改的是各自的表與 `$expectedM9`／`$expectedM10`，見「M9 T14」「M10 P6」「1.4.0 W6」三節。加進 `$chains` 會讓 W10 失敗（舊收據逐項比對那張表），所以新的 chain 一律放 `$m10Chains`。
 7. 以 `-Only <新 chain>` 跑 GREEN，並以暫時的 mutation（production，或 probe 自己的比較對象）證明 restart 會失敗在目標斷言（RED）。每次執行都建立新的 runId 與 root，失敗的 root 與 evidence 都保留。
 
 ## Evidence 位置
@@ -416,7 +418,7 @@ F6-3e 起當次 manifest 為 schema 2：成功的 Minecraft invocation 至少要
 
 Invoke-Gradle 遇到 timeout／exception／非零 exit 時仍先 flush stdout／stderr，保存 `execution.json`、當次日誌與 `failure-artifacts.json`／`failure-xml/`。XML 依開始前 SHA／mtime 及能否完整解析分類為 `current-complete`、`stale`、`incomplete`；當次完整只代表取證完整，不代表失敗 run 通過。診斷或複製錯誤另記 `capture-errors.json`，不取代原 exception。停止、owner、鎖與世界還原契約不變。
 
-M5 collapse probe 自測試分層整理 S3（2026-12-15）起在 CI 的 Windows 重型 job `cross-restart-native` 執行 W10 以外的 chain、M9 takeover 與 M10 advanced（原本依 X2(a) 裁示只在本機 run-all）；W10 只在本機跑（見檔首）。它依賴 Windows `Win32_Process` 的 commandline／CreationDate 與 Java 21 `jstack`，69 個 phase 各啟一個 JVM，含 31 個預期 HALT；不能把單一測試的時間當成整條 chain 預算。`w12` 最後檢查到 tick620，在正常 20 TPS 約 31 秒，另加開服、worldgen、存檔與停服時間；每 phase 的 `PhaseMinutes=8`、`IdleSeconds=90` 分別限制總 wall-clock 與無進展時間，任一失敗就停止 chain。S3 本機照 CI 方式實跑 M5＋M9 約 1,189 秒（測試分層 note 的 S3 結案）。歷史 `h5/sample-jstack.ps1`／`red.ps1` 保留為歷史取證，不追蹤化或修改。
+M5 collapse probe 自測試分層整理 S3（2026-12-15）起在 CI 的 Windows 重型 job `cross-restart-native` 執行 W10 以外的 chain、M9 takeover、M10 advanced 與 1.4.0 corridorunselected（原本依 X2(a) 裁示只在本機 run-all）；W10 只在本機跑（見檔首）。它依賴 Windows `Win32_Process` 的 commandline／CreationDate 與 Java 21 `jstack`，69 個 phase 各啟一個 JVM，含 31 個預期 HALT；不能把單一測試的時間當成整條 chain 預算。`w12` 最後檢查到 tick620，在正常 20 TPS 約 31 秒，另加開服、worldgen、存檔與停服時間；每 phase 的 `PhaseMinutes=8`、`IdleSeconds=90` 分別限制總 wall-clock 與無進展時間，任一失敗就停止 chain。S3 本機照 CI 方式實跑 M5＋M9 約 1,189 秒（測試分層 note 的 S3 結案）。歷史 `h5/sample-jstack.ps1`／`red.ps1` 保留為歷史取證，不追蹤化或修改。
 
 ### 完整回歸跨本機午夜：改讀當次日誌（M9 Step0b）
 
@@ -1450,7 +1452,7 @@ M9 plan Task 14（spec V17、第 9 節「接管寫入已確認，修復與 check
 
 M10 plan P6（spec 8.7、V15；plan P-8「比照 M9 另立的表」）。防的風險：projection ledger schema 3 跨 JVM 往返（開服載入與索引重建只有跨 JVM 才走得到），以及高階投影的第一次寫入（FIRST_WRITE，外框範圍 1331 格）寫到一半當機之後，重做是否照 entry 的尺寸：照 7 重做時，外裝甲補不齊、夾層與門前通道清不掉。
 
-- **為什麼另立一張 phase 表**：理由同上一節 M9 T14（W10 的 producer 記的 `phaseTable` 是舊表）。新鏈在 testmod 的 `M10AdvancedRecoveryProbe`（phase 表只有 `advanced-crash`、`advanced-restart`，讀 `quantumchamber.m10advanced.*`，沒有這個屬性時不啟動）與 `m5-collapse-probe.ps1` 的 `$m10Chains`。`M5CollapseRecoveryProbe.PHASES`、`$chains`、`$tablePhases`、`$m9Chains`、全部 W10 函式都沒有改。
+- **為什麼另立一張 phase 表**：理由同上一節 M9 T14（W10 的 producer 記的 `phaseTable` 是舊表）。新鏈在 testmod 的 `M10AdvancedRecoveryProbe`（phase 表是 `advanced-crash`、`advanced-restart`，1.4.0 起另有 `corridorunselected` 的兩個 phase；讀 `quantumchamber.m10advanced.*`，沒有這個屬性時不啟動）與 `m5-collapse-probe.ps1` 的 `$m10Chains`。`M5CollapseRecoveryProbe.PHASES`、`$chains`、`$tablePhases`、`$m9Chains`、全部 W10 函式都沒有改。
 - **共用程式的改動**（預設值就是原行為）：
   - testmod 的 `M5CollapseFixture.buildOrigin(count, beforePower)`：本體與 Controller 蓋好之後、放上方紅石塊之前先執行 `beforePower`（這條鏈以它蓋外裝甲，第一次登記就判成 11）；原本的 `buildOrigin(count)` 委派過去、不做事，其他鏈不變。
   - `m5-collapse-probe.ps1`：`$m10Chains`、`$m10TablePhases`、`$m10Context`、`$m10Results`；`-Only` 的驗證接受三張表的 chain 名；`$m9Chains` 之後跑 `$m10Chains`，以 `M10_AGGREGATE` 核 phase 順序；collapse summary JSON 加 `m10Phases`。`Invoke-M5Phase` 沿用 M9 T14 加的 `-PhaseTable`、`-Context`、`-Results`，沒有新參數。
@@ -1460,9 +1462,46 @@ M10 plan P6（spec 8.7、V15；plan P-8「比照 M9 另立的表」）。防的�
   - crash（halt）：fresh 世界蓋高階原艙（probe 的 ticket 載入原艙所在 chunk 半徑 1，本體同其他鏈，外裝甲 553 格是合金預設狀態）；收據之前斷言登記是 11（`registeredAsAdvanced`）→ DORMANT 的 NEW 收據 → 參與者由艙外進入 → U 的第一次寫入剛寫完 Controller 那一格時 halt。窗口重用 `PROJECTION_CELL_WRITTEN`，條件由鏈自己給（FIRST_WRITE、U、Controller 的位置）；寫入順序是外框範圍的 local x、y、z 由小到大，Controller 在 x=3，所以大約寫了一半。halt 之前：記憶體與磁碟上的 ledger 是 PENDING、尺寸 11（磁碟是 schema 3、原始 NBT 帶 `Tier`=11；`pendingElevenInMemoryAtHalt`、`pendingElevenOnDiskAtHalt`）；local x=−2 的外裝甲已是合金、x=8 的兩格還不是（`halfWrittenInMemory`）；接著在 U 把夾層 337 格與門前通道 98 格放上金磚（代表地形或玩家放的方塊），在門前通道外側 local z=−3 封一面 7×7 的石頭（擋住 U 原有的流體，重做之後門前通道才一定是空氣），再存 U（比照 W4，刻意的最壞情況），以 raw MCA 讀回（`halfWrittenOnDisk`、`goldOnDisk`）。
   - restart（stop）：開服時磁碟上與記憶體裡的 ledger 仍是 PENDING、尺寸 11（`pendingElevenOnDiskAtStart`、`pendingElevenInMemoryAtStart`），登記檔裡這座艙是 11（`registeredElevenAtStart`），磁碟上的 U 是寫到一半、夾層與門前通道是金磚 → 參與者 JOIN 在艙外 → RESOLVE → 進入艙內 → PASSAGE_READY：「準備完成」是 FIRST_WRITE（`rewrittenAsFirstWrite`）；記憶體裡外裝甲 553 格都是合金預設狀態、夾層 337 格與門前通道 98 格都是 AIR（`armorAllAlloyAtReady`、`interlayerAllAirAtReady`、`passageAllAirAtReady`）；READY 之前的 checkpoint 已把取樣格存到磁碟，含落在外框範圍才涵蓋的那個 chunk 的外裝甲 local (8,3,8)（`checkpointedElevenBeforeReady`）；ledger 是 schema 3、COMPLETE、`Tier`=11（`completeElevenOnDiskAtReady`）→ 跨越 → (b) 終局（同其他鏈的 spec §12 斷言）；停服之後磁碟上的 ledger 仍是 COMPLETE、`Tier`=11（`completeElevenOnDiskAfterStop`）。
   - 取樣格的方塊名記在 receipt 的 `onDisk`（halt）、`diskAtStart`、`diskAtReady`，三個區的格數記在 `zonesAtReady`。區的劃分用 testmod 的手寫規則（`ChamberGameTestBuilder.advancedZone`），不讀 production 的 `ChamberTierGeometry`。
-- **CI 的核對**（`cross-restart-check.ps1`）：collapse summary 的 `m10Phases` 恰為 `advanced:advanced-crash:halt:PROJECTION_CELL_WRITTEN`、`advanced:advanced-restart:stop:`，halt 的 JVM exit 77、stop 的 JVM exit 0，receipt 的 `phaseTable` 等於 M10 的表。
+- **CI 的核對**（`cross-restart-check.ps1`）：collapse summary 的 `m10Phases` 恰為 `advanced:advanced-crash:halt:PROJECTION_CELL_WRITTEN`、`advanced:advanced-restart:stop:`，接著是 1.4.0 `corridorunselected` 的 2 列，halt 的 JVM exit 77、stop 的 JVM exit 0，receipt 的 `phaseTable` 等於 M10 的表。
 - **失敗時的判讀**：同 M9 T14，`advanced` 排在 `$m9Chains` 之後，失敗都在 collapse summary 寫出之前拋出，整個 M5 step 失敗。紅燈就是失敗，確認是偶發後修掉或隔離。
 - **用時**：本機第一次（P6，`-Only advanced`）兩個 phase 合計約 35 秒；重型 CI 的 M5 step 上限 60 分不變，加 2 個 phase 推估多約 1.5 分（spec 8.7）。
+
+## 1.4.0 W6：原生鏈 corridorunselected（走廊裡還沒選門時當機）
+
+防的風險：人在走廊、還沒選門時伺服器硬當機，重啟之後人被困住、掉物品或物品重複，或那座艙不能再用。選門之後的當機是 `w1`，從投影艙出發的是 M7 的 corridor 族，都沒有走到這裡。
+
+- **放在哪**：testmod 的 `CorridorUnselectedChain`，phase 表是 `M10AdvancedRecoveryProbe` 與 `$m10Chains`（理由見上一節；共用 `runM10Advanced`、root 前綴 `m10-advanced` 與同一個 evidence 目錄）。
+- **crash（halt）**：一般原艙、兩人帶 37 顆鑽石與 21 顆綠寶石出發 → 兩人在走廊、358 扇門可選 → 第一位把 5 顆鑽石丟在走廊 → 一次原生存檔（自動存檔碰巧在這時候）→ 第二位再丟 3 顆綠寶石 → 確認磁碟上的旅程是還沒選門的 `SUPERPOSITION`，在 `CORRIDOR_UNSELECTED` halt。這個窗口由鏈自己的 step 呼叫，沒有 hook mixin。所以重啟之後，那 5 顆鑽石只在走廊的實體存檔裡（沒送回來是吞物），那 3 顆綠寶石只在玩家存檔裡（走廊那一堆也出現是重複）。
+- **restart（stop）**：兩人 JOIN 在走廊、返還之前不能動 → 旅程紀錄消失時兩人都在原艙內、能動，身上加附近掉落物恰為 37 與 21 → 走廊空間、租約、來源票與執行中的旅程都清掉，走廊原本的範圍都是空氣 → 同一座艙再出發一趟（新的旅程、358 扇門可選）→ 斷電返還，再核一次物品與清理 → 正常停服。JOIN 時先拿掉藥效：艙仍有電、藥效還在時，返還完成後同一座艙會自己再出發，就看不到「都清掉」那一刻。
+- **執行**：`pwsh -NoProfile -File scripts/verification/m5-collapse-probe.ps1 -Only corridorunselected`，本機約 70 秒；CI 的 `cross-restart-native` 以 `-Only` 列入，時限不變。
+- **判讀**：`sameItemsAsBefore` 是物品數量不對；`stepBounded` 停在 `returned` 是人或物品回不來，停在 `released` 是走廊沒清掉。重啟後轉成返還的路有兩條（開服時的 `attachRecord`，與 Controller 的供電協調器），只壞一條時這條鏈仍會通過。
+
+## 升級檢查（`upgrade-check.ps1`）
+
+防的風險：升級之後舊世界打不開（例如平行宇宙的設定指紋對不上，整個世界開不起來），或舊的旅程、投影、探險紀錄讀錯而卡人、掉東西。跨重啟鏈的兩邊都是同一版，看不到這種問題。
+
+```powershell
+pwsh -NoProfile -File scripts/verification/upgrade-check.ps1                    # v1.3.3 的世界 → 現在的程式
+pwsh -NoProfile -File scripts/verification/upgrade-check.ps1 -From v1.4.0       # 換成別的已發布版本
+pwsh -NoProfile -File scripts/verification/upgrade-check.ps1 -Chains w7         # 只跑一條
+```
+
+- **什麼時候要跑**：發布前一次；另外，改到存檔欄位、宇宙設定（生成設定、維度、種子）、投影或探險紀錄的格式、塌縮或返還流程時也跑。只在本機跑，不進 CI。每次發布之後，把 `-From` 的預設值改成剛發布的 tag。
+- **做法**：以 `git archive` 把 tag 的原始碼展開到 `build/upgrade/<tag>/`（已存在而且紀錄的 commit 相符就重用，不需要常駐工作樹），在那裡跑鏈的當機那一段，把世界與收據複製到現在的專案，再跑重啟那一段。這個 repo 沒有那個 tag 時，用 `-SourceRepo` 指定有它的 repo，只讀。
+- **涵蓋**：
+
+| 鏈 | 舊版留下的世界 | 現在的程式要做到 |
+| --- | --- | --- |
+| `w1` | 在走廊選好門、開始塌縮時當機 | 從走廊回到艙內 |
+| `w6x` | 第一趟已結束，第二趟去同一個宇宙、準備到一半 | 續行、穿過去、正常結束 |
+| `w7` | 通道開著、一人已到宇宙 | 他還在宇宙、探險紀錄還在，同一座艙再開新的一趟 |
+| `formal-home-trip` | 全程正式操作開出新宇宙、一人回家，收尾時當機 | 宇宙開得起來、回程收據還在、兩人都在原處，再從投影艙出發 |
+
+- **四條都要跑**：前三條來自 M5，平行宇宙是 M6 之前的格式（catalog schema 1，沒有設定指紋）；只有 `formal-home-trip` 產生玩家現在會開出的那一種。實測過：故意改掉設定指紋時，`w6x`、`w7` 照樣通過，`formal-home-trip` 才會紅（開服就停在 `SETTINGS_FINGERPRINT_MISMATCH`）。
+- **不涵蓋**：高階艙。
+- **不要並行**：`formal-home-trip` 同 `m7-home-probe.ps1`，有別的遊戲 Java 在跑時一開始就停下；其餘三條可以用 `-Chains w1,w6x,w7` 先跑。
+- **結果**：看 exit code；證據是舊版的 `halt.json` 與現版的 `final.json`。失敗時兩邊的 root 與 evidence 都保留並印出路徑。restart 的斷言改了（例如提示文字換了）也會紅，那是測試要跟著改，不是升級失敗；先看印出的 `failures` 再判斷。
+- **用時**：本機四條合計約 3 分鐘（175 秒，每條約 40～45 秒）；第一次要展開並編譯舊版，三條時量到 188 秒，推估四條約 4 分鐘。展開目錄與兩邊的 root 都留在 `build/upgrade/` 與 `run/`，不自動刪除。
 
 ## M9 T15：人工 smoke 的開發開關（H01、H02、H07）
 

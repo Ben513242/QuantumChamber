@@ -400,7 +400,11 @@ public final class M5TestHooks {
          * W12（F6-2e-3）：{@code CollapseAuthorities.appendDiscovery} 回傳（與 {@link #DISCOVERY_APPENDED} 同一個程式點與 detail）。窗口表的條件選 U 的成功回傳（FOUND 或 APPENDED）；crash 點在
          * 讀回失敗之後的第二次重試之前才裝上，所以成立的是 RESOLVE 第 4 步收斂 discovery（以 current 重寫）之後的那一次（{@code M5CollapseConvergenceChain}）。
          */
-        DISCOVERY_CONVERGED
+        DISCOVERY_CONVERGED,
+        /**
+         * 1.4.0 W6：人在走廊、還沒選門（{@code CorridorUnselectedChain}）。不是 production 的某個程式點，由 chain 自己的 step 呼叫 {@link #reachedCrashWindow}，所以沒有 hook mixin，也不在窗口表。
+         */
+        CORRIDOR_UNSELECTED
     }
 
     /**

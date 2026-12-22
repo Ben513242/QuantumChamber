@@ -482,7 +482,7 @@ jobs:
         shell: pwsh
         run: |
           & ./scripts/verification/m4-recovery-probe.ps1 -EvidenceRoot (Join-Path $PWD $env:CROSS_RESTART_ROOT) -Gradle (Join-Path $PWD 'gradlew.bat')
-      # 不帶 -Only 會跑 W10，並先做綁本機 producer 工作樹路徑的 preflight，所以明列 W10 以外的全部 chain（含 M9 另立表的 takeover、M10 另立表的 advanced）。
+      # 不帶 -Only 會跑 W10，並先做綁本機 producer 工作樹路徑的 preflight，所以明列 W10 以外的全部 chain（含 M9 另立表的 takeover、M10 另立表的 advanced 與 corridorunselected）。
       # 新增或刪除 chain 時同時改這裡與 cross-restart-check.ps1 的預期清單；漏改時下一步的核對會紅燈。
       - name: 執行 M5 塌縮跨重啟鏈（不含 W10）
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -491,9 +491,9 @@ jobs:
         run: |
           $chains = @('w1','w2','w3','w5','w4','w4b','w6','w6x','degraded','unload','w7','readycommit','terminaldoor','crossedpending','trr','trrpending','h6race',
             'w8','w9','w9io','w9cd','unreadable','w8late','unreadablelate','waitinglate','waitingdoor','preparedoor','sealclose','sealdoorway','sealmembrane','sealmembranejoined',
-            'w11','w12','takeover','advanced')
+            'w11','w12','takeover','advanced','corridorunselected')
           & ./scripts/verification/m5-collapse-probe.ps1 -Only $chains -EvidenceRoot (Join-Path $PWD $env:CROSS_RESTART_ROOT) -Gradle (Join-Path $PWD 'gradlew.bat')
-      # 防的是 mode 或 -Only 清單寫錯、某條鏈沒跑到卻是綠燈：M3 九份 receipt 都 PASS，M4 恰 25 個 phase，M5 的 phase 恰為預期的 67 個、M9 接管恰 2 個、M10 高階恰 2 個。
+      # 防的是 mode 或 -Only 清單寫錯、某條鏈沒跑到卻是綠燈：M3 九份 receipt 都 PASS，M4 恰 25 個 phase，M5 的 phase 恰為預期的 67 個、M9 接管恰 2 個、M10 另立表恰 4 個（advanced 與 corridorunselected 各 2 個）。
       - name: 確認三條跨重啟鏈都跑到
         timeout-minutes: 3
         shell: pwsh

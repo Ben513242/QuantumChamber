@@ -270,6 +270,9 @@ final class M5CollapsePassageChains {
                 steps.add(new Step("end", 1, () -> {
                     passage.expectEnd(End.inTheSourceWorld(fixture).placed(M5CollapseFixture.SELECTOR, Place.UNIVERSE));
                     expectNoResidue();
+                    // 1.4.0 W6：探險紀錄在玩家存檔裡，halt 之前就存好了；升級檢查（upgrade-check.ps1）也靠這一條核舊版寫的紀錄讀得出來。
+                    run.expect("explorationKept", ExplorationGameTestSupport.hasUniverse(ExplorationGameTestSupport.journalOf(fixture.selector()), fixture.universe().value(), 1),
+                            () -> "跨過的人的探險紀錄沒有這個宇宙、恰到過 1 次：" + ExplorationGameTestSupport.journalOf(fixture.selector()));
                     return true;
                 }));
                 steps.add(new Step("closeDoor", 1, this::closeTheDoorForTheNextSession));

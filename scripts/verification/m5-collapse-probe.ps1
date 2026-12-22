@@ -12,7 +12,7 @@
 # JVM 尚未找到時會重新查 nonce；確認沒有該 JVM 且 launcher 身分相符，才結束本次 launcher handle。
 # 參數：
 #   -Only          只跑指定 chain（例如 -Only w2,w3；以 pwsh -File 呼叫時也接受逗號分隔的單一字串）；未指定時跑全部（M9 T14 起也接受另立 phase 表 $m9Chains 的 takeover，
-#                  M10 P6 起也接受 $m10Chains 的 advanced）
+#                  M10 P6 起也接受 $m10Chains 的 advanced 與 corridorunselected）
 #   -EvidenceRoot  彙整 collapse-run-<runId>.json 的位置；必須在 repo 內且被 gitignore，預設 <repo>/.superpowers/verification
 #   -Gradle        gradle.bat／gradlew.bat；預設 Gradle 8.8 wrapper dist，不存在時用 <repo>/gradlew.bat
 #   -IdleSeconds   JVM 沒有任何新輸出多久判為卡住；預設 90（正常 phase 的 log 間隔最長約 6 秒）
@@ -110,6 +110,8 @@ $m9TablePhases = @($m9Chains.Values | ForEach-Object { $_ } | ForEach-Object { $
 $m10Chains = [ordered]@{
     # V15：高階原艙出發，U 的第一次寫入（1331 格）剛寫完 Controller 那一格時 halt（halt 前在夾層與門前通道放金磚、存 U）；重啟之後照 entry 的尺寸（11）重做，再到 READY、跨越、終局。
     'advanced' = @(@{phase='advanced-crash'; ending='halt'; window='PROJECTION_CELL_WRITTEN'}, @{phase='advanced-restart'; ending='stop'; window=''})
+    # 1.4.0 W6：從一般原艙出發、人在走廊、還沒選門時 halt；重啟之後兩人與物品回到艙內，旅程、走廊與租約清掉，同一座艙能再出發。放在這張表是因為 $chains 會被 W10 的舊收據逐項比對。
+    'corridorunselected' = @(@{phase='corridorunselected-crash'; ending='halt'; window='CORRIDOR_UNSELECTED'}, @{phase='corridorunselected-restart'; ending='stop'; window=''})
 }
 $m10TablePhases = @($m10Chains.Values | ForEach-Object { $_ } | ForEach-Object { $_.phase })
 $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
@@ -760,7 +762,7 @@ foreach ($chain in $m10Chains.Keys) {
     if ($identities.Count -ne $chainResults.Count -or $nonces.Count -ne $chainResults.Count) { throw "chain $chain 的每個 phase 必須是不同的 JVM（PID@StartTime 與 startupNonce）" }
 }
 $expectedM10Phases=@($m10Chains.Keys | Where-Object { $Only.Count -eq 0 -or $_ -cin $Only } | ForEach-Object { $m10Chains[$_] } | ForEach-Object phase)
-if ((@($m10Results | ForEach-Object phase) -join ',') -cne ($expectedM10Phases -join ',')) { throw 'M10_AGGREGATE：advanced 鏈的 phase 順序不符' }
+if ((@($m10Results | ForEach-Object phase) -join ',') -cne ($expectedM10Phases -join ',')) { throw 'M10_AGGREGATE：$m10Chains 的 phase 順序不符' }
 $expectedRunPhases=@($chains.Keys | Where-Object { $Only.Count -eq 0 -or $_ -cin $Only } | ForEach-Object { $chains[$_] } | ForEach-Object phase)
 if ((@($taskResults | ForEach-Object phase) -join ',') -cne ($expectedRunPhases -join ',') -or
     @($taskResults | ForEach-Object { "$($_.javaPid)@$($_.javaStartTimeUtc)" } | Sort-Object -Unique).Count -ne $taskResults.Count -or
