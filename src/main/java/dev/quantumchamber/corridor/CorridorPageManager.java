@@ -742,6 +742,8 @@ public final class CorridorPageManager {
         } catch (RuntimeException failure) {
             // 只有寫前容量拒絕已還原；其他失敗包含可能落盤的進度，收尾（1.3.3 S5，見 settleFailedRemap）之後仍需原本的 fail。
             if(failure instanceof CapacityExceeded && space.pending==oldPending && space.leases.keySet().equals(oldSlots)) throw failure;
+            // 1.4.0 W1：配不到空間只會從 reserve 丟出，這時還沒有寫 journal、取票或排幾何；把這次已經先拿到的 slot 完整撤回，舊映射不動，交呼叫端排隊等待，不轉返還。
+            if(failure instanceof CorridorSpaceFull) { withdrawRemap(space,oldSlots,oldPending,oldPages,oldInstanceEpoch); throw failure; }
             settleFailedRemap(space,oldSlots,oldPending,oldPages,oldInstanceEpoch,failure);
             fail(space,failure); throw failure;
         } finally { space.operations--; }
@@ -1344,6 +1346,8 @@ public final class CorridorPageManager {
             // T5-4 Step 0（T5-3 品質 M-1）：比照 legacy prepareRemap，只有已撤回本次額外資源（pending 與 slot 都回到呼叫前）的容量拒絕才留 pending；
             // 其他位置丟出的 CapacityExceeded（目前不可觸發）改走一般故障路徑，並包成非容量例外，呼叫端不會把它當成可重試的 pending。
             if (failure instanceof CapacityExceeded retry && space.pending==oldPending && space.leases.keySet().equals(oldSlots)) throw retry;
+            // 1.4.0 W1：同 legacy prepareRemap，配不到空間時完整撤回並原樣丟出（還沒有 roll-forward 寫入），不回 B。
+            if (failure instanceof CorridorSpaceFull) { withdrawRemap(space,oldSlots,oldPending,oldPages,oldInstanceEpoch); throw failure; }
             if (failure instanceof CapacityExceeded unwithdrawn) failure=new IllegalStateException("HOME remap 的容量拒絕發生在撤回之外，交故障路徑",unwithdrawn);
             settleFailedRemap(space,oldSlots,oldPending,oldPages,oldInstanceEpoch,failure);
             failed=failure;
@@ -1788,8 +1792,11 @@ public final class CorridorPageManager {
                     && view.aliasEndBlock()==component.aliasEndBlock()).findFirst();
             if (retained.isPresent()) { views.add(retained.get()); continue; }
             long anchor=Math.multiplyExact(component.firstCorePage()+1,96);
-            var lease=allocator.reserve(CorridorGeometry.relativeBounds(component,anchor,corridorFacing))
-                    .orElseThrow(() -> new IllegalStateException("局部實例／完整 AABB 容量不足"));
+            // 1.4.0 W1：首次入場（epoch 0）只能用到入場額度，留下備用量給換頁；換頁可以用到總額。
+            // 世界邊界外的位置由配置器跳過（改用界內的下一個）；下面的 validateWorldBounds 保留當最後核對。
+            var lease=allocator.reserve(CorridorGeometry.relativeBounds(component,anchor,corridorFacing),
+                            epoch==0 ? SlotAllocator.ADMISSION_COVERAGE_CHUNKS : SlotAllocator.MAX_TICKET_COVERAGE_CHUNKS,this::withinWorld)
+                    .orElseThrow(() -> spaceFull(space,components,corridorFacing));
             try { validateWorldBounds(lease.bounds()); }
             catch (RuntimeException failure) { allocator.release(lease.slotId()); throw failure; }
             var frame=new ChamberFrame(lease.origin(),corridorFacing);
@@ -1802,6 +1809,35 @@ public final class CorridorPageManager {
         space.pendingPages=Set.copyOf(occupied);
         space.pending=new PreparedMappings(UUID.randomUUID(),space.id,epoch,new MappingSet(epoch+1,views));
         return space.pending;
+    }
+    /**
+     * 1.4.0 W1：{@code space} 這次要的新空間配不到。附上兩個判斷：別隊都靜止下來之後放不放得下（{@link CorridorSpaceFull#fitsWhenIdle}，等待序用），
+     * 以及走廊完全沒有別人時放不放得下（{@link CorridorSpaceFull#fitsWhenEmpty}，出發被拒的提示用）。兩個都照正式配置的規則試排（含世界邊界），不改任何狀態。
+     * 「靜止下來」只算確定很快會歸還的空間（{@link IdleLeaving}）；這一趟自己這次已經先拿到、馬上會被撤回的新空間也算。
+     */
+    private CorridorSpaceFull spaceFull(Space space,List<CorridorLayout.LayoutComponent> components,Direction corridorFacing) {
+        var needed=new ArrayList<BlockBox>();
+        for (var component : components) {
+            if (space.current.instances().stream().anyMatch(view -> view.firstCorePage()==component.firstCorePage() && view.lastCorePage()==component.lastCorePage()
+                    && view.aliasStartBlock()==component.aliasStartBlock() && view.aliasEndBlock()==component.aliasEndBlock())) continue;
+            needed.add(CorridorGeometry.relativeBounds(component,Math.multiplyExact(component.firstCorePage()+1,96),corridorFacing));
+        }
+        var leaving=new HashSet<Integer>();
+        for (var other : spaces.values()) {
+            if (other==space) {
+                var held=new HashSet<Integer>(); other.current.instances().forEach(view -> held.add(view.ref().slotId()));
+                leaving.addAll(other.retiring);
+                other.leases.keySet().forEach(slot -> { if(!held.contains(slot)) leaving.add(slot); });
+                continue;
+            }
+            var sources=new ArrayList<Integer>();
+            // 換頁還會繼續（那一趟的 flushed 列仍是 SUPERPOSITION）才算；已轉返還的隊（換頁服務直接寫 RETURNING、不一定設 failed）舊空間要等全員返還。
+            if (other.pending!=null && other.pending.baseEpoch()!=0 && journal.allFlushedSessions().get(other.id) instanceof dev.quantumchamber.persistence.JournalSession row
+                    && row.state()==SessionState.SUPERPOSITION) changedSources(other).forEach(view -> sources.add(view.ref().slotId()));
+            IdleLeaving.add(leaving,other.retiring,other.leases.keySet(),other.releasing,other.failed,sources);
+        }
+        return new CorridorSpaceFull("局部實例／完整 AABB 容量不足",allocator.fitsWhenIdle(leaving,needed,this::withinWorld),
+                SlotAllocator.fitsWhenEmpty(needed,this::withinWorld));
     }
     private void enqueue(Space space) {
         space.prepareTick=server.getTicks(); space.prepareNanos=System.nanoTime();
@@ -1988,14 +2024,16 @@ public final class CorridorPageManager {
         }
     }
     private void validateWorldBounds(BlockBox bounds) {
+        if (!withinWorld(bounds)) throw new IllegalArgumentException("[LEASE_WORLD_BORDER] 完整 lease 超出真實世界高度或 world border");
+    }
+    /** 整份空間都在走廊世界的高度與 world border 內。 */
+    private boolean withinWorld(BlockBox bounds) {
         var border=world.getWorldBorder();
         double west=border.getBoundWest(),east=border.getBoundEast(),north=border.getBoundNorth(),south=border.getBoundSouth();
         // contains(Box) 不作完整包含假設；直接核對整個方塊體積的外緣。
-        if (!Double.isFinite(west) || !Double.isFinite(east) || !Double.isFinite(north) || !Double.isFinite(south)
-                || bounds.getMinX()<west || (long)bounds.getMaxX()+1>east || bounds.getMinZ()<north || (long)bounds.getMaxZ()+1>south
-                || bounds.getMinY()<world.getBottomY() || bounds.getMaxY()>=(long)world.getBottomY()+world.getHeight()) {
-            throw new IllegalArgumentException("[LEASE_WORLD_BORDER] 完整 lease 超出真實世界高度或 world border");
-        }
+        return Double.isFinite(west) && Double.isFinite(east) && Double.isFinite(north) && Double.isFinite(south)
+                && bounds.getMinX()>=west && (long)bounds.getMaxX()+1<=east && bounds.getMinZ()>=north && (long)bounds.getMaxZ()+1<=south
+                && bounds.getMinY()>=world.getBottomY() && bounds.getMaxY()<(long)world.getBottomY()+world.getHeight();
     }
     private void acquireTickets(Space space) {
         for (var lease : space.leases.values()) {

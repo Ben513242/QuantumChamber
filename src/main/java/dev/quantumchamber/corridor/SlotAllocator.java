@@ -6,13 +6,21 @@ import java.util.Map;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.BlockBox;
 import net.minecraft.util.math.BlockPos;
 
 public final class SlotAllocator {
+    /** 換頁可用的總額：走廊票覆蓋（所有租約外擴 2 chunks 的聯集）加原艙票的上限。存檔重播（{@link #restore}、{@link #validateSavedLeases}）與 journal 寫入前的核對也用它。 */
     static final int MAX_TICKET_COVERAGE_CHUNKS=4096;
+    /**
+     * 首次入場可用的額度（1.4.0 W1）：入場之後至少要剩 {@code MAX_TICKET_COVERAGE_CHUNKS − ADMISSION_COVERAGE_CHUNKS}（640 chunks，放得下一份跨兩頁的空間 606）給換頁。
+     * 沒有這份備用量時，每隊各占一份、都等第二份，沒有人能前進。替代案（總額 5376、入場 4096）只要改這兩個數字。
+     */
+    static final int ADMISSION_COVERAGE_CHUNKS=3456;
     private final Map<Integer, SlotLease> leases = new LinkedHashMap<>();
     private int peakCoverage;
     private final java.util.function.Supplier<Collection<dev.quantumchamber.persistence.SessionRecoveryRecord.SpaceLease>> retained;
@@ -68,14 +76,30 @@ public final class SlotAllocator {
         public SlotLease { origin = origin.toImmutable(); bounds = copy(bounds); }
         @Override public BlockBox bounds() { return copy(bounds); }
     }
-    public Optional<SlotLease> reserve(BlockBox relativeBounds) {
+    public Optional<SlotLease> reserve(BlockBox relativeBounds) { return reserve(relativeBounds,MAX_TICKET_COVERAGE_CHUNKS,bounds -> true); }
+    /**
+     * {@code limit} 是這次配置之後覆蓋（走廊聯集加原艙票）的上限：首次入場用 {@link #ADMISSION_COVERAGE_CHUNKS}，換頁用 {@link #MAX_TICKET_COVERAGE_CHUNKS}。
+     * {@code inWorld} 判斷一個實體位置在不在走廊世界的邊界與高度內（1.4.0 W1）：界外的格子跳過、改用下一個；沒有任何可用的格子才回空。
+     */
+    Optional<SlotLease> reserve(BlockBox relativeBounds,int limit,Predicate<BlockBox> inWorld) {
         var retainedLeases=retained.get();
         var slots=new HashSet<>(leases.keySet());
         retainedLeases.forEach(lease -> slots.add(lease.slotId()));
         if (slots.size() >= 64) return Optional.empty();
         int slot = 0;
         while (slots.contains(slot)) slot++;
-        // 有限實體格網只依空間碰撞選位，與歷史邏輯距離無關。
+        var kept=retainedLeases.stream().map(dev.quantumchamber.persistence.SessionRecoveryRecord.SpaceLease::bounds).toList();
+        var lease=place(slot,relativeBounds,leases.values(),kept,inWorld);
+        if (lease==null) return Optional.empty();
+        var proposed=new ArrayList<BlockBox>(); leases.values().forEach(held -> proposed.add(held.bounds)); proposed.add(lease.bounds);
+        var coverage=corridorCoverage(proposed);
+        if (coverage.isEmpty() || coverage.get().size() + rootCoverage().size() > limit) return Optional.empty();
+        leases.put(slot, lease);
+        peakCoverage=Math.max(peakCoverage,coverage.get().size() + rootCoverage().size());
+        return Optional.of(lease);
+    }
+    /** 有限實體格網只依空間碰撞（與世界邊界）選位，與歷史邏輯距離無關：第一個在世界內、不和 {@code held}／{@code kept} 碰撞的格子；沒有就回 null。不看覆蓋額度。 */
+    private static SlotLease place(int slot,BlockBox relativeBounds,Collection<SlotLease> held,Collection<BlockBox> kept,Predicate<BlockBox> inWorld) {
         for (int row = 0; row < 128; row++) for (int column = 0; column < 128; column++) {
             var origin = new BlockPos(1000 + 192 * column, 70, 2000 + 192 * row);
             BlockBox bounds;
@@ -89,19 +113,38 @@ public final class SlotAllocator {
             if (bounds.getMinY() < 0 || bounds.getMaxY() >= 256
                     || Math.abs((long) bounds.getMinX()) >= 29_999_984 || Math.abs((long) bounds.getMaxX()) >= 29_999_984
                     || Math.abs((long) bounds.getMinZ()) >= 29_999_984 || Math.abs((long) bounds.getMaxZ()) >= 29_999_984) continue;
-            boolean collision = leases.values().stream().anyMatch(existing -> existing.bounds.intersects(bounds)
+            if (!inWorld.test(bounds)) continue;
+            boolean collision = held.stream().anyMatch(existing -> existing.bounds.intersects(bounds)
                     || existing.origin.getSquaredDistance(origin) < 160 * 160);
-            if (!collision && retainedLeases.stream().noneMatch(lease -> lease.bounds().intersects(bounds))) {
-                var proposed=new ArrayList<BlockBox>(); leases.values().forEach(lease -> proposed.add(lease.bounds)); proposed.add(bounds);
-                var coverage=corridorCoverage(proposed);
-                if (coverage.isEmpty() || coverage.get().size() + rootCoverage().size() > MAX_TICKET_COVERAGE_CHUNKS) return Optional.empty();
-                var lease = new SlotLease(slot, origin, bounds);
-                leases.put(slot, lease);
-                peakCoverage=Math.max(peakCoverage,coverage.get().size() + rootCoverage().size());
-                return Optional.of(lease);
-            }
+            if (!collision && kept.stream().noneMatch(other -> other.intersects(bounds))) return new SlotLease(slot, origin, bounds);
         }
-        return Optional.empty();
+        return null;
+    }
+    /**
+     * 別隊都靜止下來之後（{@code leaving} 是確定很快會歸還的 slot），這次要的每一份空間 {@code needed}（相對範圍）放不放得下總額。照正式配置的規則實際試排
+     * （位置、世界邊界、碰撞、覆蓋聯集與原艙票），不改任何狀態。因為世界邊界而沒有位置可放時回 false。
+     */
+    boolean fitsWhenIdle(Set<Integer> leaving,Collection<BlockBox> needed,Predicate<BlockBox> inWorld) {
+        var held=new ArrayList<SlotLease>(); var kept=new ArrayList<BlockBox>();
+        leases.values().forEach(lease -> { if(!leaving.contains(lease.slotId())) held.add(lease); });
+        retained.get().forEach(lease -> { if(!leaving.contains(lease.slotId())) kept.add(lease.bounds()); });
+        return fits(held,kept,rootCoverage().size(),needed,inWorld,MAX_TICKET_COVERAGE_CHUNKS);
+    }
+    /** 走廊完全沒有別人時，首次入場要的空間 {@code needed} 放不放得下（世界邊界與入場額度）。回 false 表示等別隊離開也沒有用。 */
+    static boolean fitsWhenEmpty(Collection<BlockBox> needed,Predicate<BlockBox> inWorld) {
+        return fits(new ArrayList<>(),List.of(),0,needed,inWorld,ADMISSION_COVERAGE_CHUNKS);
+    }
+    private static boolean fits(ArrayList<SlotLease> held,Collection<BlockBox> kept,int roots,Collection<BlockBox> needed,Predicate<BlockBox> inWorld,int limit) {
+        for (var relativeBounds : needed) {
+            if (held.size()+kept.size() >= 64) return false;
+            var lease=place(-1,relativeBounds,held,kept,inWorld);
+            if (lease==null) return false;
+            held.add(lease);
+            var boxes=new ArrayList<BlockBox>(kept); held.forEach(each -> boxes.add(each.bounds));
+            var coverage=coverage(boxes);
+            if (coverage.isEmpty() || coverage.get().size()+roots > limit) return false;
+        }
+        return true;
     }
     public void release(int slotId) {
         if (leases.remove(slotId) == null) throw new IllegalArgumentException("未知 slot");

@@ -710,6 +710,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             prepared=pages.reserveHomeInitial(sid,check.root(),endpoint,entry,Set.of(0L),HomeDoorLayout.Mode.HOME_WITH_CANDIDATES);
         } catch(IOException | RuntimeException refused) {
             // reserveHomeInitial 失敗時自己歸還，所以這裡沒有 reservation。
+            // 1.4.0 W1：走廊這一步被拒時，世界邊界放不下走廊的用自己的原因（原因與例外由下面的 rejectHomeStart 記進 log）。
+            if(refusal==StartRejection.CORRIDOR_FULL && refused instanceof RuntimeException runtime) refusal=StartRejection.corridorRefusal(runtime);
             if(refusal!=null) startRejection.put(entry.getRegistryKey(),controller.getPos(),refusal);
             rejectHomeStart(owner,chamber,sid,"HOME 入場的候選 context、快照或走廊 reservation 被拒",refused);
             return null;
@@ -1438,7 +1440,14 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         var pages=CorridorPageManager.forServer(server);
         CorridorPageManager.PreparedMappings prepared;
         try { prepared=pages.reserveInitial(id,chamber,frame.outwardFacing(),Set.of(0L),SessionSemantics.LATERAL_BUFF_MAINTAINED); }
-        catch(IllegalArgumentException | IllegalStateException capacity) { return rejected(source,controller,StartRejection.CORRIDOR_FULL); }
+        catch(IllegalArgumentException | IllegalStateException capacity) {
+            // 1.4.0 W1：世界邊界放不下走廊時用自己的原因；走廊額度不足之外的例外照舊歸在走廊容量，原因留在 log。
+            // 出發會自動重試，同一座艙同一個原因只記一次（和從投影艙出發共用去重表；艙的 UUID 不重複）。
+            if(!(capacity instanceof dev.quantumchamber.corridor.CorridorSpaceFull)
+                    && !("走廊預留被拒｜"+FailureText.dedupeKey(capacity)).equals(homeStartRefusals.put(chamber,"走廊預留被拒｜"+FailureText.dedupeKey(capacity))))
+                org.slf4j.LoggerFactory.getLogger("quantumchamber").warn("走廊預留被拒（不是走廊額度不足；同一座艙同一個原因只記一次）：chamber={}",chamber,capacity);
+            return rejected(source,controller,StartRejection.corridorRefusal(capacity));
+        }
         var origin=new ChamberOriginAuthority(chamber,source.getRegistryKey().getValue(),
                 dev.quantumchamber.universe.DimensionRole.fromVanillaKey(source.getRegistryKey()).orElseThrow(),
                 frame.controllerPos(),frame.outwardFacing(),ChamberInstanceKind.ORIGIN);

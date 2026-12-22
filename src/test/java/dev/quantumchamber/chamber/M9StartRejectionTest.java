@@ -29,6 +29,17 @@ class M9StartRejectionTest {
     private static final UUID C = UUID.fromString("00000000-0000-0000-0000-00000000000c");
 
     /**
+     * 1.4.0 W1：走廊預留被拒時，只有「走廊全空也放不下」（世界邊界太小）用新的原因；等別隊離開就有空間的、以及其他例外，照舊是走廊容量已滿。
+     * 防的風險：邊界太小時提示「空出來後會自動出發」，玩家一直等、一直耗藥效。
+     */
+    @Test
+    void corridorRefusalCategory() {
+        assertEquals(StartRejection.CORRIDOR_FULL, StartRejection.corridorRefusal(new dev.quantumchamber.corridor.CorridorSpaceFull("x", false, true)));
+        assertEquals(StartRejection.BORDER_TOO_SMALL, StartRejection.corridorRefusal(new dev.quantumchamber.corridor.CorridorSpaceFull("x", false, false)));
+        assertEquals(StartRejection.CORRIDOR_FULL, StartRejection.corridorRefusal(new IllegalStateException("x")));
+    }
+
+    /**
      * M9 spec 3.2 的五類依序對到 spec 第 10 節的 key（key 不變），接著是投影艙電路 spec 4.3、[D-13] 的六類原艙檢查（沿用 M7、M8 的 key 或新增 {@code depart.*}）；不多不少。
      */
     @Test
@@ -39,6 +50,7 @@ class M9StartRejectionTest {
                 List.of("PLATFORM_UNSUPPORTED", "message.quantumchamber.m9.start_rejected.platform_unsupported"),
                 List.of("DATA_UNAVAILABLE", "message.quantumchamber.m9.start_rejected.data_unavailable"),
                 List.of("CORRIDOR_FULL", "message.quantumchamber.m9.start_rejected.corridor_full"),
+                List.of("BORDER_TOO_SMALL", "message.quantumchamber.m9.start_rejected.border_too_small"),
                 List.of("JOURNAL_UNAVAILABLE", "message.quantumchamber.m9.start_rejected.journal_unavailable"),
                 List.of("JOURNAL_STOPPED", "message.quantumchamber.journal_stopped"),
                 List.of("ROOT_CHECKING", "message.quantumchamber.m7.checking_root"),
@@ -48,7 +60,7 @@ class M9StartRejectionTest {
                 List.of("ROOT_UNVERIFIED", "message.quantumchamber.m7.entry_unverified"),
                 List.of("ROOT_DESTROYED", "message.quantumchamber.m8.dead_chamber"));
         var values = StartRejection.values();
-        assertEquals(expected.size(), values.length, "M9_REJECT_CATEGORIES：只有 M9 spec 3.2 的五類、1.3.3 S6 的騎乘、1.4.0 W4 的停止寫入與原艙檢查的六類，共十三類");
+        assertEquals(expected.size(), values.length, "M9_REJECT_CATEGORIES：只有 M9 spec 3.2 的五類、1.3.3 S6 的騎乘、1.4.0 W4 的停止寫入、1.4.0 W1 的世界邊界與原艙檢查的六類，共十四類");
         var checks = new java.util.ArrayList<org.junit.jupiter.api.function.Executable>();
         for (int i = 0; i < values.length; i++) {
             var value = values[i];

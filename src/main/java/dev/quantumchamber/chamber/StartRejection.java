@@ -16,8 +16,10 @@ public enum StartRejection {
     PLATFORM_UNSUPPORTED(M9Feedback.Message.START_REJECTED_PLATFORM_UNSUPPORTED.key()),
     /** 凍結候選 context 失敗（{@code /reload}、discovery／entropy 讀不到、legacy 列待清理）。 */
     DATA_UNAVAILABLE(M9Feedback.Message.START_REJECTED_DATA_UNAVAILABLE.key()),
-    /** 走廊容量（{@code reserveInitial}／{@code reserveHomeInitial} 被拒）。 */
+    /** 走廊容量（{@code reserveInitial}／{@code reserveHomeInitial} 被拒）：等別隊離開就會有空間，之後自動出發。 */
     CORRIDOR_FULL(M9Feedback.Message.START_REJECTED_CORRIDOR_FULL.key()),
+    /** 1.4.0 W1：世界邊界小到連空的走廊都放不下（{@code CorridorSpaceFull.fitsWhenEmpty} 為假）；等別隊離開也沒有用，要管理員放大邊界。 */
+    BORDER_TOO_SMALL(M9Feedback.Message.START_REJECTED_BORDER_TOO_SMALL.key()),
     /** journal 不健康，或初始 ARMING 沒能 checked 落盤而放棄（沒有殘留）。 */
     JOURNAL_UNAVAILABLE(M9Feedback.Message.START_REJECTED_JOURNAL_UNAVAILABLE.key()),
     /** 1.4.0 W4：journal 確定要重開伺服器才會恢復（{@code SessionRecoveryState.restartRequired}）；代替 {@link #JOURNAL_UNAVAILABLE} 的「請稍後再試」。 */
@@ -34,6 +36,14 @@ public enum StartRejection {
     ROOT_UNVERIFIED("message.quantumchamber.m7.entry_unverified"),
     /** 從投影艙出發：A 已拆除（RootStatus.DESTROYED）。防禦：Dead Chamber 在當站權威那一步就先擋下，推論不可達。 */
     ROOT_DESTROYED("message.quantumchamber.m8.dead_chamber");
+
+    /**
+     * 走廊預留被拒時的類別（1.4.0 W1）：只有「走廊完全沒有別人也放不下」是 {@link #BORDER_TOO_SMALL}；其餘照舊是 {@link #CORRIDOR_FULL}
+     * （走廊額度不足之外的例外推論走不到，呼叫端另外把原因記進 log）。
+     */
+    public static StartRejection corridorRefusal(RuntimeException refused) {
+        return refused instanceof dev.quantumchamber.corridor.CorridorSpaceFull full && !full.fitsWhenEmpty() ? BORDER_TOO_SMALL : CORRIDOR_FULL;
+    }
 
     private final String key;
 

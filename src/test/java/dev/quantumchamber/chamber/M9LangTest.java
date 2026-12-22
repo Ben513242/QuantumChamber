@@ -65,7 +65,9 @@ class M9LangTest {
                         "This save's drive or system does not support quantum travel."),
                 java.util.List.of("message.quantumchamber.m9.start_rejected.data_unavailable", "旅行資料無法讀取：剛重新載入設定就稍後再試，一直出現請找管理員。",
                         "Travel data can't be read. If settings were just reloaded, try again later; if it keeps happening, ask an admin."),
-                java.util.List.of("message.quantumchamber.m9.start_rejected.corridor_full", "走廊容量已滿，稍後再試", "The corridor is full. Try again later."),
+                // 1.4.0 W1：被拒之後空出來會自動出發，字句寫明（release-1-4-0 spec W1）。
+                java.util.List.of("message.quantumchamber.m9.start_rejected.corridor_full", "走廊容量已滿，空出來後會自動出發；等待時藥效照常消耗。",
+                        "The corridor is full. You will depart automatically once space frees up. The potion keeps running while you wait."),
                 java.util.List.of("message.quantumchamber.m9.start_rejected.journal_unavailable", "旅程紀錄暫時寫不進去，請稍後再試。",
                         "The trip record cannot be written right now. Try again later."));
         var checks = new java.util.ArrayList<org.junit.jupiter.api.function.Executable>();

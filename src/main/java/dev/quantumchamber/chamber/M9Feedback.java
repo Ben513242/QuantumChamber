@@ -38,6 +38,8 @@ public final class M9Feedback {
         START_REJECTED_DATA_UNAVAILABLE("start_rejected.data_unavailable"),
         /** 出發被拒：走廊容量已滿（spec 3.2）。 */
         START_REJECTED_CORRIDOR_FULL("start_rejected.corridor_full"),
+        /** 出發被拒：世界邊界太小，放不下走廊（1.4.0 W1）。 */
+        START_REJECTED_BORDER_TOO_SMALL("start_rejected.border_too_small"),
         /** 出發被拒：旅程紀錄寫不進去（spec 3.2）。 */
         START_REJECTED_JOURNAL_UNAVAILABLE("start_rejected.journal_unavailable"),
         /** 準備的等待：載入（spec 2.5 的 LOADING）。 */
@@ -61,7 +63,9 @@ public final class M9Feedback {
         /** 1.3.3 S11：選門之後的等待，出發艙的結構不完整。 */
         TRIP_WAIT_STRUCTURE("trip_wait.structure"),
         /** 1.3.3 S11：選門之後的等待，條件已恢復、即將自動繼續。 */
-        TRIP_WAIT_RESUMING("trip_wait.resuming");
+        TRIP_WAIT_RESUMING("trip_wait.resuming"),
+        /** 1.4.0 W1：換頁配不到走廊空間，留在原本的走廊等待。 */
+        CORRIDOR_WAIT_SPACE("corridor_wait.space");
 
         private final String key;
 
