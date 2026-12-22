@@ -1024,7 +1024,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
      * <li>旅程紀錄已停止寫入：點一般門與回家門都改說要重開伺服器，列保持未選定。紀錄恢復之後照常選定。</li>
      * </ul>
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_door_hints", tickLimit = 4000)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_door_hints_windows", tickLimit = 4000)
     public void general_door_hints_while_rebuilding_and_after_the_journal_stopped(TestContext c) {
         if (!NativeCheckpointCases.begin(c)) return;
         var label = "general_door_hints";
