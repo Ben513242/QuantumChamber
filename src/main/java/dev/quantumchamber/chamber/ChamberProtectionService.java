@@ -107,6 +107,11 @@ public final class ChamberProtectionService {
         return removed;
     }
 
+    /** 原艙紀錄移除之後盡力寫出登記檔（1.3.3 S3）；{@code registry} 不是附掛 server 的那一份時（單元測試）不做事。 */
+    void flushAttached(ChamberRegistry registry) {
+        if (attachedServer != null && registry == attachedRegistry) ChamberRegistryState.flushAfterChange(attachedServer);
+    }
+
     void requireReconciliation(ServerWorld world, BlockPos controllerPos) {
         originAt(world, controllerPos).ifPresent(record -> reconciledOffOrigins.remove(record.chamberUuid()));
     }

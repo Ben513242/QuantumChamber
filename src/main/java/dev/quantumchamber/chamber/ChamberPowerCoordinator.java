@@ -145,6 +145,7 @@ public final class ChamberPowerCoordinator {
             controller.setChamberUuid(registration.result().chamberUuid());
             controller.markDirty();
             registry.setPowerState(registration.result().chamberUuid(), ChamberPowerState.POWERED);
+            ChamberRegistryState.flushAfterChange(world.getServer());
             tier = registration.outcome();
         } else {
             tier = ChamberTierJudgment.refresh(registry, existing.chamberUuid(), powered, probe);

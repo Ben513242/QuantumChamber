@@ -1519,6 +1519,77 @@ public final class M1ChamberGameTests implements FabricGameTest {
         });
     }
 
+    // ---------------------------------------------------------------- 1.3.3 S3：登記與拆除之後，艙登記檔立刻落盤
+    // 防的風險：登記最久 5 分鐘才落盤，旅程紀錄卻立刻落盤；這段時間當機，重啟後登記檔沒有這座艙。寫入失敗則不能反過來讓登記或拆除半途而廢。
+
+    /** 供電登記之後、斷電拆掉控制器之後，磁碟上的登記檔在同一刻就是新內容（不等 autosave）。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s3_registry_on_disk", tickLimit = 100)
+    public void s3_registration_and_dismantling_reach_the_disk_at_once(TestContext context) {
+        var frame = build(context, false);
+        var world = context.getWorld();
+        context.waitAndRun(2, () -> {
+            var uuid = registeredByPower(context, frame);
+            context.assertTrue(registryOnDisk(world).containsKey(uuid), "S3_REGISTRATION_NOT_ON_DISK：登記之後磁碟上立刻有這座艙");
+            dismantledByRemoval(context, frame, uuid);
+            context.assertTrue(!registryOnDisk(world).containsKey(uuid), "S3_REMOVAL_NOT_ON_DISK：拆除之後磁碟上立刻沒有這座艙");
+            context.complete();
+        });
+    }
+
+    /** 登記檔寫不進去時，登記與拆除照常完成（只是還沒落盤、仍是未寫出）；恢復之後寫得進去。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s3_registry_write_fails", tickLimit = 100)
+    public void s3_failed_registry_write_does_not_interrupt_registration_or_dismantling(TestContext context) {
+        var frame = build(context, false);
+        var state = ChamberRegistryState.get(context.getWorld().getServer());
+        var hooks = new M2CorridorGameTests.TestHooks();
+        context.waitAndRun(2, () -> {
+            try {
+                state.flush(context.getWorld().getServer());
+                var fault = M5GameTestSupport.installCheckedReadFault(context, ChamberRegistryState.STATE_ID + ".dat", 0, Integer.MAX_VALUE, hooks);
+                var uuid = registeredByPower(context, frame);
+                state(context, ChamberState.IDLE, 3);
+                context.assertTrue(fault.hits() == 1 && state.isDirty(), "S3_FAILURE_LOST：登記時試寫一次、失敗後仍是未寫出：" + fault.hits() + " " + state.isDirty());
+                dismantledByRemoval(context, frame, uuid);
+                context.assertTrue(fault.hits() == 2 && state.isDirty(), "S3_FAILURE_LOST：拆除時再試寫一次、失敗後仍是未寫出：" + fault.hits() + " " + state.isDirty());
+                hooks.release();
+                state.flush(context.getWorld().getServer());
+                context.assertTrue(!state.isDirty() && !registryOnDisk(context.getWorld()).containsKey(uuid), "S3_NOT_RECOVERED：恢復之後寫得進去");
+            } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+            context.complete();
+        });
+    }
+
+    /** 供電（協調器登記）：回傳 chamber UUID。 */
+    private static UUID registeredByPower(TestContext context, ChamberFrame frame) {
+        context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.REDSTONE_BLOCK);
+        ChamberControllerBlock.refreshState(context.getWorld(), frame.controllerPos());
+        var uuid = ChamberGameTestBuilder.controller(context).chamberUuid();
+        context.assertTrue(uuid != null && ChamberRegistryState.get(context.getWorld().getServer()).registry().records().containsKey(uuid), "前提：供電登記");
+        return uuid;
+    }
+
+    /** 斷電協調到 OFF 之後移除控制器：紀錄跟著移除。 */
+    private static void dismantledByRemoval(TestContext context, ChamberFrame frame, UUID uuid) {
+        var world = context.getWorld();
+        context.setBlockState(ChamberGameTestBuilder.CONTROLLER.up(), Blocks.AIR);
+        ChamberControllerBlock.refreshState(world, frame.controllerPos());
+        context.assertTrue(world.removeBlock(frame.controllerPos(), false) && !ChamberRegistryState.get(world.getServer()).registry().records().containsKey(uuid),
+                "前提：斷電之後拆掉控制器、紀錄移除");
+    }
+
+    /** 磁碟上的艙登記檔（直接讀檔，不經記憶體裡的 state）。 */
+    private static java.util.Map<UUID, ChamberRecord> registryOnDisk(ServerWorld world) {
+        var file = world.getServer().getSavePath(net.minecraft.util.WorldSavePath.ROOT).resolve("data").resolve(ChamberRegistryState.STATE_ID + ".dat");
+        if (!java.nio.file.Files.exists(file)) return java.util.Map.of();
+        try {
+            var stored = ChamberRegistryState.fromNbt(net.minecraft.nbt.NbtIo.readCompressed(file, net.minecraft.nbt.NbtSizeTracker.ofUnlimitedBytes()).getCompound("data"));
+            stored.requireHealthy();
+            return stored.registry().records();
+        } catch (java.io.IOException failure) {
+            throw new java.io.UncheckedIOException(failure);
+        }
+    }
+
     /** 有電的原艙內（local (3,2,3)）放 {@code block}，生存玩家在第 0～{@code uses}−1 格物品欄各拿 {@code held}、依序右鍵同一格，再執行 {@code verify}。 */
     private static void s2InteriorUse(TestContext context, Block block, int uses, java.util.function.IntFunction<ItemStack> held,
             java.util.function.BiConsumer<ServerPlayerEntity, BlockPos> verify) {

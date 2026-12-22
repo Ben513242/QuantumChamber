@@ -1412,6 +1412,9 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         // 原生玩家 checkpoint 是提交 SUPERPOSITION 與安全返還的必要條件；平台或存檔 volume 不支援時，在凍結 candidate context、
         // reservation、效果快照或任何玩家移動之前受控拒絕，不能讓玩家進走廊後卡在 RETURNING。
         if(!checkpointCapable()) return rejected(source,controller,StartRejection.PLATFORM_UNSUPPORTED);
+        // 1.3.3 S3：登記要先落盤，旅程紀錄才不會指向磁碟上沒有的艙（重啟後整隊凍結）；失敗已由登記檔記 ERROR。
+        try { ChamberRegistryState.get(server).flush(server); }
+        catch(RuntimeException unwritten) { return rejected(source,controller,StartRejection.JOURNAL_UNAVAILABLE); }
         var frame=new ChamberFrame(controller.getPos(),controller.getCachedState().get(ChamberControllerBlock.FACING));
         dev.quantumchamber.candidate.CandidatePolicySnapshot candidateContext;
         try { candidateContext=SuperpositionSession.freezeCandidateContext(server,source); }

@@ -1,18 +1,24 @@
 package dev.quantumchamber.chamber;
 
+import dev.quantumchamber.persistence.CheckedNbtFile;
+import dev.quantumchamber.persistence.FailureText;
 import dev.quantumchamber.universe.DimensionRole;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.datafixer.DataFixTypes;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.NbtHelper;
 import net.minecraft.nbt.NbtList;
 import net.minecraft.registry.RegistryWrapper;
 import net.minecraft.server.MinecraftServer;
@@ -43,17 +49,27 @@ public final class ChamberRegistryState extends PersistentState {
     /** 至少一筆高階艙時寫的版本（M10 spec 7.1）。 */
     private static final int ADVANCED_SCHEMA_VERSION = 3;
     private static final String TIER = "Tier";
+    private static final String FILE_NAME = STATE_ID + ".dat";
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
 
     private final ChamberRegistry registry;
     private final String loadError;
+    private final CheckedNbtFile.ReadPort io;
+    /** 這一段寫入失敗期間已記過 ERROR 的原因；成功寫出時清空。 */
+    private final Set<String> reportedSaveFailures = new HashSet<>();
 
     public ChamberRegistryState() {
-        this(null);
+        this(CheckedNbtFile::readFile);
     }
 
-    private ChamberRegistryState(String loadError) {
+    /** 寫入時的讀回核對經過 {@code io}；正式是 {@link CheckedNbtFile#readFile}，pure JVM 測試注入寫入中途的失敗。 */
+    ChamberRegistryState(CheckedNbtFile.ReadPort io) {
+        this(null, io);
+    }
+
+    private ChamberRegistryState(String loadError, CheckedNbtFile.ReadPort io) {
         this.loadError = loadError;
+        this.io = Objects.requireNonNull(io, "io");
         this.registry = new ChamberRegistry(this::markDirty);
     }
 
@@ -62,7 +78,7 @@ public final class ChamberRegistryState extends PersistentState {
         var loaded = manager.get(TYPE, STATE_ID);
         if (loaded != null) return loaded;
         // 原生 manager 會吞掉 IO／gzip／NBT 例外並回傳 null；只有確認不存在才可初建。
-        var file = server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve(STATE_ID + ".dat");
+        var file = path(server);
         try {
             Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         } catch (NoSuchFileException absent) {
@@ -88,6 +104,62 @@ public final class ChamberRegistryState extends PersistentState {
             throw new IllegalStateException("Chamber registry is unreadable; restore or repair " + STATE_ID
                     + " before starting the server: " + loadError);
         }
+    }
+
+    /**
+     * 登記檔的安全寫入（1.3.3 S3）：同目錄暫存檔、force、讀回核對、atomic move（{@link CheckedNbtFile#write}），寫入中途失敗時原檔完整。檔案內容和原版寫法相同
+     * （{@code data} 與 {@code DataVersion}）。不 dirty 時不做事；失敗時保持 dirty、記 ERROR（同一段失敗期間同一種原因只記一次）並丟出。
+     *
+     * @throws IllegalStateException 這次沒有確認寫出
+     */
+    void checkedSave(Path target) {
+        if (!isDirty()) return;
+        try {
+            var wrapped = new NbtCompound();
+            wrapped.put("data", writeNbt(new NbtCompound()));
+            NbtHelper.putDataVersion(wrapped);
+            CheckedNbtFile.write(target, wrapped, io, written -> fromNbt(written.getCompound("data")).requireHealthy(), "chamber registry");
+        } catch (IOException | RuntimeException failure) {
+            if (reportedSaveFailures.add(FailureText.dedupeKey(failure))) {
+                LOGGER.error("艙登記檔這次沒有確認寫出，保持未寫出的狀態，下一次存檔再寫（同一段失敗期間同一種原因只記一次）：path={}：{}",
+                        target, FailureText.describe(failure), failure);
+            }
+            throw new IllegalStateException("艙登記檔沒有確認寫出，保持 dirty", failure);
+        }
+        setDirty(false);
+        reportedSaveFailures.clear();
+    }
+
+    /** 立刻確認寫出（{@link #checkedSave}）：不 dirty 時不做事，失敗會丟出。原艙出發之前用，旅程紀錄因此不會指向磁碟上沒有的艙。 */
+    public void flush(MinecraftServer server) {
+        if (!server.isOnThread()) throw new IllegalStateException("艙登記檔必須在 server thread 寫出");
+        if (get(server) != this) throw new IllegalStateException("艙登記檔不屬於這個 server");
+        checkedSave(path(server));
+    }
+
+    /** 登記或移除之後盡力寫一次：失敗不丟出（{@link #checkedSave} 已記 ERROR），仍是 dirty，由之後的存檔或出發再寫。 */
+    static void flushAfterChange(MinecraftServer server) {
+        try {
+            get(server).flush(server);
+        } catch (RuntimeException failure) {
+            LOGGER.debug("登記或移除之後的艙登記檔沒有寫出，之後再寫：{}", failure.toString());
+        }
+    }
+
+    /**
+     * 原生存檔（autosave、{@code /save-all}、停服）。失敗不丟進原版存檔鏈，否則其他資料與各世界會跟著存不成；{@link #checkedSave} 已記 ERROR 並保持 dirty，下一次存檔再寫。
+     */
+    @Override
+    public void save(File file, RegistryWrapper.WrapperLookup registryLookup) {
+        try {
+            checkedSave(file.toPath());
+        } catch (IllegalStateException alreadyReported) {
+            // 見上：已記 ERROR、仍是 dirty。
+        }
+    }
+
+    private static Path path(MinecraftServer server) {
+        return server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve(FILE_NAME);
     }
 
     public static ChamberRegistryState fromNbt(NbtCompound nbt, RegistryWrapper.WrapperLookup registryLookup) {
@@ -164,7 +236,7 @@ public final class ChamberRegistryState extends PersistentState {
 
     private static ChamberRegistryState failed(String error) {
         LOGGER.error(error);
-        return new ChamberRegistryState(error);
+        return new ChamberRegistryState(error, CheckedNbtFile::readFile);
     }
 
     private static NbtCompound encodeRecord(ChamberRecord record) {

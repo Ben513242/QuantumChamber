@@ -39,7 +39,9 @@ public final class ChamberLifecycleService {
 
     boolean completeRemoval(ChamberOriginAuthority authority) {
         var record = resolveAuthorizedOrigin(authority).orElse(null);
-        return record != null && record.powerState() == ChamberPowerState.OFF && registry.removeOrigin(record.chamberUuid());
+        boolean removed = record != null && record.powerState() == ChamberPowerState.OFF && registry.removeOrigin(record.chamberUuid());
+        if (removed) ChamberProtectionService.get().flushAttached(registry);
+        return removed;
     }
 
     /** 只在 known Origin 的已載入 chunk 擷取身分；原始 setter 成功返回後才清理。 */

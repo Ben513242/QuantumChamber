@@ -2390,6 +2390,32 @@ public final class M2CorridorGameTests implements FabricGameTest {
     }
 
     /**
+     * 1.3.3 S3：艙登記檔寫不進去時不出發（沿用 JOURNAL_UNAVAILABLE 的提示），沒有旅程紀錄、沒有走廊保留、沒有人移動；恢復之後同一座艙照常出發。
+     * 防的風險：旅程紀錄立刻落盤、登記最久 5 分鐘才落盤，這段時間在走廊當機，重啟後登記檔沒有這座艙，整隊永久凍結。
+     */
+    @GameTest(templateName="quantumchamber:m1_empty",batchId="s3_reject_registry_unavailable",tickLimit=100000)
+    public void s3_reject_registry_unavailable(TestContext context) {
+        rejectCategory(context,"s3_reject_registry_unavailable",M9StartRejectionSupport.JOURNAL_UNAVAILABLE,(fixture,hooks) -> {
+            var file=dev.quantumchamber.chamber.ChamberRegistryState.STATE_ID+".dat";
+            var fault=M5GameTestSupport.installCheckedReadFault(context,file,0,Integer.MAX_VALUE,hooks);
+            var before=fixture.players.stream().map(connection -> connection.player().getPos()).toList();
+            int reserved=reservations(fixture);
+            return () -> {
+                var chamber=fixture.controller().chamberUuid();
+                fixture.assertNoSession();
+                context.assertTrue(chamber!=null && fault.hits()>0 && SessionRecoveryState.get(fixture.server).records().values().stream().noneMatch(record -> record.chamberUuid().equals(chamber)),
+                        "S3_REJECT_LEFT_A_RECORD：登記檔寫不進去而拒絕出發時，記憶體裡也沒有旅程紀錄");
+                context.assertEquals(fixture.players.stream().map(connection -> connection.player().getPos()).toList(),before,"S3_REJECT_MOVED_SOMEONE：沒有人移動");
+                context.assertEquals(reservations(fixture),reserved,"S3_REJECT_LEFT_A_RESERVATION：沒有走廊保留");
+                M5TestHooks.CHECKED_READ_FAULT.remove(fault);
+            };
+        },true);
+    }
+
+    /** 走廊目前的保留數（反射讀 {@code CorridorPageManager.spaces}，只讀）。 */
+    private static int reservations(NativeEntry fixture) { return ((Map<?,?>)M4CandidateTestAccess.get(fixture.pages,"spaces")).size(); }
+
+    /**
      * 原艙五類共用（spec V09）：{@code induce} 造出原因（回傳解除的動作）；艙內兩人、門關著，上電的那一次刷新（登記並協調）出發被拒，各恰一則 {@code key}；之後 199 ticks 內不再送、
      * 第 200 tick 的刷新再送；{@code change} 時疊上平台不支援（排在資料、走廊、紀錄三類之前），立即改送平台的提示、拿掉之後立即改回；解除原因之後出發成功（checked ARMING 或已入場）、
      * 紀錄清除；比較器始終 7、燈號 2。最後斷電，由真 backend 收尾。
