@@ -2,7 +2,7 @@
 
 在 Minecraft 裡蓋一座 7×7×7 的量子艙，喝下量子態藥水、關上艙門，就會進入一條量子走廊；選一扇門，世界就塌縮成另一個平行宇宙。到了那裡，你身後會出現一座投影艙，可以從它回家，也可以繼續往下一個宇宙出發。
 
-> **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21. Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (same world seed, fresh terrain). The projection chamber that appears behind you takes you home or on to the next universe. Since 1.1.0, `/quantumchamber journal` keeps a personal log of the universes you have visited, with names and notes, plus three exploration advancements. Since 1.2.0, a new projection chamber arrives with a copy of the departure chamber's nearby redstone circuit (levers keep their state, supports become stone), so it is usually powered on arrival; departing from a projection chamber now requires the origin chamber to be powered, enabled and intact. Since 1.3.0, right-clicking a chamber controller with a spyglass in the main hand (or looking at it and running `/quantumchamber status`) prints a private status report in chat (powered or not, whether it can depart and why, what to do next) without changing anything, and a four-step "量子艙入門" (Quantum Chamber Basics) advancement tab hands out an in-game manual. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0+1.21 and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
+> **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21. Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (freshly generated terrain: a new seed, the same seed, or the same seed with normal and amplified terrain swapped). The projection chamber that appears behind you takes you home or on to the next universe. Since 1.1.0, `/quantumchamber journal` keeps a personal log of the universes you have visited, with names and notes, plus three exploration advancements. Since 1.2.0, a new projection chamber arrives with a copy of the departure chamber's nearby redstone circuit (levers keep their state, supports become stone), so it is usually powered on arrival; departing from a projection chamber now requires the origin chamber to be powered, enabled and intact. Since 1.3.0, right-clicking a chamber controller with a spyglass in the main hand (or looking at it and running `/quantumchamber status`) prints a private status report in chat (powered or not, whether it can depart and why, what to do next) without changing anything, and a four-step "量子艙入門" (Quantum Chamber Basics) advancement tab hands out an in-game manual. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0+1.21 and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
 
 ## 世界觀
 
@@ -35,7 +35,7 @@
    - 正面中央 5×5 放艙門；
    - 控制器放在門的正上方中央，要站在艙外、面向門放下，它才會朝外。
    
-   艙只能蓋在主世界、地獄、終界。
+   艙只能蓋在主世界、地獄、終界。**要去平行宇宙，艙得蓋在主世界**：地獄與終界的艙進得了走廊，但每扇一般門都會回「此維度的宇宙門尚未開放。」。
 3. **藥水**：在釀造台把粗製藥水加回響碎片，得到量子態藥水，效果 3 分鐘。
 4. **供電**：在控制器旁接紅石電源，例如拉桿或紅石方塊。控制器旁放比較器可以讀狀態：
    - 0：沒電或結構不對；
@@ -43,7 +43,7 @@
    - 7：條件都齊；
    - 11：旅程進行中；
    - 15：通道可以穿過。
-5. **出發**：全員帶著量子態效果進艙，從艙內對控制器右鍵關門，就會進入量子走廊。手上拿著望遠鏡（主手、不蹲下）時，右鍵控制器是查看狀態、不是開關門，見下一步。
+5. **出發**：全員帶著量子態效果進艙，從艙內對控制器右鍵關門，就會進入量子走廊。手上拿著望遠鏡（主手、不蹲下）時，右鍵控制器是查看狀態、不是開關門，見下一步。有人騎乘時不會出發（1.3.3 起），畫面下方會提示先下來。
 6. **查看狀態**（1.3.0 起）：
    - 主手拿望遠鏡、不蹲下，右鍵控制器；或看著控制器輸入 `/quantumchamber status`。
    - 聊天欄會列出這座艙的狀態、現在能不能出發、不能的話為什麼與下一步，只有你看得到。
@@ -77,6 +77,11 @@
   - 7×7×7 的投影艙還會在本體外 2 格內，蓋掉複製紅石電路用到的格（這些格不會直接致死，但寫在人身上的方塊會造成窒息傷害；見下方「投影艙的紅石電路」）。高階艙的範圍本來就是 11×11×11，不多蓋。
 - 從投影艙出發前，原艙要有電、已啟用、結構完整；原艙所在的區塊沒載入時，會先載入它再檢查，通常約 0～10 秒（見下方「投影艙的紅石電路」）。
 - 平行宇宙只有主世界；地獄與終界和原本的世界共用。
+- 新的平行宇宙是重新生成的地形，不是來源世界的複製：可能換新種子、可能和來源同種子同地形，也可能同種子但把一般與巨大化地形互換。
+- 平行宇宙裡有兩件事和原本的主世界不同（預計之後的版本處理）：
+  - 睡覺不會跳過夜晚，也不會停雨：玩家會被叫醒，但時間不變。所有世界共用主世界的時間，要在原本的主世界睡才有用。
+  - 用打火石點不燃地獄門，只會放出普通的火。要去地獄，請從原本的主世界走。
+- 有電的原艙只保護艙體自己的方塊：自適應合金、基岩、艙門與控制器（1.3.3 起）。艙內的東西照原版，有電時也能放、能拆，也會被爆炸破壞；旅程進行中，別人同樣進得來。
 - 探險紀錄（1.1.0 起）從裝上 1.1.0 之後才開始記；更新前的旅行沒有紀錄。
 - 遇到問題請到 GitHub Issues 回報，並附上伺服器 log。
 
@@ -150,7 +155,7 @@ M4 當時，完整側門右鍵只會 checked 鎖定候選，門保持關閉、�
 
 ## M5 塌縮與單向通道
 
-在 Overworld 側門選好候選之後，參與者先安全回到原艙；目的地準備期間門口是不可穿過的量子膜，準備完成才可穿過（比較器 15）。NEW／EXISTING 會在相同座標到達目的宇宙，畫面中央分別顯示「你已進入新的宇宙。」／「你已進入另一個宇宙。」；目的地是同 seed 的原始地形，**不是來源世界的複製**，身後的投影艙在 M5 時不能啟動（M7 起可以從它回家、M8 起可以從它再出發；外殼在 M8 以前是基岩，M9 起是自適應合金）。SOURCE 候選只會塌縮並讓門一般開啟，不配置宇宙或傳送。M5 量子膜、兩軸向光影與跨越畫面已由 [人工 smoke](docs/manual-acceptance/2026-10-01-m5-manual-smoke.md) 實際驗收並經獨立 review。
+在 Overworld 側門選好候選之後，參與者先安全回到原艙；目的地準備期間門口是不可穿過的量子膜，準備完成才可穿過（比較器 15）。NEW／EXISTING 會在相同座標到達目的宇宙，畫面中央分別顯示「你已進入新的宇宙。」／「你已進入另一個宇宙。」；目的地是重新生成的地形（M6 起種子與地形設定可能和來源不同），**不是來源世界的複製**，身後的投影艙在 M5 時不能啟動（M7 起可以從它回家、M8 起可以從它再出發；外殼在 M8 以前是基岩，M9 起是自適應合金）。SOURCE 候選只會塌縮並讓門一般開啟，不配置宇宙或傳送。M5 量子膜、兩軸向光影與跨越畫面已由 [人工 smoke](docs/manual-acceptance/2026-10-01-m5-manual-smoke.md) 實際驗收並經獨立 review。
 
 通道在全員跨過、約 60 秒到期、參與者關門或斷電時結束；已跨過的人不再收到「量子通道已關閉。」。本切片沒有正規回程、目的地預覽、完整 Nether／End family 或在當前宇宙重生；非參與者與騎乘中的參與者不能藉膜傳送，物品與坐騎不跟隨。新的 Nether／End 側門選擇會被拒絕。重啟後在原艙內登入，來源艙載入完成時會照原收據續行；玩家不必為此再進出一次。`ALREADY_SELECTED` 的「候選已鎖定。」在真 client 不保證看得到，請以實際收據與後續塌縮判斷。M7 T4A 起：參與者在目的地準備期間或通道期間關門、結束這次塌縮之後，即使艙仍有電、門關著、全員仍有藥效，也不會立刻再出發，Controller 停在 `IDLE`（比較器 3）；要有玩家親手把整面門打開、再關上一次才會再出發。系統代關的門、指令或其他 mod 直接寫方塊、斷電再供電、停用再啟用與 `/reload` 都不算（指令與其他 mod 的寫入，GameTest 以授權的直接寫方塊代表；已供電的艙受保護，`/setblock` 本身會被拒絕）。
 
@@ -373,7 +378,7 @@ M9 加了五件事：目的地準備太久時的等待提示與 5 分鐘逾時�
 - 挖得動：在主世界、地獄、終界裡，沒通電、沒在使用中的原艙（已斷電，而且返還與核對都完成），以及還沒登記的艙、零散放的方塊、已拆除原艙留下的合金與艙門。要用鐵鎬以上的鎬子，挖了掉回方塊。
 - 挖不動：有電、旅程進行中（同一座艙在別的宇宙有旅程也算）、剛開服或區塊剛載入的約 1 秒內。開始挖就看到「這座艙還有電、正在使用中，或還在核對狀態；斷電並等旅程結束後才挖得動。」。
 - 投影艙與走廊一律挖不動，連裂痕都不會出現，看到「投影艙與走廊的方塊挖不動。」。
-- 補洞要先斷電：已登記的艙挖掉一格外殼或艙門之後，結構就不完整（比較器 0，不能出發；這座艙在其他宇宙的投影點回家門會看到「原艙結構不完整，無法回程。」）。這時再接上電，保護會恢復，缺的格補不回去；要先斷電、等它核對完（約 1 秒）再補。
+- 補洞：已登記的艙挖掉一格外殼或艙門之後，結構就不完整（比較器 0，不能出發；這座艙在其他宇宙的投影點回家門會看到「原艙結構不完整，無法回程。」）。1.3.3 起有電也能直接補回缺的格；之前的版本要先斷電、等它核對完（約 1 秒）再補。
 - 挖控制器就是拆除：控制器掉回方塊（不帶原本的身分，重新放下就是新的艙），這座艙在所有宇宙的投影都變成 Dead Chamber；剩下的外殼與艙門都挖得動。
 - 挖下裝飾格得到一般合金，放在別處沒有裝飾；補回艙的原位之後，只要艙閒置（沒有旅程，有電、沒電都可以），伺服器很快就補上裝飾（人工 smoke 時沒電，放下的當下就補上了）。玩家放不出帶裝飾的合金。
 - 創造模式照舊：只受保護限制、不掉落，拆除的字句不變。
@@ -414,7 +419,7 @@ M9 加了五件事：目的地準備太久時的等待提示與 5 分鐘逾時�
   - 任何玩家都能停用別人的原艙（雙手空手蹲下右鍵 Controller）；停用會讓這座艙所有投影的回家門鎖住。
   - 全員創造模式的伺服器上，任何玩家都能拆別人已斷電的原艙。
   - 多人伺服器上，任何玩家都能挖走別人沒通電、閒置的艙並拿走方塊（也可以先拆掉紅石電源再挖），那座艙在其他宇宙的投影會變成 Dead Chamber。要防只能靠伺服器自己的保護外掛或規則。
-- 指令或其他 mod 直接破壞（`breakBlock`）受保護的艙格時，方塊仍在，但可能掉出一份；和管理員指令 `/setblock … destroy` 同一類（原版推論）。
+- 指令或其他 mod 直接破壞（`breakBlock`）受保護的艙格時，方塊仍在，但可能掉出一份；和管理員指令 `/setblock … destroy` 同一類（原版推論）。1.3.3 起只剩艙體自己的方塊（合金、艙門、控制器）會這樣；1.3.2 以前，有電的原艙連艙內的任何東西都會，而且一般玩家用爆炸就能觸發。
 - 準備的計時只記在記憶體：伺服器每次重啟都重新計時，每 5 分鐘內重啟一次的伺服器不會逾時。逾時取消寫不進存檔時（Windows 偶發）會退避重試，期間這趟照常準備；退避時間會在同一趟的幾段準備之間累積，極端時要十幾分鐘才取消（推論）。另外，從投影艙經一般門出發、準備好了卻在等待重試時到期，而這座投影艙的紀錄已經壞掉時，這次不取消，等重試結束後照既有規則封存，所以會超過 5 分鐘才結束（最多約 10 分鐘，期間門是開的）。
 - 等待提示只給站在出發艙內的參與者，艙外的人看不到；少數時點可能少送一則（不會送錯）。
 - 出發被拒：同一瞬間的競態造成的拒絕不提示；點回家門時當站的預先檢查失敗，仍然沒有提示；走廊預留時不是容量的少數拒絕，也顯示「走廊容量已滿，稍後再試」。
@@ -818,7 +823,3 @@ Windows PowerShell：
 - [M4 候選門權威、驗證證據與 M5 交接](docs/implementation-notes/2026-09-21-m4-candidate-doors.md)
 - [M1–M4 整分支 final review 與整合修正紀錄](docs/implementation-notes/2026-09-29-m1-m4-integration-review.md)
 - [M1–M4 人工驗收清單](docs/manual-acceptance/2026-09-24-m1-m4-manual-acceptance.md)
-
-## 授權
-
-No license has been granted for this repository. All rights are reserved unless a license is added later.
