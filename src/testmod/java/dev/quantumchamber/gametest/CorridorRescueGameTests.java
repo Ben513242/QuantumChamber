@@ -10,6 +10,7 @@ import dev.quantumchamber.superposition.SuperpositionWorld;
 import java.util.Set;
 import java.util.function.Function;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import net.minecraft.block.Blocks;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -186,6 +187,20 @@ public final class CorridorRescueGameTests implements FabricGameTest {
                 () -> body.accept(new Trip(c, f, hooks, step, f.record().sessionUuid(), label), new Stray(c, hooks, label)));
     }
 
+    /**
+     * 給 {@code player} 一個測試區上方的強制重生點（位置可精確斷言；不需要床），回傳他重生時站的位置。測試世界是天然地形、場地位置隨機：旁邊的地下水會流進清空的場地，
+     * 重生點那一格有水時原版改送世界出生點（1.3.3 在 Linux 測試機實際遇到），所以用玻璃圍起來。
+     */
+    static Vec3d respawnPoint(TestContext c, ServerPlayerEntity player) {
+        var spawn = c.getAbsolutePos(new BlockPos(1, 30, 1));
+        for (var pos : BlockPos.iterate(spawn.add(-1, -1, -1), spawn.add(1, 2, 1))) {
+            boolean inside = pos.getX() == spawn.getX() && pos.getZ() == spawn.getZ() && (pos.getY() == spawn.getY() || pos.getY() == spawn.getY() + 1);
+            c.getWorld().setBlockState(pos.toImmutable(), (inside ? Blocks.AIR : Blocks.GLASS).getDefaultState(), 2);
+        }
+        player.setSpawnPoint(World.OVERWORLD, spawn, 90, true, false);
+        return new Vec3d(spawn.getX() + 0.5, spawn.getY() + 0.1, spawn.getZ() + 0.5);
+    }
+
     /** 沒有夾具的案：失敗時先釋放 hooks（關掉連線）。 */
     private static Function<Runnable, Runnable> plainStep(M2CorridorGameTests.TestHooks hooks) {
         return body -> () -> {
@@ -217,13 +232,11 @@ public final class CorridorRescueGameTests implements FabricGameTest {
             corridor = c.getWorld().getServer().getWorld(SuperpositionWorld.KEY);
             player.setNoGravity(true);
             if (before == null) {
-                var spawn = c.getAbsolutePos(new BlockPos(1, 30, 1));
-                player.setSpawnPoint(World.OVERWORLD, spawn, 90, true, false);
+                home = respawnPoint(c, player);
                 player.getInventory().setStack(0, new ItemStack(Items.DIAMOND, 3));
                 player.getInventory().setStack(9, new ItemStack(Items.TORCH, 11));
                 player.addStatusEffect(new StatusEffectInstance(ModEffects.QUANTUM_STATE, 1_000_000));
                 inventory = player.writeNbt(new NbtCompound()).get("Inventory").copy();
-                home = new Vec3d(spawn.getX() + 0.5, spawn.getY() + 0.1, spawn.getZ() + 0.5);
             } else { inventory = before.inventory; home = before.home; }
         }
 
@@ -244,7 +257,7 @@ public final class CorridorRescueGameTests implements FabricGameTest {
         void requireHome(String where) {
             c.assertTrue(player.getServerWorld() == c.getWorld() && player.getPos().squaredDistanceTo(home) < 1e-6 && player.isAlive() && !player.isRemoved(),
                     "S8_NOT_AT_RESPAWN_POINT（" + label + "，" + where + "）：人要活著在重生點 " + home + "：world=" + player.getServerWorld().getRegistryKey().getValue()
-                            + " pos=" + player.getPos() + " alive=" + player.isAlive());
+                            + " pos=" + player.getPos() + " alive=" + player.isAlive() + " 重生點的方塊=" + c.getWorld().getBlockState(BlockPos.ofFloored(home)));
             var now = player.writeNbt(new NbtCompound()).get("Inventory");
             if (!inventory.equals(now)) throw new GameTestException("S8_ITEMS_CHANGED（" + label + "，" + where + "）：物品不變：" + now);
             c.assertTrue(player.hasStatusEffect(ModEffects.QUANTUM_STATE) && player.fallDistance == 0, "S8_STATE_CHANGED（" + label + "，" + where + "）：藥效保留、墜落距離歸零："

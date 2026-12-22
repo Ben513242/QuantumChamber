@@ -21,7 +21,6 @@ import net.minecraft.test.GameTestException;
 import net.minecraft.test.TestContext;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.World;
 
 /**
  * 1.3.3 S10：任何人最多被旅程占住 5 分鐘。防的風險（H2-2、S17 的殘餘情形）：參與者離線不回來，或人在線上但來源艙已經不在，返還永遠做不完：艙與走廊容量一直被占住、
@@ -194,12 +193,7 @@ public final class ReturnWaitGameTests implements FabricGameTest {
 
     private static Map<?, ?> spaces(M2CorridorGameTests.NativeEntry f) { return (Map<?, ?>) M4CandidateTestAccess.get(f.pages, "spaces"); }
 
-    /** 給 {@code player} 一個測試區上方的強制重生點（位置可精確斷言；不需要床），回傳他重生時站的位置。 */
-    private static Vec3d respawnPoint(TestContext c, ServerPlayerEntity player) {
-        var spawn = c.getAbsolutePos(new BlockPos(1, 30, 1));
-        player.setSpawnPoint(World.OVERWORLD, spawn, 90, true, false);
-        return new Vec3d(spawn.getX() + 0.5, spawn.getY() + 0.1, spawn.getZ() + 0.5);
-    }
+    private static Vec3d respawnPoint(TestContext c, ServerPlayerEntity player) { return CorridorRescueGameTests.respawnPoint(c, player); }
 
     private static void requireAtRespawnPoint(TestContext c, String label, ServerPlayerEntity player, Vec3d home, Map<UUID, net.minecraft.nbt.NbtElement> inventories) {
         c.assertTrue(player.getServerWorld() == c.getWorld() && player.getPos().squaredDistanceTo(home) < 1e-6 && player.isAlive(),
