@@ -158,7 +158,8 @@ function Get-W10Pin([string]$Project, [switch]$Producer) {
     if ($LASTEXITCODE -or $tag -cne 'a2d2b404329d2574469fca064a663e21fe89f333' -or ($Producer -and $head -cne $tag)) { throw 'W10_GIT：m5 pin 不符' }
     $tagObject=(& git -C $Project rev-parse m5).Trim()
     if ($LASTEXITCODE -or $tagObject -cne '15c2943ce37950f468b030c5d194485a328c1705') { throw 'W10_GIT：annotated tag 不符' }
-    $patch=(@(& git -C $Project diff --no-ext-diff --binary HEAD -- scripts/verification/m5-collapse-probe.ps1) -join "`n")
+    # diff 的 index 行用縮寫 SHA，長度會隨 repo 物件數變長；固定的 patch 雜湊是 7 碼時算的。
+    $patch=(@(& git -C $Project -c core.abbrev=7 diff --no-ext-diff --binary HEAD -- scripts/verification/m5-collapse-probe.ps1) -join "`n")
     if ($LASTEXITCODE) { throw 'W10_GIT：diff' }
     [ordered]@{codeSha=$head;tagObject=$tagObject;tagTarget=$tag;runnerSha256=(Get-FileHash -LiteralPath (Join-Path $Project 'scripts/verification/m5-collapse-probe.ps1')).Hash;
         runnerPatchSha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($patch)));runnerPatch=$patch;gitStatus=$status}
@@ -442,6 +443,8 @@ function Invoke-W10Fresh {
     $psi=[Diagnostics.ProcessStartInfo]::new((Resolve-W10Pwsh))
     $psi.WorkingDirectory=$w10OldProject; $psi.UseShellExecute=$false; $psi.CreateNoWindow=$true; $psi.WindowStyle=[Diagnostics.ProcessWindowStyle]::Hidden
     $psi.RedirectStandardOutput=$true; $psi.RedirectStandardError=$true
+    # 舊 runner 的內容固定、不能改，只能由環境變數讓它的 git diff 也用 7 碼縮寫。
+    $psi.Environment['GIT_CONFIG_COUNT']='1'; $psi.Environment['GIT_CONFIG_KEY_0']='core.abbrev'; $psi.Environment['GIT_CONFIG_VALUE_0']='7'
     $producerRunner=Assert-W10Path (Join-Path $w10OldProject 'scripts/verification/m5-collapse-probe.ps1')
     $producerCommand='[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference=''Stop''; try { & ''' + $producerRunner.Replace("'","''") + ''' -Only w10 -StopAfterPhase w10-crash -PhaseMinutes 8 -IdleSeconds 90; exit 0 } catch { [Console]::Error.WriteLine($_.ToString()); exit 1 }'
     $producerEncoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($producerCommand))

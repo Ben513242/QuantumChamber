@@ -682,6 +682,11 @@ producer 子 shell 固定總上限 10 分鐘，內層 PhaseMinutes=8、IdleSecon
 
 W10 的 producer pin 以 PowerShell 擷取 `git diff` 輸出算 `runnerPatchSha256`，結果受呼叫端 console code page 影響；上方重建步驟算 diff SHA 時也一樣。從非 UTF-8 console（例如 code page 950）執行會得到不同的雜湊，W10 會以 `W10_SOURCE_PIN` FAIL。請先 `chcp 65001`，或在 UTF-8 console 執行重建步驟與 `m5-collapse-probe.ps1`。CI 的 `cross-restart-native` 不跑 W10；遠端 job success 只證實其實跑 scope，不能稱 CI W10 PASS。
 
+啟動 W10 之前另外核兩件事（2026-12-22 實際踩到）：
+
+- **先有一個獨立啟動的 Gradle daemon**（例如在另一個終端機跑 `.\gradlew.bat help`）。沒有的話，舊 runner 會自己啟動 daemon，daemon 占住輸出管線不放，外層等到 10 分鐘上限，以 `W10_PRODUCER_EXIT` 結束；世界本身沒有問題。
+- **git 的 SHA 縮寫固定為 7 碼**：repo 的物件變多之後，git 會自動改用 8 碼，`runnerPatchSha256` 因此改變，以 `W10_SOURCE_PIN` FAIL。`m5-collapse-probe.ps1` 已自己固定；手動照上方步驟算 diff SHA 時要加 `git -c core.abbrev=7`。
+
 ### 2026-11-10 M2 offline／pin-cap 自身清理候選
 
 兩案仍各自唯一batch `m2_native_offline`／`m2_pin_capacity`，沒有JVM隔離或新增runner接線；default完整166案仍含兩案。以既有 `gates.ps1 -Mode GameTest -Label <fresh>` 配合process-local `JAVA_TOOL_OPTIONS=-Dquantumchamber.gametest.onlyBatches=<batch>` 可跑單案，逗號連接兩batch可核合併exact XML。`-Batch` 參數只支援M6／M4normal，對本兩案會在launch前拒絕，不能當功能RED。環境只改本process：保存原值、拒重複onlyBatches、append所需選項、finally精確還原，不改OS／setx；後續full／CI不帶subset並核default166與兩案皆在當次XML。offline保原斷言後同UUID真重連、正式返還與release/ack；pin-cap先在原等待界線內等待全Space admission，再核overflow全窗口只含自己，保256合法／257拒、物品真返還與原timeout。`M2_CAPACITY_CLEAN` 僅證當次自有space／租約／journal清除、release已ack；附總liveSpaces／protectedSlots便於核對，不冒full最大slot或已證4096根因。失敗只清自己，原primary與cleanup錯保留，無法安全收尾即停。本機單案與合併targeted已通過；admission與prepare共用原10秒deadline後再核2/2。兩個testmod故意失敗控制保留原錯並完成自身清理，原FAIL不改判；獨立審查／CI與T14完整出口仍待。
