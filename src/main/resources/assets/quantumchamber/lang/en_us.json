@@ -186,7 +186,7 @@
   "message.quantumchamber.status.depart.sealed": "Departure: a trip from this chamber is permanently sealed; ask an admin to check the server log.",
   "message.quantumchamber.status.depart.passage": "Departure: the passage is open; only this trip's participants can walk through.",
   "message.quantumchamber.status.depart.trip": "Departure: a trip is in progress.",
-  "message.quantumchamber.status.depart.waiting": "Departure: the trip is paused until this chamber is powered, enabled and structurally complete with an original participant inside; it then continues automatically.",
+  "message.quantumchamber.status.depart.waiting": "Departure: the trip is paused until this chamber is powered, enabled and structurally complete with an original participant inside; it then continues automatically, or is cancelled if that takes too long.",
   "message.quantumchamber.status.depart.busy": "Departure: the other end of this chamber has a trip in progress.",
   "message.quantumchamber.status.depart.ready_notice": "Departure: all conditions met; latest notice: \"%s\"",
   "message.quantumchamber.status.depart.ready": "Departure: all conditions met, departing.",

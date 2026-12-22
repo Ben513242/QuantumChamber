@@ -77,7 +77,25 @@ class TripWaitTest {
         assertFalse(wait.holdReady(1699), "第二次失效：400 ticks（進入準備不重設退避）");
         assertTrue(wait.holdReady(1700), "滿 400 ticks");
         for (int i = 0; i < 10; i++) wait.gateLost(2000);
-        assertEquals(2000 + CollapseBackoff.MAX_TICKS, wait.holdUntil(), "退避的上限是 12000 ticks");
+        assertEquals(2000 + 1200, wait.holdUntil(), "退避的上限是 1200 ticks");
+        assertFalse(wait.holdReady(3199));
+        assertTrue(wait.holdReady(3200));
+        assertTrue(TripWait.MAX_HOLD_TICKS < PrepareTimeout.LIMIT_TICKS / 2, "間隔要遠短於等待的時限，否則條件恢復、人也在艙內，仍會等到取消");
+    }
+
+    /** 回家旅程的準備不設上限：等待過一次、準備了很久，閘門閃一下時總時間不能立刻到期；真的等待滿總上限時照樣到期。 */
+    @Test void preparingTimeOfAHomeTripDoesNotCountTowardsTheTotalCap() {
+        var wait = new TripWait();
+        wait.waiting(0);
+        wait.resumed();
+        wait.excludePreparing(50_000 - 100);
+        wait.waiting(50_000);
+        assertFalse(wait.expired(50_000, 6000), "只等待過 100 ticks：不到期");
+        assertFalse(wait.expired(55_999, 6000));
+        assertTrue(wait.expired(56_000, 6000), "這一段等待滿單段上限照樣到期");
+        var untouched = new TripWait();
+        untouched.excludePreparing(1000);
+        assertTrue(untouched.first() < 0, "還沒等待過時不受影響");
     }
 
     @Test void resumeTakesAnEdgeAtOnceAndOtherwiseNeedsTheHoldAndTheLevel() {

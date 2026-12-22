@@ -340,7 +340,7 @@ public final class HomePassage {
     /** 1.3.3 S11：等待的一個 tick（DORMANT，或閘門不成立的 WAITING）：計時，並在提示的時點對艙內的原參與者說明在等什麼（{@link TripWaitNotices}）。 */
     private void tripWaiting(HomeSessionRecord row, Row state, int now) {
         state.tripWait.waiting(now);
-        TripWaitNotices.send(server, state.tripWait.since(), now, () -> entrySignal(row), () -> inside(row));
+        TripWaitNotices.send(server, state.tripWait.since(), now, () -> entrySignal(row), () -> inside(row), player -> SessionRecoveryState.get(server).participantsAvailable(List.of(player)));
     }
 
     /** DORMANT 的進入觸發成立之後，依 B 權威（{@link #entryCheck}）的處置（{@link #dormantEntry}）。 */
@@ -741,12 +741,14 @@ public final class HomePassage {
      */
     private void leavePrepare(HomeSessionRecord row, Row state, int now) {
         state.stage = Stage.WAITING;
+        // 1.3.3 S11、S19：回家旅程的準備不設上限，等待的總時間也不算這一段準備。
+        if (!state.general) state.tripWait.excludePreparing(now - state.prepareSince);
         state.prepareSince = -1;
         state.checkWaiting = false;
         // T6-4（T6-3 品質 M-1／規格 M-2）：readyPaused 跨過 leavePrepare 保留（比照 M5 readyRetryPending）：READY 被拒之後的退避期內離開又回到 PREPARE，仍不擁有門。
         state.wait.end();
         state.entry(false).prime(inside(row));
-        // 1.3.3 S11：之後條件恢復會自動繼續；這裡記一次退避（200→12000，同一趟不重設），B 的電路閃爍時不會每個 tick 進出 PREPARE。等待從這個 tick 起算。
+        // 1.3.3 S11：之後條件恢復會自動繼續；這裡記一次退避（200→1200，同一趟不重設），B 的電路閃爍時不會每個 tick 進出 PREPARE。等待從這個 tick 起算。
         state.tripWait.gateLost(now);
         state.tripWait.waiting(now);
         releasePreparation(row, state);

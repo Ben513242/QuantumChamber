@@ -11,23 +11,27 @@ import java.util.function.Supplier;
  * COLLAPSING 的 WAITING（來源艙沒電、停用、結構不完整，或沒有原參與者在艙內）與 DORMANT。只記狀態、不讀時鐘：呼叫端傳入 server tick。只在 server thread 使用。
  * <p><b>自動繼續</b>（{@link #resume}）：條件成立（來源艙 OK，而且至少一位沒有被別趟占用的原參與者在艙內）就繼續，不必走出去再走進來。原本只認「由艙外進入」的邊緣，是為了
  * 不讓閘門在條件邊界上來回：電路閃爍時每個 tick 進出 PREPARE（反覆改門、取放目的世界的票、洗 log）。改成位準之後由 {@link #gateLost} 的退避擋住：每次準備到一半閘門失效，
- * 下一次自動繼續至少要等 200 ticks，之後每次加倍，上限 12000（{@link CollapseBackoff}，同一趟旅程不重設）。原參與者由艙外走進來的邊緣不受這個退避限制（照舊立即繼續）。
+ * 下一次自動繼續至少要等 200 ticks，之後每次加倍，上限 {@link #MAX_HOLD_TICKS}（同一趟旅程不重設）。原參與者由艙外走進來的邊緣不受這個退避限制（照舊立即繼續）。
  * <p><b>時限</b>（{@link #expired}；{@code limit} 是 {@link PrepareTimeout#limitTicks()}，正式值 6000 ticks）：
  * <ol>
  * <li>同一段等待連續滿 {@code limit}：一段從第一個等待的 tick 起算，到進入準備（{@link #resumed}）為止。</li>
  * <li>總時間上限：從這一趟第一次等待起滿 {@code 2 × limit}（{@link #TOTAL_FACTOR}），而且這時正在等待。等待與準備反覆切換時，每一段等待都不滿 {@code limit}，只靠第 1 點永遠不到期；
  *     有了這一點，從第一次等待起最多 {@code 2 × limit} 就取消，或正在進行的那一段準備再走完它自己的上限（一般門與原艙出發的準備上限也是 {@code limit}），所以最晚
- *     {@code 3 × limit} 結束。準備期間本身不因為這一點被取消（回家旅程的準備不設上限，M9 第 24 題）。</li>
+ *     {@code 3 × limit} 結束。準備期間本身不因為這一點被取消。回家旅程的準備不設上限（M9 第 24 題），所以它的總時間不算準備的時間
+ *     （{@link #excludePreparing}）。</li>
  * </ol>
  * 兩個計時在進入 SEALED、取消的寫出結果不明之後收斂回原狀時重新起算（{@link #restart}）。到期只在等待的 tick 判斷，判斷排在閘門之後：同一個 tick 條件恢復就先繼續、不取消。
  */
 final class TripWait {
     /** 總時間上限是單段上限的幾倍。 */
     static final int TOTAL_FACTOR = 2;
+    /** 自動繼續的間隔最長 1200 ticks（約 1 分鐘）：要遠短於等待的時限，條件恢復而且有人在艙內時才一定會繼續，不會等到取消。 */
+    static final int MAX_HOLD_TICKS = 1200;
 
     private long since = -1;
     private long first = -1;
     private final CollapseBackoff hold = new CollapseBackoff();
+    private long lostAt;
     /** 這一段的逾時 WARN 已記過（每段一則，由記 log 的一方讀寫）。 */
     boolean timeoutWarned;
 
@@ -43,8 +47,14 @@ final class TripWait {
     /** 進入準備（或提交）：這一段等待結束。總時間與 {@link #gateLost} 的退避不重設。 */
     void resumed() { since = -1; }
 
-    /** 準備到一半閘門失效、退回等待：記一次自動繼續的退避（200→12000）。 */
-    void gateLost(long now) { hold.failed(now); }
+    /** 準備到一半閘門失效、退回等待：記一次自動繼續的退避（200、400、800，之後都是 {@link #MAX_HOLD_TICKS}）。 */
+    void gateLost(long now) {
+        hold.failed(now);
+        lostAt = now;
+    }
+
+    /** 總時間不算剛結束的這一段準備（{@code ticks}）。只給回家旅程用：它的「準備中」不設上限（M9 第 24 題），準備很久之後閘門閃一下，不能因此立刻到期。 */
+    void excludePreparing(long ticks) { if (first >= 0) first += ticks; }
 
     /** 兩個計時都重新起算（進入 SEALED；取消的寫出結果不明之後收斂回原狀）。自動繼續的退避不重設。 */
     void restart() {
@@ -54,10 +64,10 @@ final class TripWait {
     }
 
     /** 自動繼續不在 {@link #gateLost} 之後的退避期內。 */
-    boolean holdReady(long now) { return hold.ready(now); }
+    boolean holdReady(long now) { return now >= holdUntil(); }
 
     /** 自動繼續的退避下一次允許的 tick（沒有退避時為 0；給 log 用）。 */
-    long holdUntil() { return hold.retryAtTick(); }
+    long holdUntil() { return hold.delayTicks() == 0 ? 0 : Math.min(hold.retryAtTick(), lostAt + MAX_HOLD_TICKS); }
 
     /** 正在等待的這一段開始的 server tick；不在等待時是負數。 */
     long since() { return since; }

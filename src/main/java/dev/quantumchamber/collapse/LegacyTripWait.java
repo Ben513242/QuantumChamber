@@ -50,7 +50,7 @@ final class LegacyTripWait {
         int now = service.now;
         wait.waiting(now);
         if (wait.expired(now, PrepareTimeout.limitTicks())) return !service.timeouts.cancelWait(view, track);
-        TripWaitNotices.send(service.server, wait.since(), now, () -> service.sourceSignal(view), () -> service.inside(view));
+        TripWaitNotices.send(service.server, wait.since(), now, () -> service.sourceSignal(view), () -> service.inside(view), service::triggerReady);
         return false;
     }
 }

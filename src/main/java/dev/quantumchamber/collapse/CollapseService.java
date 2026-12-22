@@ -575,7 +575,7 @@ public final class CollapseService {
     private void leavePrepare(SessionRecoveryRecord view, Track track, CollapsePhase phase) {
         track.prepare = null;
         track.entry(false).prime(inside(view));
-        // 1.3.3 S11：之後條件恢復會自動繼續；這裡記一次退避（200→12000，同一趟不重設），電路閃爍時不會每個 tick 進出 PREPARE。由艙外進入的邊緣不受它限制。
+        // 1.3.3 S11：之後條件恢復會自動繼續；這裡記一次退避（200→1200，同一趟不重設），電路閃爍時不會每個 tick 進出 PREPARE。由艙外進入的邊緣不受它限制。
         track.wait.gateLost(now);
         boolean released = releaseDestination(view.sessionUuid());
         originDoors.releasePrepareDoor(view, track);

@@ -6,6 +6,7 @@ import dev.quantumchamber.chamber.M9Feedback;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
@@ -38,11 +39,12 @@ final class TripWaitNotices {
      * @param since 這一段等待開始的 server tick（{@link TripWait#since}；負數時不送）
      * @param signal 來源艙當下的訊號（只在要送時才讀）
      * @param inside 艙內的原參與者（只在要送時才讀）
+     * @param available 沒有被別趟旅程占用；被占用的人不會讓旅程繼續，不對他說「即將繼續」
      */
-    static void send(MinecraftServer server, long since, long now, Supplier<SourceSignal> signal, Supplier<Set<UUID>> inside) {
+    static void send(MinecraftServer server, long since, long now, Supplier<SourceSignal> signal, Supplier<Set<UUID>> inside, Predicate<UUID> available) {
         if (!PrepareTimeout.waitPromptDue(since, now)) return;
         try {
-            var players = inside.get();
+            var players = inside.get().stream().filter(available).toList();
             if (players.isEmpty()) return;
             var message = reason(signal.get());
             if (message.isEmpty()) return;

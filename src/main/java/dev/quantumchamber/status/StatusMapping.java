@@ -77,7 +77,7 @@ final class StatusMapping {
 
     /**
      * spec 4.3 甲 1～3：永久封存優先；其次依旅程狀態，PASSAGE 是通道開，ARMING、ACTIVE、RETURNING、COLLAPSE、UNKNOWN 都是旅程進行中，BUSY 是另一端有旅程。
-     * 1.3.3 S11：COLLAPSE（選門之後）而且 {@code waiting}（旅程正在等這座艙的條件恢復；只在 COLLAPSE 時才讀）時是 WAITING。
+     * 1.3.3 S11：旅程進行中而且 {@code waiting}（選門之後、正在等這座艙的條件恢復，含還沒提交塌縮的 DORMANT；只在旅程進行中時才讀）時是 WAITING。
      */
     static Activity activity(boolean permanentlySealedOnly, Presence presence, BooleanSupplier waiting) {
         if (permanentlySealedOnly) return Activity.SEALED;
@@ -85,8 +85,7 @@ final class StatusMapping {
             case NONE -> Activity.NONE;
             case PASSAGE -> Activity.PASSAGE;
             case BUSY -> Activity.OTHER_END_BUSY;
-            case COLLAPSE -> waiting.getAsBoolean() ? Activity.WAITING : Activity.TRIP;
-            case ARMING, ACTIVE, RETURNING, UNKNOWN -> Activity.TRIP;
+            case ARMING, ACTIVE, RETURNING, COLLAPSE, UNKNOWN -> waiting.getAsBoolean() ? Activity.WAITING : Activity.TRIP;
         };
     }
 

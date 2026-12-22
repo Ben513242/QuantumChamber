@@ -92,13 +92,14 @@ class StatusMappingTest {
         }
     }
 
-    /** 1.3.3 S11：選門之後在等待條件恢復的旅程和一般的「旅程進行中」分開；只有 COLLAPSE（選門之後）才問是不是在等待。 */
+    /** 1.3.3 S11：選門之後在等待條件恢復的旅程和一般的「旅程進行中」分開，還沒提交塌縮的（DORMANT）也算；沒有旅程、通道已開或另一端忙碌時不問是不是在等待。 */
     @Test
     void waitingTripIsToldApartFromATripInProgress() {
-        assertEquals(Activity.WAITING, StatusMapping.activity(false, Presence.COLLAPSE, () -> true));
-        assertEquals(Activity.TRIP, StatusMapping.activity(false, Presence.COLLAPSE, () -> false));
         for (var presence : Presence.values()) {
-            if (presence == Presence.COLLAPSE) continue;
+            if (StatusMapping.activity(false, presence, () -> false) == Activity.TRIP) {
+                assertEquals(Activity.WAITING, StatusMapping.activity(false, presence, () -> true), presence.name());
+                continue;
+            }
             assertEquals(StatusMapping.activity(false, presence, () -> false),
                     StatusMapping.activity(false, presence, () -> { throw new AssertionError("不是選門之後的旅程時不查詢等待：" + presence); }), presence.name());
         }
