@@ -14,7 +14,8 @@
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
 - 工作樹：
-  - 1.3.3 修復工作樹 `.worktrees/fix-1-3-3`（2026-12-22 從 main `f30970cf` 開出，分支 `codex/fix-1-3-3` 保留）：使用者同意在整合紀錄併進 main 之後刪除（原文在 1.3.3 note 最上方「整合裁示」第 3 題）；結果由下一個任務的 Step0 記錄。
+  - 1.4.0 工作樹 `.worktrees/release-1-4-0`（2026-12-22 從 main `37e19d2b` 開出，分支 `codex/release-1-4-0`）：進行中。
+  - 1.3.3 修復工作樹 `.worktrees/fix-1-3-3` 已在 2026-12-22 退役，結果記在 1.4.0 note 的 Step0；分支 `codex/fix-1-3-3` 保留。
   - M5 門偶發修正工作樹 `.worktrees/m5-door-flake` 已在 2026-12-22 退役，結果記在 1.3.3 note 的 Step0；分支 `codex/m5-door-flake` 保留。
   - 小收尾工作樹 `.worktrees/small-wrapup` 已在 2026-12-19 退役，空的根目錄在 2026-12-22 刪除；分支 `codex/small-wrapup` 保留。
   - 世界觀文字工作樹 `.worktrees/worldview-text` 已在 2026-12-18 整合紀錄併進 main 之後退役，連同 smoke 世界 `Worldview-smoke`（結果記在小收尾 note 的 Step0）；分支 `codex/worldview-text` 保留。
@@ -80,9 +81,9 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **下一個任務**：尚未指定。開工時先在新任務 note 的 Step0 做兩件事：
-  1. 記錄 `.worktrees/fix-1-3-3` 的退役結果（空的根目錄若還在，先核 0 項目再刪）；
-  2. 記錄 main 與 tag `v1.3.3` 的 push CI 讀回（run 51034808072、51034808006）。
+- **進行中：1.4.0**（2026-12-22 開工）：走廊等待、宇宙上限、提示字句、入場重試與測試缺口。範圍裁示原文與進度在 note `docs/implementation-notes/2026-12-22-release-1-4-0.md`；設計同意之前不改程式。
+- **之後：1.5.0**：平行宇宙睡覺跳過夜晚、點燃地獄門、原版生成（幻翼、巡邏隊、流浪商人、補貓、圍城）。範圍已裁示，等 1.4.0 發布之後才開工。
+- 長期原則（使用者 2026-12-22：「提醒整個模組要可玩性與可靠性與其他相容性」）：每一版的範圍與驗收，三類至少各有一項（controller 的讀法）。
 - 已裁示要在下一個任務做的：走廊還沒選門時硬當機的自動測試，加在 M5 跨重啟鏈（使用者 2026-12-22；新增 chain 時同時改 `build.yml` 的 `-Only` 清單與 `cross-restart-check.ps1`）。
 - 下一版要評估的：選好門之後離開世界、那一刻剛好準備完成時，重開後那一趟直接結束。
 - **1.3.3 修復版已完成並發布**（2026-12-22）：
