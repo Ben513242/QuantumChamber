@@ -1803,8 +1803,9 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         if(record.state().collapseState()) return;
         if(!journal.recoveryWritesSafe()) throw new IllegalStateException("未 checked authority 尚未確認，不可經返還落盤");
         if(record.state()==SessionState.RETURNING && record.equals(journal.records().get(record.sessionUuid()))) return;
-        CorridorPageManager.forServer(server).exclusiveOperation(record.sessionUuid(),() -> {
-            journal.put(record.withProgress(record.participants(),record.spaceLeases(),SessionState.RETURNING,record.restoreEntryEffectOnReturn()));
+        var pages=CorridorPageManager.forServer(server);
+        pages.exclusiveOperation(record.sessionUuid(),() -> {
+            journal.put(record.withProgress(record.participants(),pages.heldLeases(record),SessionState.RETURNING,record.restoreEntryEffectOnReturn()));
             journal.flush(server); return null;
         });
     }

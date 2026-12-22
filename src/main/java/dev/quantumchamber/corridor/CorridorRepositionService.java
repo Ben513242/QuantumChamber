@@ -54,7 +54,7 @@ public final class CorridorRepositionService {
             catch(RuntimeException failure) {
                 var durable=journal.flushedRecords().get(record.sessionUuid());
                 if(durable!=null) try {
-                    journal.put(durable.withProgress(durable.participants(),durable.spaceLeases(),SessionState.RETURNING,
+                    journal.put(durable.withProgress(durable.participants(),CorridorPageManager.forServer(server).heldLeases(durable),SessionState.RETURNING,
                             durable.restoreEntryEffectOnReturn())); journal.flush(server);
                 } catch(RuntimeException persistence) { failure.addSuppressed(persistence); }
                 org.slf4j.LoggerFactory.getLogger("quantumchamber").warn("頁面移動失敗，保留所有租約並要求安全返還，session={}",record.sessionUuid(),failure);

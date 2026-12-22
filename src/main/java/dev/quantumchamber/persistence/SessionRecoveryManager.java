@@ -434,8 +434,9 @@ public final class SessionRecoveryManager {
         if(record.state()==SessionState.MEASURED) { requestMeasuredRecovery(record.sessionUuid()); return; }
         // COLLAPSING 的返還由 receipt 推導（recoveryWork），斷線不寫入；PASSAGE_READY 與 SEALED 不寫入（spec §12、§13.2）。
         if(record.state()==SessionState.RETURNING || record.state().collapseState()) return;
-        CorridorPageManager.forServer(server).exclusiveOperation(record.sessionUuid(),() -> {
-            journal.put(record.withProgress(record.participants(),record.spaceLeases(),SessionState.RETURNING,record.restoreEntryEffectOnReturn()));
+        var pages=CorridorPageManager.forServer(server);
+        pages.exclusiveOperation(record.sessionUuid(),() -> {
+            journal.put(record.withProgress(record.participants(),pages.heldLeases(record),SessionState.RETURNING,record.restoreEntryEffectOnReturn()));
             journal.flush(server); return null;
         });
     }

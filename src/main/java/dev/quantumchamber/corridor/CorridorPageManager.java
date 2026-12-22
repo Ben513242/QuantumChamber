@@ -592,6 +592,15 @@ public final class CorridorPageManager {
     }
     private List<dev.quantumchamber.candidate.CandidateLedgerEntry> exploreLedger(Space space) { return homeDurable(space).explore().orElseThrow().candidateLedger(); }
 
+    /**
+     * 補寫 RETURNING 時要帶的租約（1.3.3 S5）：走廊實際占著的那一組。換頁的寫出結果不明時走廊留著新舊租約的聯集（current 與磁碟也可能已是它）；補寫若帶 flushed 的舊租約，
+     * 新租約會從 journal 消失而走廊仍占著，之後 {@link #durable} 永遠對不上、返還收不了尾。兩組相同或沒有這個 space 時原樣回 flushed 的租約。
+     */
+    public List<SessionRecoveryRecord.SpaceLease> heldLeases(SessionRecoveryRecord flushed) {
+        requireThread(); var space=spaces.get(flushed.sessionUuid());
+        return space==null || leasesEqual(flushed.spaceLeases(),space.leases.values()) ? flushed.spaceLeases() : List.copyOf(space.leases.values());
+    }
+
     /** 只有整份 durable lease 的實體皆可見，才可發布返還 pin 快照。 */
     public Optional<List<UUID>> returnEntityPins(UUID sessionUuid) {
         var space=space(sessionUuid);
@@ -684,31 +693,23 @@ public final class CorridorPageManager {
         var oldPending=space.pending;
         var oldPages=space.pendingPages;
         long oldInstanceEpoch=space.instanceEpoch;
-        boolean reserved=false;
         space.operations++;
         try {
             requirePageCapacity(space,occupiedPages); requirePinCapacity();
-            var prepared=reserve(space,expectedCurrentEpoch,occupiedPages); reserved=true;
+            var prepared=reserve(space,expectedCurrentEpoch,occupiedPages);
             try {
                 journal.put(record.withProgress(record.participants(),List.copyOf(space.leases.values()),record.state(),record.restoreEntryEffectOnReturn()));
             } catch(CapacityExceeded retry) {
                 // 本次額外租約尚未寫入 journal、建構幾何或取得票；完整撤回，不取消舊映射。
-                for(int slot:List.copyOf(space.leases.keySet())) if(!oldSlots.contains(slot)) {
-                    space.leases.remove(slot); allocator.release(slot); protectedLeases.remove(slot);
-                }
-                space.pending=oldPending; space.pendingPages=oldPages; space.instanceEpoch=oldInstanceEpoch;
+                withdrawRemap(space,oldSlots,oldPending,oldPages,oldInstanceEpoch);
                 throw retry;
             }
             space.selectable=Map.of();
             journal.flush(server); durable(space); acquireTickets(space); enqueue(space); return prepared;
-        } catch(CapacityExceeded retry) {
-            // 只有寫前容量拒絕已還原；其他失敗包含可能落盤的進度，仍需原本的 fail。
-            if(space.pending==oldPending && space.leases.keySet().equals(oldSlots)) throw retry;
-            fail(space,retry); throw retry;
         } catch (RuntimeException failure) {
-            if (!reserved) for (int slot : List.copyOf(space.leases.keySet())) if (!oldSlots.contains(slot)) {
-                space.leases.remove(slot); allocator.release(slot); protectedLeases.remove(slot);
-            }
+            // 只有寫前容量拒絕已還原；其他失敗包含可能落盤的進度，收尾（1.3.3 S5，見 settleFailedRemap）之後仍需原本的 fail。
+            if(failure instanceof CapacityExceeded && space.pending==oldPending && space.leases.keySet().equals(oldSlots)) throw failure;
+            settleFailedRemap(space,oldSlots,oldPending,oldPages,oldInstanceEpoch,failure);
             fail(space,failure); throw failure;
         } finally { space.operations--; }
     }
@@ -1298,7 +1299,7 @@ public final class CorridorPageManager {
             if (!result.committed()) {
                 var cause=result.failure().orElse(null);
                 if (result.status()==SessionRecoveryState.CommitResult.Status.REJECTED) {
-                    withdrawHomeRemap(space,oldSlots,oldPending,oldPages,oldInstanceEpoch);
+                    withdrawRemap(space,oldSlots,oldPending,oldPages,oldInstanceEpoch);
                     var capacity=capacityExceeded(cause);
                     if (capacity!=null) throw capacity;
                 }
@@ -1311,17 +1312,25 @@ public final class CorridorPageManager {
             // 其他位置丟出的 CapacityExceeded（目前不可觸發）改走一般故障路徑，並包成非容量例外，呼叫端不會把它當成可重試的 pending。
             if (failure instanceof CapacityExceeded retry && space.pending==oldPending && space.leases.keySet().equals(oldSlots)) throw retry;
             if (failure instanceof CapacityExceeded unwithdrawn) failure=new IllegalStateException("HOME remap 的容量拒絕發生在撤回之外，交故障路徑",unwithdrawn);
-            if (journalHoldsNewLeases(space,oldSlots)) {
-                try { acquireTickets(space); } catch (RuntimeException tickets) { failure.addSuppressed(tickets); }
-            } else withdrawHomeRemap(space,oldSlots,oldPending,oldPages,oldInstanceEpoch);
+            settleFailedRemap(space,oldSlots,oldPending,oldPages,oldInstanceEpoch,failure);
             failed=failure;
         } finally { space.operations--; }
         fail(space,failed);
         throw failed;
     }
 
-    /** 撤回 HOME remap 尚未寫入 journal 的額外租約（比照 legacy {@link #prepareRemap} 的容量拒絕分支）。 */
-    private void withdrawHomeRemap(Space space,Set<Integer> oldSlots,PreparedMappings oldPending,Set<Long> oldPages,long oldInstanceEpoch) {
+    /**
+     * remap 準備失敗的收尾（legacy 與 HOME 共用；legacy 是 1.3.3 S5）。journal 的 current 已帶著本次新保留的租約時，寫出的結果不明（磁碟可能已是新內容），不能撤回：
+     * 留著新租約、補取全部租約的票，讓返還找得到 pin、{@link #release} 能把它們一起清掉；之後任何寫出都會帶出同一組租約。沒有帶時完整撤回。
+     */
+    private void settleFailedRemap(Space space,Set<Integer> oldSlots,PreparedMappings oldPending,Set<Long> oldPages,long oldInstanceEpoch,RuntimeException failure) {
+        if (journalHoldsNewLeases(space,oldSlots)) {
+            try { acquireTickets(space); } catch (RuntimeException tickets) { failure.addSuppressed(tickets); }
+        } else withdrawRemap(space,oldSlots,oldPending,oldPages,oldInstanceEpoch);
+    }
+
+    /** 撤回 remap 尚未寫入 journal 的額外租約（slot、保護範圍、pending 與 instance epoch；legacy 與 HOME 共用）。 */
+    private void withdrawRemap(Space space,Set<Integer> oldSlots,PreparedMappings oldPending,Set<Long> oldPages,long oldInstanceEpoch) {
         for (int slot : List.copyOf(space.leases.keySet())) if (!oldSlots.contains(slot)) {
             space.leases.remove(slot); allocator.release(slot); protectedLeases.remove(slot);
         }
@@ -1331,8 +1340,8 @@ public final class CorridorPageManager {
     /** journal 的 current 是否已帶著本次新保留的租約（寫出未確認，或確認之後才失敗）。 */
     private boolean journalHoldsNewLeases(Space space,Set<Integer> oldSlots) {
         try {
-            return journal.allSessions().get(space.id) instanceof HomeSessionRecord current
-                    && current.spaceLeases().stream().anyMatch(lease -> !oldSlots.contains(lease.slotId()));
+            var current=journal.allSessions().get(space.id);
+            return current!=null && current.spaceLeases().stream().anyMatch(lease -> !oldSlots.contains(lease.slotId()));
         } catch (RuntimeException unreadable) { return true; }
     }
 
