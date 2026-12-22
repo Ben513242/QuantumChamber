@@ -130,6 +130,21 @@ public final class ReturnLandingGameTests implements FabricGameTest {
         });
     }
 
+    /** 沙子中間夾一層岩漿：清掉岩漿之後，落點上方隔著空格的沙子也會掉下來，要一起挖掉。40 個 tick 之後玩家仍不在方塊裡，沙子一格不少。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s12_landing_sand_over_lava", tickLimit = 100000)
+    public void sand_left_hanging_by_drained_lava_does_not_bury_the_player(TestContext c) {
+        if (!NativeCheckpointCases.begin(c)) return;
+        new Trip(c, "s12_landing_sand_over_lava", 1).run(t -> t.fill((x, y, z) -> (y == 3 ? Blocks.LAVA : Blocks.SAND).getDefaultState()), t -> {
+            t.requireSafe();
+            c.runAtTick(c.getTick() + 40, t.step.apply(() -> {
+                t.requireSafe();
+                c.assertTrue(t.count(state -> state.isOf(Blocks.SAND)) + t.dropped(Items.SAND) == 100, "S12_SAND_LOST：沙子不能不見");
+                c.assertTrue(t.clearings().size() == 1, "S12_CLEAR_LOG：" + t.clearings());
+                t.finish();
+            }));
+        });
+    }
+
     /** 隊友離線：先回來的人已清過一次；之後又被倒滿岩漿，離線的人登入返還時照樣要有安全的落點（每個人的返還各清一次，不是每個 tick 清）。 */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "s12_landing_late_return", tickLimit = 100000)
     public void late_participant_is_safe_after_the_chamber_is_refilled(TestContext c) {

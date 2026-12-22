@@ -130,9 +130,12 @@ public final class ReturnLanding {
         if(landing==null) {
             int slot=java.util.stream.IntStream.range(0,25).boxed().min(Comparator.comparingInt(index -> cost(world,frame,index))).orElseThrow();
             landing=ChamberReturnPlacement.candidates(frame).get(slot);
-            // 落點兩格，連同正上方會跟著掉下來的沙子之類（不挖的話會把人埋住）。由上往下挖。
+            // 落點兩格，連同上方會跟著掉下來的沙子之類（中間隔著空格也算；不挖的話會把人埋住）。由上往下挖。
             int top=2;
-            while(top<5 && falls(world.getBlockState(cell(frame,slot,top+1)))) top++;
+            for(int y=3;y<=5;y++) {
+                var state=world.getBlockState(cell(frame,slot,y));
+                if(falls(state)) top=y; else if(!FallingBlock.canFallThrough(state)) break;
+            }
             for(int y=top;y>=1;y--) if(dig(world,cell(frame,slot,y))) dug++;
         }
         var logger=org.slf4j.LoggerFactory.getLogger("quantumchamber");
