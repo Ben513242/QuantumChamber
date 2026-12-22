@@ -61,6 +61,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.FluidBlock;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.decoration.ArmorStandEntity;
 import net.minecraft.resource.LifecycledResourceManager;
@@ -132,19 +133,14 @@ final class M7HomePassageSupport {
         var snapshot = new TreeMap<String, Object>();
         for (var pos : BlockPos.iterate(bounds.getMinX() - 1, bounds.getMinY() - 1, bounds.getMinZ() - 1, bounds.getMaxX() + 1, bounds.getMaxY() + 1, bounds.getMaxZ() + 1)) {
             var key = pos.toShortString();
-            snapshot.put(key, M5GameTestSupport.withoutAppearance(world.getBlockState(pos)));
+            var state = world.getBlockState(pos);
+            // 測試世界是天然地形、場地位置隨機：場地邊的地下水或岩漿會流進艙外那一圈，和旅程無關（1.3.3 實際抓到的偶發失敗）。艙體範圍內的流體照樣比對。
+            boolean seepage = !bounds.contains(pos) && state.getBlock() instanceof FluidBlock;
+            snapshot.put(key, seepage ? Blocks.AIR.getDefaultState() : M5GameTestSupport.withoutAppearance(state));
             var entity = world.getBlockEntity(pos);
             if (entity != null && !pos.equals(frame.controllerPos())) snapshot.put(key + "#nbt", entity.createNbt(world.getRegistryManager()));
         }
         return snapshot;
-    }
-
-    /** 兩份 {@link #chamberSnapshot} 不同的格（最多 8 格，前 → 後），給失敗訊息用；相同時是空字串。 */
-    static String snapshotDifference(Map<String, Object> before, Map<String, Object> after) {
-        var keys = new java.util.TreeSet<>(before.keySet());
-        keys.addAll(after.keySet());
-        return keys.stream().filter(key -> !java.util.Objects.equals(before.get(key), after.get(key))).limit(8)
-                .map(key -> key + "：" + before.get(key) + " → " + after.get(key)).collect(java.util.stream.Collectors.joining("；"));
     }
 
     /**
