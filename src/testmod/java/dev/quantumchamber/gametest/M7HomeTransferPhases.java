@@ -512,9 +512,8 @@ final class M7HomeTransferPhases {
                 var dormant = dormant(journal);
                 setup.put("homeRow", String.valueOf(dormant));
                 if (row == Row.B_REENTRY_AFTER_ENABLE) {
-                    // 比照 restart-enable-before-entry：參與者已返回 B，站在 B 艙內正中。
-                    var spot = ChamberSpaceCoordinates.position(FRAME, 3.5, 1, 3.5);
-                    expect("participantInB", player.teleport(b, spot.x, spot.y, spot.z, Set.of(), 0, 0) && inB(player), () -> "pose=" + pose(player));
+                    // 1.3.3 S11：B 有電而且參與者在 B 艙內時，DORMANT 會自動續行。所以先留在 A（B 艙外），到停用與 halt 的那個 tick 才進 B（chainReady）。
+                    require(player.getServerWorld() == overworld && !inB(player), "M7_TRANSFER_PARTICIPANT_NOT_OUTSIDE_B");
                 } else {
                     // 真 B 觸發：參與者先在 A 艙內（B 艙外），HomePassage 觀察到他在艙外之後才原生移動進 B 艙內。
                     expect("participantOutsideB", player.getServerWorld() == overworld && !inB(player), () -> "pose=" + pose(player));
@@ -699,6 +698,10 @@ final class M7HomeTransferPhases {
         /** 基線（A 啟用、沒有 stop 的 DORMANT，全部落盤）之後，持同 SID guard 停用 A：根事件排隊、不寫 journal、不回報成功；同一個 guard 內 checkpoint，halt。 */
         private void chainReady() throws Exception {
             var journal = SessionRecoveryState.get(server);
+            // 比照 restart-enable-before-entry：參與者已返回 B，站在 B 艙內正中。和之後的停用、halt 在同一次呼叫裡，HomePassage 不會在中間推進（見 S11 的說明）。
+            var player = participant.player();
+            var spot = ChamberSpaceCoordinates.position(FRAME, 3.5, 1, 3.5);
+            expect("participantInB", player.teleport(b, spot.x, spot.y, spot.z, Set.of(), 0, 0) && inB(player), () -> "pose=" + pose(player));
             checkpoint();
             var dormantRow = homeRow(journal.allFlushedSessions().get(sid));
             var baseline = new LinkedHashMap<String, Object>();
