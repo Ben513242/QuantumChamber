@@ -96,7 +96,7 @@ public final class CorridorRemapJournalFaultGameTests implements FabricGameTest 
     private static String text(SessionRecoveryRecord record) { return record == null ? "none" : record.state() + "/leases=" + record.spaceLeases().size(); }
 
     /** 從 {@code tick} 起每個 test tick 判斷 {@code condition}，成立時執行 {@code then}；60 秒內不成立以 {@code marker} 與 {@code diagnostics} 失敗（時限比照既有換頁案的有限等待）。 */
-    private static void await(TestContext c, Function<Runnable, Runnable> step, long tick, String marker, BooleanSupplier condition, Supplier<String> diagnostics, Runnable then) {
+    static void await(TestContext c, Function<Runnable, Runnable> step, long tick, String marker, BooleanSupplier condition, Supplier<String> diagnostics, Runnable then) {
         await(c, step, tick, System.nanoTime() + TimeUnit.SECONDS.toNanos(60), marker, condition, diagnostics, then);
     }
 

@@ -216,7 +216,7 @@ public final class CorridorPageManager {
                 if (record.state()==SessionState.RETURNING || staged==null || staged.state()==SessionState.RETURNING) continue;
                 for (var job : List.copyOf(space.builds.values())) {
                     if (!leaseReady(job.view.bounds())) continue;
-                    if (!pins(job.view.bounds()).isEmpty()) throw new IllegalStateException("prepared 空間出現 live pin，停止幾何寫入");
+                    if (!pins(space,job.view.bounds()).isEmpty()) throw new IllegalStateException("prepared 空間出現 live pin，停止幾何寫入");
                     while (writes<4096) {
                         if (job.next==null) job.next=job.builder.next();
                         if (job.next==null) {
@@ -612,7 +612,7 @@ public final class CorridorPageManager {
             throw new IllegalStateException("未請求安全返還不可取得 pins");
         if(space.leases.values().stream().anyMatch(lease -> !leaseReady(lease.bounds()))) return Optional.empty();
         requirePinCapacity(); var result=new LinkedHashSet<UUID>();
-        for(var lease : space.leases.values()) for(var entity : pins(lease.bounds())) result.add(entity.getUuid());
+        for(var lease : space.leases.values()) for(var entity : pins(space,lease.bounds())) result.add(entity.getUuid());
         return Optional.of(List.copyOf(result));
     }
 
@@ -624,7 +624,7 @@ public final class CorridorPageManager {
         if(space.current.instances().isEmpty() || space.current.instances().stream().anyMatch(view -> !leaseReady(view.bounds())))
             return Optional.empty();
         requirePinCapacity(); var owners=new LinkedHashMap<UUID,MappingRef>();
-        for(var view : space.current.instances()) for(var entity : pins(view.bounds())) {
+        for(var view : space.current.instances()) for(var entity : pins(space,view.bounds())) {
             if(!contains(box(view.bounds()),entity.getBoundingBox()) || owners.put(entity.getUuid(),view.ref())!=null)
                 throw new IllegalStateException("entity 沒有唯一完整 current bbox owner");
         }
@@ -750,7 +750,7 @@ public final class CorridorPageManager {
         requirePinCapacity();
         var owners=affectedOwners(space);
         if (!owners.equals(affectedEntityOwners)) throw new IllegalArgumentException("affected entity 清單不等於最新完整 live pins");
-        for (var target : changedTargets(space)) if (!pins(target.bounds()).isEmpty()) throw new IllegalStateException("新 target 已出現額外 pin");
+        for (var target : changedTargets(space)) if (!pins(space,target.bounds()).isEmpty()) throw new IllegalStateException("新 target 已出現額外 pin");
         if (changedSources(space).stream().anyMatch(view -> !leaseReady(view.bounds()))) throw new IllegalStateException("source 實體載入尚未確認");
         var moves=new ArrayList<EntityMove>();
         for (var owner : owners.entrySet()) {
@@ -809,7 +809,7 @@ public final class CorridorPageManager {
                     }
                 }
             }
-            for (var target : changedTargets(space)) if (!pins(target.bounds()).isEmpty()) throw new IllegalStateException("target 仍有 pin");
+            for (var target : changedTargets(space)) if (!pins(space,target.bounds()).isEmpty()) throw new IllegalStateException("target 仍有 pin");
         }
         var changed=changedTargets(space);
         changed.forEach(view -> space.retiredViews.put(view.ref(),view));
@@ -826,7 +826,7 @@ public final class CorridorPageManager {
         if (space.operations!=0) throw new IllegalStateException("入口操作租約尚未結束");
         if (space.provisionalCancelled) {
             if (journal.records().containsKey(space.id) || journal.flushedRecords().containsKey(space.id)
-                    || space.leases.values().stream().anyMatch(lease -> !pins(lease.bounds()).isEmpty())) {
+                    || space.leases.values().stream().anyMatch(lease -> !pins(space,lease.bounds()).isEmpty())) {
                 throw new IllegalStateException("provisional 取消仍有權威或 pin");
             }
             for (int slot : space.leases.keySet()) { allocator.release(slot); protectedLeases.remove(slot); }
@@ -1129,7 +1129,7 @@ public final class CorridorPageManager {
         if (rowSelected(space)) return;
         for (var job : List.copyOf(space.builds.values())) {
             if (!leaseReady(job.view.bounds())) continue;
-            if (!pins(job.view.bounds()).isEmpty()) throw new IllegalStateException("HOME prepared 空間出現 live pin，停止幾何寫入");
+            if (!pins(space,job.view.bounds()).isEmpty()) throw new IllegalStateException("HOME prepared 空間出現 live pin，停止幾何寫入");
             while (writes<4096) {
                 if (job.next==null) job.next=job.builder.next();
                 if (job.next==null) {
@@ -1164,7 +1164,7 @@ public final class CorridorPageManager {
                 || row.participants().stream().anyMatch(person -> !person.returned())
                 || !row.equals(journal.allSessions().get(space.id)) || journal.rollForwardPending(space.id)) return;
         // T5-4 Step 0（T5-2 規格 M-2，spec §9.1）：同 SID 的 session operation guard 被占時不清除、不存檔、不移除（operating 或 space.operations 任一）。
-        if (operationInProgress(space.id) || space.leases.values().stream().anyMatch(lease -> !leaseReady(lease.bounds()) || !pins(lease.bounds()).isEmpty())) return;
+        if (operationInProgress(space.id) || space.leases.values().stream().anyMatch(lease -> !leaseReady(lease.bounds()) || !pins(space,lease.bounds()).isEmpty())) return;
         if (space.homeCheckpointFailedFor!=null) {
             if (!space.homeCheckpointFailedFor.equals(row)) { resetCheckpointBackoff(space); space.homeCheckpointFailedFor=null; }
             else if (server.getTicks()<space.checkpointRetryTick) return;
@@ -1216,7 +1216,7 @@ public final class CorridorPageManager {
         if (!homeReturnable(record)) throw new IllegalStateException("HOME 未請求安全返還不可取得 pins");
         if (space.leases.values().stream().anyMatch(lease -> !leaseReady(lease.bounds()))) return Optional.empty();
         requirePinCapacity(); var result=new LinkedHashSet<UUID>();
-        for (var lease : space.leases.values()) for (var entity : pins(lease.bounds())) result.add(entity.getUuid());
+        for (var lease : space.leases.values()) for (var entity : pins(space,lease.bounds())) result.add(entity.getUuid());
         return Optional.of(List.copyOf(result));
     }
 
@@ -1364,7 +1364,7 @@ public final class CorridorPageManager {
         if (space.current.instances().isEmpty() || space.current.instances().stream().anyMatch(view -> !leaseReady(view.bounds())))
             return Optional.empty();
         requirePinCapacity(); var owners=new LinkedHashMap<UUID,MappingRef>();
-        for (var view : space.current.instances()) for (var entity : pins(view.bounds())) {
+        for (var view : space.current.instances()) for (var entity : pins(space,view.bounds())) {
             if (!contains(box(view.bounds()),entity.getBoundingBox()) || owners.put(entity.getUuid(),view.ref())!=null)
                 throw new IllegalStateException("HOME entity 沒有唯一完整 current bbox owner");
         }
@@ -1385,7 +1385,7 @@ public final class CorridorPageManager {
         requirePinCapacity();
         var owners=affectedOwners(space);
         if (!owners.equals(affectedEntityOwners)) throw new IllegalArgumentException("affected entity 清單不等於最新完整 live pins");
-        for (var target : changedTargets(space)) if (!pins(target.bounds()).isEmpty()) throw new IllegalStateException("新 target 已出現額外 pin");
+        for (var target : changedTargets(space)) if (!pins(space,target.bounds()).isEmpty()) throw new IllegalStateException("新 target 已出現額外 pin");
         if (changedSources(space).stream().anyMatch(view -> !leaseReady(view.bounds()))) throw new IllegalStateException("source 實體載入尚未確認");
         var moves=new ArrayList<EntityMove>();
         for (var owner : owners.entrySet()) {
@@ -1442,7 +1442,7 @@ public final class CorridorPageManager {
                 }
             }
         }
-        for (var target : changedTargets(space)) if (!pins(target.bounds()).isEmpty()) throw new IllegalStateException("target 仍有 pin");
+        for (var target : changedTargets(space)) if (!pins(space,target.bounds()).isEmpty()) throw new IllegalStateException("target 仍有 pin");
         var changed=changedTargets(space);
         changed.forEach(view -> space.retiredViews.put(view.ref(),view));
         var token=retiredToken(space,changed.stream().map(MappingView::ref).toList());
@@ -1460,7 +1460,7 @@ public final class CorridorPageManager {
     private void tickHomeRetirement(Space space,int slot) {
         var lease=space.leases.get(slot);
         // T5-4 Step 0（T5-3 規格 M-2，spec §9.1）：同 SID 的 session operation guard 被占時不清除、不寫；清租約的 checked 寫入在 guard 內。
-        if (lease==null || operationInProgress(space.id) || !leaseReady(lease.bounds()) || !pins(lease.bounds()).isEmpty()) return;
+        if (lease==null || operationInProgress(space.id) || !leaseReady(lease.bounds()) || !pins(space,lease.bounds()).isEmpty()) return;
         var record=homeDurable(space);
         if (!homeRemappable(space,record)) return;
         if (!clear(space,slot,lease.bounds())) return;
@@ -1616,7 +1616,7 @@ public final class CorridorPageManager {
         if (!row.selected() || !homeReturnable(row) || row.spaceLeases().isEmpty()
                 || row.participants().stream().anyMatch(person -> !person.returned())
                 || !row.equals(journal.allSessions().get(space.id)) || journal.rollForwardPending(space.id)) return;
-        if (operationInProgress(space.id) || space.leases.values().stream().anyMatch(lease -> !leaseReady(lease.bounds()) || !pins(lease.bounds()).isEmpty())) return;
+        if (operationInProgress(space.id) || space.leases.values().stream().anyMatch(lease -> !leaseReady(lease.bounds()) || !pins(space,lease.bounds()).isEmpty())) return;
         if (space.homeCheckpointFailedFor!=null) {
             if (!space.homeCheckpointFailedFor.equals(row)) { resetCheckpointBackoff(space); space.homeCheckpointFailedFor=null; }
             else if (server.getTicks()<space.checkpointRetryTick) return;
@@ -1789,10 +1789,7 @@ public final class CorridorPageManager {
                     || player.hasStatusEffect(ModEffects.QUANTUM_STATE)!=(space.semantics==SessionSemantics.LATERAL_BUFF_MAINTAINED))
                 throw new IllegalStateException("全cohort尚未完成真實入場與對應模式效果核對");
         }
-        var present=world.getPlayers(player -> player.getBoundingBox().intersects(box));
-        if (!present.stream().map(Entity::getUuid).collect(java.util.stream.Collectors.toSet()).equals(cohort)) {
-            throw new IllegalStateException("replica 內出現未凍結玩家");
-        }
+        // 1.3.3 S9：入口艙裡不是這趟參與者的玩家（旁觀者或外人）不影響入場；全員就位已由上面逐人核對。
     }
     /** 同一份 Space／current／checked journal 與真玩家共同驗證；只供新模式維持資格。 */
     public boolean activeCohortHasBuff(UUID sessionUuid) {
@@ -1833,7 +1830,7 @@ public final class CorridorPageManager {
         var record=durable(space);
         if (record.state()!=SessionState.RETURNING || record.participants().stream().anyMatch(person -> !person.returned())) return;
         if (space.finalizing==null && !journal.records().containsKey(space.id)) return;
-        if (space.operations>0 || space.leases.values().stream().anyMatch(lease -> !leaseReady(lease.bounds()) || !pins(lease.bounds()).isEmpty())) return;
+        if (space.operations>0 || space.leases.values().stream().anyMatch(lease -> !leaseReady(lease.bounds()) || !pins(space,lease.bounds()).isEmpty())) return;
         for (var lease : space.leases.values()) {
             if (!clear(space,lease.slotId(),lease.bounds())) return;
         }
@@ -1874,7 +1871,7 @@ public final class CorridorPageManager {
                 if(!space.checkpointFailedFor.equals(record)) resetCheckpointBackoff(space);
                 else if(server.getTicks()<space.checkpointRetryTick) return;
             }
-            if(space.leases.values().stream().anyMatch(lease -> !leaseReady(lease.bounds()) || !pins(lease.bounds()).isEmpty())) return;
+            if(space.leases.values().stream().anyMatch(lease -> !leaseReady(lease.bounds()) || !pins(space,lease.bounds()).isEmpty())) return;
             // M5 F6-0（G-NLIVE 的根因）：checkpoint 的相關範圍還有來源艙的 chunks，leaseReady 只看走廊。要做 checkpoint 時先問同一份範圍的 ready：未就緒（例如來源 chunk
             // 的 entity storage 還在非同步載入）時下一個 tick 再試，不清除、不掃描、不存檔，也不算 checkpoint 失敗（不記 WARN、不退避）。
             if(space.finalizing==null && !MeasuredWorldSaveCheckpoint.ready(server,record)) return;
@@ -1928,7 +1925,7 @@ public final class CorridorPageManager {
     }
     private void tickRetirement(Space space,int slot) {
         var lease=space.leases.get(slot);
-        if (lease==null || space.operations>0 || !leaseReady(lease.bounds()) || !pins(lease.bounds()).isEmpty()) return;
+        if (lease==null || space.operations>0 || !leaseReady(lease.bounds()) || !pins(space,lease.bounds()).isEmpty()) return;
         var record=durable(space);
         if (!clear(space,slot,lease.bounds())) return;
         var remaining=space.leases.values().stream().filter(other -> other.slotId()!=slot).toList();
@@ -1945,7 +1942,7 @@ public final class CorridorPageManager {
     }
     private void requirePinCapacity() {
         var ids=new HashSet<UUID>();
-        for (var bounds : protectedLeases.values()) for (var entity : pins(bounds)) ids.add(entity.getUuid());
+        for (var bounds : protectedLeases.values()) for (var entity : pins(null,bounds)) ids.add(entity.getUuid());
         if (ids.size()>256) throw new IllegalStateException("全域 managed entity pin 已超過 256");
     }
     private static void validateFacingBounds(BlockBox bounds,Direction facing) {
@@ -2020,7 +2017,7 @@ public final class CorridorPageManager {
     }
     private Map<UUID,MappingRef> affectedOwners(Space space) {
         var owners=new LinkedHashMap<UUID,MappingRef>();
-        for (var source : changedSources(space)) for (var entity : pins(source.bounds())) {
+        for (var source : changedSources(space)) for (var entity : pins(space,source.bounds())) {
             if (!contains(box(source.bounds()),entity.getBoundingBox()) || owners.put(entity.getUuid(),source.ref())!=null) {
                 throw new IllegalStateException("entity bbox 跨出唯一 source owner");
             }
@@ -2030,7 +2027,7 @@ public final class CorridorPageManager {
     private Set<UUID> movingPins(Space space) {
         var ids=new HashSet<UUID>();
         for (var view : java.util.stream.Stream.concat(changedSources(space).stream(),changedTargets(space).stream()).toList()) {
-            for (var entity : pins(view.bounds())) ids.add(entity.getUuid());
+            for (var entity : pins(space,view.bounds())) ids.add(entity.getUuid());
         }
         return Set.copyOf(ids);
     }
@@ -2042,17 +2039,26 @@ public final class CorridorPageManager {
         return a.position().squaredDistanceTo(b.position())<1e-12 && a.velocity().squaredDistanceTo(b.velocity())<1e-12
                 && Math.abs(net.minecraft.util.math.MathHelper.wrapDegrees(a.yaw()-b.yaw()))<1e-4 && Math.abs(a.pitch()-b.pitch())<1e-4;
     }
-    private List<Entity> pins(BlockBox bounds) {
+    /**
+     * {@code bounds} 裡的受管實體。1.3.3 S9：玩家只算 {@code space} 這趟的凍結參與者（{@code space} 為 null 時是任何一趟的參與者，供全域容量用）；其他玩家
+     * （旁觀者、被傳送進來的人、已經不屬於任何旅程的人）不是 pin，不影響這趟的換頁、返還與清理，非旁觀的由 {@code CorridorStrayRescue} 送走。
+     * 參與者自己切成旁觀仍是 pin（照現行規則整組返還）。
+     */
+    private List<Entity> pins(Space space,BlockBox bounds) {
         var result=new ArrayList<Entity>(); var volume=box(bounds);
         // native teleport 同 tick 已改 pose，但區段索引可能尚未更新；直接比對 live entity 真 bbox。
         // pin 種類與走廊世界的 entity 准入規則同源：玩家、掉落物、投射物與經驗球（經驗球比照掉落物搬運與返還）。
         for (var entity : world.iterateEntities()) if (!entity.isRemoved() && entity.getWorld()==world
-                && SuperpositionEntityPolicy.managed(entity) && entity.getBoundingBox().intersects(volume)) {
+                && SuperpositionEntityPolicy.managed(entity) && entity.getBoundingBox().intersects(volume) && (!(entity instanceof net.minecraft.entity.player.PlayerEntity) || inCohort(space,entity.getUuid()))) {
             result.add(entity);
             // 257 已足以證明超量；退休只需知道非空，不建立無界的 pin 清單。
             if (result.size()>256) break;
         }
         return List.copyOf(result);
+    }
+    private boolean inCohort(Space space,UUID player) {
+        var owners=space==null ? spaces.values() : List.of(space);
+        return owners.stream().anyMatch(owner -> owner.source.stream().anyMatch(person -> person.playerUuid().equals(player)));
     }
     private void fail(Space space,Exception failure) {
         if(space.home) { failHome(space,failure); return; }
