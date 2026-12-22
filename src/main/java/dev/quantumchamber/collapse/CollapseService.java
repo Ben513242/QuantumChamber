@@ -607,7 +607,8 @@ public final class CollapseService {
         if (!track.readyPaused(now)) {
             if (track.readyRetryPending) {
                 track.readyRetryPending = false;
-                LOGGER.info(LOG_MARKER, "提交 PASSAGE_READY 失敗之後的退避期已過，PREPARE 恢復：原艙門依套用量子膜的條件判斷，並重試提交：session={} chamber={}",
+                // 1.3.3 S16：參與者關門的終局寫出失敗之後的暫停也走這裡（OriginDoors#endByParticipant），所以字句涵蓋兩種寫入。
+                LOGGER.info(LOG_MARKER, "PREPARE 的寫入（提交 PASSAGE_READY 或參與者關門的終局）失敗之後的退避期已過，PREPARE 恢復：原艙門依套用量子膜的條件判斷，並照常推進：session={} chamber={}",
                         view.sessionUuid(), view.chamberUuid());
             }
             originDoors.prepareDoor(view, track, progress);
@@ -1299,7 +1300,7 @@ public final class CollapseService {
         /** 這個 session 的投影簿記（寫過的方塊是否還沒有 checkpoint，{@link DestinationPreparer.SessionProgress}）：跨 PREPARE 的段落保留，不隨 {@link #resetGate} 重設。 */
         final DestinationPreparer.SessionProgress projection = new DestinationPreparer.SessionProgress();
         /**
-         * 提交 PASSAGE_READY 的寫入沒有完成過、PREPARE 還沒恢復（restore 類，F5-1；F5-2 Step 0 由 {@code Prepare.readyFailed} 移到這裡，F5-1 fix round 1 quality re-review R-m1）：
+         * 提交 PASSAGE_READY 的寫入沒有完成過（1.3.3 S16 起也含 PREPARE 期間參與者關門的終局寫出失敗）、PREPARE 還沒恢復（restore 類，F5-1；F5-2 Step 0 由 {@code Prepare.readyFailed} 移到這裡，F5-1 fix round 1 quality re-review R-m1）：
          * per-session 退避期內 PREPARE 暫停（{@link #readyPaused}）。綁在 Track 上，與退避同一個生命週期：退避期內閘門失效（{@code leavePrepare} 丟棄 {@link Prepare}）、參與者再進入
          * PREPARE 時仍然暫停，原艙門維持一般開門、開關照一般門的邏輯（綁在 Prepare 上時會套用 sealed 量子膜，而參與者關門被退避擋下，等於被困住）。退避期過後 PREPARE 恢復時與提交成功時清除。
          */

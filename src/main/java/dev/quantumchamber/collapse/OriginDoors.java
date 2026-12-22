@@ -645,9 +645,21 @@ final class OriginDoors {
      * PREPARE 期間參與者在原艙這一側開關門（§7.3、設計 §20.4）：先 checked 終局（{@code PREPARE_DOOR_CLOSED}；不重抽，目的宇宙在 RESOLVE 已配置、物化並 discovered），
      * 再把門改為關閉（門口有 entity 時一般開門，{@link DoorGoal#CLOSE_AFTER_TERMINAL}），之後刷新 Controller。終局之後釋放 runtime、來源與目的世界的 ticket
      * （{@link CollapseService#terminated}）。寫入前的條件與終局沒有完成時的處置見 {@link #terminateByDoor}。
+     * <p>1.3.3 S16（F2-1）：終局的寫出這一次失敗、因此進入 per-session 退避時，比照提交 PASSAGE_READY 失敗與 SEALED 寫入被拒（{@link Track#readyRetryPending}）讓 PREPARE 暫停：
+     * 原艙門改回一般開門（sealed 量子膜有碰撞，退避期內關門又會被退避擋下，不能把人困在艙內），退避期內開關照一般門的邏輯；退避期過後 PREPARE 恢復門（{@link #prepareDoor}），
+     * 參與者可以再關門取消，準備也照常往下走。寫入之前就被拒（journal 有未 checked 的 authority、current 不等於 flushed、本來就在退避期內）不啟動退避，也就不走這裡。
      */
     private ChamberCollapsePort.DoorUse endByParticipant(SessionRecoveryRecord view, Track track, PlayerEntity player) {
-        if (!terminateByDoor(view, track, player, TerminalOrigin.PREPARE_DOOR_CLOSED, "PREPARE 期間", null)) return ChamberCollapsePort.DoorUse.REFUSED;
+        boolean ready = track.backoff.ready(service.now);
+        if (!terminateByDoor(view, track, player, TerminalOrigin.PREPARE_DOOR_CLOSED, "PREPARE 期間", null)) {
+            if (ready && !track.backoff.ready(service.now) && !track.readyRetryPending) {
+                track.readyRetryPending = true;
+                if (!track.doorReleased) releasePrepareDoor(view, track);
+                LOGGER.info(LOG_MARKER, "PREPARE 期間參與者關門的終局沒有完成，PREPARE 暫停到 per-session 退避期結束：原艙門改為一般開門（開關照一般門的邏輯），退避期過後恢復 PREPARE 的門，"
+                        + "可以再關門取消：session={} chamber={}", view.sessionUuid(), view.chamberUuid());
+            }
+            return ChamberCollapsePort.DoorUse.REFUSED;
+        }
         service.terminated(view);
         LOGGER.info(LOG_MARKER, "PREPARE 期間參與者關門，塌縮已結束（checked 終局，正常結束；不重抽，目的宇宙保留）：session={} chamber={} 目的地={} 玩家={}",
                 view.sessionUuid(), view.chamberUuid(), CollapseService.describe(view.collapse().destination()), player.getUuid());

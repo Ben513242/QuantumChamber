@@ -167,7 +167,7 @@ final class LegacyPrepareTimeout {
 
     /** 逾時 WARN 裡「最後一次等待的原因」。 */
     private static String lastWait(Track track, Prepare progress, int now) {
-        if (track.readyPaused(now)) return "提交 PASSAGE_READY 失敗之後的退避";
+        if (track.readyPaused(now)) return "提交 PASSAGE_READY 或參與者關門的終局失敗之後的退避";
         if (progress.lastWait != null) return progress.lastWait;
         return progress.ready ? "準備已完成，等待提交 PASSAGE_READY" : "（這一段沒有記到等待）";
     }

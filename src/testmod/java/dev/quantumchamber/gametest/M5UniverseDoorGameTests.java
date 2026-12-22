@@ -77,6 +77,57 @@ import org.slf4j.LoggerFactory;
  */
 public final class M5UniverseDoorGameTests implements FabricGameTest {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber-testmod");
+
+    /**
+     * 1.3.3 S16（F2-1）：準備期間參與者關門取消，但終局的 journal 寫出受控失敗一次（RESTORED）。防的是：退避期內 sealed 量子膜（有碰撞）照樣套著、關門又被退避擋下，參與者被關在
+     * 艙內。
+     * <ol>
+     * <li>關門被拒、紀錄還在；同一個 tick 原艙門就改成一般開門（不再是 sealed 量子膜），一則終局失敗的 WARN。</li>
+     * <li>退避期內（+100）：門仍是一般開門（準備不把膜套回去）；這時參與者用門照一般門（關上、再打開），不結束旅程、也不再寫 journal。</li>
+     * <li>退避期滿之後：準備恢復，門又套上 sealed 量子膜（「退避期已過，PREPARE 恢復」一則）；參與者再關一次門，這次終局成立：紀錄移除、門關上、latch 為真。</li>
+     * </ol>
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_s16_failed_door_cancel_releases_the_membrane", tickLimit = 1500)
+    public void m5_universe_s16_failed_door_cancel_releases_the_membrane(TestContext context) {
+        begin(context, "m5_universe_s16_failed_door_cancel_releases_the_membrane");
+        var world = context.getWorld(); var server = world.getServer(); var journal = SessionRecoveryState.get(server);
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var origin = openOrigin(context, hooks);
+        var frame = origin.frame; var capture = origin.capture; var p = origin.player();
+        M9PrepareTimeoutSupport.held(context, origin, hooks, List.of(), held -> {
+            var sid = held.sid();
+            var witness = new LinkedHashMap<String, Boolean>();
+            var door = local(frame, 3, 3, 0);
+            var fault = new M5GameTestSupport.FlushFault(server, "S16 GameTest 受控：參與者關門的終局 journal 寫出失敗（RESTORED）", 1, state -> {
+                var durable = state.flushedRecords().get(sid);
+                return durable != null && durable.state() == SessionState.COLLAPSING && !state.records().containsKey(sid);
+            });
+            whenTicks(context, (int) context.getTick() + 1, 40, () -> M5GameTestSupport.doorSealed(world, frame), sealedAt -> {
+                M5GameTestSupport.installFlushProbe(context, fault, hooks);
+                int failedAt = server.getTicks();
+                interact(world, door, p);
+                witness.put("cancelRefusedRowKept", fault.failures() == 1 && journal.flushedRecords().containsKey(sid) && journal.records().containsKey(sid));
+                witness.put("membraneReleasedAtOnce", doorAll(world, frame, true, MembraneState.NONE));
+                witness.put("oneTerminalWarn", capture.marked(Level.WARN, CollapseService.LOG_MARKER.getName(), "PREPARE 期間參與者關門的終局", sid.toString()).size() == 1);
+                M9PrepareTimeoutSupport.atServerTick(context, hooks, failedAt + 100, () -> {
+                    witness.put("stillPlainOpenDuringTheBackoff", doorAll(world, frame, true, MembraneState.NONE) && M9PrepareWaitSupport.legacySince(server, sid) >= 0);
+                    boolean closes = interact(world, door, p).isAccepted() && doorAll(world, frame, false, MembraneState.NONE);
+                    boolean opens = interact(world, door, p).isAccepted() && doorAll(world, frame, true, MembraneState.NONE);
+                    witness.put("doorIsAnOrdinaryDoorDuringTheBackoff", closes && opens && journal.flushedRecords().containsKey(sid) && fault.ticks().size() == 1);
+                });
+                whenTicks(context, (int) context.getTick() + CollapseBackoff.INITIAL_TICKS, 20, () -> M5GameTestSupport.doorSealed(world, frame), resumed -> {
+                    witness.put("membraneBackAfterTheBackoff", server.getTicks() >= failedAt + CollapseBackoff.INITIAL_TICKS
+                            && capture.marked(Level.INFO, CollapseService.LOG_MARKER.getName(), "退避期已過，PREPARE 恢復", sid.toString()).size() == 1);
+                    interact(world, door, p);
+                    witness.put("secondCloseCancels", M9PrepareTimeoutSupport.gone(journal, sid)
+                            && M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.PARTICIPANT_INFO) == 1 && fault.ticks().size() == 2);
+                    witness.put("closedAndLatched", doorAll(world, frame, false, MembraneState.NONE) && M9PrepareTimeoutSupport.latched(world, frame));
+                    LOGGER.info("S16_FAILED_DOOR_CANCEL failedAt={} resumed={} attempts={} witness={}", failedAt, resumed, fault.ticks(), witness);
+                    releaseThenComplete(context, hooks, witness, "關門取消寫不出去時先放開量子膜（S16）：" + witness + " attempts=" + fault.ticks(), 20, () -> true);
+                }, () -> "S16_FIXTURE：退避期滿之後 PREPARE 沒有恢復（門沒有套回 sealed 量子膜）：record=" + M5GameTestSupport.state(journal, sid), hooks);
+            }, () -> "S16_FIXTURE：PREPARE 沒有套上 sealed 量子膜：record=" + M5GameTestSupport.state(journal, sid), hooks);
+        });
+    }
     // ---- F4b-3：PREPARE 期間的原艙門 ----
 
     /**
