@@ -459,6 +459,10 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         startRejection.put(world.getRegistryKey(),controller.getPos(),reason);
         return StartResult.REJECTED;
     }
+    /** 1.3.3 S6：參與者裡有人正在騎乘。入場的跨維度移動不帶坐騎，騎乘者下一個 tick 會被坐騎拉回來源座標，整組因此返還；所以有人騎乘就不出發。 */
+    private boolean anyRiding(List<UUID> requested) {
+        return requested.stream().map(server.getPlayerManager()::getPlayer).anyMatch(player -> player!=null && player.hasVehicle());
+    }
     /**
      * 這次關門構成投影艙的出發嘗試、卻因身分而不能出發時的原因（M7 T7-2 報告 D4；M8 spec 第 6 節、D-26），否則 null。出發嘗試是：動態世界、投影索引認得這個 Controller、
      * 它是 PROJECTION、有電，而且資格預覽通過（{@link ChamberActivationService#evaluateEntryReadiness}：結構完整、封艙、艙內全員有藥效）。門開著或艙內沒有人時的關門都不算。
@@ -612,6 +616,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             if(!preview.accepted() || !new HashSet<>(preview.participantUuids()).equals(new HashSet<>(requested))
                     || !ChamberActivationService.entryPowered(entry,controller.getPos())) return null;
             if(!journal.participantsAvailable(requested)) { startRejection.put(entry.getRegistryKey(),controller.getPos(),StartRejection.PARTICIPANT_BUSY); return null; }
+            if(anyRiding(requested)) { startRejection.put(entry.getRegistryKey(),controller.getPos(),StartRejection.PARTICIPANT_RIDING); return null; }
             var root=new ChamberOriginAuthority(endpoint.chamberUuid(),net.minecraft.world.World.OVERWORLD.getValue(),
                     dev.quantumchamber.universe.DimensionRole.OVERWORLD,endpoint.controllerPos(),endpoint.facing(),ChamberInstanceKind.ORIGIN);
             return new HomeEntryCheck(endpoint,root);
@@ -1409,6 +1414,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
                 || !source.isReceivingRedstonePower(controller.getPos())) return StartResult.REJECTED;
         // 任何 authority 建立或 reservation 前先做跨 session 玩家預檢；DORMANT receipt 只封鎖自己的 Chamber。
         if(!journal.participantsAvailable(requested)) return rejected(source,controller,StartRejection.PARTICIPANT_BUSY);
+        if(anyRiding(requested)) return rejected(source,controller,StartRejection.PARTICIPANT_RIDING);
         // 原生玩家 checkpoint 是提交 SUPERPOSITION 與安全返還的必要條件；平台或存檔 volume 不支援時，在凍結 candidate context、
         // reservation、效果快照或任何玩家移動之前受控拒絕，不能讓玩家進走廊後卡在 RETURNING。
         if(!checkpointCapable()) return rejected(source,controller,StartRejection.PLATFORM_UNSUPPORTED);

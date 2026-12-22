@@ -2416,6 +2416,18 @@ public final class M2CorridorGameTests implements FabricGameTest {
     private static int reservations(NativeEntry fixture) { return ((Map<?,?>)M4CandidateTestAccess.get(fixture.pages,"spaces")).size(); }
 
     /**
+     * PARTICIPANT_RIDING（1.3.3 S6）：艙內兩人，其中一位騎在艙內的馬上（{@code startClaimed}，排在參與者忙碌之後）。被拒期間沒有建立旅程、沒有人被移動；
+     * 下來之後出發。平台不支援排在騎乘之後，所以不做類別改變那一步。
+     */
+    @GameTest(templateName="quantumchamber:m1_empty",batchId="m9_reject_participant_riding",tickLimit=100000)
+    public void m9_reject_participant_riding(TestContext context) {
+        var label="m9_reject_participant_riding";
+        rejectCategory(context,label,M9StartRejectionSupport.PARTICIPANT_RIDING,(fixture,hooks) -> M9StartRejectionSupport.ride(context.getWorld(),fixture.frame,
+                fixture.players,() -> fixture.record()==null && SessionRecoveryState.get(fixture.server).records().values().stream()
+                        .noneMatch(record -> record.origin().controllerPos().equals(fixture.frame.controllerPos())),hooks,label),false);
+    }
+
+    /**
      * 原艙五類共用（spec V09）：{@code induce} 造出原因（回傳解除的動作）；艙內兩人、門關著，上電的那一次刷新（登記並協調）出發被拒，各恰一則 {@code key}；之後 199 ticks 內不再送、
      * 第 200 tick 的刷新再送；{@code change} 時疊上平台不支援（排在資料、走廊、紀錄三類之前），立即改送平台的提示、拿掉之後立即改回；解除原因之後出發成功（checked ARMING 或已入場）、
      * 紀錄清除；比較器始終 7、燈號 2。最後斷電，由真 backend 收尾。

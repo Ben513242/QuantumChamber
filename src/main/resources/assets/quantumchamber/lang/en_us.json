@@ -115,6 +115,7 @@
   "message.quantumchamber.m9.start_rejected.data_unavailable": "Travel data can't be read. If settings were just reloaded, try again later; if it keeps happening, ask an admin.",
   "message.quantumchamber.m9.start_rejected.journal_unavailable": "The trip record cannot be written right now. Try again later.",
   "message.quantumchamber.m9.start_rejected.participant_busy": "A participant is still on another trip.",
+  "message.quantumchamber.m9.start_rejected.participant_riding": "Someone is riding. Dismount before departing.",
   "message.quantumchamber.m9.start_rejected.platform_unsupported": "This save's drive or system does not support quantum travel.",
   "message.quantumchamber.maintenance.disable_pending": "The origin chamber is registered as disabled; the stopped return trip is still being wrapped up.",
   "message.quantumchamber.maintenance.disabled": "The origin chamber is disabled; it stays protected while powered or returning, and can be modified once power is cut and the return is complete.",

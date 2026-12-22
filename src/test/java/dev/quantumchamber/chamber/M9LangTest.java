@@ -59,6 +59,8 @@ class M9LangTest {
         JsonObject en = lang("en_us");
         var texts = java.util.List.of(
                 java.util.List.of("message.quantumchamber.m9.start_rejected.participant_busy", "有參與者還在另一趟旅程中", "A participant is still on another trip."),
+                // 1.3.3 S6：有參與者騎乘時不出發（fix-1-3-3 spec S6）。
+                java.util.List.of("message.quantumchamber.m9.start_rejected.participant_riding", "有人正在騎乘，請先下來再出發。", "Someone is riding. Dismount before departing."),
                 java.util.List.of("message.quantumchamber.m9.start_rejected.platform_unsupported", "存檔所在的磁碟或系統不支援量子旅行，不能出發。",
                         "This save's drive or system does not support quantum travel."),
                 java.util.List.of("message.quantumchamber.m9.start_rejected.data_unavailable", "旅行資料無法讀取：剛重新載入設定就稍後再試，一直出現請找管理員。",

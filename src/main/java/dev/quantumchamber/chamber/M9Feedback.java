@@ -29,6 +29,8 @@ public final class M9Feedback {
         MINE_REFUSED_PROJECTION("mine_refused_projection"),
         /** 出發被拒：參與者還在另一趟旅程中（spec 3.2）。 */
         START_REJECTED_PARTICIPANT_BUSY("start_rejected.participant_busy"),
+        /** 出發被拒：有參與者正在騎乘（1.3.3 S6）。 */
+        START_REJECTED_PARTICIPANT_RIDING("start_rejected.participant_riding"),
         /** 出發被拒：平台或磁碟不支援（spec 3.2）。 */
         START_REJECTED_PLATFORM_UNSUPPORTED("start_rejected.platform_unsupported"),
         /** 出發被拒：旅行資料暫時讀不到（spec 3.2）。 */

@@ -967,6 +967,18 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
                 (e, hooks) -> occupy(e, hooks, e.player(0).getUuid()), false);
     }
 
+    /**
+     * PARTICIPANT_RIDING（1.3.3 S6）：B 艙內兩人，其中一位騎在艙內的馬上（{@code homeEntryCheck}，排在參與者忙碌之後）。被拒期間沒有建立旅程、沒有人被移動；
+     * 下來之後出發（checked ARMING）。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_projection_reject_participant_riding_windows", tickLimit = 2400)
+    public void m7_home_m9_projection_reject_participant_riding_windows(TestContext c) {
+        var label = "m7_home_m9_projection_reject_participant_riding_windows";
+        rejectCategory(c, label, M9StartRejectionSupport.PARTICIPANT_RIDING, (e, hooks) -> M9StartRejectionSupport.ride(e.b, e.frame, e.f.players,
+                () -> e.journal.allSessions().values().stream().noneMatch(row -> row.chamberUuid().equals(e.chamber))
+                        && ChamberSessions.gateway().presence(e.server, e.chamber) == Presence.NONE, hooks, label), false);
+    }
+
     /** PLATFORM_UNSUPPORTED：{@code CheckpointPlatformFault}（{@code startHome} 的 {@code checkpointCapable}）。 */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_projection_reject_platform_unsupported_windows", tickLimit = 2400)
     public void m7_home_m9_projection_reject_platform_unsupported_windows(TestContext c) {

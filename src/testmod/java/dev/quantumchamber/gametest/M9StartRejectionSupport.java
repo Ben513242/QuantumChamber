@@ -2,14 +2,18 @@ package dev.quantumchamber.gametest;
 
 import dev.quantumchamber.chamber.ChamberControllerBlock;
 import dev.quantumchamber.chamber.ChamberFrame;
+import dev.quantumchamber.chamber.ChamberGeometry;
 import dev.quantumchamber.chamber.ChamberLamp;
+import dev.quantumchamber.chamber.ChamberOccupantService;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import net.minecraft.entity.EntityType;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTestException;
 import net.minecraft.test.TestContext;
+import net.minecraft.util.math.Vec3d;
 
 /**
  * M9 T8（spec 3.3、V09）：出發被拒提示的 GameTest 共用步驟，原艙（default 的 {@code M2CorridorGameTests}）與投影艙（{@code M7ExploreDepartureGameTests}）都用。
@@ -26,6 +30,8 @@ import net.minecraft.test.TestContext;
 final class M9StartRejectionSupport {
     static final String PREFIX = "message.quantumchamber.m9.start_rejected.";
     static final String PARTICIPANT_BUSY = PREFIX + "participant_busy";
+    /** 1.3.3 S6：有參與者騎乘。 */
+    static final String PARTICIPANT_RIDING = PREFIX + "participant_riding";
     static final String PLATFORM_UNSUPPORTED = PREFIX + "platform_unsupported";
     static final String DATA_UNAVAILABLE = PREFIX + "data_unavailable";
     static final String CORRIDOR_FULL = PREFIX + "corridor_full";
@@ -178,6 +184,48 @@ final class M9StartRejectionSupport {
                         + hud.m9Overlays() + " 其他=" + hud.overlays());
         }
         w.requireReady(label + "（經 Controller 關門）");
+    }
+
+    /**
+     * 1.3.3 S6 的原因：{@code players} 的第一位在艙內（local 4,1,4）騎上一匹不會動的馬，bbox 仍完整在艙內，所以資格預覽照樣通過。回傳解除的動作：先核對被拒期間
+     * 沒有建立旅程（{@code noSession}）、沒有人被移動、騎乘者還在馬上，再讓他下來站回原位、移除馬。防的風險：騎乘中照樣入場，整隊被反覆送進走廊又送回。
+     */
+    static Runnable ride(ServerWorld world, ChamberFrame frame, List<ConnectedGameTestPlayer> players, BooleanSupplier noSession, M2CorridorGameTests.TestHooks hooks,
+            String label) {
+        var connection = players.getFirst();
+        var rider = connection.player();
+        var seat = rider.getPos();
+        var horse = EntityType.HORSE.create(world);
+        hooks.add(horse::discard);
+        horse.setAiDisabled(true);
+        horse.setPersistent();
+        var at = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(frame, 4, 1, 4));
+        horse.refreshPositionAndAngles(at.x, at.y, at.z, 0, 0);
+        if (!world.spawnEntity(horse) || !rider.startRiding(horse, true) || rider.getVehicle() != horse
+                || !ChamberOccupantService.contains(ChamberGeometry.interiorBox(frame), rider.getBoundingBox()))
+            throw new GameTestException("S6_FIXTURE（" + label + "）：參與者要騎在艙內的馬上、bbox 完整在艙內：vehicle=" + rider.getVehicle() + " bbox=" + rider.getBoundingBox());
+        confirmTeleport(connection);
+        var before = players.stream().map(player -> player.player().getPos()).toList();
+        return () -> {
+            if (!noSession.getAsBoolean()) throw new GameTestException("S6_SESSION_CREATED（" + label + "）：有參與者騎乘時不得建立旅程");
+            for (int i = 0; i < players.size(); i++) {
+                var player = players.get(i).player();
+                if (player.getServerWorld() != world || !player.getPos().equals(before.get(i)))
+                    throw new GameTestException("S6_PLAYER_MOVED（" + label + "）：被拒期間不得移動任何人：" + player.getName().getString() + " world="
+                            + player.getServerWorld().getRegistryKey().getValue() + " pos=" + player.getPos() + " 原本=" + before.get(i));
+            }
+            if (rider.getVehicle() != horse) throw new GameTestException("S6_DISMOUNTED（" + label + "）：被拒期間騎乘者還在馬上：" + rider.getVehicle());
+            rider.stopRiding();
+            horse.discard();
+            rider.refreshPositionAndAngles(seat.x, seat.y, seat.z, rider.getYaw(), rider.getPitch());
+            rider.setVelocity(Vec3d.ZERO);
+            confirmTeleport(connection);
+        };
+    }
+
+    private static void confirmTeleport(ConnectedGameTestPlayer connection) {
+        try { connection.confirmTeleport(); }
+        catch (IllegalStateException none) { /* 沒有待確認的原生傳送封包 */ }
     }
 
     /** 從 {@code tick} 起每個 test tick 判斷 {@code condition}，成立時執行 {@code then}；{@code limit} 個 tick 內不成立以 {@code marker} 失敗。 */

@@ -10,6 +10,8 @@ package dev.quantumchamber.chamber;
 public enum StartRejection {
     /** 艙內有參與者仍被另一座艙的旅程佔用（{@code participantsAvailable}）。 */
     PARTICIPANT_BUSY(M9Feedback.Message.START_REJECTED_PARTICIPANT_BUSY.key()),
+    /** 艙內有參與者正在騎乘（1.3.3 S6）：入場不會帶著坐騎，騎乘者下一個 tick 就被坐騎拉回、整組返還，所以不出發。 */
+    PARTICIPANT_RIDING(M9Feedback.Message.START_REJECTED_PARTICIPANT_RIDING.key()),
     /** 平台或存檔所在的磁碟不支援原生玩家 checkpoint（{@code checkpointCapable}）。 */
     PLATFORM_UNSUPPORTED(M9Feedback.Message.START_REJECTED_PLATFORM_UNSUPPORTED.key()),
     /** 凍結候選 context 失敗（{@code /reload}、discovery／entropy 讀不到、legacy 列待清理）。 */
