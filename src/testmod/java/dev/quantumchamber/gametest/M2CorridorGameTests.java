@@ -2297,10 +2297,6 @@ public final class M2CorridorGameTests implements FabricGameTest {
         NativeEntry a;
         try { a=new NativeEntry(context,0,Direction.NORTH,true,new BlockPos(0,12,0)); }
         catch(RuntimeException | Error failure) { z.close(); throw failure; }
-        // A 在測試場地上方，不在原版的屏障裡：旁邊的地下水會流進清空的地方沖掉拉桿（重型 CI 實際遇到），A 就不會有電。拉桿四周用玻璃圍起來。
-        var lever=context.getAbsolutePos(a.lever);
-        for(var side : Direction.values()) if(!lever.offset(side).equals(a.frame.controllerPos()))
-            context.getWorld().setBlockState(lever.offset(side),net.minecraft.block.Blocks.GLASS.getDefaultState(),2);
         var hooks=new TestHooks();
         ConnectedGameTestPlayer[] rejoined={null};
         hooks.add(() -> { if(rejoined[0]!=null) rejoined[0].close(); });
@@ -2330,7 +2326,7 @@ public final class M2CorridorGameTests implements FabricGameTest {
                 var w=new M9StartRejectionSupport.Watch(context,world,a.frame,List.of(first),step);
                 w.drain();
                 a.power();
-                context.assertTrue(world.isReceivingRedstonePower(a.frame.controllerPos()),"M9_REJECT_FIXTURE：A 艙沒有上電，拉桿那一格是 "+world.getBlockState(lever));
+                context.assertTrue(world.isReceivingRedstonePower(a.frame.controllerPos()),"M9_REJECT_FIXTURE：A 艙沒有上電，拉桿那一格是 "+world.getBlockState(context.getAbsolutePos(a.lever)));
                 w.requireEach(M9StartRejectionSupport.PARTICIPANT_BUSY,label+"（第一次被拒）");
                 w.requireReady(label+"（第一次被拒）");
                 M9StartRejectionSupport.dedupe(w,M9StartRejectionSupport.PARTICIPANT_BUSY,label,() -> {
@@ -2681,6 +2677,9 @@ public final class M2CorridorGameTests implements FabricGameTest {
             context.setBlockState(lever,net.minecraft.block.Blocks.LEVER.getDefaultState()
                     .with(net.minecraft.block.LeverBlock.FACE,net.minecraft.block.enums.BlockFace.WALL)
                     .with(net.minecraft.block.LeverBlock.FACING,facing));
+            // 場地（高 12 格）上方也會被清空，但不在原版的屏障裡：地下水會流進來沖掉拉桿，艙就不會有電（重型 CI 實際遇到）。蓋在上面的艙，拉桿四周用玻璃圍起來。
+            if(offset.getY()>=12) for(var side : Direction.values()) if(side!=facing.getOpposite())
+                context.setBlockState(lever.offset(side),net.minecraft.block.Blocks.GLASS);
             for(int i=0;i<count;i++) {
                 var connection=new ConnectedGameTestPlayer(context.getWorld()); players.add(connection);
                 var player=connection.player(); player.setNoGravity(true);
