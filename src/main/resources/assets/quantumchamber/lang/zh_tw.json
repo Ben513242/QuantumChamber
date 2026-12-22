@@ -45,6 +45,7 @@
   "message.quantumchamber.controller.armed": "艙體已進入量子準備、活動或安全返還狀態。",
   "message.quantumchamber.corridor.entity_refused": "量子走廊內不能放置船、盔甲架、展示框、生物等實體；物品未消耗。",
   "message.quantumchamber.corridor.entrance_wall": "左右走廊的入口正門位於走廊牆面，不開放切換。",
+  "message.quantumchamber.corridor.rescued": "你不屬於任何進行中的旅程，已被送出走廊。",
   "message.quantumchamber.corridor.entrance_denied": "入口狀態、身分或操作條件不符，拒絕操作並保持保護。",
   "message.quantumchamber.corridor.entrance_busy": "本 tick 幾何預算不足，請稍後再試。",
   "message.quantumchamber.corridor.entrance_toggled": "入口艙門已切換。",

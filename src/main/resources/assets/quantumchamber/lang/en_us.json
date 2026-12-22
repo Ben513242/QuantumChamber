@@ -45,6 +45,7 @@
   "message.quantumchamber.controller.armed": "The chamber is preparing, on a trip, or returning everyone safely.",
   "message.quantumchamber.corridor.entity_refused": "Boats, armor stands, item frames, mobs and other entities can't be placed in the quantum corridor; the item was not used.",
   "message.quantumchamber.corridor.entrance_wall": "The entrance chamber's front door is part of the corridor wall and can't be toggled.",
+  "message.quantumchamber.corridor.rescued": "You are not part of any trip in progress, so you were moved out of the corridor.",
   "message.quantumchamber.corridor.entrance_denied": "Entrance state, identity or conditions don't match; the action was refused and protection stays on.",
   "message.quantumchamber.corridor.entrance_busy": "Not enough build budget this tick; try again shortly.",
   "message.quantumchamber.corridor.entrance_toggled": "Entrance chamber door toggled.",

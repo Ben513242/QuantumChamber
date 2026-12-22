@@ -215,7 +215,7 @@ public final class CorridorPageManager {
                 var staged=journal.records().get(space.id);
                 if (record.state()==SessionState.RETURNING || staged==null || staged.state()==SessionState.RETURNING) continue;
                 for (var job : List.copyOf(space.builds.values())) {
-                    if (!leaseReady(job.view.bounds())) continue;
+                    if (!leaseReady(job.view.bounds()) || !outsidersGone(space,job.view.bounds())) continue;
                     if (!pins(space,job.view.bounds()).isEmpty()) throw new IllegalStateException("prepared 空間出現 live pin，停止幾何寫入");
                     while (writes<4096) {
                         if (job.next==null) job.next=job.builder.next();
@@ -1128,7 +1128,7 @@ public final class CorridorPageManager {
         // T5-4：選定之後不再建造、寫 overlay 或退休（換頁已停止）；保留式清理一次清掉全部 lease。
         if (rowSelected(space)) return;
         for (var job : List.copyOf(space.builds.values())) {
-            if (!leaseReady(job.view.bounds())) continue;
+            if (!leaseReady(job.view.bounds()) || !outsidersGone(space,job.view.bounds())) continue;
             if (!pins(space,job.view.bounds()).isEmpty()) throw new IllegalStateException("HOME prepared 空間出現 live pin，停止幾何寫入");
             while (writes<4096) {
                 if (job.next==null) job.next=job.builder.next();
@@ -1910,6 +1910,7 @@ public final class CorridorPageManager {
     }
     private boolean clear(Space space, int slot, BlockBox bounds) {
         if (space.cleared.contains(slot)) return true;
+        if (!outsidersGone(space,bounds)) return false;
         var iterator=space.clearing.computeIfAbsent(slot,ignored -> CorridorGeometry.clearing(bounds));
         while (writes<4096) {
             var next=space.clearPending.get(slot);
@@ -2056,6 +2057,30 @@ public final class CorridorPageManager {
         }
         return List.copyOf(result);
     }
+    /**
+     * 1.3.3 S8／S9：清空租約或在裡面蓋幾何之前，先把範圍內存活、非旁觀的外人立刻送走（{@code CorridorStrayRescue.evacuate}，不等 20 ticks 寬限），不把地板從他腳下清掉、
+     * 也不把方塊蓋在他身上。回 false 時這個 tick 不動、下一個 tick 再試：還有外人沒離開走廊世界，或範圍裡有別隊的參與者（不同隊的租約不重疊，正常不會出現；不當成外人送走，
+     * 擋住並每 1200 ticks 記一則 WARN）。旁觀者與死亡中的玩家不擋也不送；這趟自己的參與者由 {@link #pins} 把關。
+     */
+    private boolean outsidersGone(Space space,BlockBox bounds) {
+        var volume=box(bounds); boolean gone=true;
+        for (var player : List.copyOf(world.getPlayers())) {
+            if (player.isRemoved() || player.isSpectator() || !player.isAlive() || !player.getBoundingBox().intersects(volume) || inCohort(space,player.getUuid())) continue;
+            if (inCohort(null,player.getUuid())) {
+                gone=false;
+                var last=foreignWarned.get(player.getUuid());
+                if (last==null || server.getTicks()-last>=1200) {
+                    if (foreignWarned.size()>=256) foreignWarned.clear();
+                    foreignWarned.put(player.getUuid(),server.getTicks());
+                    org.slf4j.LoggerFactory.getLogger("quantumchamber").warn("走廊的租約裡有別隊的參與者，暫不清空或建造，等他離開：session={} player={}",space.id,player.getUuid());
+                }
+            } else if (!dev.quantumchamber.persistence.CorridorStrayRescue.evacuate(player)) gone=false;
+        }
+        return gone;
+    }
+    /** {@link #outsidersGone} 的 WARN 節流：玩家 → 上一次記 WARN 的 server tick。 */
+    private final Map<UUID,Integer> foreignWarned=new HashMap<>();
+    /** {@code player} 是不是 {@code space} 這趟的凍結參與者（含已返還的）；{@code space} 為 null 時是任何一趟。 */
     private boolean inCohort(Space space,UUID player) {
         var owners=space==null ? spaces.values() : List.of(space);
         return owners.stream().anyMatch(owner -> owner.source.stream().anyMatch(person -> person.playerUuid().equals(player)));

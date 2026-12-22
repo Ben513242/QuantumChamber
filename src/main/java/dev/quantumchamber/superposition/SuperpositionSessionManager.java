@@ -215,6 +215,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
     private SessionRecoveryState journal;
     private SessionRecoveryManager recovery;
     private CorridorRepositionService reposition;
+    /** 1.3.3 S8：走廊救援（計時只在記憶體；attach 時建立、detach 時丟掉）。 */
+    private dev.quantumchamber.persistence.CorridorStrayRescue rescue;
     private int lastTick=Integer.MIN_VALUE;
     private String checkpointWarning;
     // 初始 ARMING 未能 checked 落盤而放棄入場時，各 chamber 已記 WARN 的原因；同一 chamber 同一原因（去重鍵）只記一次。
@@ -274,6 +276,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         server=owner; journal=SessionRecoveryState.get(owner); journal.requireHealthy();
         CorridorPageManager.forServer(owner);
         recovery=new SessionRecoveryManager(owner,this::sourceAuthority);
+        rescue=new dev.quantumchamber.persistence.CorridorStrayRescue();
         reposition=new CorridorRepositionService(owner,record -> {
             var runtime=runtime(record.chamberUuid());
             return server==owner && runtime!=null && runtime.initial.sessionUuid().equals(record.sessionUuid())
@@ -1607,6 +1610,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             } catch(IOException | RuntimeException failure) { fail(runtime,failure); }
         }
         reposition.tick(owner); recovery.tick(owner); finishAbandoned();
+        isolateHome("corridorStrayRescue",() -> rescue.tick(owner));
         isolateHome("finishHomeAbandoned",() -> finishHomeAbandoned(owner));
         isolateHome("completeHomeReturns",() -> completeHomeReturns(owner));
         isolateHome("finishResumedHomes",() -> finishResumedHomes(owner));
@@ -1924,7 +1928,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         if(server!=owner) return;
         if(!owner.isOnThread()) throw new IllegalStateException("session detach 必須在同一 server thread");
         if(recovery!=null) recovery.detach(owner);
-        recovery=null; reposition=null; sessions.clear(); tickets.clear(); journal=null; server=null; lastTick=Integer.MIN_VALUE; checkpointWarning=null;
+        recovery=null; reposition=null; rescue=null; sessions.clear(); tickets.clear(); journal=null; server=null; lastTick=Integer.MIN_VALUE; checkpointWarning=null;
         abandonWarnings.clear(); abandonPending.clear(); retiredInitial.clear();
         homeTickets.clear(); homeAbandons.clear(); homeReturnRetries.clear(); homeWarnings.clear(); homeTickFailures.clear();
         homeEntryInvalid.clear(); homeEntryInvalidReported.clear();

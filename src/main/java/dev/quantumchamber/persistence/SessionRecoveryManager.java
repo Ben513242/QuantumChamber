@@ -614,6 +614,11 @@ public final class SessionRecoveryManager {
         return record.withProgress(people);
     }
 
+    /** 1.3.3 S8：走廊救援把已返還的參與者送回艙時的落點；與返還用同一套挑選（{@link ChamberReturnPlacement} 加 {@link #landingClear}）。 */
+    static Vec3d rescueSpot(ServerWorld world,ChamberFrame frame,UUID player,Vec3d sourcePosition) {
+        return ChamberReturnPlacement.plan(frame,List.of(player),Map.of(player,sourcePosition),position -> landingClear(world,position)).get(player);
+    }
+
     private static void warnOnce(Map<UUID,Set<UUID>> warned,UUID session,UUID player,String message) {
         if(warned.computeIfAbsent(session,ignored -> new HashSet<>()).add(player))
             org.slf4j.LoggerFactory.getLogger("quantumchamber").warn("{}：session={} player={}",message,session,player);

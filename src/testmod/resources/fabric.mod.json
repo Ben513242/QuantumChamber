@@ -43,6 +43,7 @@
       "dev.quantumchamber.gametest.SleepingEntryGameTests",
       "dev.quantumchamber.gametest.HostReturnSaveGameTests",
       "dev.quantumchamber.gametest.CorridorOutsiderGameTests",
+      "dev.quantumchamber.gametest.CorridorRescueGameTests",
       "dev.quantumchamber.gametest.M3UniverseLifecycleGameTests",
       "dev.quantumchamber.gametest.M4CandidateDoorGameTests",
       "dev.quantumchamber.gametest.M5CollapseGameTests",
