@@ -706,7 +706,7 @@ public final class CollapseService {
             }
             case DestinationPreparer.Readiness.Ready ignored -> { }
         }
-        if (progress.absence.holds(anyoneOnline(view), now, () -> LOGGER.info(LOG_MARKER, "已準備好，但沒有任何隊員在線，先不開通道，有人回來就開：session={} chamber={} 目的地={}",
+        if (progress.absence.holds(anyoneOnline(view), now, () -> LOGGER.info(LOG_MARKER, "PREPARE 已準備好，但沒有任何隊員在線，先不開通道，有人回來就開：session={} chamber={} 目的地={}",
                 sid, view.chamberUuid(), describe(view.collapse().destination())))) {
             progress.lastWait = CrewAbsence.WAITING_FOR;
             return;

@@ -12,6 +12,7 @@ import net.minecraft.block.NetherPortalBlock;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.ItemEntity;
+import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.nbt.NbtCompound;
@@ -71,6 +72,7 @@ public final class M6UniversePortalGameTests implements FabricGameTest {
             context.assertTrue(player.writeNbt(new NbtCompound()).getString(NBT_KEY).equals(trip.universe.getRegistryKey().getValue().toString()), "來處存進玩家檔");
             through(context, trip.nether, player, trip.netherPortal, trip.universe, "地獄 → 進去的那個宇宙");
             context.assertTrue(!player.writeNbt(new NbtCompound()).contains(NBT_KEY), "回來之後紀錄清掉");
+            enter(player, trip.overworld, trip.portal);
             enter(player, trip.nether, trip.netherPortal);
             through(context, trip.nether, player, trip.netherPortal, trip.overworld, "沒有紀錄：照原版到原本的主世界");
         }
@@ -139,6 +141,30 @@ public final class M6UniversePortalGameTests implements FabricGameTest {
             context.assertTrue(player.getServerWorld() == trip.universe, "玩家也在宇宙");
             context.assertTrue(!player.writeNbt(new NbtCompound()).contains(NBT_KEY), "玩家的紀錄清掉");
             moved.discard();
+        }
+        context.complete();
+    }
+
+    /**
+     * 不走地獄門也一樣，看的是進地獄那一刻所在的世界：被終界珍珠或指令帶進地獄，照樣回得了原來的宇宙；用指令離開過地獄，舊紀錄就不算。
+     * 在地獄丟進門的終界珍珠跟著丟的人走。防的風險：珍珠穿過地獄門之後，人回到別的世界。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m6_universe_portal", tickLimit = 2400)
+    public void pearls_and_commands_follow_the_same_rule(TestContext context) {
+        var trip = new Trip(context, 11000);
+        try (var connection = new ConnectedGameTestPlayer(trip.overworld)) {
+            var player = connection.player();
+            enter(player, trip.universe, trip.portal);
+            enter(player, trip.nether, trip.netherPortal);
+            var pearl = new EnderPearlEntity(trip.nether, player);
+            pearl.refreshPositionAndAngles(trip.netherPortal, 0, 0);
+            trip.nether.spawnEntity(pearl);
+            through(context, trip.nether, pearl, trip.netherPortal, trip.universe, "在地獄丟的珍珠：到丟的人來的宇宙").discard();
+            through(context, trip.nether, player, trip.netherPortal, trip.universe, "不是走門進地獄的玩家：回到宇宙");
+            enter(player, trip.nether, trip.netherPortal);
+            enter(player, trip.overworld, trip.portal);
+            enter(player, trip.nether, trip.netherPortal);
+            through(context, trip.nether, player, trip.netherPortal, trip.overworld, "用指令離開過地獄：舊紀錄不算");
         }
         context.complete();
     }

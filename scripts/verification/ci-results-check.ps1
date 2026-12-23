@@ -14,7 +14,7 @@ $floors=[ordered]@{
     normal=@{path='build/gametest-m4-normal-results.xml';min=14}
     legacy=@{path='build/gametest-legacy-results.xml';min=1}
     m5=@{path='build/gametest-m5-results.xml';min=125}
-    m6=@{path='build/gametest-m6-results.xml';min=51}
+    m6=@{path='build/gametest-m6-results.xml';min=53}
     junit=@{path='build/test-results/test';min=1740}
 }
 if(-not $Root){$Root=Join-Path $PSScriptRoot '../..'}

@@ -86,6 +86,31 @@ public final class M6UniverseParityGameTests implements FabricGameTest {
         } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
     }
 
+    /** 兩個宇宙的人在同一刻睡滿：只過一夜。防的風險：各跳一次，日期與月相多走一天。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m6_universe_sleep_together", tickLimit = 2400)
+    public void two_universes_asleep_at_once_skip_one_night(TestContext context) {
+        var server = context.getWorld().getServer();
+        var overworld = server.getOverworld();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        try {
+            var sleepers = List.of(sleeper(M6ProfileProbePhases.fixtureSource(server, UniverseId.of(UUID.randomUUID()), "normal"), new BlockPos(1000, 150, 1000), hooks),
+                    sleeper(M6ProfileProbePhases.fixtureSource(server, UniverseId.of(UUID.randomUUID()), "normal"), new BlockPos(1000, 150, 1000), hooks));
+            long time = overworld.getTimeOfDay();
+            hooks.add(() -> overworld.setTimeOfDay(time));
+            long day = time / 24000L * 24000L;
+            overworld.setTimeOfDay(day + NIGHT);
+            M5GameTestSupport.whenTicks(context, 2, 200, () -> sleepers.stream().noneMatch(sleeper -> sleeper.player().getServerWorld().isDay()), dark -> {
+                for (var sleeper : sleepers) context.assertTrue(sleeper.player().trySleep(sleeper.bed()).right().isPresent(), "兩個宇宙的人同時睡著");
+                M5GameTestSupport.whenTicks(context, dark + 1, 200, () -> { sleepers.forEach(Sleeper::tick); return sleepers.stream().noneMatch(sleeper -> sleeper.player().isSleeping()); }, awake -> {
+                    long now = overworld.getTimeOfDay();
+                    context.assertTrue(now >= day + 24000 && now < day + 24000 + 200, "只到隔天早上：開始 " + (day + NIGHT) + "，現在 " + now);
+                    hooks.release();
+                    context.complete();
+                }, () -> "夜晚沒有過去：time=" + overworld.getTimeOfDay(), hooks);
+            }, () -> "沒有變成夜晚", hooks);
+        } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+    }
+
     /** 五種特殊生成和原本的主世界相同；走廊與其他世界不受影響。防的風險：宇宙裡永遠沒有幻翼、巡邏隊、補貓、圍城與流浪商人。 */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m6_universe_spawners", tickLimit = 1200)
     public void a_universe_has_the_same_special_spawners_as_the_overworld(TestContext context) {

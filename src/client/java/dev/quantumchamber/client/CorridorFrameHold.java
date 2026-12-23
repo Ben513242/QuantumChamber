@@ -64,7 +64,7 @@ public final class CorridorFrameHold {
             if (look.x * side.getOffsetX() + look.z * side.getOffsetZ() < 0.3) continue;
             for (int distance = 16; distance <= 32; distance += 16) {
                 var ahead = BlockPos.ofFloored(eye).offset(side, distance);
-                if (!world.isChunkLoaded(ahead.getX() >> 4, ahead.getZ() >> 4)) return false;
+                if (!arrived(world, ahead)) return false;
                 if (floorBelow(world, ahead) && !ready(client, world, ahead)) return false;
             }
         }
@@ -72,7 +72,12 @@ public final class CorridorFrameHold {
     }
 
     private static boolean ready(MinecraftClient client, ClientWorld world, BlockPos pos) {
-        return world.isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4) && client.worldRenderer.isRenderingReady(pos);
+        return arrived(world, pos) && client.worldRenderer.isRenderingReady(pos);
+    }
+
+    /** 區塊資料到了沒。客戶端的 {@code World.isChunkLoaded} 永遠回 true，所以問 chunk manager。 */
+    private static boolean arrived(ClientWorld world, BlockPos pos) {
+        return world.getChunkManager().isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4);
     }
 
     private static boolean floorBelow(ClientWorld world, BlockPos pos) {

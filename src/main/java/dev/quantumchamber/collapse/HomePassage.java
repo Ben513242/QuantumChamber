@@ -453,6 +453,11 @@ public final class HomePassage {
             seal(row, state, seal.get(), check.status(), now);
             return;
         }
+        if (crewAbsent(row, state, now)) {
+            // A 準備票 200 ticks 到期，到期的重取間隔每次加倍；沒有人等的時候不取票，有人回來再取，門才會馬上開。
+            closeLease(row, state);
+            return;
+        }
         if (!leaseFull(row, state, now)) {
             homeWait(row, state, now, check.status(), false, null);
             return;
@@ -668,7 +673,10 @@ public final class HomePassage {
                 waitPrompt(row, state, now, waiting.reason().category());
             }
             case DestinationPreparer.Readiness.Sealed sealed -> sealDestination(row, state, sealed.reason(), sealed.cause(), now);
-            case DestinationPreparer.Readiness.Ready ignored -> commitReady(row, state, journal, pages, now);
+            case DestinationPreparer.Readiness.Ready ignored -> {
+                if (crewAbsent(row, state, now)) timeouts.waited(sid, state.prepareSince, CrewAbsence.WAITING_FOR);
+                else commitReady(row, state, journal, pages, now);
+            }
         }
     }
 
@@ -683,6 +691,12 @@ public final class HomePassage {
     /** M9 T9（spec 2.5 的 HOME 表、[D-28]）：HOME 列 PREPARE 這個 tick 的等待類別（{@link HomeWait#classify}）；是等待時送提示（{@link #waitPrompt}）。 */
     private void homeWait(HomeSessionRecord row, Row state, int now, EntryStatus entry, boolean leaseFull, RootStatus root) {
         HomeWait.classify(entry, leaseFull, state.checkWaiting, root).ifPresent(category -> waitPrompt(row, state, now, category));
+    }
+
+    /** 1.5.0 P5：沒有任何隊員在線，先不開通道（{@link CrewAbsence}）。回家旅程連準備都先不做：原艙就算載入了，也要等人回來重新核對。 */
+    private boolean crewAbsent(HomeSessionRecord row, Row state, int now) {
+        return state.absence.holds(row.participants().stream().anyMatch(person -> online(person.playerUuid()) != null), now, () -> LOGGER.info(LOG_MARKER,
+                "{} PREPARE：沒有任何隊員在線，先不開通道，有人回來就開：session={} chamber={}", trip(state), row.sessionUuid(), row.chamberUuid()));
     }
 
     /** 目的端的等待：下一個 tick 再試；同一段等待超過 {@link CollapseService#WAIT_WARN_TICKS} ticks 記一次 WARN。 */
@@ -732,6 +746,7 @@ public final class HomePassage {
         state.segment = new DestinationPreparer.SegmentProgress();
         state.prepared = false;
         state.destinationWait.end();
+        state.absence.reset();
         LOGGER.info(LOG_MARKER, "{} PREPARE（閘門成立：原參與者在 B 艙內，B 已載入、結構合法、已供電）：預載 {}、準備通道：session={} chamber={}", trip(state),
                 state.general ? "目的世界" : "A", row.sessionUuid(), row.chamberUuid());
     }
@@ -860,11 +875,6 @@ public final class HomePassage {
      */
     private void commitReady(HomeSessionRecord row, Row state, SessionRecoveryState journal, CorridorPageManager pages, int now) {
         var sid = row.sessionUuid();
-        if (state.absence.holds(row.participants().stream().anyMatch(person -> online(person.playerUuid()) != null), now, () -> LOGGER.info(LOG_MARKER,
-                "{}已準備好，但沒有任何隊員在線，先不開通道，有人回來就開：session={} chamber={}", trip(state), sid, row.chamberUuid()))) {
-            if (state.general) timeouts.waited(sid, state.prepareSince, CrewAbsence.WAITING_FOR);
-            return;
-        }
         var h = row.home();
         long opened = Math.max(server.getOverworld().getTime(), h.committedAtGameTime());
         long expires = Math.addExact(opened, PASSAGE_TICKS);
@@ -2370,7 +2380,7 @@ public final class HomePassage {
         boolean resolved;
         /** M8 T10：目的端的等待（RESOLVE、預載、投影、READY 之前的檢查）的 WARN。 */
         final TechnicalWait destinationWait = new TechnicalWait();
-        /** 1.5.0 P5：準備好了，但沒有任何隊員在線的等待。 */
+        /** 1.5.0 P5：這一段準備裡，沒有任何隊員在線的等待。 */
         final CrewAbsence absence = new CrewAbsence();
         /** M8 T10：寫過但還沒有 checkpoint 的投影方塊，跨 PREPARE 的段落保留。 */
         final DestinationPreparer.SessionProgress projection = new DestinationPreparer.SessionProgress();

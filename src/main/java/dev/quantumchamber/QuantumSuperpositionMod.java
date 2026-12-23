@@ -53,6 +53,8 @@ public final class QuantumSuperpositionMod implements ModInitializer {
         dev.quantumchamber.exploration.ExplorationCriterion.register();
         // 1.4.0 W2：宇宙的全服上限（遊戲規則 quantumchamberMaxUniverses）。
         dev.quantumchamber.candidate.UniverseLimit.initialize();
+        // 1.5.0 P2：從宇宙進地獄的玩家與實體，記得回來的路。
+        dev.quantumchamber.universe.UniverseNetherRoute.initialize();
         ServerLifecycleEvents.SERVER_STARTED.register(server -> SessionRecoveryState.get(server).requireHealthy());
         dev.quantumchamber.corridor.SessionSpaceProtection.initialize();
         dev.quantumchamber.superposition.SuperpositionSessionManager.initialize();

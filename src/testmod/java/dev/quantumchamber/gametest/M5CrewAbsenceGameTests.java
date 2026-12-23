@@ -20,7 +20,7 @@ import org.apache.logging.log4j.Level;
 
 /** 1.5.0 P5（從原艙出發）：目的地準備好了，但沒有任何隊員在線時先不開通道。從投影艙出發的兩種在 {@link M7CrewAbsenceGameTests}。 */
 public final class M5CrewAbsenceGameTests implements FabricGameTest {
-    static final String HELD_INFO = "但沒有任何隊員在線，先不開通道";
+    static final String HELD_INFO = "沒有任何隊員在線，先不開通道";
 
     /**
      * 準備到一半，唯一的隊員離線：準備好之後通道不開、不倒數；他回來（人還在艙內）就開，60 秒從那時算起，走出去照樣到目的宇宙。

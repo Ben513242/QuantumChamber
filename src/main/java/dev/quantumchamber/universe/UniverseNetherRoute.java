@@ -1,19 +1,20 @@
 package dev.quantumchamber.universe;
 
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.projectile.ProjectileEntity;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.Identifier;
-import net.minecraft.world.TeleportTarget;
 import net.minecraft.world.World;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * 1.5.0 P2（使用者 2026-12-23 裁示，取代 M6 spec 第 6 節「地獄門回程一律落在原版主世界」）：所有平行宇宙共用原版的地獄，從宇宙進地獄的玩家與實體，從地獄門回來時回到進去的
- * 那個宇宙。真的到了地獄才記下來處，真的離開地獄就清掉；沒有紀錄、宇宙不在或紀錄看不懂時照原版到原本的主世界。終界不變。
+ * 那個宇宙。換世界的那一刻更新紀錄，不論怎麼換的（地獄門、終界珍珠、指令）：由宇宙到地獄就記下，其他情況清掉。沒有紀錄、宇宙不在或紀錄看不懂時照原版到原本的主世界。終界不變。
  */
 public final class UniverseNetherRoute {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
@@ -26,6 +27,16 @@ public final class UniverseNetherRoute {
     public interface Origin {
         String quantumchamber$netherPortalFrom();
         void quantumchamber$setNetherPortalFrom(String world);
+    }
+
+    public static void initialize() {
+        ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, from, to) -> remember(player, from, to));
+        ServerEntityWorldChangeEvents.AFTER_ENTITY_CHANGE_WORLD.register((original, arrived, from, to) -> remember(arrived, from, to));
+    }
+
+    private static void remember(Entity arrived, ServerWorld from, ServerWorld to) {
+        ((Origin) arrived).quantumchamber$setNetherPortalFrom(to.getRegistryKey() == World.NETHER && UniverseKeys.isUniverseWorld(from.getRegistryKey())
+                ? from.getRegistryKey().getValue().toString() : null);
     }
 
     /** 地獄門要通往的世界：原版選了 {@code vanilla}，從地獄出來而且有紀錄時改成那個宇宙。 */
@@ -41,19 +52,11 @@ public final class UniverseNetherRoute {
         return vanilla;
     }
 
-    /** 抵達之後更新紀錄：由宇宙到地獄時記下，其他情況清掉。乘客與載具各自抵達、各自更新。 */
-    public static TeleportTarget remember(ServerWorld from, TeleportTarget target) {
-        var recorded = target.world().getRegistryKey() == World.NETHER && UniverseKeys.isUniverseWorld(from.getRegistryKey())
-                ? from.getRegistryKey().getValue().toString() : null;
-        return new TeleportTarget(target.world(), target.pos(), target.velocity(), target.yaw(), target.pitch(), target.missingRespawnBlock(),
-                target.postDimensionTransition().then(arrived -> ((Origin) arrived).quantumchamber$setNetherPortalFrom(recorded)));
-    }
-
-    /** 載著玩家時以玩家為準（例如騎地獄裡的熾足獸回來）；多位玩家時看第一位。 */
+    /** 看誰的紀錄：載著玩家時以玩家為準（例如騎地獄裡的熾足獸回來；多位玩家時看第一位），玩家丟出的東西以丟的人為準（終界珍珠會把他帶過去）。 */
     private static Entity traveller(Entity entity) {
         if (entity instanceof ServerPlayerEntity) return entity;
         for (var passenger : entity.getPassengersDeep()) if (passenger instanceof ServerPlayerEntity) return passenger;
-        return entity;
+        return entity instanceof ProjectileEntity thrown && thrown.getOwner() instanceof ServerPlayerEntity owner ? owner : entity;
     }
 
     private static ServerWorld active(ServerWorld from, RegistryKey<World> key) {

@@ -16,7 +16,13 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class ServerWorldUniverseSleepMixin {
     @WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/world/ServerWorld;setTimeOfDay(J)V"), require = 1)
     private void quantumchamber$morningForEveryWorld(ServerWorld world, long time, Operation<Void> original) {
-        original.call(UniverseKeys.isUniverseWorld(world.getRegistryKey()) ? world.getServer().getOverworld() : world, time);
+        if (!UniverseKeys.isUniverseWorld(world.getRegistryKey())) {
+            original.call(world, time);
+            return;
+        }
+        // 另一個世界在同一刻已經跳到早上：不再多跳一天。睡滿要 100 ticks，所以一天的頭 100 ticks 內睡滿的人，睡的是剛過去的那一夜。
+        var overworld = world.getServer().getOverworld();
+        if (Math.floorMod(overworld.getTimeOfDay(), 24000L) >= 100) original.call(overworld, time);
     }
 
     @WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/world/ServerWorld;resetWeather()V"), require = 1)
