@@ -61,6 +61,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
+import net.minecraft.util.math.Vec3d;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -859,6 +860,11 @@ public final class HomePassage {
      */
     private void commitReady(HomeSessionRecord row, Row state, SessionRecoveryState journal, CorridorPageManager pages, int now) {
         var sid = row.sessionUuid();
+        if (state.absence.holds(row.participants().stream().anyMatch(person -> online(person.playerUuid()) != null), now, () -> LOGGER.info(LOG_MARKER,
+                "{}已準備好，但沒有任何隊員在線，先不開通道，有人回來就開：session={} chamber={}", trip(state), sid, row.chamberUuid()))) {
+            if (state.general) timeouts.waited(sid, state.prepareSince, CrewAbsence.WAITING_FOR);
+            return;
+        }
         var h = row.home();
         long opened = Math.max(server.getOverworld().getTime(), h.committedAtGameTime());
         long expires = Math.addExact(opened, PASSAGE_TICKS);
@@ -930,7 +936,7 @@ public final class HomePassage {
         if (state.stage != Stage.PASSAGE) {
             state.stage = Stage.PASSAGE;
             state.passable = false;
-            state.passageZ.clear();
+            state.passagePositions.clear();
         }
         var previous = observe(row, state, now);
         if (state.pendingRecovery != null) {
@@ -1025,15 +1031,15 @@ public final class HomePassage {
      * 記下每位參與者這個 tick（{@code now}）的腳在 B 艙的 local z（B 的 frame；不在 exact B、或不是在線的 exact 玩家時移除），回傳上一個 tick（now−1）記下的值
      * （{@link PassageService#previousTick}：更舊的觀察不算，比照 M5 F5-1 fix round 1）。只讀世界、只寫記憶體。
      */
-    private Map<UUID, Double> observe(HomeSessionRecord row, Row state, int now) {
-        var previous = PassageService.previousTick(state.passageZ, now);
+    private Map<UUID, Vec3d> observe(HomeSessionRecord row, Row state, int now) {
+        var previous = PassageService.previousTick(state.passagePositions, now);
         var world = HomeClosure.exactEntry(server, row.entryEndpoint());
         var frame = frame(row);
         for (var person : row.participants()) {
             var id = person.playerUuid();
             var player = online(id);
-            if (player != null && inWorld(player, world)) state.passageZ.put(id, new PassageService.ObservedZ(ChamberSpaceCoordinates.localPosition(frame, player.getPos()).z, now));
-            else state.passageZ.remove(id);
+            if (player != null && inWorld(player, world)) state.passagePositions.put(id, new PassageService.Observed(ChamberSpaceCoordinates.localPosition(frame, player.getPos()), now));
+            else state.passagePositions.remove(id);
         }
         return previous;
     }
@@ -1044,7 +1050,7 @@ public final class HomePassage {
      * MOVED 之後以新的 checked 列為之後的人的寫入前提；Crossed 沒有確認或進入 TRR 時本 tick 不再檢查其他參與者（spec §8 :219）。一般門列的判定相同，要跨的人改走
      * {@link #crossUniverse}，不碰 A。
      */
-    private void cross(HomeSessionRecord row, Row state, Map<UUID, Double> previous, int now) {
+    private void cross(HomeSessionRecord row, Row state, Map<UUID, Vec3d> previous, int now) {
         var world = HomeClosure.exactEntry(server, row.entryEndpoint());
         if (world == null) return;
         var frame = frame(row);
@@ -1064,9 +1070,9 @@ public final class HomePassage {
                     .riding(exact && player.hasVehicle())
                     .occupiedElsewhere(!journal.participantsAvailable(List.of(id)))
                     .local(inEntry ? ChamberSpaceCoordinates.localPosition(frame, player.getPos()) : null)
-                    .previousLocalZ(previous.get(id))
+                    .previousLocal(previous.get(id))
                     .build();
-            if (PassageService.movedTooFar(candidate)) M7HomeFeedback.actionbar(player, M7HomeFeedback.Reason.NOT_CROSSED);
+            if (PassageService.leftWithoutCrossing(candidate)) M7HomeFeedback.actionbar(player, M7HomeFeedback.Reason.NOT_CROSSED);
             if (!PassageService.crosses(candidate)) continue;
             if (state.general) {
                 current = crossUniverse(current, state, player, now);
@@ -1959,7 +1965,7 @@ public final class HomePassage {
         state.checkWaiting = false;
         state.readyPaused = false;
         state.sealing = false;
-        state.passageZ.clear();
+        state.passagePositions.clear();
         state.wait.end();
     }
 
@@ -2330,8 +2336,8 @@ public final class HomePassage {
         boolean sealedLogged, openLogged, rootEventLogged;
         /** 長時間技術等待的 WARN（2.4 R2-M7）。 */
         final TechnicalWait wait = new TechnicalWait();
-        /** T6-5：每位參與者最近一次在 B 的 local z 與觀察的 server tick（跨越只認上一個 tick，{@link PassageService#previousTick}）。 */
-        final Map<UUID, PassageService.ObservedZ> passageZ = new HashMap<>();
+        /** T6-5：每位參與者最近一次在 B 的 local 座標與觀察的 server tick（跨越只認上一個 tick，{@link PassageService#previousTick}）。 */
+        final Map<UUID, PassageService.Observed> passagePositions = new HashMap<>();
         /** T6-5：被拒而待重試的 SEALED(TRANSFER_RECOVERY_REQUIRED) 寫入（通道在記憶體內關閉、不擁有 B 門）。 */
         PassageService.PendingRecovery pendingRecovery;
         /** T6-5：TRANSFER_RECOVERY_REQUIRED 的管理員 ERROR（進入 SEALED，寫入結果之後才記）已在本 instance 記過（每 instance 一則）。 */
@@ -2364,6 +2370,8 @@ public final class HomePassage {
         boolean resolved;
         /** M8 T10：目的端的等待（RESOLVE、預載、投影、READY 之前的檢查）的 WARN。 */
         final TechnicalWait destinationWait = new TechnicalWait();
+        /** 1.5.0 P5：準備好了，但沒有任何隊員在線的等待。 */
+        final CrewAbsence absence = new CrewAbsence();
         /** M8 T10：寫過但還沒有 checkpoint 的投影方塊，跨 PREPARE 的段落保留。 */
         final DestinationPreparer.SessionProgress projection = new DestinationPreparer.SessionProgress();
         /** M8 T10：這一段 PREPARE 的投影進度，與這一段是否已投影完成。 */

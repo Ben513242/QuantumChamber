@@ -684,6 +684,7 @@ public final class CollapseService {
      *     不是 gameplay-eligible（已確認的寫入不見了，§6 的「確定遺失」：{@code AUTHORITY_CORRUPT}）；查詢失敗時用權威帶的原因。</li>
      * <li><b>退回 WAITING</b>：來源艙已載入、結構合法、已供電、enabled 是 PREPARE 的閘門（§7.3）。這個 tick 的推導已以它確認（{@link PrepareGate#stillOpen}），不成立時推導
      *     本身就離開 PREPARE（{@link #leavePrepare}），不會走到這裡。目的世界不是 ACTIVE 由 {@link #prepareUniverse} 在這之前處理（回到 RESOLVE）。</li>
+     * <li><b>沒有任何隊員在線</b>（1.5.0 P5）：不提交，有人回來才開（{@link CrewAbsence}）；這時不送等待提示，也不記 WARN。</li>
      * </ul>
      * 提交之後依序：門改為 passable 量子膜（{@link OriginDoors#openPassage}；passable 沒有碰撞，§7.3「門口有人時的規則」只適用於會讓門變成有碰撞的轉換，所以不看門口；
      * 艙內有非參與者時也照樣提交）→ 刷新 Controller（§10.7）→ 對在艙內的參與者顯示「量子通道已開啟」（§10.2 第 3 步）。PREPARE 的簿記丟棄，之後由 {@link PassageService}
@@ -704,6 +705,11 @@ public final class CollapseService {
                 return;
             }
             case DestinationPreparer.Readiness.Ready ignored -> { }
+        }
+        if (progress.absence.holds(anyoneOnline(view), now, () -> LOGGER.info(LOG_MARKER, "已準備好，但沒有任何隊員在線，先不開通道，有人回來就開：session={} chamber={} 目的地={}",
+                sid, view.chamberUuid(), describe(view.collapse().destination())))) {
+            progress.lastWait = CrewAbsence.WAITING_FOR;
+            return;
         }
         var next = view.withCollapse(SessionState.PASSAGE_READY, view.collapse().withPassage(server.getOverworld().getTime()));
         var result = journal.commitRestore(server, view, next);
@@ -732,6 +738,10 @@ public final class CollapseService {
         originDoors.openPassage(next);
         refresh(next, "提交 PASSAGE_READY 之後刷新 Controller");
         notifyInside(next, MESSAGE_PASSAGE_OPENED);
+    }
+
+    private boolean anyoneOnline(SessionRecoveryRecord view) {
+        return view.participants().stream().map(person -> server.getPlayerManager().getPlayer(person.playerUuid())).anyMatch(player -> player != null && !player.isRemoved());
     }
 
     /** PASSAGE_READY 之前必須都已確認的權威（spec §10.2「相關權威」，純函式）：catalog、discovery、projection ledger，NEW 另加 allocation ledger。 */
@@ -1310,7 +1320,7 @@ public final class CollapseService {
          * 沒有這個鍵。推進有執行的每個 PASSAGE_READY 的 tick 都更新（roll-forward 未確認、結束條件成立的 tick 也一樣）；推進被略過的 tick（未 checked 的 authority、隔離、例外）
          * 不更新，所以跨越只認 tick 恰為上一個 tick 的觀察（{@link PassageService#previousTick}，F5-1 fix round 1，spec review S-m1）。不持久化：重啟之後 PASSAGE_READY 直接結束（§12）。
          */
-        final Map<UUID, PassageService.ObservedZ> passageZ = new HashMap<>();
+        final Map<UUID, PassageService.Observed> passagePositions = new HashMap<>();
         /**
          * {@code FAILED_RECOVERY_REQUIRED} 之後 PASSAGE_READY→SEALED(TRANSFER_RECOVERY_REQUIRED) 的寫入在前置檢查就被拒（journal 沒有改變；F5-1，防禦性）：通道在記憶體內
          * 關閉（不跨越、不評估結束條件、不終局、參與者關門被拒；原艙門改為一般開門，重新套用也是，F5-1 fix round 1，S-m3），依 per-session 退避只重試這筆寫入（{@link PassageService}）。
@@ -1422,6 +1432,8 @@ public final class CollapseService {
         boolean timeoutWarned;
         /** M9 T10：這一段最後一次等待的原因（{@link #prepareWait} 的字句；逾時 WARN 帶它，spec 2.2）；還沒等過時為 null。 */
         String lastWait;
+        /** 1.5.0 P5：準備好了，但沒有任何隊員在線的等待。 */
+        final CrewAbsence absence = new CrewAbsence();
 
         Prepare(int since) { this.since = since; }
     }

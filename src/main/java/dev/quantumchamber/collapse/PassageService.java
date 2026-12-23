@@ -81,9 +81,14 @@ final class PassageService {
      *     鞘翅加煙火約 1.7 格，疾跑跳躍不到 1 格。從中線（0.5）算起留 3.5 格，所以是 −3。</li>
      * <li>不放得更寬：目的世界的出口在一般艙只清到門格（z≥0），高階艙清到外框（z≥−2），再往外是原生地形，落點可能在實心方塊裡。</li>
      * </ul>
-     * 判定為不算的人仍在原世界的門外，會收到提示（{@link #movedTooFar}），走回中線內側再走出去就會跨越。伺服器或網路卡頓時一個 tick 可能處理好幾個移動封包，極快的移動可能超過這個距離，結果相同。
+     * 判定為不算的人仍在原世界的門外，會收到提示（{@link #leftWithoutCrossing}），走回中線內側再走出去就會跨越。伺服器或網路卡頓時一個 tick 可能處理好幾個移動封包，極快的移動可能超過這個距離，結果相同。
      */
     static final double FARTHEST_CROSSING = -3.0;
+    /** 艙內空間在 local z 的盡頭（後牆的內面）。 */
+    private static final double INTERIOR_END = 6.0;
+    /** 門面中央的 local 座標，與「還沒穿過量子膜」提示的最遠距離（1.5.0 P6）。 */
+    private static final Vec3d DOOR_CENTER = new Vec3d(3.5, 3.5, MIDLINE);
+    private static final double TOLD_WITHIN = 32;
     /**
      * spec §10.8「跨越成功、到達目的宇宙」的 key（§20.8、§20.9，F5-3；{@link #arrived}）。M8 T1 起 key、淡入停留淡出與顯示都在 {@link UniverseCrossing}，這裡只保留名稱：
      * 同 package 的 JUnit（{@code CollapseServiceTest}）直接引用。常數是 package-private，testmod 看不到，以字面值斷言（{@code M5UniversePassageGameTests} 的
@@ -127,37 +132,37 @@ final class PassageService {
     }
 
     /**
-     * 記下每位參與者這個 tick（{@code service.now}）的腳在來源艙的 local z（不在來源世界、或不是 exact 的在線玩家時移除），回傳上一個 tick（now−1）記下的值
+     * 記下每位參與者這個 tick（{@code service.now}）的腳在來源艙的 local 座標（不在來源世界、或不是 exact 的在線玩家時移除），回傳上一個 tick（now−1）記下的值
      * （{@link #previousTick}）。只讀世界、只寫記憶體，所以 roll-forward 未確認、結束條件成立的 tick 也照做。
      * <p>這個 session 的推進被略過的 tick 不會觀察：journal 有未 checked 的 authority（{@code CollapseService.tick} 整個略過）、隔離中、走廊操作進行中、推進在觀察之前丟出例外，
      * 或整個 tick 無法執行。這時記下的值比上一個 tick 更舊，期間玩家可能已由中線內側走到外側（z 沒有下限，可能已離門口一段距離）。§10.3 的「上一個 tick 還在中線內側」只認
      * now−1 的觀察（F5-1 fix round 1，spec review S-m1）：恢復之後的第一個 tick 不會因為更舊的觀察而觸發，這個 tick 的觀察成為下一個 tick 的「上一個 tick」。
      */
-    private Map<UUID, Double> observe(SessionRecoveryRecord record, Track track) {
-        var previous = previousTick(track.passageZ, service.now);
+    private Map<UUID, Vec3d> observe(SessionRecoveryRecord record, Track track) {
+        var previous = previousTick(track.passagePositions, service.now);
         var world = sourceWorld(record);
         var frame = frame(record);
         for (var person : record.participants()) {
             var id = person.playerUuid();
             var player = online(id);
             if (player != null && inSourceWorld(player, world)) {
-                track.passageZ.put(id, new ObservedZ(ChamberSpaceCoordinates.localPosition(frame, player.getPos()).z, service.now));
+                track.passagePositions.put(id, new Observed(ChamberSpaceCoordinates.localPosition(frame, player.getPos()), service.now));
             } else {
-                track.passageZ.remove(id);
+                track.passagePositions.remove(id);
             }
         }
         return previous;
     }
 
-    /** 一位參與者的腳在來源艙的 local z，與觀察到它的 server tick（{@link Track#passageZ}；F5-1 fix round 1，S-m1）。 */
-    record ObservedZ(double z, int tick) { }
+    /** 一位參與者的腳在來源艙的 local 座標，與觀察到它的 server tick（{@link Track#passagePositions}；F5-1 fix round 1，S-m1；1.5.0 P6 起存整個座標）。 */
+    record Observed(Vec3d local, int tick) { }
 
     /**
-     * 上一個 tick（{@code now − 1}）記下的 local z（純函式，F5-1 fix round 1，spec review S-m1）：更早的觀察不算（那段期間這個 session 的推進被略過，看不到中線的穿越）。
+     * 上一個 tick（{@code now − 1}）記下的 local 座標（純函式，F5-1 fix round 1，spec review S-m1）：更早的觀察不算（那段期間這個 session 的推進被略過，看不到中線的穿越）。
      */
-    static Map<UUID, Double> previousTick(Map<UUID, ObservedZ> observed, int now) {
-        var result = new HashMap<UUID, Double>();
-        observed.forEach((id, seen) -> { if (seen.tick() == now - 1) result.put(id, seen.z()); });
+    static Map<UUID, Vec3d> previousTick(Map<UUID, Observed> observed, int now) {
+        var result = new HashMap<UUID, Vec3d>();
+        observed.forEach((id, seen) -> { if (seen.tick() == now - 1) result.put(id, seen.local()); });
         return result;
     }
 
@@ -251,20 +256,20 @@ final class PassageService {
      * 上一個 tick 沒有觀察時為 null）。以 {@link #builder} 依名稱設定（F5-1 fix round 1，quality Q-m7：9 個位置參數容易排錯）；沒有設定的欄位是 false 或 null。
      */
     record Candidate(boolean participant, boolean alreadyCrossed, boolean exactOnlineAlive, boolean spectator, boolean inSourceWorld, boolean riding,
-            boolean occupiedElsewhere, Vec3d local, Double previousLocalZ) {
+            boolean occupiedElsewhere, Vec3d local, Vec3d previousLocal) {
         static Builder builder() { return new Builder(); }
 
         /** 以這一份的每個欄位為起點的 builder（例如由全部成立的候選只改一個條件）。 */
         Builder toBuilder() {
             return builder().participant(participant).alreadyCrossed(alreadyCrossed).exactOnlineAlive(exactOnlineAlive).spectator(spectator).inSourceWorld(inSourceWorld)
-                    .riding(riding).occupiedElsewhere(occupiedElsewhere).local(local).previousLocalZ(previousLocalZ);
+                    .riding(riding).occupiedElsewhere(occupiedElsewhere).local(local).previousLocal(previousLocal);
         }
 
         /** {@link Candidate} 的具名設定。 */
         static final class Builder {
             private boolean participant, alreadyCrossed, exactOnlineAlive, spectator, inSourceWorld, riding, occupiedElsewhere;
             private Vec3d local;
-            private Double previousLocalZ;
+            private Vec3d previousLocal;
 
             private Builder() { }
 
@@ -276,28 +281,36 @@ final class PassageService {
             Builder riding(boolean value) { riding = value; return this; }
             Builder occupiedElsewhere(boolean value) { occupiedElsewhere = value; return this; }
             Builder local(Vec3d value) { local = value; return this; }
-            Builder previousLocalZ(Double value) { previousLocalZ = value; return this; }
+            Builder previousLocal(Vec3d value) { previousLocal = value; return this; }
 
             Candidate build() {
-                return new Candidate(participant, alreadyCrossed, exactOnlineAlive, spectator, inSourceWorld, riding, occupiedElsewhere, local, previousLocalZ);
+                return new Candidate(participant, alreadyCrossed, exactOnlineAlive, spectator, inSourceWorld, riding, occupiedElsewhere, local, previousLocal);
             }
         }
     }
 
     /** §10.3 的七個條件全部成立（純函式）。 */
-    static boolean crosses(Candidate candidate) { return leaves(candidate) && candidate.local().z >= FARTHEST_CROSSING; }
+    static boolean crosses(Candidate candidate) {
+        return mayCross(candidate) && inDoorway(candidate.local()) && candidate.local().z < MIDLINE && candidate.local().z >= FARTHEST_CROSSING
+                && candidate.previousLocal() != null && candidate.previousLocal().z >= MIDLINE;
+    }
 
     /**
-     * 1.4.0 W5：其他條件都成立，只是一個 tick 就到了門外 {@link #FARTHEST_CROSSING} 以外，所以不算走過（純函式）。呼叫端提示他走回艙內再走一次：卡頓時正常走出去也可能這樣，
-     * 看起來是穿過門卻沒有反應。下一個 tick 起「上一個 tick 在內側」就不成立，所以每次只提示一次。
+     * 上一個 tick 還在艙內，這個 tick 已在門外，卻不算走過（純函式）：一個 tick 到了 {@link #FARTHEST_CROSSING} 以外（終界珍珠、{@code /tp}），或落點比門口高、低、偏到兩側。
+     * 呼叫端提示他走回艙內再走一次：卡頓時正常走出去也可能這樣，看起來是穿過門卻沒有反應。離門超過 {@value #TOLD_WITHIN} 格是要去別的地方（例如 {@code /home}），不提示。
+     * 下一個 tick 起「上一個 tick 在艙內」就不成立，所以每次只提示一次；只是從艙旁邊走過門前的人，上一個 tick 不在艙內。1.4.0 W5 加入，1.5.0 P6 起不看落點的高低左右。
      */
-    static boolean movedTooFar(Candidate candidate) { return leaves(candidate) && candidate.local().z < FARTHEST_CROSSING; }
+    static boolean leftWithoutCrossing(Candidate candidate) {
+        if (!mayCross(candidate) || crosses(candidate) || candidate.previousLocal() == null) return false;
+        var from = candidate.previousLocal();
+        var to = candidate.local();
+        return inDoorway(from) && from.z >= MIDLINE && from.z < INTERIOR_END && to.z < MIDLINE && to.squaredDistanceTo(DOOR_CENTER) <= TOLD_WITHIN * TOLD_WITHIN;
+    }
 
-    /** {@link #crosses} 與 {@link #movedTooFar} 共同的條件：這位參與者由中線內側到了門外，不看多遠。 */
-    private static boolean leaves(Candidate candidate) {
+    /** 這位參與者現在可以跨越（不看位置）：{@link #crosses} 與 {@link #leftWithoutCrossing} 共同的條件。 */
+    private static boolean mayCross(Candidate candidate) {
         return candidate.participant() && !candidate.alreadyCrossed() && candidate.exactOnlineAlive() && !candidate.spectator() && candidate.inSourceWorld()
-                && !candidate.riding() && !candidate.occupiedElsewhere() && candidate.local() != null && inDoorway(candidate.local())
-                && candidate.local().z < MIDLINE && candidate.previousLocalZ() != null && candidate.previousLocalZ() >= MIDLINE;
+                && !candidate.riding() && !candidate.occupiedElsewhere() && candidate.local() != null;
     }
 
     /** 腳在門口：local x∈[1,6)、y∈[1,6)（§10.3）。 */
@@ -306,7 +319,7 @@ final class PassageService {
     }
 
     /** 逐一檢查參與者；傳送成功就 checked 加入 Crossed，之後的參與者以新的 record 為寫入前提。Crossed 沒有確認或傳送無法回滾時，這個 tick 不再檢查其他參與者。 */
-    private void cross(SessionRecoveryRecord record, Track track, Map<UUID, Double> previous) {
+    private void cross(SessionRecoveryRecord record, Track track, Map<UUID, Vec3d> previous) {
         var world = sourceWorld(record);
         if (world == null) return;
         var frame = frame(record);
@@ -325,9 +338,9 @@ final class PassageService {
                     .riding(exact && player.hasVehicle())
                     .occupiedElsewhere(!service.journal.participantsAvailable(List.of(id)))
                     .local(inSource ? ChamberSpaceCoordinates.localPosition(frame, player.getPos()) : null)
-                    .previousLocalZ(previous.get(id))
+                    .previousLocal(previous.get(id))
                     .build();
-            if (movedTooFar(candidate)) M7HomeFeedback.actionbar(player, M7HomeFeedback.Reason.NOT_CROSSED);
+            if (leftWithoutCrossing(candidate)) M7HomeFeedback.actionbar(player, M7HomeFeedback.Reason.NOT_CROSSED);
             if (!crosses(candidate)) continue;
             var attempted = transfer(current, player);
             if (attempted == null) continue;

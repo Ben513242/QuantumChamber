@@ -212,7 +212,7 @@ M5 的 GameTest 分在兩個 run：`M5CollapseGameTests`（default run，只用 
 
 會配置或物化 Universe、或會留下 M5 record 的 GameTest（M5 plan 決策 6）：
 
-1. 依主題放進 `src/testmod/java/dev/quantumchamber/gametest/` 下 M5 run 的七個 class 之一：`M5UniverseGameTests`（catalog 的 harness 自我測試、RESOLVE 與目的地的確定）、`M5UniverseProjectionGameTests`（投影與 PREPARE）、`M5UniverseDoorGameTests`（原艙門與找不到所屬 session 的量子膜）、`M5UniversePassageGameTests`（量子通道）、`M5TripWaitGameTests`（選門之後的等待，1.3.3 S11）、`M10UniverseGameTests`（M10 的高階投影，spec 10.1 的 V09～V13）、`G1ProjectionStatusGameTests`（G1 查看投影艙，G1 spec 9.1 的 V06、V07）。gate 要求 batch 前綴 `m5_universe` 的 test 都在這七個 class（`gates.ps1` 的 `$M5RunClasses`；F6-3c-2 起，原本只有 `M5UniverseGameTests`；M10 P5 加第五個；G1 R1b 加第六個；1.3.3 S11 加第七個）。新增第八個 class 時，同步改 `$M5RunClasses` 與 testmod `fabric.mod.json` 的 `fabric-gametest` entrypoint；`.github/workflows/build.yml` 的兩個檢查 step 以 batch 前綴掃描全部 testmod 原始碼，不列 class，不用改。
+1. 依主題放進 `src/testmod/java/dev/quantumchamber/gametest/` 下 M5 run 的八個 class 之一：`M5UniverseGameTests`（catalog 的 harness 自我測試、RESOLVE 與目的地的確定）、`M5UniverseProjectionGameTests`（投影與 PREPARE）、`M5UniverseDoorGameTests`（原艙門與找不到所屬 session 的量子膜）、`M5UniversePassageGameTests`（量子通道）、`M5TripWaitGameTests`（選門之後的等待，1.3.3 S11）、`M5CrewAbsenceGameTests`（隊員都離線時的通道，1.5.0 P5）、`M10UniverseGameTests`（M10 的高階投影，spec 10.1 的 V09～V13）、`G1ProjectionStatusGameTests`（G1 查看投影艙，G1 spec 9.1 的 V06、V07）。gate 要求 batch 前綴 `m5_universe` 的 test 都在這八個 class（`gates.ps1` 的 `$M5RunClasses`；F6-3c-2 起，原本只有 `M5UniverseGameTests`；M10 P5 加第五個；G1 R1b 加第六個；1.3.3 S11 加第七個；1.5.0 P5 加第八個）。新增第九個 class 時，同步改 `$M5RunClasses` 與 testmod `fabric.mod.json` 的 `fabric-gametest` entrypoint；`.github/workflows/build.yml` 的兩個檢查 step 以 batch 前綴掃描全部 testmod 原始碼，不列 class，不用改。
    - 會斷言原艙門封住或關上的案例，要經過 `newCollapse` 或 `whenRegisteredWithDoorway`；否則門口的實體還沒載入時會偶發失敗（1.4.0 W6）。
    - 會建立 session 的案例（任何 run 都一樣），結束前要等 session 釋放（例如 `trustedTeardown`）。只關連線會留下 session，6000 tick 之後才清走廊，吃掉後面案例共用的寫入預算（1.4.0 W6）。
 2. 一個 test 一個 batch：`@GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_<名稱>")`，`<名稱>` 不和其他 test 共用。batch 依序執行，逐 test 的 catalog 增量才只屬於該 test；共用 batch 時 gate 會失敗。
@@ -1481,7 +1481,7 @@ M10 plan P6（spec 8.7、V15；plan P-8「比照 M9 另立的表」）。防的�
 防的風險：升級之後舊世界打不開（例如平行宇宙的設定指紋對不上，整個世界開不起來），或舊的旅程、投影、探險紀錄讀錯而卡人、掉東西。跨重啟鏈的兩邊都是同一版，看不到這種問題。
 
 ```powershell
-pwsh -NoProfile -File scripts/verification/upgrade-check.ps1                    # v1.3.3 的世界 → 現在的程式
+pwsh -NoProfile -File scripts/verification/upgrade-check.ps1                    # v1.4.0 的世界 → 現在的程式
 pwsh -NoProfile -File scripts/verification/upgrade-check.ps1 -From v1.4.0       # 換成別的已發布版本
 pwsh -NoProfile -File scripts/verification/upgrade-check.ps1 -Chains w7         # 只跑一條
 ```

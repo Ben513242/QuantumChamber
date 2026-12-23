@@ -433,17 +433,29 @@ class CollapseServiceTest {
         assertAll(cases);
     }
 
-    /** 1.4.0 W5：其他條件都成立、只差一個 tick 就到了門外 3 格以外時才提示重走一次；算走過的、沒有要走出去的、不能跨越的人都不提示。 */
-    @Test void onlySomeoneMovedTooFarInOneTickIsTold() {
+    /**
+     * 上一個 tick 還在艙內，這個 tick 到了門外卻不算走過：提示重走一次（1.4.0 W5；1.5.0 P6 起落點比門口高、低、偏到兩側也提示）。
+     * 算走過的、本來就在外面的（包含從艙旁邊走過門前）、去了很遠的地方、不能跨越的人都不提示。
+     */
+    @Test void someoneMovedOutWithoutCrossingIsTold() {
         var far = candidate(new Vec3d(3.5, 1, -3.01), 0.5);
+        var beside = candidate(new Vec3d(-2, 1, 0.4), 0.5).toBuilder().previousLocal(new Vec3d(-2, 1, 0.6)).build();
         assertAll(
-                () -> assertTrue(PassageService.movedTooFar(far), "一個 tick 就到門外超過 3 格"),
+                () -> assertTrue(PassageService.leftWithoutCrossing(far), "一個 tick 就到門外超過 3 格"),
                 () -> assertFalse(PassageService.crosses(far), "提示的那一次不算跨越"),
-                () -> assertFalse(PassageService.movedTooFar(candidate(new Vec3d(3.5, 1, -3.0), 0.5)), "正好在下限：算走過，不提示"),
-                () -> assertFalse(PassageService.movedTooFar(candidate(new Vec3d(3.5, 1, -8), -3.5)), "上一個 tick 已在外面：不再提示"),
-                () -> assertFalse(PassageService.movedTooFar(candidate(new Vec3d(8, 1, -8), 0.5)), "不在門口正前方"),
-                () -> assertFalse(PassageService.movedTooFar(far.toBuilder().alreadyCrossed(true).build()), "已跨過"),
-                () -> assertFalse(PassageService.movedTooFar(far.toBuilder().spectator(true).build()), "旁觀"));
+                () -> assertTrue(PassageService.leftWithoutCrossing(candidate(new Vec3d(3.5, 0, -13), 5.7)), "門外地面比門口低一格"),
+                () -> assertTrue(PassageService.leftWithoutCrossing(candidate(new Vec3d(3.5, 0, -2), 5.7)), "低一格，而且就在門前"),
+                () -> assertTrue(PassageService.leftWithoutCrossing(candidate(new Vec3d(3.5, 9, -8), 5.7)), "落在比門高的地方"),
+                () -> assertTrue(PassageService.leftWithoutCrossing(candidate(new Vec3d(12, 1, -8), 5.7)), "偏到門口旁邊"),
+                () -> assertTrue(PassageService.leftWithoutCrossing(candidate(new Vec3d(3.5, 3.5, -31), 5.7)), "離門 32 格以內"),
+                () -> assertFalse(PassageService.leftWithoutCrossing(candidate(new Vec3d(3.5, 3.5, -32), 5.7)), "離門超過 32 格：去了別的地方"),
+                () -> assertFalse(PassageService.leftWithoutCrossing(candidate(new Vec3d(3.5, 1, -3.0), 0.5)), "正好在下限：算走過，不提示"),
+                () -> assertFalse(PassageService.leftWithoutCrossing(candidate(new Vec3d(3.5, 1, 0.45), 0.55)), "正常走過"),
+                () -> assertFalse(PassageService.leftWithoutCrossing(candidate(new Vec3d(3.5, 1, -8), -3.5)), "上一個 tick 已在外面：不再提示"),
+                () -> assertFalse(PassageService.leftWithoutCrossing(beside), "從艙旁邊走過門前的人本來就不在艙內"),
+                () -> assertFalse(PassageService.leftWithoutCrossing(candidate(new Vec3d(3.5, 1, 9), 5.7)), "被移到艙後面，不是門外"),
+                () -> assertFalse(PassageService.leftWithoutCrossing(far.toBuilder().alreadyCrossed(true).build()), "已跨過"),
+                () -> assertFalse(PassageService.leftWithoutCrossing(far.toBuilder().spectator(true).build()), "旁觀"));
     }
 
     /** F5-1（spec §10.3）：跨越的其他條件，每個條件單獨不成立就不觸發（幾何成立）；非參與者、已跨過、騎乘、旁觀、不在來源世界、離線或死亡、被其他 session 佔用。 */
@@ -461,9 +473,9 @@ class CollapseServiceTest {
         cases.add(() -> assertFalse(PassageService.crosses(base.toBuilder().occupiedElsewhere(true).build()), "被其他 session 佔用"));
         cases.add(() -> assertFalse(PassageService.crosses(base.toBuilder().local(null).build()), "這個 tick 觀察不到"));
         // F5-1 fix round 1（quality Q-m7）：builder 依名稱設定的每個欄位，與 record 的 canonical constructor 的位置一致（上面各列只改一個條件，兩個條件對調時看不出來）。
-        cases.add(() -> assertEquals(new PassageService.Candidate(true, false, true, false, true, false, false, inside, 0.7), base, "全部成立的候選"));
+        cases.add(() -> assertEquals(new PassageService.Candidate(true, false, true, false, true, false, false, inside, new Vec3d(3.5, 1, 0.7)), base, "全部成立的候選"));
         cases.add(() -> assertEquals(new PassageService.Candidate(false, true, false, true, false, true, true, null, null), base.toBuilder().participant(false)
-                .alreadyCrossed(true).exactOnlineAlive(false).spectator(true).inSourceWorld(false).riding(true).occupiedElsewhere(true).local(null).previousLocalZ(null)
+                .alreadyCrossed(true).exactOnlineAlive(false).spectator(true).inSourceWorld(false).riding(true).occupiedElsewhere(true).local(null).previousLocal(null)
                 .build(), "每個欄位都反過來"));
         assertAll(cases);
     }
@@ -473,21 +485,22 @@ class CollapseServiceTest {
      * （例如略過之前記下的中線內側）不算；同一個 tick 的觀察也不是「上一個 tick」。之後與這個 tick 中線外側的位置一起判斷：只有上一個 tick 的內側觀察觸發。
      */
     @Test void crossingUsesOnlyTheObservationOfThePreviousTick() {
-        var observed = Map.of(A, new PassageService.ObservedZ(0.7, 99), B, new PassageService.ObservedZ(0.8, 96),
-                SESSION, new PassageService.ObservedZ(0.6, 100));
+        var observed = Map.of(A, new PassageService.Observed(new Vec3d(3.5, 1, 0.7), 99), B, new PassageService.Observed(new Vec3d(3.5, 1, 0.8), 96),
+                SESSION, new PassageService.Observed(new Vec3d(3.5, 1, 0.6), 100));
         var previous = PassageService.previousTick(observed, 100);
         var outside = new Vec3d(3.5, 1, 0.3);
         assertAll(
-                () -> assertEquals(Map.of(A, 0.7), previous, "只有 tick 99（now−1）的觀察"),
-                () -> assertTrue(PassageService.crosses(candidate(outside, previous.get(A))), "上一個 tick 在內側：觸發"),
-                () -> assertFalse(PassageService.crosses(candidate(outside, previous.get(B))), "推進被略過之前的內側觀察（tick 96）：不觸發"),
-                () -> assertFalse(PassageService.crosses(candidate(outside, previous.get(SESSION))), "同一個 tick 的觀察不是上一個 tick：不觸發"),
+                () -> assertEquals(Map.of(A, new Vec3d(3.5, 1, 0.7)), previous, "只有 tick 99（now−1）的觀察"),
+                () -> assertTrue(PassageService.crosses(candidate(outside, 0.7).toBuilder().previousLocal(previous.get(A)).build()), "上一個 tick 在內側：觸發"),
+                () -> assertFalse(PassageService.crosses(candidate(outside, 0.7).toBuilder().previousLocal(previous.get(B)).build()), "推進被略過之前的內側觀察（tick 96）：不觸發"),
+                () -> assertFalse(PassageService.crosses(candidate(outside, 0.7).toBuilder().previousLocal(previous.get(SESSION)).build()), "同一個 tick 的觀察不是上一個 tick：不觸發"),
                 () -> assertEquals(Map.of(), PassageService.previousTick(Map.of(), 100), "沒有觀察"));
     }
 
-    /** 幾何之外的條件全部成立的候選（參與者、在線而 exact、在來源世界；沒有跨過、不是旁觀、沒有騎乘、沒有被佔用）。 */
-    private static PassageService.Candidate candidate(Vec3d local, Double previous) {
-        return PassageService.Candidate.builder().participant(true).exactOnlineAlive(true).inSourceWorld(true).local(local).previousLocalZ(previous).build();
+    /** {@code previousZ}：上一個 tick 在門口範圍內的 local z，null 表示沒有觀察。幾何之外的條件全部成立的候選（參與者、在線而 exact、在來源世界；沒有跨過、不是旁觀、沒有騎乘、沒有被佔用）。 */
+    private static PassageService.Candidate candidate(Vec3d local, Double previousZ) {
+        return PassageService.Candidate.builder().participant(true).exactOnlineAlive(true).inSourceWorld(true).local(local)
+                .previousLocal(previousZ == null ? null : new Vec3d(3.5, 1, previousZ)).build();
     }
 
     /**

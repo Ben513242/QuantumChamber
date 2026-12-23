@@ -24,7 +24,8 @@
     "Passage": {
       "classes": [
         "M7HomePassageGameTests",
-        "M7ExploreSourceGameTests"
+        "M7ExploreSourceGameTests",
+        "M7CrewAbsenceGameTests"
       ]
     },
     "HomeDoor": {
@@ -230,6 +231,8 @@
       "quantumchamber:m1_empty|m7homepassagegametests.prepare_membrane_yields_to_doorway_entity_and_outsider",
       "quantumchamber:m1_empty|m7homepassagegametests.root_structure_failure_in_prepare_notifies_root_fence",
       "quantumchamber:m1_empty|m7homepassagegametests.root_disable_during_check_wait_closes_out",
+      "quantumchamber:m1_empty|m7crewabsencegametests.general_passage_waits_until_a_participant_is_back",
+      "quantumchamber:m1_empty|m7crewabsencegametests.home_passage_waits_until_a_participant_is_back",
       "quantumchamber:m1_empty|m7homedoorgametests.home_b_door_participant_cancels_during_check_wait",
       "quantumchamber:m1_empty|m7homedoorgametests.home_b_door_participant_cancels_during_prepare_and_passage",
       "quantumchamber:m1_empty|m7homedoorgametests.home_b_door_refuses_non_participants_while_owned",
