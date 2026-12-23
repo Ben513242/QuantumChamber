@@ -118,6 +118,7 @@ public final class Minecraft121DynamicDimensionBackend implements DynamicDimensi
             requireWorldIdentity(server, descriptor, created);
             var success = new MaterializeResult(MaterializeResult.Status.MATERIALIZED, created);
             runtime.activate(server, descriptor, created);
+            UniverseVanillaParity.applyServerSettings(server, created);
             return success;
         } catch (Exception failure) {
             return completeFailure(server, descriptor, worlds, created, published, loadStarted, failure);

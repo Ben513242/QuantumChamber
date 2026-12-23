@@ -4,7 +4,6 @@ import dev.quantumchamber.mixin.MinecraftServerDynamicWorldAccess;
 import dev.quantumchamber.universe.*;
 import java.util.OptionalLong;
 import net.minecraft.world.gen.GeneratorOptions;
-import java.util.List;
 import java.util.Objects;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.MinecraftServer;
@@ -130,15 +129,16 @@ public final class Minecraft121ServerWorldFactory {
         }
         final var capturedOwner = owner;
         final var capturedOptions = options;
+        final var worldProperties = new UnmodifiableLevelProperties(properties, properties.getMainWorldProperties());
         return withConstruction(owner, () -> {
             var activeOwner = capturedOwner;
             var created = new ServerWorld(server, access.quantumchamber$getWorkerExecutor(),
                     access.quantumchamber$getSession(),
-                    new UnmodifiableLevelProperties(properties, properties.getMainWorldProperties()),
+                    worldProperties,
                     descriptor.worldKey(), capturedOptions, WorldGenerationProgressLogger.noSpawnChunks(),
                     properties.isDebugWorld(), BiomeAccess.hashSeed(activeOwner == null
                             ? properties.getGeneratorOptions().getSeed() : activeOwner.seed),
-                    List.of(), false, activeOwner == null ? overworld.getRandomSequences() : null);
+                    UniverseVanillaParity.spawners(worldProperties), false, activeOwner == null ? overworld.getRandomSequences() : null);
             if (activeOwner != null && ((WorldGenerationOwnerAccess) created).quantumchamber$getGenerationOwner() != activeOwner) {
                 throw new IllegalStateException("原生世界未接上建構 owner");
             }
