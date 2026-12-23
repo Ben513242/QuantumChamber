@@ -4,14 +4,15 @@
 #   w1  在走廊選好門、開始塌縮時當機：重啟之後從走廊回到艙內。
 #   w6x 第一趟到新的平行宇宙已結束，第二趟去同一個宇宙、準備到一半時當機：重啟之後續行、穿過去、正常結束。
 #   w7  通道開著、一人已到平行宇宙時當機：重啟之後他還在宇宙、探險紀錄還在，同一座艙再開新的一趟。
+#   advanced  高階原艙（11×11×11）出發，投影寫到一半時當機：重啟之後照原本的大小重做，再穿過去、正常結束。
 #   formal-home-trip  全程正式操作開出新宇宙、一人回家、收尾時當機：重啟之後宇宙開得起來、回程收據還在、兩人都在原處，再從投影艙出發。
-# 前三條的平行宇宙是 M6 之前的格式（沒有設定指紋），只有 formal-home-trip 產生玩家現在會開出的那一種，所以四條都要跑。不涵蓋高階艙。
+# w1、w6x、w7、advanced 的平行宇宙是 M6 之前的格式（沒有設定指紋），只有 formal-home-trip 產生玩家現在會開出的那一種，所以都要跑。
 # 只在本機跑、不進 CI；什麼時候要跑見 README「升級檢查」。結果看 exit code；證據是舊版的 halt.json 與現版的 final.json。失敗時兩邊的 root 與 evidence 都保留並印出路徑。
 # 參數：
-#   -From        已發布的 tag（預設 v1.3.3）。
+#   -From        已發布的 tag（預設 v1.4.0）。
 #   -SourceRepo  有這個 tag 的 repo，只讀（預設是這支腳本所在的 repo）。
 #   -Chains      只跑其中幾條。
-param([string]$From = 'v1.3.3', [string]$SourceRepo = '', [string[]]$Chains = @('w1', 'w6x', 'w7', 'formal-home-trip'))
+param([string]$From = 'v1.4.0', [string]$SourceRepo = '', [string[]]$Chains = @('w1', 'w6x', 'w7', 'formal-home-trip', 'advanced'))
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'probe-common.ps1')
 $project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
@@ -20,7 +21,8 @@ $Chains = @($Chains | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Tri
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $m5 = @{Phases=@('{0}-crash', '{0}-restart'); RootPrefix='m5-collapse'; EvidencePrefix='collapse'; Owner='.superpowers/sdd/2026-10-01-m5-collapse-passage'; Task='runM5Collapse'; PropertyPrefix='m5Collapse'; NonceProperty='quantumchamber.m5collapse.startupNonce'}
 $m7 = @{Phases=@('crash', 'reopen'); RootPrefix='m7-home'; EvidencePrefix='m7-home'; Owner='.superpowers/verification'; Task='runM7HomeProbe'; PropertyPrefix='m7Home'; NonceProperty='quantumchamber.m7home.startupNonce'}
-$probes = @{'w1'=$m5; 'w6x'=$m5; 'w7'=$m5; 'formal-home-trip'=$m7}
+$m10 = @{Phases=@('{0}-crash', '{0}-restart'); RootPrefix='m10-advanced'; EvidencePrefix='advanced'; Owner='.superpowers/sdd/2026-12-15-m10-advanced-chamber'; Task='runM10Advanced'; PropertyPrefix='m10Advanced'; NonceProperty='quantumchamber.m10advanced.startupNonce'}
+$probes = @{'advanced'=$m10; 'w1'=$m5; 'w6x'=$m5; 'w7'=$m5; 'formal-home-trip'=$m7}
 foreach ($chain in $Chains) { if (-not $probes.ContainsKey($chain)) { throw "未知的 chain：$chain（可用：$(@($probes.Keys | Sort-Object) -join ', ')）" } }
 # 同 m7-home-probe.ps1：M7 的鏈不和別的遊戲測試並行。
 if (@($Chains | Where-Object { $probes[$_] -eq $m7 }).Count -and @(Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.CommandLine -notmatch 'org.gradle.launcher.daemon.bootstrap.GradleDaemon' }).Count) {

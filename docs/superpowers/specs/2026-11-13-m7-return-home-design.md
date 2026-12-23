@@ -571,3 +571,8 @@ W10 preflight前照verification README重建producer並用UTF-8 console；不是
 - 只有當站是合法投影時才凍結結案；會封存的失效走封存；外殼不完整或沒載入時維持等待。
 - 停在 DORMANT 的列滿上限時，先走既有的 MEASURED→COLLAPSING 提交，再由 WAITING 的規則處置；不放寬 MEASURED 的結案規則。
 - 1.3.2 以前的版本會拒絕讀取帶著這種結案、還沒移除的 M7 列。
+
+## 修訂（2026-12-23，1.5.0；使用者同意）
+
+正文不動，以下取代對應字句。規則、驗收見 [1.5.0 設計](2026-12-23-release-1-5-0-design.md)，裁示原文在 note `docs/implementation-notes/2026-12-23-release-1-5-0.md`。
+- **回家旅程的 READY 提交**：沒有任何參與者在線時不提交，有人回來才提交；最多等 6000 ticks，之後照原本的方式開（P5）。準備仍沒有整體的上限（M9 第 24 題）。

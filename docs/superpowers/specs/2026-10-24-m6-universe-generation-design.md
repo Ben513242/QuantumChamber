@@ -303,3 +303,10 @@ final 診斷保存兩側原 1440 rows／hash、全部差格及 new→restart 全
 2. schema1 舊世界首次升級前若存檔 seed 曾被外部變更，舊 catalog 沒有 seed 副本，無法純靠它證明歷史 seed；須在 native／fixture gate 確認可採的證據與 fail-closed 條件。
 3. 宇宙內重生只先驗 getRespawnTarget 的兩個 canonical fallback 與 exact live 死亡世界條件；床／錨及 End 出口沿原版。登入／重啟床點驗既有 EAGER_ENABLED bootstrap，不增加登入物化 hook 或修改 lifecycle。
 4. v1.4 `SHALLOW_V1`（controller 設計預設）下，datapack／mod 改寫任何被引用 registry 元素的內容（dimension type、noise settings、density function、noise parameters、biome、structure set、tag、template、loot、component、world preset）不會改變 FP；三種內建 profile 的「已驗設定」與 same-seed／toggle 的地形相符保證都以兩端 datapack／mod 配置相同為前提，Task 22 人工清單須如實標示，Task 8-H H1 才補完整偵測。
+
+## 修訂（2026-12-23，1.5.0；使用者同意）
+
+正文不動，以下取代對應字句。規則、驗收見 [1.5.0 設計](2026-12-23-release-1-5-0-design.md)，裁示原文在 note `docs/implementation-notes/2026-12-23-release-1-5-0.md`。
+- **第 1 節範圍裁示與第 6 節「地獄門回程一律落在原版主世界」**：改為回到進去的那個宇宙（P2，使用者 2026-12-23 第 2 題）。玩家與實體的存檔多一個可選欄位 `quantumchamber:nether_portal_from`；沒有紀錄、宇宙不在或紀錄看不懂時，照原版到原本的主世界。平行宇宙可以點燃地獄門；走廊不行。
+- 終界的規則不變：終界出口照原版看床。在共用的地獄死亡照舊回原本的主世界。
+- 平行宇宙有和原版主世界相同的五種特殊生成，睡覺可以跳過夜晚（P1、P3）；都不屬於 settings snapshot，不影響設定指紋。
