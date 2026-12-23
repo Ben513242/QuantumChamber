@@ -66,7 +66,7 @@ import net.minecraft.util.math.Vec3d;
 /**
  * M7 T7-1（T7 設計稿 9.1、9.2；使用者 2026-12-01 選「拆成兩段（建議）」）：第 8 段 {@code EntryTrip} 的端到端長案。B 除了 {@link #formal_projection_trip_uses_real_controls}（M8 T14 起以 A 的正式 M5 旅程到 B）之外，一律是 fixture 造出的確認合法 COMPLETE B
  * （{@code M7HomeCorridorGameTests.HomeEntry}：A 以正式 {@code attemptArm} 登記），協調器的 B 分支以 {@link M7HomeProbe#enableEntry} 依 B 端點開放（設計稿 7.3）。
- * 入場需要原生玩家 checkpoint，所以全部是 Windows 案（batch 以 {@code _windows} 結尾）。T7-3 延伸本類的案（設計稿 9.2）。
+ * 1.4.0 起 Windows 與 Linux 都跑（batch 沒有 {@code _windows} 結尾；方法名稱的 {@code _windows} 只代表需要原生玩家 checkpoint）。T7-3 延伸本類的案（設計稿 9.2）。
  */
 public final class M7HomeEntryTripGameTests implements FabricGameTest {
     private static SuperpositionSessionManager gate() { return (SuperpositionSessionManager) ChamberSessions.gateway(); }
@@ -84,7 +84,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      * （{@link #homeTrip} 改由 C 出發，當站的檢查換成 C）。A→B→A 原有各步驟的等待上限不變。controller 2026-12-09 決定 D5 准許把 tickLimit 調高到
      * 「實測最長一次 ×1.5 取整」；本機實測最長 334 tick（×1.5＝501，記在 log 的 M8_T14_V11_TICKS），低於原本的 4000，所以不調、維持 4000。
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_formal_projection_trip_windows", tickLimit = 4000)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_formal_projection_trip", tickLimit = 4000)
     public void formal_projection_trip_uses_real_controls(TestContext c) {
         var hooks = new M2CorridorGameTests.TestHooks();
         var f = new M2CorridorGameTests.NativeEntry(c, 1, Direction.NORTH, true, BlockPos.ORIGIN);
@@ -270,7 +270,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      * Y 這一趟以全員跨過收尾；甲全程在 U 的艙內、活著。之後甲在 U 親手開關門出發 → 走廊只有一扇 HOME 門 → 點 HOME → 回 U → READY → 越過 U 的門板中線 → 到 Y 的原艙 A 同 XYZ、
      * 收到 {@code home_arrived}；HOME 列以 ALL_CROSSED 收尾。
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_trapped_player_returns_home_after_takeover_windows", tickLimit = 4000)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_trapped_player_returns_home_after_takeover", tickLimit = 4000)
     public void m7_home_m9_trapped_player_returns_home_after_takeover_windows(TestContext c) {
         var hooks = new M2CorridorGameTests.TestHooks();
         var f = new M2CorridorGameTests.NativeEntry(c, 1, Direction.NORTH, true, BlockPos.ORIGIN);
@@ -415,7 +415,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      * </ul>
      * 防的風險：回不了家（高階投影被判成無效的端點）。
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m10_advanced_station_home_windows", tickLimit = 4000)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m10_advanced_station_home", tickLimit = 4000)
     public void m7_home_m10_advanced_station_home_windows(TestContext c) {
         advancedStationHome(c, false, "m7_home_m10_advanced_station_home_windows");
     }
@@ -424,7 +424,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      * M10 V14 的另一案：A 本身是高階艙（NativeEntry 的錨點＋(0,2,0)、補上合金外裝甲、供電之後登記成 ADVANCED；門凹進 2 格，前面是門前通道），B 同上是尺寸 11 的投影。從 B 回家，
      * 到達的位置在 A 的本體裡（門板中線外側 local z=0.3，不在門前通道），HOME 列移除。防的風險：回家落在門前通道或外裝甲裡。
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m10_advanced_root_home_windows", tickLimit = 4000)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m10_advanced_root_home", tickLimit = 4000)
     public void m7_home_m10_advanced_root_home_windows(TestContext c) {
         advancedStationHome(c, true, "m7_home_m10_advanced_root_home_windows");
     }
@@ -539,7 +539,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      * 設計稿 4.2（plan :783 定案「維持不動」）：選定之後（COLLAPSING，T6 Trip fixture＋B 端點登記）B 斷電：協調器呼叫 returnToEntry 也不寫——列仍選定、不轉 RETURNING、沒有停止，
      * 協調器持續評估，B 比較器 11。再上電、原參與者走出再走進之後，T6 的 B 端續行到 PASSAGE_READY（B 15）；最後以原艙停止收尾。
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_low_after_selection_keeps_home_windows", tickLimit = 4000)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_low_after_selection_keeps_home", tickLimit = 4000)
     public void entry_low_after_selection_keeps_home(TestContext c) {
         var t = new M7HomePassageSupport.Trip(c, 1, net.minecraft.util.math.Direction.NORTH, net.minecraft.util.math.BlockPos.ORIGIN, 132, false);
         t.guard(() -> {
@@ -593,7 +593,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      * <li>藥效過期（測試移除）之後 B 再上電不出發；補喝之後才出發。</li>
      * </ol>
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_root_stop_unlocks_windows", tickLimit = 6000)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_root_stop_unlocks", tickLimit = 6000)
     public void root_stop_unlocks_only_after_checkpoint(TestContext c) {
         var hooks = new M2CorridorGameTests.TestHooks();
         var e = new M7HomeCorridorGameTests.HomeEntry(c, 2, hooks, true);
@@ -737,7 +737,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      * <li>A 端：{@code /reload} 之後 A 的舊探索照常以真實門控制開新 session，A 斷電返還。</li>
      * </ol>
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_reload_independently_windows", tickLimit = 4000)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_reload_independently", tickLimit = 4000)
     public void formal_a_and_b_reload_independently(TestContext c) {
         var hooks = new M2CorridorGameTests.TestHooks();
         var e = new M7HomeCorridorGameTests.HomeEntry(c, 1, hooks, true);
@@ -825,7 +825,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      * </ol>
      * 之後玩家親手開關一次 → 以新 SID 出發，B 斷電取消收尾。真正的停服／開服（含設計稿第 5 節 M-8 的子情境）需要跨 JVM，不在本 GameTest（見 T7-3 報告）。
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_join_startup_never_start_windows", tickLimit = 4000)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_join_startup_never_start", tickLimit = 4000)
     public void entry_join_startup_and_stop_never_start_new_sid(TestContext c) {
         var t = new M7HomePassageSupport.Trip(c, 1, Direction.NORTH, BlockPos.ORIGIN, 135, false);
         t.guard(() -> {
@@ -1158,7 +1158,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      *     （比較器 0、解除保護）→ 原生 setter 可拆 A 的 Controller（registry 移除），封存列不變（測試收尾才移除）。</li>
      * </ol>
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_owned_door_unmanned_seal_windows", tickLimit = 4000)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_owned_door_unmanned_seal", tickLimit = 4000)
     public void entry_owned_door_and_unmanned_closure_and_seal_release(TestContext c) {
         var t = new M7HomePassageSupport.Trip(c, 1, Direction.NORTH, BlockPos.ORIGIN, 136, false);
         t.guard(() -> {

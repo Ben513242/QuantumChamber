@@ -1,6 +1,5 @@
 package dev.quantumchamber.gametest;
 
-import com.sun.jna.Platform;
 import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.corridor.CorridorGeometry;
 import dev.quantumchamber.corridor.CorridorPageManager;
@@ -21,7 +20,7 @@ import net.minecraft.util.math.Direction;
 
 /**
  * 1.4.0 W1：等待走廊空間的隊伍，已經出現的門照常可以選。防的風險：等待提示說門不受影響，實際點下去卻選不了，隊伍只能等到藥效結束。
- * 放在 M4 選門的 run（{@code m4_normal_}）：真的選門需要一般世界的來源與暫停塌縮（比照 {@code M4CandidateDoorGameTests}），default run 沒有這個環境。只在 Windows 跑（同那一組）。
+ * 放在 M4 選門的 run（{@code m4_normal_}）：真的選門需要一般世界的來源與暫停塌縮（比照 {@code M4CandidateDoorGameTests}），default run 沒有這個環境。
  */
 public final class CorridorWaitDoorGameTests implements FabricGameTest {
     /**
@@ -31,11 +30,7 @@ public final class CorridorWaitDoorGameTests implements FabricGameTest {
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m4_normal_w1_wait_then_select", tickLimit = 100000)
     public void team_waiting_for_corridor_space_can_still_select_a_door_windows(TestContext c) {
         var name = "team_waiting_for_corridor_space_can_still_select_a_door_windows";
-        if (!Platform.isWindows()) {
-            org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info("平台略過：{} 只在 Windows 跑（_windows 案例）", name);
-            c.complete();
-            return;
-        }
+        if (!NativeCheckpointCases.begin(c)) return;
         c.assertTrue(Boolean.getBoolean("quantumchamber.gametest.m4NormalOnly"), "M4_NORMAL_SCOPE：必須使用 normal 專用 run");
         M4PerTestUniverseProbe.begin(c, name);
         var f = new M2CorridorGameTests.NativeEntry(c, 2, Direction.NORTH);

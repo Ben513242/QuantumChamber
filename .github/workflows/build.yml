@@ -138,14 +138,14 @@ jobs:
           & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment Entry -VerifyOnly -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-entry
       - name: 執行 M7 EntryTrip 段 GameTest
         # T7-1（同上；類別 M7HomeEntryTripGameTests 是 controller 定案）：gametestSegments.EntryTrip 的端到端長案獨立一段，自己的 Gradle 呼叫與 root；前一段失敗時照跑。
-        # 案例全是 _windows，只在 Windows 執行；Ubuntu 由最後一個 step 具名略過。step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒、idle 90 秒）。
-        if: ${{ !cancelled() && matrix.platform == 'Windows' }}
+        # 1.4.0（使用者 2026-12-23 第 10 題）起兩個平台都跑：防的是回家旅程在 Linux 上壞掉沒人發現。step 時限 20 分（Windows 另有 Invoke-Gradle 的 600 秒、idle 90 秒）。
+        if: ${{ !cancelled() }}
         timeout-minutes: 20
         shell: pwsh
         run: |
           & ./scripts/verification/m7-ci-gametest.ps1 -Platform $env:M7_PLATFORM -Segment EntryTrip -ExpectedHead $env:GITHUB_SHA -OutputRoot .superpowers/m7-entrytrip
       - name: 確認 M7 EntryTrip 段精確集合與隔離
-        if: ${{ !cancelled() && matrix.platform == 'Windows' }}
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         shell: pwsh
         run: |
@@ -324,8 +324,8 @@ jobs:
           path: |
             .superpowers/m7-entry/**
       - name: 上傳 M7 EntryTrip 段證據
-        # T7-1：EntryTrip 段只在 Windows 執行，所以只在 Windows 上傳。
-        if: ${{ always() && matrix.platform == 'Windows' }}
+        # 1.4.0 起兩個平台都執行，所以兩個平台都上傳。
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: m7-entrytrip-${{ matrix.platform }}
@@ -673,16 +673,29 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         run: ./gradlew runGameTestM5 --no-daemon
-      # 測試分層整理 S2a：JUnit 已在 Build 跑過，這裡只跑 legacy 與 M6 GameTest；Ubuntu 以各步驟的 exit code 判定，不另做結果檢查與 JAR 掃描（Windows 做）。
+      # 測試分層整理 S2a：JUnit 已在 Build 跑過，這裡只跑 legacy 與 M6 GameTest；Ubuntu 以各步驟的 exit code 判定，不另做結果檢查（Windows 做）。
       - name: Ubuntu M6 與 legacy GameTest
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         shell: pwsh
         run: |
           & ./scripts/verification/m6-ci-gametest.ps1
+      # 1.4.0（使用者 2026-12-23 第 9 題）：防的是從原艙選門到返還的正式流程在 Linux 上壞掉沒人發現。
+      - name: Ubuntu normal 選門回歸 GameTest
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: ./gradlew runGameTestM4Normal --no-daemon
+      # 1.4.0（使用者 2026-12-23 第 8 題）：發布用的 JAR 來自這個 job，這裡沒掃的話，混進測試碼也會照樣上傳。沒通過就不上傳 JAR。
+      - name: 確認正式 JAR 不含測試碼
+        id: jar_scan
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          & ./scripts/verification/m6-ci-gametest.ps1 -VerifyOnly -Artifacts @(Get-ChildItem build/libs -Filter '*.jar' | ForEach-Object FullName)
       - name: Upload mod JAR
         timeout-minutes: 2
-        if: always()
+        if: ${{ !cancelled() && steps.jar_scan.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: quantumchamber-jars

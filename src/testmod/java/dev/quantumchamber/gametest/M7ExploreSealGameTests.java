@@ -141,7 +141,7 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
      * V15、D-32：沒有人在艙內，列在等待。投影 ledger 先變成未確認，由等待中的列收斂；再讓當站的投影紀錄錯配，列維持等待、不封存，HomePassage 持續推進。甲進艙，物理訊號 OK，照樣進入準備，
      * 核對權威時封存成 ENTRY_AUTHORITY_INVALID：目的宇宙沒有這座艙的投影紀錄，ERROR 恰一則，當站未核實所以比較器是 0。之後 A 可以解除。
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_waiting_windows", tickLimit = 2400)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_waiting", tickLimit = 2400)
     public void waiting_authority_invalid_seals_on_entry(TestContext c) {
         var label = "waiting_authority_invalid_seals_on_entry";
         var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), false);
@@ -192,7 +192,7 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
      * <p>刻意保留這筆另一座艙的 COMPLETE 紀錄（T11 審查 TESTS-4，controller 決定）：production 沒有刪除紀錄的入口，以反射改正式權威資料的風險高於這筆殘留；同一 JVM 的後續 batch 帶著它，
      * T11 的完整回歸（run-all-5b46ebf5…）仍全部通過。它在本案新建的宇宙 C，別的案不讀 C。
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_conflict_windows", tickLimit = 2200)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_conflict", tickLimit = 2200)
     public void projection_conflict_seals_permanent(TestContext c) {
         var label = "projection_conflict_seals_permanent";
         var e = new HomeEntry(c, 2, new M2CorridorGameTests.TestHooks(), false);
@@ -227,7 +227,7 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
      * V15：選的是 EXISTING，C 的 catalog 是 DISABLED，確認目的地時就要封存。寫入第一次被拒：列不變，這時還不擁有當站的門，所以關著的門不動。退避之後封存成 EXISTING_INELIGIBLE：開著的門關上，
      * ERROR 恰一則。
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_ineligible_windows", tickLimit = 1800)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_ineligible", tickLimit = 1800)
     public void existing_disabled_catalog_seals_ineligible(TestContext c) {
         var label = "existing_disabled_catalog_seals_ineligible";
         var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), false);
@@ -265,7 +265,7 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
      * V15：準備期間當站的投影紀錄變成錯配，封存的寫入第一次被拒：列不變，C 的票釋放，門是一般開門，沒有提示、沒有 ERROR。紀錄隨即修好，但判定不重來：退避 200 tick 之後以原本的
      * ENTRY_AUTHORITY_INVALID 封存。
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_prepare_windows", tickLimit = 3000)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_prepare", tickLimit = 3000)
     public void prepare_entry_ledger_mismatch_seals_permanent(TestContext c) {
         var label = "prepare_entry_ledger_mismatch_seals_permanent";
         var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), false);
@@ -306,7 +306,7 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
      * 當站仍是 11。
      * <p>封存之前先讓 discovery 沒有 C：通道開著時不再看目的端，所以列不變（通道開啟之後，只有當站權威或傳送無法回滾會封存）。
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_release_windows", tickLimit = 3200)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_release", tickLimit = 3200)
     public void permanent_general_seal_releases_root(TestContext c) {
         var label = "permanent_general_seal_releases_root";
         var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), false);
@@ -379,7 +379,7 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
      * <li>第三趟在到期的 tick 才變成錯配：先封存成永久原因，不讓 EXPIRED 先凍結，所以 A 還有解除的路。</li>
      * </ol>
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_ready_windows", tickLimit = 2200)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_ready", tickLimit = 2200)
     public void ready_authority_failure_seals_before_expiry(TestContext c) {
         var label = "ready_authority_failure_seals_before_expiry";
         var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), false);
@@ -462,7 +462,7 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
      * </ol>
      * 第 1 點由測試讓退避提早期滿（長度不變），第 3 點等真的 200 tick。
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_writer_windows", tickLimit = 4200)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_writer", tickLimit = 4200)
     public void writer_fault_seals_retryable_then_recovers(TestContext c) {
         var label = "writer_fault_seals_retryable_then_recovers";
         var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), false);
@@ -556,7 +556,7 @@ public final class M7ExploreSealGameTests implements FabricGameTest {
      * 以開服集合模擬重啟，甲一直在艙內。權威還無法判斷時不重試，也不用掉這次觸發；判斷得出持續失效時，不必重新進艙就 checked 回到 COLLAPSING，登記當站來源票的 owner，再由準備改封成永久的
      * ENTRY_AUTHORITY_INVALID，ERROR 恰一則。之後 A 可以解除。
      */
-    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_restart_windows", tickLimit = 2200)
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_seal_restart", tickLimit = 2200)
     public void unreadable_seal_then_invalid_becomes_permanent_after_restart(TestContext c) {
         var label = "unreadable_seal_then_invalid_becomes_permanent_after_restart";
         var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), false);
