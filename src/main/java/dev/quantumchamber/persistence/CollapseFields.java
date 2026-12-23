@@ -61,10 +61,15 @@ public record CollapseFields(int revision, long committedAtGameTime, CollapseDes
                 UNSET, UNSET, List.of(), List.of(), Optional.empty());
     }
 
-    /** COLLAPSING→PASSAGE_READY：opened／expires 只在這裡寫入一次。 */
+    /** COLLAPSING→PASSAGE_READY：opened／expires 只在這裡寫入。 */
     public CollapseFields withPassage(long openedAtGameTime) {
         return new CollapseFields(revision, committedAtGameTime, destination, openedAtGameTime, openedAtGameTime + PASSAGE_TICKS,
                 crossed, recoveryRequired, sealedReason);
+    }
+
+    /** PASSAGE_READY→COLLAPSING（1.5.0 P5，開服時）：清掉 opened／expires。有人穿過的不能退回，由 {@link SessionRecoveryRecord#sameAuthority} 擋下。 */
+    public CollapseFields withoutPassage() {
+        return new CollapseFields(revision, committedAtGameTime, destination, UNSET, UNSET, crossed, recoveryRequired, sealedReason);
     }
 
     /** PASSAGE_READY 的進度：把成功跨越的參與者附加到 Crossed 尾端。 */

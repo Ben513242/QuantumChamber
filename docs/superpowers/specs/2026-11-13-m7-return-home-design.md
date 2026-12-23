@@ -576,3 +576,4 @@ W10 preflight前照verification README重建producer並用UTF-8 console；不是
 
 正文不動，以下取代對應字句。規則、驗收見 [1.5.0 設計](2026-12-23-release-1-5-0-design.md)，裁示原文在 note `docs/implementation-notes/2026-12-23-release-1-5-0.md`。
 - **回家旅程的 READY 提交**：沒有任何參與者在線時不提交，有人回來才提交；最多等 6000 ticks，之後照原本的方式開（P5）。準備仍沒有整體的上限（M9 第 24 題）。
+- **第 9 節的狀態邊與 RESTART_CLOSED、第 10 節「READY 已 checked、尚無移動」列**：開服時，還沒有人穿過、60 秒還沒走完、原艙沒有停止、也沒有結案的 PASSAGE_READY 先退回 COLLAPSING（清掉 opened／expires），所以不進開服收尾的名單；其他情況照舊以 RESTART_CLOSED 收尾（使用者 2026-12-23 第 13 項裁示）。

@@ -76,6 +76,7 @@ class CorridorPageManagerLineageTest {
                 new Row("C(返還)→C(清 lease)（單步）", collapsingA, settled, true),
                 new Row("S→C 重試（單步 sameAuthority）", sealed, newCollapsing.withProgress(newSettled.participants(), List.of(),
                         SessionState.COLLAPSING, false), true),
+                new Row("R→C 沒有人穿過，開服時退回準備中（單步 sameAuthority；1.5.0 P5）", ready, newSettled, true),
                 // 拒絕：不可遞移的欄位改變。
                 new Row("Destination 改變", newCollapsing, collapsing(newMeasured, 40, new CollapseDestination.Universe(OTHER_ID)), false),
                 new Row("CommittedAtGameTime 改變", collapsing, collapsing(measured, 41, destination(EXISTING)), false),
@@ -84,7 +85,7 @@ class CorridorPageManagerLineageTest {
                 new Row("快取 SUP、ledger 少了一筆", sup, withLedger(collapsing, List.of(sup.candidateLedger().get(EXISTING))), false),
                 new Row("returned 倒退", measuredReturnedA, collapsing, false),
                 // 拒絕：放寬範圍之外。
-                new Row("R→C", ready, newSettled, false),
+                new Row("R→C，有人穿過", ready.withCollapse(SessionState.PASSAGE_READY, ready.collapse().withCrossed(A)), newSettled, false),
                 new Row("快取 SEALED(TRR)→C", trr, newSettled, false),
                 new Row("M→…→PASSAGE_READY（最新不是 COLLAPSING）", newMeasured, ready, false),
                 new Row("M→…→SEALED（最新不是 COLLAPSING）", newMeasured, sealed, false),

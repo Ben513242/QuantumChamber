@@ -173,7 +173,7 @@ class M7ExploreBudgetTest {
         if (source) return;
         step("準備中關門", collapsing, close(collapsing, "PARTICIPANT_CLOSED", participant("PREPARE")), false);
         var ready = open(collapsing); var some = cross(ready, 1); var all = cross(ready, people);
-        step("開通道", collapsing, ready, true); step("第一位跨越", ready, some, false); fits("其餘的人跨越", some, all);
+        step("開通道", collapsing, ready, true); step("沒有人穿過，退回準備中", ready, collapsing, true); step("第一位跨越", ready, some, false); fits("其餘的人跨越", some, all);
         var restart = observed("RESTART_CLOSED", 1230); restart.putUuid("StartupInstanceUuid", new UUID(7, 900));
         for (var passage : List.of(ready, all)) {
             for (var signal : List.of("LOW", "INVALID")) {

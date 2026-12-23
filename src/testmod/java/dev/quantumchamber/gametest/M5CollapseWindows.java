@@ -160,6 +160,7 @@ final class M5CollapseWindows {
         private M5CollapseFixture.Who crossedAtHalt = M5CollapseFixture.NOBODY;
         private boolean catalogDisabled;
         private boolean recordKept;
+        private boolean reopened;
         /** null：這一列沒有宣告開服時的門（{@link #doorAtStart} 回空的；F6-2e-1 之前是 {@code OriginDoorState.UNSPECIFIED}）。 */
         private OriginDoorState doorAtStart;
 
@@ -231,6 +232,9 @@ final class M5CollapseWindows {
             if (recordKept && stateAtHalt == null) {
                 throw new IllegalStateException(where + "withRecordKept 不用在終局已落盤的列（開服時沒有 record）");
             }
+            if (reopened && (stateAtHalt != SessionState.PASSAGE_READY || crossedAtHalt != M5CollapseFixture.NOBODY)) {
+                throw new IllegalStateException(where + "reopenedAtRestart 只用在 halt 當下是 PASSAGE_READY、沒有人穿過的列，stateAtHalt=" + state);
+            }
         }
 
         /** {@code withStateAtHalt} 與 {@code terminatedAtHalt} 只能指定一次（預設 COLLAPSING 之後再指定時丟出，不靜默覆蓋）。 */
@@ -291,6 +295,11 @@ final class M5CollapseWindows {
          * F6-2d-2 Step 0）。
          */
         AtRestart withRecordKept() { return copy(next -> next.recordKept = true); }
+
+        /** 1.5.0 P5：halt 當下通道已打開、沒有人穿過，開服時退回準備中（{@code RestartReopen}）；{@link #withRecordKept} 改為比對「除了狀態與通道時間都相同」。 */
+        AtRestart reopenedAtRestart() { return copy(next -> next.reopened = true); }
+
+        boolean reopened() { return reopened; }
 
         /** restart 開服時是否必比對 record 與 halt 當下的摘要。 */
         boolean recordKept() { return recordKept; }
@@ -459,7 +468,7 @@ final class M5CollapseWindows {
         // F6-2-16：COLLAPSING→PASSAGE_READY 已 checked 提交、門改為 passable 之前；halt 之前原生存檔（PREPARE 的 sealed 量子膜、參與者在艙內都在磁碟上）。
         // F6-2e Step 0（F6-2d-2 B2 quality Minor 1）：開服時的 sealed 量子膜改以 withDoorAtStart 宣告（doorAsExpectedAtStart；原本 withDisk 的 sealedDoorOnDiskAtRestart，同一個判斷）。
         row(rows, CrashWindow.READY_COMMITTED, M5CollapseWindows::readyCommitted, M5CollapseWindows::savedBeforePassable,
-                afterReady.withStateAtHalt(SessionState.PASSAGE_READY).withRecordKept().withDoorAtStart(OriginDoorState.SEALED_MEMBRANE)
+                afterReady.withStateAtHalt(SessionState.PASSAGE_READY).withRecordKept().reopenedAtRestart().withDoorAtStart(OriginDoorState.SEALED_MEMBRANE)
                         .withDisk(M5CollapseWindows::playerDataInTheSourceAtRestart), null);
         // F6-2-13：通道以 (d) 結束的 checked 終局已讀回確認、改門之前（chain 在 PASSAGE_READY 期間存過檔：磁碟上的門是 passable、Controller 是 PASSAGE）。
         // F6-2e-1（F6-2e Step 0 quality Minor 2）：這一列與 W7 開服時的 passable 門改以 withDoorAtStart(PASSABLE_MEMBRANE) 宣告（doorAsExpectedAtStart；原本 withDisk 的
@@ -470,7 +479,7 @@ final class M5CollapseWindows {
         // 結束時（spec v5.7 §10.3：寫入沒有確認時 production 不存 playerdata，halt 時磁碟上仍在來源世界）。
         tickEndRow(rows, CrashWindow.CROSSED_UNCONFIRMED,
                 (fixture, detail) -> selectorCrossing(fixture, detail, SessionRecoveryState.CommitResult.Status.ROLL_FORWARD_PENDING), M5CollapseWindows::movedButNotOnDisk,
-                afterReady.withStateAtHalt(SessionState.PASSAGE_READY).withRecordKept().withDisk(M5CollapseWindows::playerDataInTheSourceAtRestart), null);
+                afterReady.withStateAtHalt(SessionState.PASSAGE_READY).withRecordKept().reopenedAtRestart().withDisk(M5CollapseWindows::playerDataInTheSourceAtRestart), null);
         // F6-2-12：PASSAGE_READY→SEALED(TRANSFER_RECOVERY_REQUIRED) 已 checked 寫入（Crossed＝選門者、RecoveryRequired＝另一位），之後的釋放、門與 ERROR 之前。選門者的
         // playerdata 在他跨越、Crossed 確認時已存在 U（spec v5.7 §10.3），另一位仍是觸發之前存的來源世界。
         row(rows, CrashWindow.RECOVERY_SEALED, (fixture, detail) -> recoveryWrite(fixture, detail, SessionRecoveryState.CommitResult.Status.COMMITTED),
@@ -481,7 +490,7 @@ final class M5CollapseWindows {
         row(rows, CrashWindow.RECOVERY_REJECTED, (fixture, detail) -> recoveryWrite(fixture, detail, SessionRecoveryState.CommitResult.Status.REJECTED)
                         && fixture.sessionLogged(Level.ERROR, REJECTED_RECOVERY_ERROR),
                 M5CollapseWindows::recoveryOnlyInTheLog,
-                afterReady.withStateAtHalt(SessionState.PASSAGE_READY).withRecordKept().withDisk(M5CollapseWindows::playerDataInTheSourceAtRestart), null);
+                afterReady.withStateAtHalt(SessionState.PASSAGE_READY).withRecordKept().reopenedAtRestart().withDisk(M5CollapseWindows::playerDataInTheSourceAtRestart), null);
         // ---- F6-2d-1：重試與續行跨重啟的窗口（chain 在 M5CollapseRetryChains；restart 由觸發續行，之後接 M5CollapsePassage 的 ready／cross／ended） ----
         // F6-2d-2 Step 0：這四列都 withRecordKept。W9 與 F6-2-07 原本就記下摘要（M5CollapseRetryChains.started 只在有摘要時比對）；W8 與 W9 (b) 的 halt 之前也改為記下。
         // W8（spec §12）：參與者在艙內、DORMANT 的收據沒有觸發（執行期間的 session），塌縮流程下一次處理它之前；磁碟上是收據 exact、還沒有配置任何東西。
@@ -1178,7 +1187,14 @@ final class M5CollapseWindows {
                 activeAtHalt == materializedWindow, () -> "halt 當下 U 的物化狀態=" + activeAtHalt);
         var sid = fixture.sid();
         var current = run.journal().flushedRecords().get(sid);
-        var state = at.stateAtHalt();
+        var state = at.reopened() ? SessionState.COLLAPSING : at.stateAtHalt();
+        if (at.reopened()) {
+            run.expect("reopenedAtStartup", current != null && !current.collapse().passageOpened()
+                            && run.startupLog().matching(Level.INFO, "開服時通道已打開、還沒有人穿過，退回準備中", sid.toString()).size() == 1,
+                    () -> "沒有把打開的通道退回準備中：" + (current == null ? "ABSENT" : M5CollapseFixture.recordDigest(current)));
+            // 沒有來源票的話，沒有人在附近時原艙不會載入。
+            run.expect("sourceTicketAtStart", M4CandidateTestAccess.sourceTicketHeld(sid), () -> "退回準備中之後沒有取得來源票");
+        }
         if (state == null) {
             run.expect("terminatedOnDisk", current == null && !run.journal().records().containsKey(sid), () -> "state=" + M5GameTestSupport.state(run.journal(), sid));
         } else {
@@ -1260,8 +1276,14 @@ final class M5CollapseWindows {
         if (!window.atRestart().recordKept()) return;
         var expected = M5CollapseRun.text(halt.getAsJsonObject("atHalt"), RECORD_AT_HALT);
         var current = run.journal().flushedRecords().get(fixture.sid());
-        run.expect("recordKeptAcrossTheRestart", expected != null && current != null && M5CollapseFixture.recordDigest(current).equals(expected),
-                () -> "開服時的 record " + (current == null ? "ABSENT" : M5CollapseFixture.recordDigest(current)) + " 與 halt 當下不同：" + expected);
+        if (window.atRestart().reopened() && expected != null && current != null) {
+            // 只有狀態與通道時間可以不同：補回 halt 當下的打開時間之後再比對。
+            var opened = java.util.regex.Pattern.compile("passageOpenedAtGameTime=(\\d+)").matcher(expected);
+            if (opened.find()) current = current.withCollapse(SessionState.PASSAGE_READY, current.collapse().withPassage(Long.parseLong(opened.group(1))));
+        }
+        var kept = current;
+        run.expect("recordKeptAcrossTheRestart", expected != null && kept != null && M5CollapseFixture.recordDigest(kept).equals(expected),
+                () -> "開服時的 record " + (kept == null ? "ABSENT" : M5CollapseFixture.recordDigest(kept)) + " 與 halt 當下不同：" + expected);
     }
 
     /**

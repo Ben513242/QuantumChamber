@@ -328,7 +328,8 @@ restart phase 讀回 crash phase 的 `halt.json` 與 `receipt.nbt`（crash 前�
 
 通道與終局的 chain（F6-2c，`M5CollapsePassageChains`）：crash phase 與 `w2` 等相同地從 DORMANT 的 NEW 收據開始（參與者由艙外進入 → COLLAPSING → RESOLVE），之後依窗口推進到 PASSAGE_READY 或通道期間的那一刻。restart 的開服檢查走窗口表（`expectAtRestart`：record 的狀態是這一列的 `stateAtHalt`，PASSAGE_READY 與 SEALED 另斷言 Crossed 是 `crossedAtHalt`；終局已落盤時改斷言 journal 沒有這個 session），另比對 record 的塌縮欄位與 halt 當下相同（F6-2d-2 Step 0 起由窗口表的列以 `withRecordKept` 宣告、`expectAtRestart` 斷言）。之後依窗口：
 
-- `w7`、`readycommit`、`crossedpending`、`trrpending`（spec §12 的 PASSAGE_READY 列）：第一個 tick checked 終局（「開服時仍是 PASSAGE_READY 的量子通道已結束」INFO 一則，`passageEndedAtStartup`、`endedOnTheFirstTick`）；終局的那個 tick 還沒有改門（`doorUnchangedOnTheEndTick`，F6-2d-1 由 `notYetOpenOnTheEndTick` 改名：終局的那個 tick 門與開服時相同。開服時門已是一般開門（逐步存檔，receipt 記下 `doorPlainAtStart`）時，改為斷言它在終局的那個 tick 仍是一般開門（F6-2d Step 0：原本這時恆真）；兩種時序都以同一個名稱斷言，具名斷言的集合不隨時序變動，spec review M-3），下一個 tick 一般開門（`plainOpenOnTheNextTick`；開服時已是一般開門時是「維持」，沒有正規化可驗，失敗訊息帶 `doorPlainAtStart`）；終局之後比較器依 presence NONE 重新評估為 IDLE／3（`comparatorReevaluated`，R2 M5：開服時存下的 PASSAGE／15 不保留），registry 的 power state 是 POWERED。之後參與者 JOIN：`w7` 的兩人在同一個 tick JOIN（step `join`：已跨過的選門者在 U（`fixture.joinInTheUniverse`）、`joinedInTheUniverse`，沒跨過的另一位在來源世界的艙內（`fixture.joinInTheSourceWorld`）；H6 之後改回，見下）；其餘 chain 的參與者在來源世界（`readycommit` 在艙內）；spec §12 的終局斷言（`End.inTheSourceWorld`，`w7` 的選門者 `placed` 在 U）。`w7` 另斷言沒有殘留（`noRuntimeLeft`、`noSourceTicketLeft`、`noDestinationTicketLeft`、`notReturning`），沒跨過的人照一般方式關門，同一個 server 內以真實的 LOW→HIGH 供電與 Buff 開新 session（`newSessionInTheSameServer`：checked ARMING、新的 session UUID、參與者只有他）。
+- `readycommit`、`crossedpending`、`trrpending`（1.5.0 P5，還沒有人穿過的 PASSAGE_READY）：開服時退回 COLLAPSING（`reopenedAtStartup`，`RestartReopen` 的 INFO 一則；`sourceTicketAtStart`：已補取來源票；除了狀態與通道時間，record 與 halt 當下相同），全員回到艙內之後重新打開、走得過去，照 (b) 全員跨過終局。
+- `w7`（spec §12 的 PASSAGE_READY 列，已有人穿過）：第一個 tick checked 終局（「開服時仍是 PASSAGE_READY 的量子通道已結束」INFO 一則，`passageEndedAtStartup`、`endedOnTheFirstTick`）；終局的那個 tick 還沒有改門（`doorUnchangedOnTheEndTick`，F6-2d-1 由 `notYetOpenOnTheEndTick` 改名：終局的那個 tick 門與開服時相同。開服時門已是一般開門（逐步存檔，receipt 記下 `doorPlainAtStart`）時，改為斷言它在終局的那個 tick 仍是一般開門（F6-2d Step 0：原本這時恆真）；兩種時序都以同一個名稱斷言，具名斷言的集合不隨時序變動，spec review M-3），下一個 tick 一般開門（`plainOpenOnTheNextTick`；開服時已是一般開門時是「維持」，沒有正規化可驗，失敗訊息帶 `doorPlainAtStart`）；終局之後比較器依 presence NONE 重新評估為 IDLE／3（`comparatorReevaluated`，R2 M5：開服時存下的 PASSAGE／15 不保留），registry 的 power state 是 POWERED。之後參與者 JOIN：`w7` 的兩人在同一個 tick JOIN（step `join`：已跨過的選門者在 U（`fixture.joinInTheUniverse`）、`joinedInTheUniverse`，沒跨過的另一位在來源世界的艙內（`fixture.joinInTheSourceWorld`）；H6 之後改回，見下）；spec §12 的終局斷言（`End.inTheSourceWorld`，`w7` 的選門者 `placed` 在 U）。`w7` 另斷言沒有殘留（`noRuntimeLeft`、`noSourceTicketLeft`、`noDestinationTicketLeft`、`notReturning`），沒跨過的人照一般方式關門，同一個 server 內以真實的 LOW→HIGH 供電與 Buff 開新 session（`newSessionInTheSameServer`：checked ARMING、新的 session UUID、參與者只有他）。
 - `terminaldoor`：Controller 的 load-sync 刷新（presence NONE、門帶著量子膜）排入找不到所屬 session 的量子膜的正規化（INFO 記下「下一個 tick（tick N）」，`ownerlessQueuedByTheLoadSync`），比較器重新評估為 IDLE／3；tick N 門一般開門、INFO「已正規化為一般開門」（`ownerlessNormalizedOnTheNextTick`）。
 - `trr`：同 `w7`，兩人在同一個 tick JOIN（step `join`）：已跨過的選門者在 U（`joinedInTheUniverse`），沒跨過的那位（無法回滾、RecoveryRequired 的那位）在來源世界的艙內（跨越之前存的位置）→ 沒跨過的那位在艙內（可重試的原因在這時就會重試）→ 觀察 40 tick：record 一直與開服時相同（`sealedUnchanged`），沒有「SEALED 重試」的 INFO、也沒有這個 session 的 WARN（`trrNotRetried`），presence 是 COLLAPSE、比較器 ARMED／11 → 沒跨過的那位從艙內照一般方式開門（`doorOpensNormally`，record 仍相同）→ spec §12 的終局斷言（選門者 `placed` 在 U，另一位在來源世界）。終局斷言的 log 部分（H9 (b)，spec v5.10 §11.2「永久原因」；F6-2d-2 spec review 的 M-2）：這個 session 從 `onInitialize` 起的 ERROR 恰為塌縮流程開服時的提醒那一則（「開服時的提醒：session 仍是 SEALED(TRANSFER_RECOVERY_REQUIRED)，永久原因，需要管理員處理…」，以 `M5GameTestSupport.STARTUP_SEALED_REMINDER` 比對，F6-2d-2 B1 起另比對 `SEALED(TRANSFER_RECOVERY_REQUIRED)` 與「需要管理員處理」（`End.withStartupReminder(new End.Reminder(SealedReason.TRANSFER_RECOVERY_REQUIRED))`，F6-2d-2 B2a 起 `Reminder` 在 `restart` 建立 phase 時建立）；`permanentSealedRemindedOnceAtStartup`，取代 `noSessionError`）。crash 在 SEALED 的寫入確認與進入時的 ERROR 之間，兩個 JVM 都沒有進入時那一則，所以 H9 之前這裡斷言的是沒有 ERROR。窗口表裡開服時就是 SEALED 的列只有 `RECOVERY_SEALED`（永久原因）、`MATERIALIZE_SEALED` 與 `SEALED_STEP`（只在重啟之後重試，屬可重試的原因，沒有提醒），所以只有 `trr-restart` 有這一則；`deg-restart` 是執行期間才進入 SEALED(AUTHORITY_CORRUPT)，仍只有進入時那一則。
 
@@ -846,7 +847,7 @@ plan Task 6 :361 的原生鏈與 :270 的「再操作 B」（T6 設計稿第 8�
 
 | 列 | crash（halt 77 的點） | reopen 的預期 |
 | --- | --- | --- |
-| `move-before-crossed` | 正式入場（`startHome`→點 HOME 門→HomePassage live 提交 COLLAPSING→返還、清走廊→PREPARE→READY），參與者站到門口中線內側時做基線（世界 checkpoint＋playerdata，在 B），走到外側由正式跨越傳到 A；`commitCrossed` 的 HEAD（MOVED 之後、Crossed 寫入之前） | 依真檔登入在 B；Crossed 空；不補傳；`RESTART_CLOSED`、保原 timing；B 門 `OPEN/NONE` |
+| `move-before-crossed` | 正式入場（`startHome`→點 HOME 門→HomePassage live 提交 COLLAPSING→返還、清走廊→PREPARE→READY），參與者站到門口中線內側時做基線（世界 checkpoint＋playerdata，在 B），走到外側由正式跨越傳到 A；`commitCrossed` 的 HEAD（MOVED 之後、Crossed 寫入之前） | 依真檔登入在 B；Crossed 空；不補傳。1.5.0 P5 起不收尾：開服時退回 COLLAPSING（除了狀態與通道時間，列與 crash 當下相同），走回艙內之後重取 A 準備票、重新到 READY |
 | `crossed-before-player-save` | 同上；`saveCrossedPlayerData` 的 HEAD（Crossed 已 checked、playerdata 仍是基線） | 登入仍在 B；Crossed 保留；不補傳、不拉回；`ALL_CROSSED` |
 | `move-and-save` | 同上；`saveCrossedPlayerData` 的 RETURN（另讀磁碟上的 playerdata 必須就是此刻在 A 的 pose，排除存檔失敗也會到 RETURN 的情形） | 登入在 A、同 XYZ；Crossed 不回拉；`ALL_CROSSED` |
 | `ready-unreadable-early` | 正式 journal 入口造 DORMANT，參與者由 A 原生移動進 B 艙（真 B 觸發）→PREPARE→READY，arm AUTHORITY_UNREADABLE（`M7HomeDoorGameTests.EntryAuthorityFault.armForProbe`）；`sealCommitted` 的 RETURN（reason＝AU、曾開膜、COMMITTED），原生 checkpoint | 開服即登入（B 已載入），開服核對 B 恢復 → `RESTART_CLOSED`、保原 timing／Crossed、不重開；磁碟上的 B 門已是 `CLOSED/NONE`（帶膜改關門那一支走不到） |
@@ -887,7 +888,7 @@ M8 spec V16 的狀態窗口（plan Task 13；移動與結案窗口是 T14 的 ex
 | `explore-source-after-door` | fixture：COLLAPSING(SOURCE)。主案：收尾改門、B checkpoint 之後，移除列的寫出被導向而失敗（在 M5 窗口 `DESTINATION_CHECKPOINT` 內武裝 `M7NativeSaveFault`，事件 `source-remove-fault`），磁碟上門已開、列還在。備案：改門之後、checkpoint 之前 | 參與者不登入、B 由正式 B 來源票載入（主案開服時 B 門已是一般開門，備案是關門）後斷電，才開放 HomePassage：checkpoint 恰一次、移除（主案重做期間門不再改）；沒有收據、沒有 latch，四份權威檔不變 |
 | `explore-after-materialize` | fixture：COLLAPSING(NEW)，參與者在艙外；RESOLVE 的 discovery 追加確認（M5 窗口 `DISCOVERY_APPENDED`） | RESOLVE 不重複（discovery、catalog 各一筆），參與者進艙後 PREPARE → READY、投影 COMPLETE |
 | `explore-before-complete` | fixture：COLLAPSING(NEW)，參與者在艙內；投影 PENDING、方塊已寫，目的世界 checkpoint 之前 | PENDING 照第一次寫入重做（INFO 的投影＝FIRST_WRITE 恰一則）→ COMPLETE → READY |
-| `explore-ready-restart` | fixture：PASSAGE_READY（目的地不物化），B 門套上 passable 膜之後存檔 | RESTART_CLOSED 收尾（13 個 cut），收據的列是 RecordVersion 3，B 的 latch 為真（spec 5.4） |
+| `explore-ready-restart` | fixture：PASSAGE_READY（目的地不物化），B 門套上 passable 膜、世界時間設到期限（1.5.0 P5 起，還沒到期的會重新打開）之後存檔 | RESTART_CLOSED 收尾（13 個 cut），收據的列是 RecordVersion 3，B 的 latch 為真（spec 5.4） |
 | `explore-ready-unreadable` | fixture：PASSAGE_READY，當站權威讀不到 → SEALED(AUTHORITY_UNREADABLE)（`sealed-unreadable` cut） | 權威恢復，RESTART_CLOSED 收尾，曾開通道的不重開，B 的 latch 為真 |
 | `explore-dead-root-selected` | fixture：A 先斷電，再以正式維護入口拆除並落盤（`ChamberLifecycleService.dismantleOrigin`；旅程期間 [R3] 拒絕拆除，所以排在造列之前），之後造已選 NEW 的 DORMANT | 開服 fence 不碰一般門列（沒有 StopReason），參與者進艙後照常走到 READY |
 | `explore-unreadable-invalid` | fixture：COLLAPSING(NEW)，參與者在 B 艙外；同一個 tick 直接寫成 SEALED(AUTHORITY_UNREADABLE)，從沒開過通道、沒有 RESOLVE | 開服時當站的投影紀錄在記憶體裡錯配（檔案不動）；參與者在艙外 40 tick 不重試，進 B 艙後重試恰一次（不要求權威 VALID）→ 準備時改封永久 SEALED(ENTRY_AUTHORITY_INVALID)，管理員 ERROR 恰一則、C 沒有這座艙的投影紀錄；之後 A 停用、斷電即可解除（不真的拆），封存的列不變 |
@@ -914,7 +915,7 @@ manifest 在 explore 族之後再接 8 列：`explore-move-before-crossed`、`ex
 
 | 列 | crash 的 halt 點 | halt 當下 | reopen 的收尾與事件 | 登入與終局的世界 |
 |---|---|---|---|---|
-| `explore-move-before-crossed` | `commitCrossed` HEAD（`move-before-crossed`） | READY、crossed 空、P1 已原生移到 C、playerdata 仍在 B | RESTART_CLOSED，13 個 cut | B |
+| `explore-move-before-crossed` | `commitCrossed` HEAD（`move-before-crossed`） | READY、crossed 空、P1 已原生移到 C、playerdata 仍在 B | 1.5.0 P5 起不收尾：開服時退回 COLLAPSING，走回艙內之後重新到 READY（事件 `ready-committed`） | B |
 | `explore-crossed-before-save` | `saveCrossedPlayerData` HEAD | crossed＝[P1]、P1 在 C、playerdata 仍在 B | ALL_CROSSED，13 個 cut | B |
 | `explore-move-and-save` | `saveCrossedPlayerData` RETURN | crossed＝[P1]、playerdata 在 C | ALL_CROSSED，13 個 cut | C |
 | `explore-close-before-close` | `before-close` | 沒有 CloseIntent、沒有收據、B 沒有 latch | ALL_CROSSED，13 個 cut | C |
@@ -923,7 +924,7 @@ manifest 在 explore 族之後再接 8 列：`explore-move-before-crossed`、`ex
 | `explore-close-after-remove` | `after-remove` | 列已移除、收據在、B latch | 沒有事件；B latch 讀自磁碟 | C |
 | `formal-continuous-trip` | HOME 列的 `after-remove`（全程正式操作 A→B→C→A） | P1 在 A 同 XYZ、HOME 收據 RecordVersion 2、B 與 C 都 latch | 沒有事件；C latch 讀自磁碟；P1 在 A 不出發、沒有新 SID（靜止見證） | A |
 
-收尾原因（讀碼 `HomeClosure.decide`，T14 實測相同）：第 1 列在 Crossed 寫入之前 crash，開服時是 RESTART_CLOSED；第 2～7 列開服時全員已跨越，是 ALL_CROSSED。一般門列的
+收尾原因（讀碼 `HomeClosure.decide`，T14 實測相同）：第 1 列在 Crossed 寫入之前 crash，開服時重新打開、不收尾（1.5.0 P5）；第 2～7 列開服時全員已跨越，是 ALL_CROSSED。一般門列的
 收尾不分原因，都在改 B 門之前上 B latch（`HomeClosure.converge`）。
 
 ### 管理員說明：M7 build 不能開有 M8 列的存檔（M8 spec 7.2）

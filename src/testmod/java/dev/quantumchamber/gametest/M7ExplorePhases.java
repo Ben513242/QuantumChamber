@@ -861,6 +861,8 @@ final class M7ExplorePhases {
                 return;
             }
             if (row == Row.READY_RESTART) {
+                // 1.5.0 P5 起，還有時間、沒有人穿過的通道開服時會重新打開；這一列要驗的是開滿 60 秒之後的 RESTART_CLOSED，所以存檔前把世界時間設到期限。
+                server.getSaveProperties().getMainWorldProperties().setTime(flushed.home().passageExpiresAtGameTime());
                 checkpoint();
                 expect("passableSaved", PASSABLE_DOOR.equals(doorSummary(b)) && flushed.equals(journal.allFlushedSessions().get(sid)), () -> "door=" + doorSummary(b));
                 expect("noCrossed", flushed.home().crossed().isEmpty() && inB(connections.get(0).player()), () -> "row=" + brief(flushed));

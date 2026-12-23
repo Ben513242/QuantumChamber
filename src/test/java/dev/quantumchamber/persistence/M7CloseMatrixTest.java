@@ -38,6 +38,20 @@ class M7CloseMatrixTest {
         return HomeJournalCodec.decode(row);
     }
 
+    /** 1.5.0 P5：回家旅程沒有人穿過的通道可以退回準備中（開服時）；有人穿過、原艙已停止或已結案的都不行，之後的用量也不變大。 */
+    @Test void untouchedPassageMayGoBackToPreparing() {
+        var fresh = ready(0, "", -1);
+        assertTrue(HomeSessionRecord.edge(fresh, collapsing(), true));
+        assertFalse(HomeSessionRecord.edge(fresh, collapsing(), false), "restore CAS");
+        assertFalse(HomeSessionRecord.edge(ready(1, "", -1), collapsing(), true), "有人穿過");
+        assertFalse(HomeSessionRecord.edge(ready(0, "ROOT_DISABLED", 31), collapsing(), true), "原艙已停止");
+        var closed = fresh.withClose(new Close(CloseReason.EXPIRED, 1300, DoorGoal.OPEN, new HomeSessionRecord.Expired(1300)));
+        assertFalse(HomeSessionRecord.edge(closed, collapsing(), true), "已結案");
+        long before = HomeJournalCodec.encode(fresh).getSizeInBytes() + HomeJournalBudget.remaining(fresh);
+        long after = HomeJournalCodec.encode(collapsing()).getSizeInBytes() + HomeJournalBudget.remaining(collapsing());
+        assertTrue(after <= before, () -> "退回之後需要 " + after + "，原本只保留了 " + before);
+    }
+
     private static HomeSessionRecord dormant(String stop, long stoppedAt) {
         var row = cleaned("MEASURED");
         row.getCompound("Home").putString("StopReason", stop); row.getCompound("Home").putLong("StoppedAtGameTime", stoppedAt);

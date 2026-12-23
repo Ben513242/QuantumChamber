@@ -369,7 +369,7 @@ public final class SessionRecoveryState extends PersistentState {
     public boolean recoveryWritesSafe() { return uncheckedSessions().isEmpty(); }
     /**
      * 非隔離、current 含未 checked authority 的 session。除了 candidate 三欄位與 flushed 不同之外，也包含 current 相對 flushed 跨過
-     * M5 restore 類狀態邊（MEASURED→COLLAPSING、COLLAPSING→PASSAGE_READY、SEALED→COLLAPSING）的 session：這類內容只能經
+     * M5 restore 類狀態邊（{@link #restoreEdge}）的 session：這類內容只能經
      * {@link #commitRestore} 的同步 put→flush 承認，失敗即還原；殘留時由 recovery tick 隔離並收斂回 flushed。
      */
     public java.util.Set<UUID> uncheckedSessions() {
@@ -657,7 +657,7 @@ public final class SessionRecoveryState extends PersistentState {
 
     /**
      * spec §6 的 restore 類 journal 寫入：COLLAPSING 提交（MEASURED→COLLAPSING）、READY 提交（COLLAPSING→PASSAGE_READY）、
-     * SEALED→COLLAPSING 重試。這三條邊只能經這裡寫入（一般 {@link #put} 拒絕）。前置條件：current 與 flushed 都 exact 等於 expected；
+     * READY→COLLAPSING（1.5.0 P5，只在開服時）、SEALED→COLLAPSING 重試。這四條邊只能經這裡寫入（一般 {@link #put} 拒絕）。前置條件：current 與 flushed 都 exact 等於 expected；
      * 提交新的 COLLAPSING 另外要求 {@link #m5ReadyThisInstance}。
      * <p>SEALED→COLLAPSING：journal 層級只排除 TRANSFER_RECOVERY_REQUIRED（spec §5）；caller 必須先以
      * {@link dev.quantumchamber.collapse.SealedReason#retryable()}／{@link dev.quantumchamber.collapse.SealedReason#restartOnly()}
@@ -675,7 +675,7 @@ public final class SessionRecoveryState extends PersistentState {
         requireHealthy();
         var refusal=refusal(expected,next);
         if(refusal==null && !restoreEdge(expected.state(),next.state()))
-            refusal=new IllegalArgumentException("不是 restore 類的塌縮寫入（COLLAPSING 提交、READY、SEALED→COLLAPSING）："+expected.state()+"→"+next.state());
+            refusal=new IllegalArgumentException("不是 restore 類的塌縮寫入（COLLAPSING 提交、READY、READY→COLLAPSING、SEALED→COLLAPSING）："+expected.state()+"→"+next.state());
         if(refusal==null && next.state()==SessionState.COLLAPSING && !m5ReadyThisInstance)
             refusal=new IllegalStateException("本 server instance 的 M5 authority 尚未初始化成功，不提交新的 COLLAPSING");
         if(refusal!=null) return CommitResult.of(CommitResult.Status.REJECTED,refusal);
@@ -767,10 +767,11 @@ public final class SessionRecoveryState extends PersistentState {
         return null;
     }
 
-    /** spec §6 的 restore 類狀態邊：COLLAPSING 提交、READY 提交、SEALED→COLLAPSING 重試（終局另由 {@link #terminate} 處理）。 */
+    /** spec §6 的 restore 類狀態邊：COLLAPSING 提交、READY 提交、READY→COLLAPSING（1.5.0 P5，只在開服時）、SEALED→COLLAPSING 重試（終局另由 {@link #terminate} 處理）。 */
     private static boolean restoreEdge(SessionState from, SessionState to) {
         return from==SessionState.MEASURED && to==SessionState.COLLAPSING
                 || from==SessionState.COLLAPSING && to==SessionState.PASSAGE_READY
+                || from==SessionState.PASSAGE_READY && to==SessionState.COLLAPSING
                 || from==SessionState.SEALED && to==SessionState.COLLAPSING;
     }
 
@@ -991,7 +992,7 @@ public final class SessionRecoveryState extends PersistentState {
         var references = Stream.of(current, durable, historical).filter(Objects::nonNull).toList();
         if (references.isEmpty()) throw new IllegalArgumentException("塌縮狀態只能由保留的 MEASURED receipt 經狀態邊進入");
         if (!restoreCommit && references.stream().anyMatch(reference -> restoreEdge(reference.state(), record.state()))) {
-            throw new IllegalStateException("COLLAPSING 提交、READY 與 SEALED→COLLAPSING 是 restore 類寫入，只能經 commitRestore");
+            throw new IllegalStateException("COLLAPSING 提交、READY、READY→COLLAPSING 與 SEALED→COLLAPSING 是 restore 類寫入，只能經 commitRestore");
         }
     }
     public boolean remove(UUID id) {

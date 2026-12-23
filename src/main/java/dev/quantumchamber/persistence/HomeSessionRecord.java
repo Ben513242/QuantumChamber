@@ -85,6 +85,10 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
             Objects.requireNonNull(closeIntent); Objects.requireNonNull(sealedReason);
             crossed = List.copyOf(crossed); recoveryRequired = List.copyOf(recoveryRequired);
         }
+        /** PASSAGE_READY→COLLAPSING（1.5.0 P5，開服時）：清掉 opened／expires。有人穿過的不能退回，由 {@link #edge} 擋下。 */
+        public Home withoutPassage() {
+            return new Home(selection, committedAtGameTime, -1, -1, crossed, recoveryRequired, stopReason, stoppedAtGameTime, closeIntent, sealedReason);
+        }
         public Home withClose(CloseIntent intent) {
             return new Home(selection, committedAtGameTime, passageOpenedAtGameTime, passageExpiresAtGameTime,
                     crossed, recoveryRequired, stopReason, stoppedAtGameTime, intent, sealedReason);
@@ -339,6 +343,9 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
             case MEASURED -> b.state==COLLAPSING && changes.equals(a.explore.isEmpty() ? Set.of("State","CommittedAtGameTime")
                     : Set.of("State","CommittedAtGameTime","Explore.Destination"));
             case COLLAPSING -> b.state==PASSAGE_READY && changes.equals(Set.of("State","PassageOpenedAtGameTime","PassageExpiresAtGameTime"));
+            // 1.5.0 P5（開服時）：沒有人穿過的通道退回準備中；已結案的在最上面、原艙已停止的在 switch 之前擋下。
+            case PASSAGE_READY -> b.state==COLLAPSING && h.crossed.isEmpty()
+                    && changes.equals(Set.of("State","PassageOpenedAtGameTime","PassageExpiresAtGameTime"));
             // 非永久的原因可以重試：M7 列只有 AUTHORITY_UNREADABLE，一般門列見 M8 spec 5.6。曾 READY 的都不重開。
             case SEALED -> b.state==COLLAPSING && !a.sealIsPermanent() && h.passageOpenedAtGameTime==-1 && changes.equals(Set.of("State",seal));
             default -> false;

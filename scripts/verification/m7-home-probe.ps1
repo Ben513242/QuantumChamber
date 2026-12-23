@@ -113,6 +113,8 @@ $corridors=@(foreach($cut in $corridorSpecs.Keys){
         crash=@($s[2]);reopen=@(@($cpHead,$cpReturn)+$(if($cut -ceq 'measured-stopped'){$cuts}else{@()}))
         crashObserved=@($corridorCrashSetup+$s[0]);reopenObserved=@($corridorReopen+$s[1])}
 })
+# 續行到 READY、不收尾的列：準備中就 crash 的，與通道已打開、還沒有人穿過的（1.5.0 P5，開服時退回準備中再打開）。
+$transferToReady=@('late-full-prepare','move-before-crossed')
 # T6-7a：transfer 族（M7HomeTransferPhases；T6 設計稿 9.1）。列名就是 cut 名。crash 的事件序列是 HomePassage 的錄製事件（root-ticket-acquired、ready-committed）與 cut 點；
 # reopen 是回程終局 owner 的 close 13 cut（第 6 列續行到 READY、不收尾：root-ticket-acquired、ready-committed）。crashObserved／reopenObserved 是兩個 phase 必須成立的 Java 斷言。
 $transferCrashCommon=@('freshJournal','freshCatalog','freshReceipts','originRegistered','projectionWritten','entryValid','bDoorClosed','bPowered','transferBaselineSaved','cutReached')
@@ -123,7 +125,7 @@ $transferReopenCommon=@('crashReceiptMatches','journalBytesFromCrash','bMaterial
     'passageStepsClean','closedBy','rootTicketReleased','rootTicketReleasedAtStop','quietKept')
 $transferReady=@('root-ticket-acquired','ready-committed')
 $transferSpecs=[ordered]@{
-    'move-before-crossed'=@(@($transferEntry+@('crossedNotWritten','movedToA','playerDataStillB')),@('journalRowFromCrash','timingKept','stayedInB','bDoorOpenAtEnd'),
+    'move-before-crossed'=@(@($transferEntry+@('crossedNotWritten','movedToA','playerDataStillB')),@('reopenedAtStartup','homeSourceTicketTaken','journalRowFromCrash','reacquiredAfterCheckWait','openedAfterReacquire','noStopReason','readyTicketHeldBeforeStop'),
         @($transferReady+@('move-before-crossed')))
     'crossed-before-player-save'=@(@($transferEntry+@('crossedChecked','movedToA','savePlayerDataNotReached')),@('journalRowFromCrash','timingKept','stayedInB','bDoorOpenAtEnd'),
         @($transferReady+@('move-before-crossed','crossed-before-player-save')))
@@ -141,7 +143,7 @@ $transferSpecs=[ordered]@{
 }
 $transfers=@(foreach($cut in $transferSpecs.Keys){
     $s=$transferSpecs[$cut]
-    [pscustomobject]@{row=$cut;family='transfer';door='ordinary';cut=$cut;index=-1;players=1;crash=@($s[2]);reopen=@($(if($cut -ceq 'late-full-prepare'){$transferReady}else{$cuts}))
+    [pscustomobject]@{row=$cut;family='transfer';door='ordinary';cut=$cut;index=-1;players=1;crash=@($s[2]);reopen=@($(if($cut -cin $transferToReady){$transferReady}else{$cuts}))
         crashObserved=@($transferCrashCommon+$s[0]);reopenObserved=@($transferReopenCommon+$s[1])}
 })
 # T7-4：entry 族（M7HomeEntryPhases；T7 設計稿 10.1 第 1 列，收斂裁示第 2 條只此一列）。crash 的事件序列是回程終局 owner 的 13 個 cut（PARTICIPANT_CLOSED 收尾，在 after-remove halt），
@@ -203,11 +205,11 @@ $explores=@(foreach($cut in $exploreSpecs.Keys){
 # M8 T14：explore-trip 族（M7ExploreTripPhases；SDD t14/design.md 第 2、4 節）。列名不含數字（T4 檔 nonce 樣式）。crash 的事件是 READY 的錄製、
 # 跨越的三個存檔窗口與（close 列）到 cut 為止的結案事件；reopen 的事件是之後的結案事件（沿 close 矩陣的分組）。終局一律 REMOVED。
 $tripCrashCommon=@('freshJournal','freshCatalog','freshReceipts','originRegistered','projectionWritten','entryValid','bDoorClosed','bPowered','cutReached')
-$tripReopenCommon=@('crashReceiptMatches','journalBytesFromCrash','loginPose','neverReplayed','noStepFailures','removedAtEnd','quietKept')
+$tripReopenCommon=@('crashReceiptMatches','journalBytesFromCrash','loginPose','neverReplayed','noStepFailures','quietKept')
 $tripReady=@('provisionalClaimed','checkedCollapsing','readyCommitted','baselineSaved')
 $tripMoves=@('ready-committed','move-before-crossed','crossed-before-player-save','move-and-save')
 $exploreTripSpecs=[ordered]@{
-    'move-before-crossed'=@(@($tripMoves[0..1]),@($cuts),'RESTART_CLOSED',@($tripReady+@('crossedNotWritten','movedToC','playerDataStillB')),@('busyAtStart','crossedFromDisk','stayedInB','bLatchedAtEnd'))
+    'move-before-crossed'=@(@($tripMoves[0..1]),@($tripMoves[0]),'NONE',@($tripReady+@('crossedNotWritten','movedToC','playerDataStillB')),@('reopenedAtStartup','homeSourceTicketTaken','busyAtStart','reopenedForSixtySeconds','sameDestination','stayedInB','noReceipt'))
     'crossed-before-save'=@(@($tripMoves[0..2]),@($cuts),'ALL_CROSSED',@($tripReady+@('crossedChecked','movedToC','savePlayerDataNotReached')),@('busyAtStart','crossedFromDisk','stayedInB','bLatchedAtEnd'))
     'move-and-save'=@(@($tripMoves),@($cuts),'ALL_CROSSED',@($tripReady+@('crossedChecked','playerDataSavedAtCut')),@('busyAtStart','crossedFromDisk','arrivedInC','bLatchedAtEnd'))
     'close-before-close'=@(@($tripMoves+@($cuts[0..0])),@($cuts),'ALL_CROSSED',@($tripReady+@('crossedChecked','noCloseAtCut')),@('busyAtStart','crossedFromDisk','arrivedInC','bLatchedAtEnd'))
@@ -224,8 +226,8 @@ $exploreTripSpecs=[ordered]@{
 $exploreTrips=@(foreach($cut in $exploreTripSpecs.Keys){
     $s=$exploreTripSpecs[$cut]
     $name=if($cut -ceq 'continuous-trip'){'formal-continuous-trip'}else{"explore-$cut"}
-    [pscustomobject]@{row=$name;family='explore-trip';door='ordinary';cut=$cut;index=-1;players=1;crash=@($s[0]);reopen=@($s[1]);reason=$s[2];end='REMOVED'
-        crashObserved=@($tripCrashCommon+$s[3]);reopenObserved=@($tripReopenCommon+$s[4])}
+    [pscustomobject]@{row=$name;family='explore-trip';door='ordinary';cut=$cut;index=-1;players=1;crash=@($s[0]);reopen=@($s[1]);reason=$s[2];end=$(if($s[2] -ceq 'NONE'){'READY'}else{'REMOVED'})
+        crashObserved=@($tripCrashCommon+$s[3]);reopenObserved=@($tripReopenCommon+$(if($s[2] -ceq 'NONE'){@()}else{@('removedAtEnd')})+$s[4])}
 })
 $manifest=@(@(foreach($door in $doors){for($i=0;$i -lt $cuts.Count;$i++){[pscustomobject]@{row="close-$door-$($cuts[$i])";family='close';door=$door;cut=$cuts[$i];index=$i}}})+$extras+$corridors+$transfers+$entries+$explores+$exploreTrips)
 $inventory=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'm7-inventory.json') -Raw | ConvertFrom-Json
@@ -578,13 +580,13 @@ function Assert-M7TransferReopen($receipt,$spec,$crash,[string]$Nonce,[string]$S
     $loginWorld=if($spec.cut -ceq 'move-and-save'){'minecraft:overworld'}else{$crash.setup.entryWorld}
     if($receipt.loginPose.world -cne $loginWorld -or -not (Test-M7Json $receipt.loginPose $crash.expectedLogin) -or $worlds[0] -cne $loginWorld){throw "M7_HOME_TRANSFER_LOGIN：$($spec.row) login=$($receipt.loginPose.world)"}
     if([int]$receipt.passage.ticks -le 0){throw "M7_HOME_TRANSFER_PASSAGE_IDLE：$($spec.row)"}
-    $e=$receipt.end;$ready=$spec.cut -ceq 'late-full-prepare';$st=$receipt.stop
+    $e=$receipt.end;$ready=$spec.cut -cin $transferToReady;$st=$receipt.stop
     if($e.rootTicket -ne $ready -or ($ready -and [int]$e.rootRefs -le 0) -or (-not $ready -and [int]$e.rootRefs -ne 0) -or $st.after.rootTicket -ne $false -or [int]$st.after.rootRefs -ne 0 -or
         ($ready -and ($st.before.rootTicket -ne $true -or [int]$st.before.rootRefs -le 0))){throw "M7_HOME_TRANSFER_END：$($spec.row) end=$($e.rootTicket)/$($e.rootRefs) stop=$($st.before.rootTicket)/$($st.after.rootTicket)/$($st.after.rootRefs)"}
     $close=if($e.receipt.present){$e.receipt.close}else{$null}
     $closeOk=switch($spec.cut){
-        'late-full-prepare' {$e.receipt.present -eq $false -and $e.flushed.present -and $e.flushed.state -ceq 'PASSAGE_READY' -and $e.flushed.close.kind -ceq 'NONE' -and $e.flushed.stopReason -ceq 'NONE'}
-        {$_ -cin @('move-before-crossed','ready-unreadable-early','ready-unreadable-late')} {$null -ne $close -and $close.reason -ceq 'RESTART_CLOSED' -and $close.evidence -ceq "RestartClosed[startupInstanceUuid=$($receipt.startupInstance), observedAtGameTime=$($close.closedAt)]"}
+        {$_ -cin $transferToReady} {$e.receipt.present -eq $false -and $e.flushed.present -and $e.flushed.state -ceq 'PASSAGE_READY' -and $e.flushed.close.kind -ceq 'NONE' -and $e.flushed.stopReason -ceq 'NONE'}
+        {$_ -cin @('ready-unreadable-early','ready-unreadable-late')} {$null -ne $close -and $close.reason -ceq 'RESTART_CLOSED' -and $close.evidence -ceq "RestartClosed[startupInstanceUuid=$($receipt.startupInstance), observedAtGameTime=$($close.closedAt)]"}
         {$_ -cin @('crossed-before-player-save','move-and-save')} {$null -ne $close -and $close.reason -ceq 'ALL_CROSSED' -and $close.evidence -ceq 'AllCrossed[]'}
         'b-reentry-after-enable' {$null -ne $close -and $close.reason -ceq 'ROOT_DISABLED' -and $close.evidence -ceq "RootStop[reason=ROOT_DISABLED, observedAtGameTime=$($receipt.early.gameTime)]"}
         default {$false}
@@ -795,13 +797,20 @@ function Assert-M7ExploreTripReopen($receipt,$spec,$crash,[string]$Nonce,[string
     if(($names -join ',') -cne (@($spec.reopen) -join ',')){throw "M7_HOME_REOPEN_EVENTS：$($spec.row) $($names -join ',')"}
     if($receipt.startFiles.journalSha256 -cne $crash.atHalt.journalSha256){throw "M7_HOME_REOPEN_START_FILES：$($spec.row)"}
     $e=$receipt.end
-    if($e.kind -cne 'REMOVED' -or $e.flushed.present -ne $false -or $e.busy -ne $false -or $receipt.quiet.ticks -ne 40){throw "M7_HOME_EXPLORE_TRIP_END：$($spec.row) kind=$($e.kind)"}
+    if($receipt.quiet.ticks -ne 40){throw "M7_HOME_EXPLORE_TRIP_END：$($spec.row) kind=$($e.kind)"}
+    if($spec.cut -ceq 'move-before-crossed'){
+        # 1.5.0 P5：還沒有人穿過，開服之後重新打開，不收尾。
+        if($e.kind -cne 'PASSAGE_READY' -or $e.busy -ne $true -or $e.receipt.present -ne $false -or $receipt.loginWorld -cne 'B' -or $e.playerWorld -cne 'B'){throw "M7_HOME_EXPLORE_TRIP_END：$($spec.row) kind=$($e.kind)"}
+        Assert-M7Observed $receipt $spec 'reopen' $spec.reopenObserved 'M7_HOME_REOPEN_OBSERVED'
+        return
+    }
+    if($e.kind -cne 'REMOVED' -or $e.flushed.present -ne $false -or $e.busy -ne $false){throw "M7_HOME_EXPLORE_TRIP_END：$($spec.row) kind=$($e.kind)"}
     $close=if($e.receipt.present -eq $true){$e.receipt.close}else{$null}
     $failed=@(
         if($e.receipt.present -ne $true){'receiptPresent'}
         elseif($close.reason -cne $spec.reason){'receiptReason'}
         elseif([int]$e.receipt.recordVersion -ne $(if($spec.cut -ceq 'continuous-trip'){2}else{3})){'receiptVersion'}
-        $world=$(switch($spec.cut){'move-before-crossed' {'B'} 'crossed-before-save' {'B'} 'continuous-trip' {'A'} default {'C'}})
+        $world=$(switch($spec.cut){'crossed-before-save' {'B'} 'continuous-trip' {'A'} default {'C'}})
         if($receipt.loginWorld -cne $world){'loginWorld'}
         if($e.playerWorld -cne $world){'playerWorld'}
         if($spec.cut -cne 'continuous-trip' -and $e.bLatched -ne $true){'bLatched'}

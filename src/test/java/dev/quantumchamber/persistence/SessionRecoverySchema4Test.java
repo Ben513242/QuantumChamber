@@ -242,7 +242,11 @@ class SessionRecoverySchema4Test {
                 new Edge("MEASURED→SEALED", dormant, sealed, false),
                 new Edge("返還倒退", partial, collapsing, false),
                 new Edge("清空的 lease 復原", settled, returnedAll, false),
-                new Edge("PASSAGE_READY→COLLAPSING", ready, settled, false),
+                // 1.5.0 P5：開服時，沒有人穿過的通道退回準備中；有人穿過、還帶著通道時間，或夾帶別的變更都不行。
+                new Edge("PASSAGE_READY→COLLAPSING，沒有人穿過", ready, settled, true),
+                new Edge("PASSAGE_READY→COLLAPSING，有人穿過", crossedA, settled, false),
+                new Edge("PASSAGE_READY→COLLAPSING 換目的地", ready, settled(collapsing(measured(NEW, 2))), false),
+                new Edge("PASSAGE_READY→COLLAPSING 夾帶返還倒退", ready, returnedAll, false),
                 new Edge("PASSAGE_READY→SEALED(非 TRR)", ready, ready.withCollapse(SessionState.SEALED,
                         fields(ready.collapse(), -1, List.of(), List.of(), Optional.of(SealedReason.PROJECTION_FAILED))), false),
                 new Edge("COLLAPSING→SEALED(TRR)", settled, transferNoCross, false),
@@ -377,7 +381,7 @@ class SessionRecoverySchema4Test {
         var sealed = settled.withCollapse(SessionState.SEALED, settled.collapse().sealed(SealedReason.PROJECTION_FAILED));
         var retry = sealed.withCollapse(SessionState.COLLAPSING, sealed.collapse().retry());
         var cases = new ArrayList<Executable>();
-        for (var pair : List.of(List.of(measured, collapsing(measured)), List.of(settled, ready(settled)), List.of(sealed, retry))) {
+        for (var pair : List.of(List.of(measured, collapsing(measured)), List.of(settled, ready(settled)), List.of(sealed, retry), List.of(ready(settled), settled))) {
             var state = journal(pair.get(0)); state.markCollapseAuthoritiesInitialized();
             cases.add(() -> assertThrows(IllegalStateException.class, () -> state.put(pair.get(1)), "一般 put 不得寫 restore 邊：" + pair.get(1).state()));
             cases.add(() -> assertEquals(CommitResult.Status.REJECTED, state.commitRollForward(neverFlush(), pair.get(0), pair.get(1)).status()));
@@ -405,6 +409,10 @@ class SessionRecoverySchema4Test {
         var notReady = journal(sealed);
         var retry = sealed.withCollapse(SessionState.COLLAPSING, sealed.collapse().retry());
         assertEquals(CommitResult.Status.REJECTED, notReady.commitRestore(save(notReady, file), sealed, retry).status(), "重試也是新的 COLLAPSING");
+        var reopen = journal(ready(settled));
+        assertEquals(CommitResult.Status.REJECTED, reopen.commitRestore(save(reopen, file), ready(settled), settled).status(), "退回準備中也是新的 COLLAPSING");
+        reopen.markCollapseAuthoritiesInitialized();
+        assertCommitted(reopen.commitRestore(save(reopen, file), ready(settled), settled));
         var readyCommit = journal(settled);
         assertCommitted(readyCommit.commitRestore(save(readyCommit, file), settled, ready(settled)));
         var noEvidence = new SessionRecoveryState(); noEvidence.put(measured);

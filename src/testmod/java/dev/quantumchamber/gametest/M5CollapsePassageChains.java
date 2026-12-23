@@ -35,14 +35,16 @@ import org.apache.logging.log4j.Level;
  *     （F6-2c fix round 1：已跨過的人在目的地，靠的是 production 在 Crossed 確認之後存下的 playerdata，spec v5.7 §10.3）；重啟之後通道在開服時結束（checked 終局），門在
  *     下一個 tick 一般開門、比較器重新評估；已跨過的人在 U 重新加入、另一位在原艙；沒有殘留的 runtime、ticket 或 RETURNING，同一個 server 內原艙再開新 session
  *     （checked ARMING）。</li>
- * <li>{@code readycommit}（{@code READY_COMMITTED}，F6-2-16）：PASSAGE_READY 已提交、門改為 passable 之前；重啟之後同 W7 的結束，參與者在艙內、門一般開門。</li>
+ * <li>{@code readycommit}（{@code READY_COMMITTED}，F6-2-16）：PASSAGE_READY 已提交、門改為 passable 之前；還沒有人穿過，重啟之後退回準備中、重新打開，參與者走得過去
+ *     （1.5.0 P5，{@code RestartReopen}）。</li>
  * <li>{@code terminaldoor}（{@code PASSAGE_TERMINATED}，F6-2-13）：(d) 終局已落盤、改門之前；重啟之後 Controller 的 load-sync 刷新排入找不到所屬 session 的量子膜的正規化，
  *     門在排入的下一個 tick 一般開門。</li>
  * <li>{@code crossedpending}（{@code CROSSED_UNCONFIRMED}，F6-2-17）：玩家已在 U、Crossed 的寫出沒有確認（crash 在那個 tick 結束時；寫入沒有確認時 production 不存
- *     playerdata）；重啟之後同 W7 的結束，他回到 playerdata 記的來源世界。</li>
+ *     playerdata）；重啟之後他回到 playerdata 記的來源世界，通道同樣重新打開（1.5.0 P5）。</li>
  * <li>{@code trr}（{@code RECOVERY_SEALED}，F6-2-12）：SEALED(TRR) 已落盤；重啟之後仍是 SEALED、RecoveryRequired 與 Crossed 保留，已跨過的選門者在 U 重新加入（Crossed
  *     確認時存下的 playerdata），無法回滾的那位在艙內也不重試，照一般方式開門。</li>
- * <li>{@code trrpending}（{@code RECOVERY_REJECTED}，F6-2-12 的 pendingRecovery）：TRR 的寫入被拒、磁碟仍是 PASSAGE_READY；重啟之後同 W7 的結束，只剩前一個 JVM 的 log 證據。</li>
+ * <li>{@code trrpending}（{@code RECOVERY_REJECTED}，F6-2-12 的 pendingRecovery）：TRR 的寫入被拒、磁碟仍是 PASSAGE_READY；重啟之後通道同樣重新打開（1.5.0 P5），TRR 只剩前一個
+ *     JVM 的 log 證據。</li>
  * </ul>
  * spec §12 的四件事（同一個 UniverseId、catalog 最多多 1 筆、沒有重抽、沒有人被困住）：每個 tick 由 {@link M5CollapsePassage#invariants} 斷言，終局由
  * {@link M5CollapsePassage#expectEnd} 斷言。
@@ -278,20 +280,15 @@ final class M5CollapsePassageChains {
                 steps.add(new Step("closeDoor", 1, this::closeTheDoorForTheNextSession));
                 steps.add(new Step("newSession", 200, this::newSessionInTheSameServer));
             }
-            case READY_COMMITTED -> {
-                steps.addAll(endedAtStartup());
-                steps.addAll(nobodyAcrossJoinsAndEnds(Inside.INSIDE));
-            }
+            case READY_COMMITTED -> steps.addAll(reopenedThenCrossed(Inside.INSIDE));
             case PASSAGE_TERMINATED -> {
                 steps.add(new Step("ownerlessQueued", 20, this::ownerlessQueued));
                 steps.add(new Step("ownerlessNormalized", 20, this::ownerlessNormalizedOnTheNextTick));
-                steps.addAll(nobodyAcrossJoinsAndEnds(Inside.INSIDE));
+                steps.add(joinInTheSource(Inside.INSIDE));
+                steps.add(new Step("end", 1, () -> { passage.expectEnd(End.inTheSourceWorld(fixture)); return true; }));
             }
             // F6-2-17 與 F6-2-12 的 pendingRecovery：playerdata 是觸發之前存的（艙外）。
-            case CROSSED_UNCONFIRMED, RECOVERY_REJECTED -> {
-                steps.addAll(endedAtStartup());
-                steps.addAll(nobodyAcrossJoinsAndEnds(Inside.OUTSIDE));
-            }
+            case CROSSED_UNCONFIRMED, RECOVERY_REJECTED -> steps.addAll(reopenedThenCrossed(Inside.OUTSIDE));
             case RECOVERY_SEALED -> {
                 // F6-2d-2 B2a（B1 quality nit）：開服時的提醒的原因在建立 phase 時（onInitialize）建立、驗證（永久原因），誤用在那時丟出。
                 var reminder = new End.Reminder(SealedReason.TRANSFER_RECOVERY_REQUIRED);
@@ -311,13 +308,17 @@ final class M5CollapsePassageChains {
         return Phase.stop(steps).started(() -> started(crashPhase)).everyTick(() -> passage.invariants(null));
     }
 
-    /**
-     * 沒有人跨過的 restart 的後半段（F6-2d Step 0，F6-2c quality Minor 5：F6-2-16、F6-2-13、F6-2-17、F6-2-12 的 pendingRecovery 原本各寫一次，只差在艙內或艙外）：全員 JOIN
-     * 在來源世界（step {@code join}，{@code where}），再斷言全員在來源世界的 spec §12 終局（step {@code end}）。
-     */
-    private List<Step> nobodyAcrossJoinsAndEnds(Inside where) {
-        return List.of(new Step("join", 1, () -> { fixture.joinAllInTheSourceWorld(where); return true; }),
-                new Step("end", 1, () -> { passage.expectEnd(End.inTheSourceWorld(fixture)); return true; }));
+    /** 1.5.0 P5：還沒有人穿過的通道在開服時退回準備中（窗口表的 {@code reopenedAtRestart} 斷言）；全員回到艙內之後重新打開、走得過去，照 (b) 終局。 */
+    private List<Step> reopenedThenCrossed(Inside where) {
+        var steps = new ArrayList<Step>();
+        steps.add(joinInTheSource(where));
+        steps.addAll(passage.steps(null));
+        return steps;
+    }
+
+    /** 全員 JOIN 在來源世界（step {@code join}）。 */
+    private Step joinInTheSource(Inside where) {
+        return new Step("join", 1, () -> { fixture.joinAllInTheSourceWorld(where); return true; });
     }
 
     private void started(String crashPhase) throws Exception {

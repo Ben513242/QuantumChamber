@@ -517,6 +517,11 @@ class M7ExploreRecordTest {
         assertTrue(edge(dormant, collapsing, true), "DORMANT 提交");
         assertTrue(edge(collapsing, ready, true), "開通道");
         assertFalse(edge(collapsing, ready, false), "開通道是 restore CAS");
+        // 1.5.0 P5：開服時，沒有人穿過的通道退回準備中。
+        assertTrue(edge(ready, collapsing, true), "沒有人穿過：退回準備中");
+        assertFalse(edge(ready, collapsing, false), "退回準備中是 restore CAS");
+        assertFalse(edge(cross(ready, 1), collapsing, true), "有人穿過：不退回");
+        assertFalse(edge(ready, watermark(collapsing), true), "退回準備中夾帶 context");
         assertTrue(edge(ready, cross(ready, 1), false), "跨越一位");
         assertFalse(edge(ready, cross(ready, 2), false), "一次跨越兩位");
         for (var reason : Stream.concat(ENTRY_SEALS.stream(), Stream.of(RECOVERY)).toList()) {

@@ -240,7 +240,7 @@ public record SessionRecoveryRecord(UUID sessionUuid, UUID chamberUuid, ChamberO
     /**
      * spec §5 的狀態邊與 Collapse 單調性。M4 原有的狀態邊不變（這裡不檢查）；塌縮狀態只能由 MEASURED 或另一個塌縮狀態進入。
      * 兩端的 record 都已通過建構子的合法組合，所以這裡只比對「哪些欄位可以改變」。
-     * 改變狀態的邊（M→C、C→R、C→S、R→S、S→C）不得夾帶進度：參與者（含 returned）與 lease 必須原樣，進度只能經同狀態的 self-loop 寫入
+     * 改變狀態的邊（M→C、C→R、C→S、R→S、R→C、S→C）不得夾帶進度：參與者（含 returned）與 lease 必須原樣，進度只能經同狀態的 self-loop 寫入
      * （§7.1 的提交帶著既有進度，不同時新增）。這是單步關係，不具遞移性（見 {@link #sameAuthority}）。
      */
     private static boolean collapseEdge(SessionRecoveryRecord previous, SessionRecoveryRecord next) {
@@ -274,6 +274,8 @@ public record SessionRecoveryRecord(UUID sessionUuid, UUID chamberUuid, ChamberO
                         case PASSAGE_READY -> passage && recovery && reason && startsWith(to.crossed(), from.crossed());
                         // 只接受 TRR：opened／expires 與 Crossed 原樣保留，RecoveryRequired 由建構子驗證為恰一位未跨過的參與者。
                         case SEALED -> passage && crossed && transfer && sameProgress;
+                        // 1.5.0 P5（開服時）：沒有人穿過才可以退回準備中；通道時間由建構子保證已清掉。
+                        case COLLAPSING -> from.crossed().isEmpty() && crossed && recovery && reason && sameProgress;
                         default -> false;
                     };
                     case SEALED -> switch (after) {

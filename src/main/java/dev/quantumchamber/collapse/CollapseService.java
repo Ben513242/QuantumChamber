@@ -239,6 +239,8 @@ public final class CollapseService {
     public static synchronized void initialize() {
         if (initialized) return;
         initialized = true;
+        // 1.5.0 P5：要排在 onStarted 與 HomeRootFence 的 SERVER_STARTED 之前，它們會擷取「開服當下已打開」的名單。
+        ServerLifecycleEvents.SERVER_STARTED.register(RestartReopen::onStarted);
         ServerLifecycleEvents.SERVER_STARTED.register(CollapseService::onStarted);
         ServerTickEvents.END_SERVER_TICK.register(CollapseService::onEndTick);
         ServerLifecycleEvents.SERVER_STOPPED.register(INSTANCES::remove);
@@ -706,7 +708,7 @@ public final class CollapseService {
             }
             case DestinationPreparer.Readiness.Ready ignored -> { }
         }
-        if (progress.absence.holds(anyoneOnline(view), now, () -> LOGGER.info(LOG_MARKER, "PREPARE 已準備好，但沒有任何隊員在線，先不開通道，有人回來就開：session={} chamber={} 目的地={}",
+        if (progress.absence.holds(CrewAbsence.anyoneOnline(server, view.participants()), now, () -> LOGGER.info(LOG_MARKER, "PREPARE 已準備好，但沒有任何隊員在線，先不開通道，有人回來就開：session={} chamber={} 目的地={}",
                 sid, view.chamberUuid(), describe(view.collapse().destination())))) {
             progress.lastWait = CrewAbsence.WAITING_FOR;
             return;
@@ -738,10 +740,6 @@ public final class CollapseService {
         originDoors.openPassage(next);
         refresh(next, "提交 PASSAGE_READY 之後刷新 Controller");
         notifyInside(next, MESSAGE_PASSAGE_OPENED);
-    }
-
-    private boolean anyoneOnline(SessionRecoveryRecord view) {
-        return view.participants().stream().map(person -> server.getPlayerManager().getPlayer(person.playerUuid())).anyMatch(player -> player != null && !player.isRemoved());
     }
 
     /** PASSAGE_READY 之前必須都已確認的權威（spec §10.2「相關權威」，純函式）：catalog、discovery、projection ledger，NEW 另加 allocation ledger。 */

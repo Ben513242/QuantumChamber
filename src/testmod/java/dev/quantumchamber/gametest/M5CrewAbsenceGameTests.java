@@ -24,6 +24,7 @@ public final class M5CrewAbsenceGameTests implements FabricGameTest {
 
     /**
      * 準備到一半，唯一的隊員離線：準備好之後通道不開、不倒數；他回來（人還在艙內）就開，60 秒從那時算起，走出去照樣到目的宇宙。
+     * 停在死亡畫面不算回來，重生之後才算。
      * 防的風險：玩家選好門就離開遊戲，通道在沒有人的時候打開又過期，或重開後那一趟直接結束。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_passage_crew_absent", tickLimit = 2000)
@@ -49,7 +50,13 @@ public final class M5CrewAbsenceGameTests implements FabricGameTest {
                     var rejoined = new ConnectedGameTestPlayer(world, profile);
                     hooks.add(rejoined::close);
                     var player = rejoined.player();
-                    whenTicks(context, preparedAt + 201, 40, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
+                    // 死亡的那一刻起就不算在線：原版要再過 20 ticks 才把屍體移出世界。
+                    player.setHealth(0);
+                    at(context, preparedAt + 205, hooks, () -> {
+                        witness.put("deadIsNotBack", M5GameTestSupport.state(journal, sid).equals("COLLAPSING") && passageOpened(capture, sid) == 0);
+                        player.setHealth(player.getMaxHealth());
+                    });
+                    whenTicks(context, preparedAt + 206, 40, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
                         var ready = journal.flushedRecords().get(sid).collapse();
                         witness.put("countdownStartsWhenHeIsBack", ready.passageOpenedAtGameTime() >= back && ready.passageExpiresAtGameTime() == ready.passageOpenedAtGameTime() + 1200);
                         witness.put("passableNow", M5GameTestSupport.doorPassable(world, frame));

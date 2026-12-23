@@ -695,7 +695,7 @@ public final class HomePassage {
 
     /** 1.5.0 P5：沒有任何隊員在線，先不開通道（{@link CrewAbsence}）。回家旅程連準備都先不做：原艙就算載入了，也要等人回來重新核對。 */
     private boolean crewAbsent(HomeSessionRecord row, Row state, int now) {
-        return state.absence.holds(row.participants().stream().anyMatch(person -> online(person.playerUuid()) != null), now, () -> LOGGER.info(LOG_MARKER,
+        return state.absence.holds(CrewAbsence.anyoneOnline(server, row.participants()), now, () -> LOGGER.info(LOG_MARKER,
                 "{} PREPARE：沒有任何隊員在線，先不開通道，有人回來就開：session={} chamber={}", trip(state), row.sessionUuid(), row.chamberUuid()));
     }
 

@@ -114,8 +114,8 @@ import net.minecraft.world.dimension.DimensionType;
  *     → 回 B → READY → 越膜到 C → C 親手關門出發 → 點 HOME → 回 C → READY → 越膜回 A 同 XYZ → ALL_CROSSED 收尾 → {@code after-remove} halt。reopen：P1 在 A 登入、
  *     不出發、沒有新 SID，C 的 latch 來自磁碟。</li>
  * </ul>
- * 讀碼定案的前提（T14 草稿審查第 4 節；S 階段實測確認）：{@code HomeClosure.decide} 先比 crossed 與參與者數再看開服集合，所以第 1 列收尾是 RESTART_CLOSED、第 2～7 列是
- * ALL_CROSSED；{@code HomeClosure.converge} 在改門之前不分原因呼叫 {@code OriginDoors.latchEntryRearm}，所以第 1 列也上 B latch；{@code UniverseLifecycleService.onStarted}
+ * 讀碼定案的前提（T14 草稿審查第 4 節；S 階段實測確認）：{@code HomeClosure.decide} 先比 crossed 與參與者數再看開服集合，所以第 2～7 列是
+ * ALL_CROSSED（1.5.0 P5 起第 1 列不再收尾：還沒有人穿過，開服時退回準備中、重新打開）；{@code UniverseLifecycleService.onStarted}
  * 在 SERVER_STARTED 的 default phase 依 catalog 開出 C，早於本 runner 的 AFTER phase，所以 P1 可直接在 C 登入（物化失敗時 {@code setupReopen} 立即失敗）；同一個 END tick 內
  * HomePassage（{@code CollapseService}）排在 HomeClosure（{@code HomeRootFence}）之前，{@code commitCrossed} 同步存下 playerdata 之後才回傳，所以結案 cut 在
  * {@code move-and-save} 之後、可能同一個 tick。
@@ -147,7 +147,7 @@ final class M7ExploreTripPhases {
 
     /** 8 列（順序即 runner manifest 與 inventory 的順序）。列名不含數字（T4 檔的 nonce 樣式只接受小寫字母與連字號）。 */
     enum Row {
-        MOVE_BEFORE_CROSSED_ROW("move-before-crossed", MOVE_BEFORE_CROSSED, MOVES.subList(0, 2), CUTS, "RESTART_CLOSED", "B"),
+        MOVE_BEFORE_CROSSED_ROW("move-before-crossed", MOVE_BEFORE_CROSSED, MOVES.subList(0, 2), List.of(READY), "NONE", "B"),
         CROSSED_BEFORE_SAVE_ROW("crossed-before-save", CROSSED_BEFORE_SAVE, MOVES.subList(0, 3), CUTS, "ALL_CROSSED", "B"),
         MOVE_AND_SAVE_ROW("move-and-save", MOVE_AND_SAVE, MOVES, CUTS, "ALL_CROSSED", "C"),
         CLOSE_BEFORE_CLOSE("close-before-close", "before-close", join(MOVES, CUTS.subList(0, 1)), CUTS, "ALL_CROSSED", "C"),
@@ -165,6 +165,9 @@ final class M7ExploreTripPhases {
         }
 
         String rowName() { return this == CONTINUOUS_TRIP ? "formal-continuous-trip" : "explore-" + cut; }
+
+        /** 1.5.0 P5：crash 時通道已打開、磁碟上還沒有人穿過；開服時退回準備中，P1 走回艙內就重新打開，不收尾。 */
+        boolean reopensToReady() { return this == MOVE_BEFORE_CROSSED_ROW; }
 
         /** halt 在移動存檔窗口（{@code transfer} 通道）；否則在結案 cut（{@code reached} 通道）。 */
         boolean transferCut() { return MOVES.contains(haltOn); }
@@ -205,6 +208,7 @@ final class M7ExploreTripPhases {
         private ChamberControllerBlockEntity cController;
         /** halt 時 P1 磁碟上的 playerdata（reopen 的預期登入位置），與門口中線內側的基線。 */
         private Map<String, Object> expectedLogin, doorwayBaseline, loginPoseSeen;
+        private boolean backInside;
         private final List<Map<String, Object>> replays = new ArrayList<>();
         private final List<String> generalCuts = new ArrayList<>();
         private boolean cutArmed, homeCollapsingSeen, generalCollapsingSeen, homeArrivedRecorded;
@@ -847,6 +851,10 @@ final class M7ExploreTripPhases {
             if (sid == null || !sid.equals(session) || !REPLAY_EVENTS.contains(name)) return;
             try {
                 if (!crashPhase()) {
+                    if (row.reopensToReady() && READY.equals(name) && !eventNames().contains(READY) && checkedReady()) {
+                        record(READY, "PASSAGE_READY");
+                        return;
+                    }
                     // reopen：任何跨越事件或重開 READY 都是補傳（neverReplayed）。
                     replays.add(Map.of("event", name, "serverTick", server.getTicks()));
                     return;
@@ -1060,6 +1068,10 @@ final class M7ExploreTripPhases {
             start.put("busy", gate().globalChamberBusy(server, chamber));
             start.put("gameTime", Long.toString(overworld.getTime()));
             proof.put("start", start);
+            if (row.reopensToReady()) {
+                expect("reopenedAtStartup", flushed != null && flushed.state() == SessionState.COLLAPSING && flushed.home().passageOpenedAtGameTime() == -1
+                        && flushed.home().crossed().isEmpty(), () -> "row=" + brief(flushed));
+            }
             if (row.rowAtHalt()) expect("busyAtStart", flushed != null && gate().globalChamberBusy(server, chamber), () -> "開服時列不在或艙不 busy：" + start);
             // P1 依 crash 前存下的 playerdata 登入（開服即登入；第 1、2 列在 B、第 3～7 列在 C、第 8 列在 A）。
             var connection = connect(0);
@@ -1077,6 +1089,10 @@ final class M7ExploreTripPhases {
         /** 等列收尾（不在記憶體、不在 flushed、沒有 pending）；之後驗終局，靜止 {@link #QUIET_TICKS} tick。 */
         private void reopenTick() {
             var journal = SessionRecoveryState.get(server);
+            if (row.reopensToReady()) {
+                reopenToReady(homeRow(journal.allFlushedSessions().get(sid)));
+                return;
+            }
             boolean gone = !journal.allSessions().containsKey(sid) && !journal.allFlushedSessions().containsKey(sid) && !journal.pendingSessions().containsKey(sid);
             if (!gone) {
                 require(stepTicks <= REOPEN_TICKS, "M8_T14_END_TIMEOUT：" + REOPEN_TICKS + " 個 tick 內沒有收尾；row=" + journalRow() + " events=" + eventNames());
@@ -1088,11 +1104,43 @@ final class M7ExploreTripPhases {
             next(Step.QUIET);
         }
 
+        /** 登入位置在門口中線內側（還不算艙內）：走回艙內，等同一趟重新打開到同一個目的地。 */
+        private void reopenToReady(HomeSessionRecord flushed) {
+            if (!backInside) {
+                // 沒有 B 來源票的話，沒有人在附近時投影艙不會載入，等待到期也取消不了，艙就一直算使用中。
+                if (homeTicket() == null) {
+                    require(stepTicks <= READY_TICKS, "homeSourceTicketTaken：退回準備中之後沒有取得 B 來源票");
+                    return;
+                }
+                expect("homeSourceTicketTaken", eventNames().isEmpty(), () -> "events=" + eventNames());
+                backInside = true;
+                var spot = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(FRAME, 1, 1, 3));
+                require(p1().teleport(b, spot.x, spot.y, spot.z, Set.of(), 0, 0) && inB(p1()), "participantBackInB");
+            }
+            if (!eventNames().contains(READY) || !PASSABLE_DOOR.equals(doorSummary(b))) {
+                require(stepTicks <= REOPEN_TICKS, "REOPEN_READY_TIMEOUT：" + REOPEN_TICKS + " 個 tick 內沒有重新打開；row=" + journalRow() + " events=" + eventNames());
+                return;
+            }
+            var crashOpened = Long.parseLong(text(crash.getAsJsonObject("atHalt").getAsJsonObject("flushed"), "opened"));
+            var h = flushed.home();
+            expect("reopenedForSixtySeconds", h.passageOpenedAtGameTime() >= crashOpened && h.passageExpiresAtGameTime() == h.passageOpenedAtGameTime() + 1200
+                    && h.crossed().isEmpty() && h.closeIntent() instanceof HomeSessionRecord.None, () -> "row=" + brief(flushed));
+            expect("sameDestination", flushed.explore().orElseThrow().destination().equals(new HomeSessionRecord.Destination.Universe(cUniverse)), () -> "row=" + brief(flushed));
+            expect("stayedInB", p1().getServerWorld() == b, () -> "pose=" + pose(p1()));
+            expect("noReceipt", receipt(sid) == null, () -> "receipt=" + receiptFacts(receipt(sid)));
+            expect("neverReplayed", replays.isEmpty(), () -> "replays=" + replays);
+            var steps = stepFailures();
+            expect("noStepFailures", steps.isEmpty(), () -> "steps=" + steps);
+            eventsBeforeQuiet = events.size();
+            worldBeforeQuiet = p1().getServerWorld().getRegistryKey().getValue().toString();
+            next(Step.QUIET);
+        }
+
         private void verifyEnd() {
             var receipt = receipt(sid);
             var crashReceipt = crash.getAsJsonObject("atHalt").getAsJsonObject("receipt");
-            // 各列預期的 crossed：第 1 列在 Crossed 寫入之前 crash，收據的 crossed 是空的；其他列是 P1（審查 M-6）。
-            var crossedExpected = row == Row.MOVE_BEFORE_CROSSED_ROW ? List.<UUID>of() : List.of(ids.get(0));
+            // 收尾的列 crossed 都是 P1（審查 M-6）。
+            var crossedExpected = List.of(ids.get(0));
             boolean exact = receipt != null && receipt.home().crossed().equals(crossedExpected) && receipt.home().closeIntent() instanceof HomeSessionRecord.Close close
                     && close.reason().name().equals(row.reason) && (row == Row.CONTINUOUS_TRIP ? receipt.explore().isEmpty()
                     : receipt.explore().isPresent() && receipt.explore().orElseThrow().candidateLedger().size() == 1);
@@ -1101,14 +1149,9 @@ final class M7ExploreTripPhases {
             if (!continuous() && crashReceipt.get("present").getAsBoolean())
                 exact &= Objects.equals(text(crashReceipt, "sha256"), endFacts.get("sha256")) && JSON.toJsonTree(endFacts.get("temporaries")).equals(crashReceipt.get("temporaries"));
             boolean receiptExact = exact;
-            if (row == Row.MOVE_BEFORE_CROSSED_ROW) {
-                // RESTART_CLOSED 的證據是本次開服的 instance（沿 transfer 族 closeEvidenceOk）。
-                expect("restartEvidence", receipt != null && receipt.home().closeIntent() instanceof HomeSessionRecord.Close close
-                        && close.evidence().equals(new HomeSessionRecord.RestartClosed(startupInstance(), close.closedAtGameTime())), () -> "receipt=" + endFacts);
-            }
             var inWorld = p1().getServerWorld();
             switch (row) {
-                case MOVE_BEFORE_CROSSED_ROW, CROSSED_BEFORE_SAVE_ROW -> expect("stayedInB", inWorld == b, () -> "pose=" + pose(p1()));
+                case CROSSED_BEFORE_SAVE_ROW -> expect("stayedInB", inWorld == b, () -> "pose=" + pose(p1()));
                 case CONTINUOUS_TRIP -> expect("cLatchFromDisk", "true".equals(startFiles.get("cLatchOnDisk")), () -> "cLatchOnDisk=" + startFiles.get("cLatchOnDisk"));
                 default -> expect("arrivedInC", inWorld == c && "C".equals(proof.get("loginWorld")), () -> "pose=" + pose(p1()));
             }
@@ -1116,9 +1159,7 @@ final class M7ExploreTripPhases {
                 var crashCrossed = JSON.toJsonTree(crash.getAsJsonObject("atHalt").getAsJsonObject("flushed").get("crossed"));
                 var startCrossed = JSON.toJsonTree(((Map<?, ?>) ((Map<?, ?>) proof.get("start")).get("row")).get("crossed"));
                 var endCrossed = JSON.toJsonTree(receipt == null ? List.of() : receipt.home().crossed().stream().map(UUID::toString).toList());
-                // 第 1 列 crash 時沒有 crossed；收據的 crossed 也必須是空的（不補傳）。
-                expect("crossedFromDisk", crashCrossed.equals(startCrossed) && (row == Row.MOVE_BEFORE_CROSSED_ROW ? endCrossed.isJsonArray()
-                        && endCrossed.getAsJsonArray().isEmpty() : crashCrossed.equals(endCrossed)), () -> "crash=" + crashCrossed + " start=" + startCrossed + " end=" + endCrossed);
+                expect("crossedFromDisk", crashCrossed.equals(startCrossed) && crashCrossed.equals(endCrossed), () -> "crash=" + crashCrossed + " start=" + startCrossed + " end=" + endCrossed);
             }
             if (row == Row.CLOSE_AFTER_DOOR || row == Row.CLOSE_AFTER_PUBLISH || row == Row.CLOSE_AFTER_REMOVE)
                 expect("receiptExact", receiptExact, () -> "receipt=" + receiptFacts(receipt));

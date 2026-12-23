@@ -173,17 +173,22 @@ final class M7HomeTransferPhases {
             };
         }
 
-        /** reopen 的事件序列：第 6 列續行到 READY（不收尾）；其他列由回程終局 owner 收尾（close 13 cut）。 */
+        /**
+         * reopen 續行到 READY、不收尾：第 6 列（準備中就 crash），與第 1 列（1.5.0 P5：通道已打開、磁碟上還沒有人穿過，開服時由 {@code RestartReopen} 退回準備中）。
+         */
+        boolean reopensToReady() { return this == LATE_FULL_PREPARE || this == MOVE_BEFORE_CROSSED_ROW; }
+
+        /** reopen 的事件序列：{@link #reopensToReady} 的列續行到 READY（不收尾）；其他列由回程終局 owner 收尾（close 13 cut）。 */
         List<String> reopenEvents() {
-            return this == LATE_FULL_PREPARE ? List.of(ROOT_TICKET, READY_COMMITTED) : M7HomeClosurePhases.CUTS;
+            return reopensToReady() ? List.of(ROOT_TICKET, READY_COMMITTED) : M7HomeClosurePhases.CUTS;
         }
 
-        /** reopen 預期的收尾原因（第 6 列不收尾：NONE）。 */
+        /** reopen 預期的收尾原因（{@link #reopensToReady} 的列不收尾：NONE）。 */
         String closeReason() {
             return switch (this) {
-                case MOVE_BEFORE_CROSSED_ROW, READY_UNREADABLE_EARLY, READY_UNREADABLE_LATE -> "RESTART_CLOSED";
+                case READY_UNREADABLE_EARLY, READY_UNREADABLE_LATE -> "RESTART_CLOSED";
                 case CROSSED_BEFORE_PLAYER_SAVE, MOVE_AND_SAVE_ROW -> "ALL_CROSSED";
-                case LATE_FULL_PREPARE -> "NONE";
+                case MOVE_BEFORE_CROSSED_ROW, LATE_FULL_PREPARE -> "NONE";
                 case B_REENTRY_AFTER_ENABLE -> "ROOT_DISABLED";
             };
         }
@@ -233,7 +238,7 @@ final class M7HomeTransferPhases {
         private List<String> homeChunks;
         private Step step = Step.SETUP;
         private int stepTicks, cutHits, startedTick = -1, outsideTicks = -1;
-        private boolean finished, passed, collapsingSeen, readySeen, reopenedSeen, rootTicketSeen, entryTicketSeen, insideAtStart, loggedIn, firstReopenTick = true;
+        private boolean finished, passed, collapsingSeen, readySeen, reopenedSeen, rootTicketSeen, entryTicketSeen, insideAtStart, loggedIn, backInside, firstReopenTick = true;
         private volatile boolean stoppingSeen;
         private JsonObject crash;
         /**
@@ -391,7 +396,7 @@ final class M7HomeTransferPhases {
                 after.put("rootRefs", refs);
                 stopFacts.put("after", after);
                 expect("rootTicketReleasedAtStop", !lease && refs == 0, () -> "停服之後 A 準備票仍在：lease=" + lease + " refs=" + refs);
-                if (row == Row.LATE_FULL_PREPARE) {
+                if (row.reopensToReady()) {
                     var before = (Map<?, ?>) stopFacts.get("before");
                     expect("readyTicketHeldBeforeStop", before != null && Boolean.TRUE.equals(before.get("rootTicket")) && ((Number) before.get("rootRefs")).intValue() > 0,
                             () -> "停服之前 READY 的 A 準備票不在：" + before);
@@ -929,6 +934,13 @@ final class M7HomeTransferPhases {
                         && flushed.home().stopReason().equals(Optional.of(RootReason.ROOT_DISABLED)) && flushed.home().stoppedAtGameTime() == startTime
                         && flushed.home().closeIntent() instanceof None && flushed.state() == SessionState.MEASURED, () -> "row=" + flushed + " startTime=" + startTime);
                 expect("registryStillDisabled", !registryEnabled(), () -> "registry 已啟用");
+            } else if (row == Row.MOVE_BEFORE_CROSSED_ROW) {
+                // 開服時已退回準備中：只有狀態與通道時間不同，補回 crash 當下的打開時間就和 crash 當下的列相同。
+                var crashFlushed = atHalt.getAsJsonObject("flushed");
+                expect("reopenedAtStartup", flushed != null && flushed.equals(journal.allSessions().get(sid)) && flushed.state() == SessionState.COLLAPSING
+                        && flushed.home().passageOpenedAtGameTime() == -1 && flushed.home().passageExpiresAtGameTime() == -1, () -> "flushed=" + flushed);
+                expect("journalRowFromCrash", flushed != null && crashRow.equals(String.valueOf(opened(flushed, Long.parseLong(text(crashFlushed, "opened")),
+                        Long.parseLong(text(crashFlushed, "expires"))))), () -> "flushed=" + flushed + " crash=" + crashRow);
             } else expect("journalRowFromCrash", flushed != null && flushed.equals(journal.allSessions().get(sid)) && crashRow.equals(String.valueOf(flushed)),
                     () -> "flushed=" + flushed + " crash=" + crashRow);
             expect("busyAtStart", gate().globalChamberBusy(server, chamber), () -> "開服時艙不 busy");
@@ -966,6 +978,19 @@ final class M7HomeTransferPhases {
             }
             step = Step.REOPEN;
             stepTicks = 0;
+        }
+
+        /** {@code row} 換成 PASSAGE_READY、帶著指定的通道時間（比對用）。 */
+        private static HomeSessionRecord opened(HomeSessionRecord row, long opened, long expires) {
+            var h = row.home();
+            return row.withHome(SessionState.PASSAGE_READY, new HomeSessionRecord.Home(h.selection(), h.committedAtGameTime(), opened, expires, h.crossed(),
+                    h.recoveryRequired(), h.stopReason(), h.stoppedAtGameTime(), h.closeIntent(), h.sealedReason()));
+        }
+
+        /** SSM 的 B 來源票（反射讀、只讀；沿 {@code M7ExploreRunBase.homeTicket}）。 */
+        private boolean homeSourceTicket() {
+            try { return ((Map<?, ?>) M7HomeClosurePhases.field(gate().getClass(), gate(), "homeTickets")).containsKey(sid); }
+            catch (ReflectiveOperationException failure) { throw new IllegalStateException("M7_TRANSFER_HOME_TICKETS_UNREADABLE", failure); }
         }
 
         private void login() {
@@ -1009,7 +1034,22 @@ final class M7HomeTransferPhases {
                         expect("repairAfterTrigger", lifecycle.setOriginEnabled(root, true) && registryEnabled(), () -> "第二次 enable 被拒：registry=" + registryEnabled());
                     }
                 }
-                case MOVE_BEFORE_CROSSED_ROW, CROSSED_BEFORE_PLAYER_SAVE, MOVE_AND_SAVE_ROW -> {
+                case MOVE_BEFORE_CROSSED_ROW -> {
+                    if (eventNames().stream().anyMatch(REPLAY_EVENTS::contains)) throw new AssertionError("neverReplayed：開服之後補傳：events=" + eventNames());
+                    // 登入位置在門口中線內側（還不算艙內）；走回艙內，通道才重新打開。
+                    if (!backInside) {
+                        // 沒有 B 來源票的話，沒有人在附近時投影艙不會載入，等待到期也取消不了，艙就一直算使用中。
+                        if (!homeSourceTicket()) {
+                            require(stepTicks <= READY_TICKS, "homeSourceTicketTaken：退回準備中之後沒有取得 B 來源票");
+                            return;
+                        }
+                        expect("homeSourceTicketTaken", events.isEmpty(), () -> "events=" + eventNames());
+                        backInside = true;
+                        var spot = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(FRAME, 1, 1, 3));
+                        require(participant.player().teleport(b, spot.x, spot.y, spot.z, Set.of(), 0, 0) && inB(participant.player()), "participantBackInB");
+                    }
+                }
+                case CROSSED_BEFORE_PLAYER_SAVE, MOVE_AND_SAVE_ROW -> {
                     if (rootTicketSeen || eventNames().stream().anyMatch(REPLAY_EVENTS::contains))
                         throw new AssertionError("neverReplayed：開服之後回程重開 READY 或補傳：events=" + eventNames() + " rootTicket=" + rootTicketSeen);
                 }
@@ -1026,7 +1066,7 @@ final class M7HomeTransferPhases {
                 }
             }
             firstReopenTick = false;
-            if (row == Row.LATE_FULL_PREPARE) {
+            if (row.reopensToReady()) {
                 if (flushed != null && flushed.state() == SessionState.PASSAGE_READY && flushed.equals(current) && eventNames().contains(READY_COMMITTED)
                         && PASSABLE_DOOR.equals(doorSummary(b)) && rootLeasePresent()) { verifyReady(flushed); return; }
                 require(stepTicks <= REOPEN_TICKS, "M7_TRANSFER_READY_TIMEOUT：" + REOPEN_TICKS + " 個 tick 內沒有續行到 READY；row=" + current + " events=" + eventNames()
@@ -1043,7 +1083,7 @@ final class M7HomeTransferPhases {
                     + " rootTicket=" + rootLeasePresent() + " entryTicket=" + entryLeasePresent());
         }
 
-        /** 第 6 列：同 SID 續行、重取 A 準備票（沒有延遲）→ FULL → READY；opened 不早於重取時間、expires＝opened＋1200、沒有 StopReason。之後靜止期，正常停服。 */
+        /** {@link Row#reopensToReady} 的列：同 SID 續行、重取 A 準備票（沒有延遲）→ FULL → READY；opened 不早於重取時間、expires＝opened＋1200、沒有 StopReason。之後靜止期，正常停服。 */
         private void verifyReady(HomeSessionRecord ready) {
             var atHalt = crash.getAsJsonObject("atHalt");
             var acquired = events.stream().filter(event -> ROOT_TICKET.equals(event.get("event"))).toList();
@@ -1063,7 +1103,7 @@ final class M7HomeTransferPhases {
                     () -> "ready=" + facts);
             expect("noStopReason", h.stopReason().isEmpty() && h.closeIntent() instanceof None && h.crossed().isEmpty()
                     && Long.toString(h.committedAtGameTime()).equals(text(atHalt.getAsJsonObject("flushed"), "committedAt")), () -> "row=" + ready);
-            // 第 6 列不收尾（設計稿 9.1：續行到 READY）：沒有收據、列仍是 checked READY、CloseIntent＝NONE。
+            // 不收尾（設計稿 9.1：續行到 READY）：沒有收據、列仍是 checked READY、CloseIntent＝NONE。
             expect("closedBy", Boolean.FALSE.equals(receiptFacts().get("present")) && ready.state() == SessionState.PASSAGE_READY && h.closeIntent() instanceof None,
                     () -> "receipt=" + receiptFacts() + " row=" + ready);
             commonEnd(SessionRecoveryState.get(server), ready);
@@ -1083,7 +1123,7 @@ final class M7HomeTransferPhases {
                     && Long.toString(h.passageExpiresAtGameTime()).equals(text(crashFlushed, "expires")), () -> "receipt=" + receipt + " crash=" + crashFlushed);
             expect("rootTicketReleased", !rootLeasePresent() && rootRefs() == 0, () -> "收尾之後 A 準備票仍在：refs=" + rootRefs());
             switch (row) {
-                case MOVE_BEFORE_CROSSED_ROW, CROSSED_BEFORE_PLAYER_SAVE -> {
+                case CROSSED_BEFORE_PLAYER_SAVE -> {
                     expect("stayedInB", participant.player().getServerWorld() == b, () -> "pose=" + pose(participant.player()));
                     expect("bDoorOpenAtEnd", OPEN_DOOR.equals(doorSummary(b)), () -> "B 門=" + doorSummary(b));
                 }
@@ -1128,11 +1168,11 @@ final class M7HomeTransferPhases {
         private boolean closeEvidenceOk(HomeSessionRecord receipt) {
             if (!(receipt.home().closeIntent() instanceof HomeSessionRecord.Close close)) return false;
             return switch (row) {
-                case MOVE_BEFORE_CROSSED_ROW, READY_UNREADABLE_EARLY, READY_UNREADABLE_LATE ->
+                case READY_UNREADABLE_EARLY, READY_UNREADABLE_LATE ->
                         close.evidence().equals(new HomeSessionRecord.RestartClosed(startupInstance(), close.closedAtGameTime()));
                 case CROSSED_BEFORE_PLAYER_SAVE, MOVE_AND_SAVE_ROW -> close.evidence() instanceof HomeSessionRecord.AllCrossed;
                 case B_REENTRY_AFTER_ENABLE -> close.evidence().equals(new HomeSessionRecord.RootStop(RootReason.ROOT_DISABLED, ((Number) early.get("gameTime")).longValue()));
-                case LATE_FULL_PREPARE -> false;
+                case MOVE_BEFORE_CROSSED_ROW, LATE_FULL_PREPARE -> false;
             };
         }
 
@@ -1144,7 +1184,7 @@ final class M7HomeTransferPhases {
             expect("crossedFromDisk", crashCrossed.equals(startCrossed) && crashCrossed.equals(endCrossed), () -> "crash=" + crashCrossed + " start=" + startCrossed + " end=" + endCrossed);
             var worlds = trace.stream().map(entry -> entry.get("world")).distinct().toList();
             expect("neverReplayed", eventNames().stream().noneMatch(REPLAY_EVENTS::contains) && worlds.size() == 1
-                    && (row == Row.LATE_FULL_PREPARE || !rootTicketSeen), () -> "events=" + eventNames() + " trace=" + trace + " rootTicket=" + rootTicketSeen);
+                    && (row.reopensToReady() || !rootTicketSeen), () -> "events=" + eventNames() + " trace=" + trace + " rootTicket=" + rootTicketSeen);
             int ticks = M7HomeProbe.homePassageTicks(sid);
             proof.put("passage", Map.of("ticks", ticks, "advanced", M7HomeProbe.homePassageAdvanced(sid)));
             expect("homePassageTicks", ticks > 0, () -> "HomePassage 在 reopen 沒有推進這個 SID");
