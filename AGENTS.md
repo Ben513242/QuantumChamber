@@ -84,7 +84,7 @@
 ## 目前接手入口
 - **進行中：1.4.0**（2026-12-22 開工）：走廊等待、宇宙上限、提示字句、入場重試與測試缺口。範圍裁示原文與進度在 note `docs/implementation-notes/2026-12-22-release-1-4-0.md`。
   - 設計 `docs/superpowers/specs/2026-12-22-release-1-4-0-design.md`（v1.0）。使用者 2026-12-23 的 13 題裁示在 note 的「整合裁示」節，含人工代操作、合併、tag、發布與刪工作樹的授權和條件（只用在 1.4.0）。
-  - 裁示之後又改了程式（沒有別的宇宙可去的提示）與 CI，要以新的 SHA 重跑 push CI 與重型 CI，人工驗收與發布用那個 SHA 的 JAR。之後依序：人工驗收（`docs/manual-acceptance/2026-12-23-release-1-4-0-smoke.md`，含 Sodium、Iris、Lithium 與光影，2026-12-23 16:20 以後）、合併 main、tag、發布。
+  - 裁示之後又改了程式（沒有別的宇宙可去的提示）與 CI；新的程式 SHA `dfc5e0f2` 的 push CI 與重型 CI 都全綠，人工驗收與發布用這個 SHA 的 JAR（SHA-256 在 note）。之後依序：人工驗收（`docs/manual-acceptance/2026-12-23-release-1-4-0-smoke.md`，含 Sodium、Iris、Lithium 與光影，2026-12-23 20:00 以後）、合併 main、tag、發布。
 - **之後：1.5.0**：平行宇宙睡覺跳過夜晚、點燃地獄門、原版生成（幻翼、巡邏隊、流浪商人、補貓、圍城）。範圍已裁示，等 1.4.0 發布之後才開工。
 - 長期原則（使用者 2026-12-22：「提醒整個模組要可玩性與可靠性與其他相容性」）：每一版的範圍與驗收，三類至少各有一項（controller 的讀法）。
 - 走廊還沒選門時硬當機的自動測試已加入（`corridorunselected`）。它放在 `m5-collapse-probe.ps1` 的 `$m10Chains`，不放 M5 主表：W10 的舊收據會逐項比對主表。
