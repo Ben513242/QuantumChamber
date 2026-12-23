@@ -58,6 +58,8 @@ final class M5CollapseUnloadChain implements M5CollapseRun.Context {
     static final long LAG_MILLIS = 1000;
     /** 停服開始之後多久放行保留的讀檔（{@code vr-hold}）。 */
     static final long RELEASE_AFTER_STOP_MILLIS = 200;
+    /** 取回之後等背景執行緒送出讀檔時，server 最多落後排程多久（再久會碰到原版跳過 tick 的 2 秒，舊的卸載工作就會先執行）。 */
+    private static final long MAX_BEHIND_MILLIS = 1500;
     /** 殭屍在 refCount &gt; 0 時執行過之前，最多等的 tick 數（修正前後都在 server 追上排程之後的第一次排空執行；無條件 cancel 的 mutation 沒有卸載工作，等滿才繼續）。 */
     private static final int STALE_WAIT_TICKS = 300;
     /** 移除全部 ticket 之後，等卸載完成的 tick 數。 */
@@ -162,14 +164,20 @@ final class M5CollapseUnloadChain implements M5CollapseRun.Context {
         return true;
     }
 
-    /** 下一個 tick 的 {@code setLevel} 由 {@code chunksToUnload} 取回同一個 holder 物件（舊的卸載工作仍在佇列）。 */
-    private boolean takenBack() {
+    /**
+     * 下一個 tick 的 {@code setLevel} 由 {@code chunksToUnload} 取回同一個 holder 物件（舊的卸載工作仍在佇列）。讀檔由背景執行緒送出，落後排程時接下來的 tick 只隔幾毫秒，
+     * 所以在這裡等到讀檔確實被保留；睡在 server thread 上，server 仍落後排程，舊的卸載工作不會先執行。等滿仍沒有時，由兩個 phase 各自的斷言判 FAIL。
+     */
+    private boolean takenBack() throws InterruptedException {
         var current = current();
         if (current == null) return false;
         run.expect("sameHolderTakenBack", current == holder && toUnload() == null, () -> "current=" + identity(current) + " toUnload=" + identity(toUnload()) + " holder=" + identity(holder));
         zombie.put("takenBackTick", run.server().getTicks());
         zombie.put("refCountAtTakeBack", holder.getRefCount());
         zombie.put("unloadQueueAtTakeBack", queue().size());
+        long waitStarted = System.nanoTime();
+        while (hold.pending() == 0 && behindMillis() < MAX_BEHIND_MILLIS) Thread.sleep(5);
+        zombie.put("readsHeldAfterMillis", (System.nanoTime() - waitStarted) / 1_000_000L);
         run.recordProof("zombie", zombie);
         return true;
     }
