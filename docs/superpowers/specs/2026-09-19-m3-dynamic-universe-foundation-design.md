@@ -259,3 +259,8 @@ M3-A 只有在 Gate A、Gate B、完整 automated regression、不同 JVM eviden
 以下均不能當 M3完成證據：constructor成功、live map出現key、Gradle exit0、region檔存在、同一 JVM重新讀記憶體值、測試硬編碼descriptor、手動補 sentinel、只看UNLOAD log、或第三方mod可做到。
 
 本規格不授權推送M3 commit、建立PR、合併main、加入LICENSE、刪除spike證據或變更M2人工gate。推送仍需使用者另行指定；main合併需到所有必要自動、review與人工驗收完成。
+
+## 修訂（2026-12-23，1.4.0；使用者同意）
+
+正文不動，以下取代對應字句。規則、驗收見 [1.4.0 設計](2026-12-22-release-1-4-0-design.md) 的 W3，裁示原文在 note `docs/implementation-notes/2026-12-22-release-1-4-0.md` 的「整合裁示」節。
+- **第 96 行（owned storage 裡沒有登記的東西）**：分不清楚的照舊擋住開服；確定沒有世界資料的（一般檔案、空資料夾、沒有世界資料的資料夾）只記一則警告，照常開服。不刪、不搬、不改。

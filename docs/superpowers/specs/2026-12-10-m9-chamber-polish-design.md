@@ -1845,3 +1845,15 @@ M9 的整分支規格席審查（M9 SDD `t15/review-branch-spec.md` 的 4.3 節�
 - **2.1 適用範圍表「RESOLVE、WAITING」那一列**：WAITING 改為有上限、有提示。理由「不困人」只對人成立，艙本身會無限期被占用。上限、總時間與自動繼續的規則見設計 S11 與 M5 spec 文末修訂。
 - **7.2、D-4、D-5（`PREPARE_TIMEOUT` 只用於一般門列）**：1.3.3 起也用於選門之後等待到期的取消，含 HOME 列（設計 S19）。HOME 列「準備中」不設上限的規則不變。
 - **2.5 的提示表**：等待另有四則（沒有供電、被停用、結構不完整、即將繼續），節奏相同。逾時的字句沿用「目的地準備逾時，這趟已取消」。
+
+## 修訂（2026-12-23，1.4.0；使用者同意）
+
+正文不動，以下取代對應字句。規則、驗收見 [1.4.0 設計](2026-12-22-release-1-4-0-design.md) 的 W1、W2、W4、W5，裁示原文在 note `docs/implementation-notes/2026-12-22-release-1-4-0.md` 的「整合裁示」節。
+- **第 10 節字句表**：
+  - `start_rejected.corridor_full` 改成「走廊容量已滿，空出來後會自動出發；等待時藥效照常消耗。」
+  - 新增 `start_rejected.border_too_small`「世界邊界太小，放不下量子走廊，請找管理員。」
+  - 新增 `corridor_wait.space`「走廊空間不足，前方暫時不會延伸；已經出現的門不受影響，空出來後會自動延伸。」（換頁等待滿 200 ticks 起，每 200 ticks 一則）。
+  - 新增 `message.quantumchamber.journal_stopped`「旅程紀錄已停止寫入，要重開伺服器才會恢復，請找管理員。」，用在確定要重開才會恢復時；普通的暫時寫不進去維持原句。
+  - 新增 `message.quantumchamber.passage_not_crossed`「還沒穿過量子膜，請走回艙內再走出來一次。」（M5 spec 10.3 的修訂）。
+  - 新增 `message.quantumchamber.universe_limit_nowhere`「平行宇宙已達上限，目前沒有別的宇宙可去。」（聊天欄，M4 spec 的修訂）。
+- **出發被拒的類別**：加「世界邊界太小」與「旅程紀錄已停止寫入」。

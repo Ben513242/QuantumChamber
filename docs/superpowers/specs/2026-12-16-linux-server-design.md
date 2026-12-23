@@ -340,3 +340,11 @@ Linux 入場打開之後，Ubuntu 的 GameTest 會多跑一些真入場的流程
 第 11 節原本的 7 題，以及窄審之後補問的 2 題，都已在 2026-12-16 由使用者回答，原文在 Linux note 的「spec 裁示」節，結果見第 0 節的 [S1]～[S9]。
 
 之後另問（不在這次）：L4 人工代操作的開始、合併 main、打 tag、刪除工作樹。
+
+## 修訂（2026-12-23，1.4.0；使用者同意）
+
+正文不動，以下取代對應字句。規則、驗收見 [1.4.0 設計](2026-12-22-release-1-4-0-design.md) 的 W6，裁示原文在 note `docs/implementation-notes/2026-12-22-release-1-4-0.md` 的「整合裁示」節。
+- **5.3**：`cohortWalk` 四個方向都在 Linux 跑，平台參數已拿掉；拉桿入場案改成結束前先釋放 session，並在 Linux 跑。
+- **5.4**：default、legacy、M5、M6、normal 的案例在 Linux 全部真跑，Ubuntu CI 也都有對應的步驟。M7 的 `EntryTrip` 段（17 案）也在兩個平台跑。只在 Windows 跑的剩下 M7 其他段的 `_windows` 案例。
+- **已知限制第 9 項**：沒有 Linux 自動證據的只剩 M7 的 `_windows` 案例。
+- Ubuntu 上傳發布用的 JAR 之前，先掃描有沒有混入測試碼；沒通過就不上傳。
