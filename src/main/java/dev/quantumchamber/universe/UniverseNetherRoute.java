@@ -1,8 +1,9 @@
 package dev.quantumchamber.universe;
 
+import java.util.Objects;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.projectile.ProjectileEntity;
+import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -34,6 +35,11 @@ public final class UniverseNetherRoute {
         ServerEntityWorldChangeEvents.AFTER_ENTITY_CHANGE_WORLD.register((original, arrived, from, to) -> remember(arrived, from, to));
     }
 
+    /** 兩個實體的來處相同（都沒有也算）。來處不同的掉落物不可以合併，合併之後只剩一份紀錄，整堆會被送到同一個宇宙。 */
+    public static boolean sameOrigin(Entity first, Entity second) {
+        return Objects.equals(((Origin) first).quantumchamber$netherPortalFrom(), ((Origin) second).quantumchamber$netherPortalFrom());
+    }
+
     private static void remember(Entity arrived, ServerWorld from, ServerWorld to) {
         ((Origin) arrived).quantumchamber$setNetherPortalFrom(to.getRegistryKey() == World.NETHER && UniverseKeys.isUniverseWorld(from.getRegistryKey())
                 ? from.getRegistryKey().getValue().toString() : null);
@@ -52,11 +58,11 @@ public final class UniverseNetherRoute {
         return vanilla;
     }
 
-    /** 看誰的紀錄：載著玩家時以玩家為準（例如騎地獄裡的熾足獸回來；多位玩家時看第一位），玩家丟出的東西以丟的人為準（終界珍珠會把他帶過去）。 */
+    /** 看誰的紀錄：載著玩家時以玩家為準（例如騎地獄裡的熾足獸回來；多位玩家時看第一位），玩家丟的終界珍珠以丟的人為準（會把他帶過去）。 */
     private static Entity traveller(Entity entity) {
         if (entity instanceof ServerPlayerEntity) return entity;
         for (var passenger : entity.getPassengersDeep()) if (passenger instanceof ServerPlayerEntity) return passenger;
-        return entity instanceof ProjectileEntity thrown && thrown.getOwner() instanceof ServerPlayerEntity owner ? owner : entity;
+        return entity instanceof EnderPearlEntity pearl && pearl.getOwner() instanceof ServerPlayerEntity owner ? owner : entity;
     }
 
     private static ServerWorld active(ServerWorld from, RegistryKey<World> key) {

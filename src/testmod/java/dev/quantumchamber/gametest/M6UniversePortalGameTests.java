@@ -4,6 +4,7 @@ import dev.quantumchamber.superposition.SuperpositionWorld;
 import dev.quantumchamber.universe.UniverseId;
 import dev.quantumchamber.universe.UniverseKeys;
 import dev.quantumchamber.universe.DimensionRole;
+import java.util.List;
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.block.Block;
@@ -12,6 +13,7 @@ import net.minecraft.block.NetherPortalBlock;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.ItemEntity;
+import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -21,6 +23,7 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.TestContext;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.TeleportTarget;
@@ -94,7 +97,7 @@ public final class M6UniversePortalGameTests implements FabricGameTest {
         context.complete();
     }
 
-    /** 掉落物與載著豬的礦車也回到同一個宇宙，內容不變；在地獄才出現的東西照原版到原本的主世界。防的風險：運貨時東西跑到別的世界或不見。 */
+    /** 掉落物，以及載著豬的礦車與船，也回到同一個宇宙，內容不變；在地獄才出現的東西照原版到原本的主世界。防的風險：運貨時東西跑到別的世界或不見。 */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m6_universe_portal", tickLimit = 2400)
     public void items_and_ridden_vehicles_return_to_the_same_universe(TestContext context) {
         var trip = new Trip(context, 7000);
@@ -105,24 +108,77 @@ public final class M6UniversePortalGameTests implements FabricGameTest {
         context.assertTrue(back instanceof ItemEntity stack && stack.getStack().isOf(Items.DIAMOND) && stack.getStack().getCount() == 7, "掉落物內容不變");
         back.discard();
 
-        var cart = EntityType.MINECART.create(trip.universe);
-        cart.refreshPositionAndAngles(trip.portal, 0, 0);
-        var pig = EntityType.PIG.create(trip.universe);
-        pig.refreshPositionAndAngles(trip.portal, 0, 0);
-        trip.universe.spawnEntity(cart);
-        trip.universe.spawnEntity(pig);
-        context.assertTrue(pig.startRiding(cart, true), "前提：豬坐上礦車");
-        var cartThere = through(context, trip.universe, cart, trip.portal, trip.nether, "礦車：宇宙 → 地獄");
-        var pigThere = cartThere.getFirstPassenger();
-        context.assertTrue(pigThere != null && pigThere.getUuid().equals(pig.getUuid()), "豬還在礦車上");
-        pigThere.stopRiding();
-        through(context, trip.nether, pigThere, trip.netherPortal, trip.universe, "豬自己走：回到同一個宇宙").discard();
-        through(context, trip.nether, cartThere, trip.netherPortal, trip.universe, "空礦車：回到同一個宇宙").discard();
+        for (var type : List.of(EntityType.MINECART, EntityType.BOAT)) {
+            var name = type.getUntranslatedName();
+            var ride = type.create(trip.universe);
+            ride.refreshPositionAndAngles(trip.portal, 0, 0);
+            var pig = EntityType.PIG.create(trip.universe);
+            pig.refreshPositionAndAngles(trip.portal, 0, 0);
+            trip.universe.spawnEntity(ride);
+            trip.universe.spawnEntity(pig);
+            context.assertTrue(pig.startRiding(ride, true), "前提：豬坐上 " + name);
+            var rideThere = through(context, trip.universe, ride, trip.portal, trip.nether, name + "：宇宙 → 地獄");
+            var pigThere = rideThere.getFirstPassenger();
+            context.assertTrue(pigThere != null && pigThere.getUuid().equals(pig.getUuid()), "豬還在 " + name + " 上");
+            pigThere.stopRiding();
+            through(context, trip.nether, pigThere, trip.netherPortal, trip.universe, "豬自己走：回到同一個宇宙").discard();
+            through(context, trip.nether, rideThere, trip.netherPortal, trip.universe, "空的 " + name + "：回到同一個宇宙").discard();
+        }
 
         var native_ = new ItemEntity(trip.nether, trip.netherPortal.getX() + 0.5, trip.netherPortal.getY(), trip.netherPortal.getZ() + 0.5, new ItemStack(Items.QUARTZ, 3));
         trip.nether.spawnEntity(native_);
         through(context, trip.nether, native_, trip.netherPortal, trip.overworld, "地獄裡才出現的東西：原本的主世界").discard();
         context.complete();
+    }
+
+    /**
+     * 不同宇宙送來的同一種掉落物，在共用的地獄裡不合併成一堆；同一個宇宙的照原版合併。防的風險：兩個宇宙各運一堆鑽石，合併之後整堆被送到其中一個宇宙。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m6_universe_portal", tickLimit = 2400)
+    public void items_from_different_universes_do_not_merge(TestContext context) {
+        var trip = new Trip(context, 12000);
+        var other = UniverseKeys.world(UniverseId.of(UUID.randomUUID()), DimensionRole.OVERWORLD).getValue().toString();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var chunk = new ChunkPos(trip.netherPortal);
+        trip.nether.setChunkForced(chunk.x, chunk.z, true);
+        hooks.add(() -> trip.nether.setChunkForced(chunk.x, chunk.z, false));
+        // 區塊剛載入時，原版還搜不到裡面的實體，也就不會合併；等搜得到再開始。
+        var probe = new ItemEntity(trip.nether, chunk.getStartX() + 8, 120, chunk.getStartZ() + 8, new ItemStack(Items.STICK));
+        probe.setNoGravity(true);
+        trip.nether.spawnEntity(probe);
+        M5GameTestSupport.whenTicks(context, 1, 400, () -> trip.nether.getEntitiesByClass(ItemEntity.class, probe.getBoundingBox().expand(1), item -> item == probe).size() == 1, ready -> {
+            probe.discard();
+            var first = arrive(context, trip, 7);
+            var foreign = beside(first, 5, other);
+            var local = beside(first, 3, null);
+            // 抵達的那一刻，原版就會和旁邊的同種掉落物合併。
+            var second = arrive(context, trip, 9);
+            context.assertTrue(!foreign.isRemoved() && foreign.getStack().getCount() == 5, "別的宇宙送來的不合併：" + foreign);
+            context.assertTrue(!local.isRemoved() && local.getStack().getCount() == 3, "地獄裡才出現的不合併：" + local);
+            context.assertTrue(first.isRemoved() && second.getStack().getCount() == 16, "同一個宇宙送來的照樣合併：" + first + " " + second);
+            for (var item : List.of(foreign, local, second)) item.discard();
+            hooks.release();
+            context.complete();
+        }, () -> "地獄的區塊沒有載入到搜得到實體", hooks);
+    }
+
+    /** {@code count} 顆鑽石從宇宙的門抵達地獄。 */
+    private static ItemEntity arrive(TestContext context, Trip trip, int count) {
+        var item = new ItemEntity(trip.universe, trip.portal.getX() + 0.5, trip.portal.getY(), trip.portal.getZ() + 0.5, new ItemStack(Items.DIAMOND, count));
+        trip.universe.spawnEntity(item);
+        return (ItemEntity) through(context, trip.universe, item, trip.portal, trip.nether, "鑽石 " + count + "：宇宙 → 地獄");
+    }
+
+    /** 同一個位置、來處是 {@code from} 的鑽石（{@code null}：地獄裡才出現）。 */
+    private static ItemEntity beside(ItemEntity at, int count, String from) {
+        var item = new ItemEntity(at.getWorld(), at.getX(), at.getY(), at.getZ(), new ItemStack(Items.DIAMOND, count));
+        if (from != null) {
+            var nbt = item.writeNbt(new NbtCompound());
+            nbt.putString(NBT_KEY, from);
+            item.readNbt(nbt);
+        }
+        at.getWorld().spawnEntity(item);
+        return item;
     }
 
     /** 騎著地獄裡的坐騎回來：以騎的人為準。防的風險：騎熾足獸回家，人卻到了別的世界。 */
@@ -147,7 +203,7 @@ public final class M6UniversePortalGameTests implements FabricGameTest {
 
     /**
      * 不走地獄門也一樣，看的是進地獄那一刻所在的世界：被終界珍珠或指令帶進地獄，照樣回得了原來的宇宙；用指令離開過地獄，舊紀錄就不算。
-     * 在地獄丟進門的終界珍珠跟著丟的人走。防的風險：珍珠穿過地獄門之後，人回到別的世界。
+     * 在地獄丟進門的終界珍珠跟著丟的人走；箭不會把人帶過去，照「地獄裡才出現的東西」到原本的主世界。防的風險：珍珠穿過地獄門之後，人回到別的世界。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m6_universe_portal", tickLimit = 2400)
     public void pearls_and_commands_follow_the_same_rule(TestContext context) {
@@ -160,6 +216,10 @@ public final class M6UniversePortalGameTests implements FabricGameTest {
             pearl.refreshPositionAndAngles(trip.netherPortal, 0, 0);
             trip.nether.spawnEntity(pearl);
             through(context, trip.nether, pearl, trip.netherPortal, trip.universe, "在地獄丟的珍珠：到丟的人來的宇宙").discard();
+            var arrow = new ArrowEntity(trip.nether, player, new ItemStack(Items.ARROW), null);
+            arrow.refreshPositionAndAngles(trip.netherPortal, 0, 0);
+            trip.nether.spawnEntity(arrow);
+            through(context, trip.nether, arrow, trip.netherPortal, trip.overworld, "在地獄射的箭：原本的主世界").discard();
             through(context, trip.nether, player, trip.netherPortal, trip.universe, "不是走門進地獄的玩家：回到宇宙");
             enter(player, trip.nether, trip.netherPortal);
             enter(player, trip.overworld, trip.portal);

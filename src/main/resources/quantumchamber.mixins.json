@@ -12,6 +12,7 @@
     "AbstractFireUniversePortalMixin",
     "NetherPortalUniverseRouteMixin",
     "EntityNetherOriginMixin",
+    "ItemEntityNetherOriginMixin",
     "StructurePlacementCalculatorDeferredMixin",
     "ChunkGeneratingUniverseSettingsMixin",
     "DataPackContentsRefreshSealMixin",
