@@ -14,7 +14,7 @@
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
 - 工作樹：
-  - 1.4.0 工作樹 `.worktrees/release-1-4-0`（2026-12-22 從 main `37e19d2b` 開出，分支 `codex/release-1-4-0`）：進行中。
+  - 1.4.0 工作樹 `.worktrees/release-1-4-0`（2026-12-22 從 main `37e19d2b` 開出，分支 `codex/release-1-4-0` 保留）：使用者同意在整合紀錄併進 main 之後刪除（原文在 1.4.0 note「發布裁示」）；結果由下一個任務的 Step0 記錄。
   - 1.3.3 修復工作樹 `.worktrees/fix-1-3-3` 已在 2026-12-22 退役，結果記在 1.4.0 note 的 Step0；分支 `codex/fix-1-3-3` 保留。
   - M5 門偶發修正工作樹 `.worktrees/m5-door-flake` 已在 2026-12-22 退役，結果記在 1.3.3 note 的 Step0；分支 `codex/m5-door-flake` 保留。
   - 小收尾工作樹 `.worktrees/small-wrapup` 已在 2026-12-19 退役，空的根目錄在 2026-12-22 刪除；分支 `codex/small-wrapup` 保留。
@@ -82,17 +82,18 @@
 題目、選項與打字指示的原文，以及執行結果，都在 M10 note 最上方「最新：M10 整合、證據夾刪除與工作樹退役」節。這些授權都只用這一次，不外推為其他 main 前進、tag 或刪除的授權（controller 的讀法，比照 M7～M9）。M9 同類裁示的原文在 M9 note 最上方「最新：M9 整合與工作樹退役」節。
 
 ## 目前接手入口
-- **進行中：1.4.0**（2026-12-22 開工）：走廊等待、宇宙上限、提示字句、入場重試與測試缺口。範圍裁示原文與進度在 note `docs/implementation-notes/2026-12-22-release-1-4-0.md`。
-  - 設計 `docs/superpowers/specs/2026-12-22-release-1-4-0-design.md`（v1.0）。使用者 2026-12-23 的 13 題裁示在 note 的「整合裁示」節，含人工代操作、合併、tag、發布與刪工作樹的授權和條件（只用在 1.4.0）。
-  - 裁示之後又改了程式（沒有別的宇宙可去的提示）與 CI；新的程式 SHA `dfc5e0f2` 的 push CI 與重型 CI 都全綠，人工驗收與發布用這個 SHA 的 JAR（SHA-256 在 note）。之後依序：人工驗收（`docs/manual-acceptance/2026-12-23-release-1-4-0-smoke.md`，含 Sodium、Iris、Lithium 與光影，2026-12-23 20:00 以後）、合併 main、tag、發布。
-- **之後：1.5.0**：平行宇宙睡覺跳過夜晚、點燃地獄門、原版生成（幻翼、巡邏隊、流浪商人、補貓、圍城）。範圍已裁示，等 1.4.0 發布之後才開工。另外加：
+- **1.4.0 已完成並發布**（2026-12-23）：走廊等待、宇宙上限、提示字句、入場重試與測試缺口。
+  - annotated tag `v1.4.0` 的 peeled 是 `dfc5e0f2`；GitHub Release（Latest）附 `quantumchamber-1.4.0.jar`；main 以 `--ff-only` 從 `37e19d2b` 前進到 `271c92c1`，再前進到整合紀錄文件。分支 `codex/release-1-4-0` 保留。
+  - note `docs/implementation-notes/2026-12-22-release-1-4-0.md`：最上方是整合紀錄；範圍裁示、13 題裁示與發布裁示的原文都在裡面。設計 `docs/superpowers/specs/2026-12-22-release-1-4-0-design.md`（v1.0）。
+  - 人工驗收 `docs/manual-acceptance/2026-12-23-release-1-4-0-smoke.md`：14 項過 12 項，第 1、4 項（走廊換段閃天空）使用者同意列為已知問題；另外補了兩個客戶端的多人情況，通過。
+  - 下一個任務的 Step0 要記錄：`.worktrees/release-1-4-0` 的退役結果、main 與 tag 的 push CI 讀回（run 51342618106、51342620449）。
+- **下一版：1.5.0**：平行宇宙睡覺跳過夜晚、點燃地獄門、原版生成（幻翼、巡邏隊、流浪商人、補貓、圍城）。範圍已裁示；使用者說開始才開工。另外加：
   - 走廊換段時畫面閃一下天空（使用者 2026-12-23 裁示排進這一版；原因見 1.4.0 驗收清單「發現」第 1 點）。
-  - 選門後離開世界、那一趟直接結束（1.4.0 驗收已穩定重現，見同一節第 3 點）。
+  - 選門後離開世界、那一趟直接結束（1.4.0 驗收已穩定重現，見同一節第 3 點；做法草案在 1.4.0 設計「使用者裁示之後的處置」節）。
   - 珍珠落點不在門口範圍時沒有提示（同一節第 2 點）。
   - `upgrade-check.ps1` 加入 `advanced`，`-From` 預設改成 `v1.4.0`。
 - 長期原則（使用者 2026-12-22：「提醒整個模組要可玩性與可靠性與其他相容性」）：每一版的範圍與驗收，三類至少各有一項（controller 的讀法）。
 - 走廊還沒選門時硬當機的自動測試已加入（`corridorunselected`）。它放在 `m5-collapse-probe.ps1` 的 `$m10Chains`，不放 M5 主表：W10 的舊收據會逐項比對主表。
-- 選好門之後離開世界、那一刻剛好準備完成時，重開後那一趟直接結束：1.4.0 不改，驗收時試著重現，確認後排進 1.5.0（使用者 2026-12-23；做法草案在 1.4.0 設計「使用者裁示之後的處置」節）。
 - **1.3.3 修復版已完成並發布**（2026-12-22）：
   - annotated tag `v1.3.3` 的 peeled 是 `2efa34a0`；GitHub Release（Latest）附 `quantumchamber-1.3.3.jar`；main 以 `--ff-only` 從 `f30970cf` 前進到 `953ace55`，再前進到整合紀錄文件。分支 `codex/fix-1-3-3` 保留。
   - note `docs/implementation-notes/2026-12-22-fix-1-3-3.md`：最上方是整合紀錄，接著是 Step0（五次裁示與追加指示的原文）、發現處置表、各片結案、審查與測試紀錄。
