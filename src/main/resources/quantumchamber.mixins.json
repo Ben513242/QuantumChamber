@@ -9,6 +9,9 @@
   "mixins": [
     "ServerWorldUniverseSeedMixin",
     "ServerWorldUniverseSleepMixin",
+    "AbstractFireUniversePortalMixin",
+    "NetherPortalUniverseRouteMixin",
+    "EntityNetherOriginMixin",
     "StructurePlacementCalculatorDeferredMixin",
     "ChunkGeneratingUniverseSettingsMixin",
     "DataPackContentsRefreshSealMixin",
