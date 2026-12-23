@@ -11,16 +11,18 @@ import dev.quantumchamber.universe.UniverseRegistryState;
 import java.util.List;
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import net.minecraft.network.packet.s2c.play.GameMessageS2CPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.TestContext;
+import net.minecraft.text.TranslatableTextContent;
 import net.minecraft.util.ActionResult;
 import net.minecraft.world.World;
 
 /**
  * 1.4.0 W2：宇宙的全服上限（遊戲規則 {@code quantumchamberMaxUniverses}）在真的伺服器上的行為。從投影艙出發的走廊在 {@link M7UniverseLimitGameTests}。
- * <p>規則是全服共用的，所以兩案各自成批，結束時還原。
+ * <p>規則是全服共用的，所以各案各自成批，結束時還原。
  */
 public final class M6UniverseLimitGameTests implements FabricGameTest {
     /** 把上限設成 {@code limit}；{@code hooks} 釋放時還原。 */
@@ -94,6 +96,7 @@ public final class M6UniverseLimitGameTests implements FabricGameTest {
             }, ready -> {
                 var sid = fixture.record().sessionUuid();
                 requireOnlyKnown(context, fixture.record().candidateLedger(), known);
+                context.assertEquals(0, nowhereNotices(fixture.players.getFirst()), "還有已去過的宇宙可去，不提示沒有地方可去");
                 var door = M5GameTestSupport.candidateDoor(fixture.pages, fixture.target, sid, QuantumCandidate.Existing.class);
                 context.assertTrue(M5GameTestSupport.interact(fixture.target, door.cell(), player) == ActionResult.SUCCESS, "選門受理");
                 M5GameTestSupport.whenTicks(context, ready + 1, 20000, () -> player.getServerWorld() == context.getWorld(), returned -> {
@@ -113,6 +116,41 @@ public final class M6UniverseLimitGameTests implements FabricGameTest {
                 }, () -> "選門之後沒有返還原艙：record=" + M5GameTestSupport.state(journal, sid), hooks);
             }, () -> "達到上限之後走廊沒有發佈 358 扇側門：record=" + fixture.record().state(), hooks);
         } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+    }
+
+    /**
+     * 達到上限，而且沒有別的宇宙可去：每一扇門都留在這裡，走廊裡的每一位在聊天欄收到一則說明，之後不重複。
+     * 防的風險：玩家一扇一扇門試，每次都回到原地，卻不知道原因。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m6_universe_limit_nowhere", tickLimit = 100000)
+    public void full_server_with_nowhere_to_go_tells_the_team_once(TestContext context) {
+        if (!NativeCheckpointCases.begin(context)) return;
+        var server = context.getWorld().getServer();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        try {
+            // 佔上限的宇宙存在，但沒有人去過，所以不在可去的名單裡。
+            M6ProfileProbePhases.fixtureSource(server, UniverseId.of(UUID.randomUUID()), "normal");
+            M7HomeClosureGameTests.requireCandidateStores(server);
+            M7ExploreCorridorGameTests.discovery(server, hooks, List.of());
+            limit(server, hooks, loadedAtStartup(server));
+            var fixture = new M2CorridorGameTests.NativeEntry(context, 2);
+            hooks.add(fixture::close);
+            M5GameTestSupport.at(context, 2, hooks, fixture::power);
+            M5GameTestSupport.whenTicks(context, 3, 20000, () -> fixture.activeReady() && fixture.pages.selectableDoors(fixture.record().sessionUuid()).size() == 358, ready -> {
+                context.assertTrue(fixture.record().candidateLedger().stream().allMatch(entry -> entry.candidate() instanceof QuantumCandidate.Source), "前提：每一扇門都留在這裡");
+                for (var connection : fixture.players) context.assertEquals(1, nowhereNotices(connection), "走廊裡的每一位都收到一則說明");
+                M5GameTestSupport.at(context, ready + 100, hooks, () -> {
+                    for (var connection : fixture.players) context.assertEquals(0, nowhereNotices(connection), "同一趟只說一次");
+                    fixture.trustedTeardown((int) context.getTick() + 1, context::complete, hooks);
+                });
+            }, () -> "走廊沒有發佈 358 扇側門：record=" + fixture.record().state(), hooks);
+        } catch (RuntimeException | Error failure) { hooks.releaseAfter(failure); throw failure; }
+    }
+
+    /** 這位玩家上次讀取之後，在聊天欄收到幾則「沒有別的宇宙可去」。 */
+    static int nowhereNotices(ConnectedGameTestPlayer connection) {
+        return (int) connection.drainOutbound(GameMessageS2CPacket.class).stream()
+                .filter(packet -> !packet.overlay() && packet.content().getContent() instanceof TranslatableTextContent text && text.getKey().equals("message.quantumchamber.universe_limit_nowhere")).count();
     }
 
     /** 沒有新宇宙；已存在的門都通往 {@code known}。兩種都有：全是「留在這裡」也不對。 */

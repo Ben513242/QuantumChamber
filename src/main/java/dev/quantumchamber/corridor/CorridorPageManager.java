@@ -5,6 +5,7 @@ import dev.quantumchamber.chamber.ChamberFrame;
 import dev.quantumchamber.candidate.CandidateLedgerService;
 import dev.quantumchamber.candidate.CandidateSelection;
 import dev.quantumchamber.candidate.QuantumCandidate;
+import dev.quantumchamber.candidate.UniverseLimit;
 import dev.quantumchamber.persistence.SessionSemantics;
 import java.util.List;
 import java.util.Map;
@@ -580,7 +581,19 @@ public final class CorridorPageManager {
             if(result.sessionFailed()) throw new IllegalStateException("候選 checked batch 失敗，禁止發布實體門");
         }
         if(!publishable(space)) return;
-        space.selectable=published(complete,journal.flushedRecords().get(space.id).candidateLedger());
+        var ledger=journal.flushedRecords().get(space.id).candidateLedger();
+        space.selectable=published(complete,ledger);
+        noticeNowhere(space,ledger);
+    }
+
+    /** 1.4.0 W2（使用者 2026-12-23 第 4 題）：宇宙已達上限又沒有別的宇宙可去時，對還在走廊裡的參與者說一次；同一趟不重複。 */
+    private void noticeNowhere(Space space,List<dev.quantumchamber.candidate.CandidateLedgerEntry> ledger) {
+        if(space.nowhereNoticed || !UniverseLimit.nowhereToGo(server,ledger)) return;
+        space.nowhereNoticed=true;
+        for(var person : space.source) {
+            var player=server.getPlayerManager().getPlayer(person.playerUuid());
+            if(player!=null && player.getServerWorld()==world) UniverseLimit.tellNowhereToGo(player);
+        }
     }
 
     /** current 實例上完整的側門與它所在的實例（從投影艙出發的走廊也含 HOME 門）。 */
@@ -620,7 +633,9 @@ public final class CorridorPageManager {
             exclusiveOperation(space.id,() -> { candidates.commitExplore(server,space.id,due,space.candidateProgress); return null; });
             if (!publishable(space)) return;
         }
-        space.selectable=published(complete,exploreLedger(space));
+        var ledger=exploreLedger(space);
+        space.selectable=published(complete,ledger);
+        noticeNowhere(space,ledger);
     }
     private List<dev.quantumchamber.candidate.CandidateLedgerEntry> exploreLedger(Space space) { return homeDurable(space).explore().orElseThrow().candidateLedger(); }
 
@@ -2285,6 +2300,8 @@ public final class CorridorPageManager {
         SessionRecoveryRecord finalizing,authority;
         Map<DoorKey,MappingRef> selectable=Map.of();
         int candidateTick=Integer.MIN_VALUE;
+        /** 已經說過沒有別的宇宙可去（{@link #noticeNowhere}）。 */
+        boolean nowhereNoticed;
         /** M8 走廊的候選進度；其他走廊不用。 */
         final CandidateLedgerService.ExploreProgress candidateProgress=new CandidateLedgerService.ExploreProgress();
         int checkpointBackoff,checkpointRetryTick,checkpointFailures; SessionRecoveryRecord checkpointFailedFor;

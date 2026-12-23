@@ -45,4 +45,21 @@ public final class M7UniverseLimitGameTests implements FabricGameTest {
             });
         });
     }
+
+    /** 只去過當站 B：每一扇一般門都留在這裡，走廊裡的人在聊天欄收到一則說明，和從原艙出發相同。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_explore_universe_limit_nowhere_windows", tickLimit = 2600)
+    public void full_server_projection_corridor_with_nowhere_to_go_tells_the_player(TestContext c) {
+        var label = "full_server_projection_corridor_with_nowhere_to_go_tells_the_player";
+        var e = new HomeEntry(c, 1, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> {
+            M7ExploreCorridorGameTests.discovery(e, List.of(e.entry.universeId()));
+            M6UniverseLimitGameTests.limit(e.server, e.hooks, M6UniverseLimitGameTests.loadedAtStartup(e.server));
+            // 就定位時會讀掉收到的訊息，所以出發之後直接等門發佈。
+            M7ExploreCorridorGameTests.published(e, label, sid -> {
+                c.assertTrue(e.ledger(sid).stream().allMatch(entry -> entry.candidate() instanceof QuantumCandidate.Source), "前提：每一扇一般門都留在這裡");
+                c.assertEquals(1, M6UniverseLimitGameTests.nowhereNotices(e.f.players.getFirst()), "走廊裡的人收到一則說明");
+                e.lowCancel(sid, label, e::finish);
+            });
+        });
+    }
 }

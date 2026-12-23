@@ -6,10 +6,13 @@ import dev.quantumchamber.universe.UniverseRecord;
 import dev.quantumchamber.universe.UniverseRegistryState;
 import java.lang.ref.WeakReference;
 import java.util.Collection;
+import java.util.List;
 import java.util.function.IntSupplier;
 import net.fabricmc.fabric.api.gamerule.v1.GameRuleFactory;
 import net.fabricmc.fabric.api.gamerule.v1.GameRuleRegistry;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.text.Text;
 import net.minecraft.world.GameRules;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +26,7 @@ public final class UniverseLimit {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
     public static final GameRules.Key<GameRules.IntRule> RULE =
             GameRuleRegistry.register("quantumchamberMaxUniverses", GameRules.Category.MISC, GameRuleFactory.createIntRule(0, 0));
+    private static final String NOWHERE_KEY = "message.quantumchamber.universe_limit_nowhere";
     /** 已經記過 WARN、還沒恢復的伺服器。 */
     private static WeakReference<Object> warned = new WeakReference<>(null);
 
@@ -34,6 +38,17 @@ public final class UniverseLimit {
     /** 這一批候選門是不是不該再有新宇宙。限 server thread。 */
     static boolean reached(MinecraftServer server) {
         return reachedOrUnreadable(server, server.getGameRules().getInt(RULE), () -> loadedAtStartup(UniverseRegistryState.get(server).records().values()));
+    }
+
+    /** 達到上限，而且這一趟到目前為止的每一扇門都留在這裡：沒有別的宇宙可去。限 server thread。 */
+    public static boolean nowhereToGo(MinecraftServer server, List<CandidateLedgerEntry> ledger) {
+        return !ledger.isEmpty() && ledger.stream().allMatch(entry -> entry.candidate() instanceof QuantumCandidate.Source) && reached(server);
+    }
+
+    /** 說明沒有別的宇宙可去。送到聊天欄：剛進走廊時客戶端可能還在載入畫面，畫面下方的提示會錯過。送不出去只記 DEBUG，不影響旅程。 */
+    public static void tellNowhereToGo(ServerPlayerEntity player) {
+        try { player.sendMessage(Text.translatable(NOWHERE_KEY), false); }
+        catch (RuntimeException failure) { LOGGER.debug("宇宙上限的說明沒有送出：{}", failure.toString()); }
     }
 
     /**

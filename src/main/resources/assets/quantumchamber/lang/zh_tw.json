@@ -118,6 +118,7 @@
   "message.quantumchamber.m9.start_rejected.data_unavailable": "旅行資料無法讀取：剛重新載入設定就稍後再試，一直出現請找管理員。",
   "message.quantumchamber.m9.start_rejected.journal_unavailable": "旅程紀錄暫時寫不進去，請稍後再試。",
   "message.quantumchamber.journal_stopped": "旅程紀錄已停止寫入，要重開伺服器才會恢復，請找管理員。",
+  "message.quantumchamber.universe_limit_nowhere": "平行宇宙已達上限，目前沒有別的宇宙可去。",
   "message.quantumchamber.passage_not_crossed": "還沒穿過量子膜，請走回艙內再走出來一次。",
   "message.quantumchamber.m9.start_rejected.participant_busy": "有參與者還在另一趟旅程中",
   "message.quantumchamber.m9.start_rejected.participant_riding": "有人正在騎乘，請先下來再出發。",

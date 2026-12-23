@@ -118,6 +118,7 @@
   "message.quantumchamber.m9.start_rejected.data_unavailable": "Travel data can't be read. If settings were just reloaded, try again later; if it keeps happening, ask an admin.",
   "message.quantumchamber.m9.start_rejected.journal_unavailable": "The trip record cannot be written right now. Try again later.",
   "message.quantumchamber.journal_stopped": "Trip records have stopped saving and will not recover until the server restarts. Please ask an admin.",
+  "message.quantumchamber.universe_limit_nowhere": "The parallel universe limit has been reached, and there is no other universe to visit right now.",
   "message.quantumchamber.passage_not_crossed": "You have not crossed the quantum film yet. Step back into the chamber and walk out again.",
   "message.quantumchamber.m9.start_rejected.participant_busy": "A participant is still on another trip.",
   "message.quantumchamber.m9.start_rejected.participant_riding": "Someone is riding. Dismount before departing.",

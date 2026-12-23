@@ -622,6 +622,11 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
     /** 隔壁的另一扇一般門。 */
     private static DoorKey nextDoor(UUID sid) { return new DoorKey(sid, 3, DoorKey.DoorWallSide.NEGATIVE_LATERAL); }
 
+    /** 出發到走廊、候選都已發佈。參與者留在入口，收到的訊息還沒讀掉。 */
+    static void published(HomeEntry e, String label, Consumer<UUID> then) {
+        depart(e, label, sid -> awaitPublished(e, sid, e.candidateKeys(sid), label, () -> then.accept(sid)));
+    }
+
     /** 出發到走廊、候選都已發佈，參與者各就定位，HUD 清空，再把 SID 交給 {@code then}。失敗時先收掉已選一般門的列（{@link #abandonGeneral}）。 */
     static void corridor(HomeEntry e, String label, Consumer<UUID> then) { corridor(e, label, false, then); }
 

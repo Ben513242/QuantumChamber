@@ -122,6 +122,16 @@ class UniverseLimitTest {
         assertEquals(12, new GameRules(new com.mojang.serialization.Dynamic<>(net.minecraft.nbt.NbtOps.INSTANCE, saved)).getInt(UniverseLimit.RULE));
     }
 
+    /** 達到上限又沒有別的宇宙可去的提示（使用者 2026-12-23 裁示的字句）。 */
+    @Test void nowhereNoticeInBothLanguages() throws Exception {
+        for (var text : List.of(List.of("zh_tw", "平行宇宙已達上限，目前沒有別的宇宙可去。"), List.of("en_us", "The parallel universe limit has been reached, and there is no other universe to visit right now."))) {
+            try (var stream = UniverseLimitTest.class.getResourceAsStream("/assets/quantumchamber/lang/" + text.get(0) + ".json");
+                    var reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
+                assertEquals(text.get(1), JsonParser.parseReader(reader).getAsJsonObject().get("message.quantumchamber.universe_limit_nowhere").getAsString());
+            }
+        }
+    }
+
     /** 建立世界的「遊戲規則」畫面用這兩個 key 顯示名稱與說明；key 由原版的規則推得。 */
     @Test void gameRuleHasNameAndDescriptionInBothLanguages() throws Exception {
         var name = UniverseLimit.RULE.getTranslationKey();
