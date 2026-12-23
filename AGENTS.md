@@ -87,7 +87,7 @@
   - annotated tag `v1.4.0` 的 peeled 是 `dfc5e0f2`；GitHub Release（Latest）附 `quantumchamber-1.4.0.jar`；main 以 `--ff-only` 從 `37e19d2b` 前進到 `271c92c1`，再前進到整合紀錄文件。分支 `codex/release-1-4-0` 保留。
   - note `docs/implementation-notes/2026-12-22-release-1-4-0.md`：最上方是整合紀錄；範圍裁示、13 題裁示與發布裁示的原文都在裡面。設計 `docs/superpowers/specs/2026-12-22-release-1-4-0-design.md`（v1.0）。
   - 人工驗收 `docs/manual-acceptance/2026-12-23-release-1-4-0-smoke.md`：14 項過 12 項，第 1、4 項（走廊換段閃天空）使用者同意列為已知問題；另外補了兩個客戶端的多人情況，通過。
-- **進行中：1.5.0**（2026-12-23 開工；note `docs/implementation-notes/2026-12-23-release-1-5-0.md`，設計草案 `docs/superpowers/specs/2026-12-23-release-1-5-0-design.md` 等使用者裁示，裁示之前不實作）：平行宇宙睡覺跳過夜晚、點燃地獄門、原版生成（幻翼、巡邏隊、流浪商人、補貓、圍城）。另外加：
+- **進行中：1.5.0**（2026-12-23 開工；note `docs/implementation-notes/2026-12-23-release-1-5-0.md`，設計 `docs/superpowers/specs/2026-12-23-release-1-5-0-design.md`（v1.0，使用者 2026-12-23 同意））：平行宇宙睡覺跳過夜晚、點燃地獄門、原版生成（幻翼、巡邏隊、流浪商人、補貓、圍城）。另外加：
   - 走廊換段時畫面閃一下天空（使用者 2026-12-23 裁示排進這一版；原因見 1.4.0 驗收清單「發現」第 1 點）。
   - 選門後離開世界、那一趟直接結束（1.4.0 驗收已穩定重現，見同一節第 3 點；做法草案在 1.4.0 設計「使用者裁示之後的處置」節）。
   - 珍珠落點不在門口範圍時沒有提示（同一節第 2 點）。
