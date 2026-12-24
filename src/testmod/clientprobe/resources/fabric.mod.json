@@ -7,5 +7,5 @@
   "entrypoints": {
     "main": ["dev.quantumchamber.gametest.M5ClientProbe"]
   },
-  "depends": { "quantumchamber": "*", "fabric-api": "*", "minecraft": "1.21" }
+  "depends": { "quantumchamber": "*", "fabric-api": "*", "minecraft": ["1.21", "1.21.1"] }
 }

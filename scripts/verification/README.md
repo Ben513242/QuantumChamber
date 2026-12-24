@@ -111,6 +111,7 @@ F6-3e 的 CI 固定明列 default run 在 M5 期間新增的 33 個案例，以�
 | `m5-collapse-probe.ps1` | M5 塌縮的跨 JVM crash／restart probe（spec §12 的 crash 窗口），每個 phase 一個 JVM；CI 的 `cross-restart-native` 以 `-Only` 跑 W10 以外的全部 chain、M9 `takeover`、M10 `advanced` 與 1.4.0 `corridorunselected`。見「M5 collapse probe」 |
 | `ci-results-check.ps1` | `windows-native` 最後一步（測試分層整理 S2a）：各 GameTest XML 與 JUnit 的通過數不少於下限、0 失敗、同一個 GameTest 案例不出現在兩個 run 的 XML；防 filter 或 scope 寫錯、測試沒跑到卻是綠燈。下限寫在腳本裡，刪測試時同步調低。`-Only` 只核列出的項目（本機只跑了部分 run 時用） |
 | `cross-restart-check.ps1` | `cross-restart-native` 最後一步（測試分層整理 S3）：`-EvidenceRoot` 下 M3 九份 receipt PASS、M4 恰 25 phase 正常停止、M5 phase 依序恰為 W10 以外的 67 列、M9 takeover 恰 2 列、M10 另立表恰 4 列（advanced、corridorunselected 各 2），並核 probe 的 phase 表去掉 W10 之後等於這份清單；不重驗 receipt hash 或 JVM 身分 |
+| `production-server-check.ps1` | 用打包好的正式 JAR 開正式版伺服器（1.6.0 C2）：開服、存完、正常關閉，log 沒有 ERROR。Ubuntu `build` job 用它在 1.21.1 上開要發布的 JAR；本機也能跑，約半分鐘 |
 | `upgrade-check.ps1` | 升級檢查（1.4.0 W6）：已發布 tag 的程式產生世界並當機，再由現在的程式接手。只在本機跑，見「升級檢查」 |
 | `runtime.init.gradle` | 所有 gate 的 Gradle 呼叫都以 `-I` 載入：run* 接 stdin、寫 `classload-<pid>.log` |
 | `probe.init.gradle` | M3 gate 另外載入：把 `-Ptask9.*` 轉成 probe 的 system property |

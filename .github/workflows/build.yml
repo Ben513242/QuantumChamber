@@ -701,6 +701,15 @@ jobs:
           name: quantumchamber-jars
           path: build/libs/*.jar
           if-no-files-found: error
+      # 1.6.0 C2（使用者 2026-12-24 第 2 題）：發布的就是這個 JAR。防的是用 1.21 編出的 JAR 在 1.21.1 開不了服；開發版的測試用另一套名稱，看不到。
+      - name: 同一個 JAR 開 1.21.1 正式伺服器
+        if: ${{ !cancelled() && steps.jar_scan.outcome == 'success' }}
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $jar = @(Get-ChildItem build/libs -Filter '*.jar' | Where-Object Name -NotLike '*-sources.jar')
+          if ($jar.Count -ne 1) { throw "正式 JAR 應該只有一個：$($jar.Name -join ', ')" }
+          & ./scripts/verification/production-server-check.ps1 -Jar $jar[0].FullName -Minecraft 1.21.1
       - name: 上傳 Ubuntu 測試證據
         timeout-minutes: 3
         if: always()
@@ -725,6 +734,51 @@ jobs:
             run/gametest/logs/*.log.gz
             run/gametest-m5/logs/latest.log
             run/gametest-m5/logs/*.log.gz
+          if-no-files-found: error
+
+  # 1.6.0 C2（使用者 2026-12-24 第 2 題「同一個 JAR 支援 1.21 與 1.21.1 並加一段 CI」）：同一份原始碼以 1.21.1 編譯並跑測試。
+  # 防的是 1.21 全綠、旅程或存檔卻在 1.21.1 壞掉。JAR 本身在 1.21.1 開服的檢查在 build job。
+  minecraft-1-21-1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      MC: -Pminecraft_version=1.21.1 -Pyarn_mappings=1.21.1+build.3 -Pfabric_version=0.116.19+1.21.1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: JUnit（1.21.1）
+        timeout-minutes: 25
+        run: ./gradlew test testmodClasses $MC
+      - name: default GameTest（1.21.1）
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: ./gradlew runGameTest --no-daemon $MC
+      - name: M5 GameTest（1.21.1）
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: ./gradlew runGameTestM5 --no-daemon $MC
+      - name: M6 GameTest（1.21.1）
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: ./gradlew runGameTestM6 --no-daemon $MC
+      - name: 上傳 1.21.1 測試證據
+        timeout-minutes: 3
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quantumchamber-tests-1-21-1
+          path: |
+            build/test-results/test/*.xml
+            build/gametest-results.xml
+            build/gametest-m5-results.xml
+            build/gametest-m6-results.xml
+            run/gametest/logs/latest.log
+            run/gametest-m5/logs/latest.log
+            run/gametest-m6/logs/latest.log
           if-no-files-found: error
 
   windows-native:

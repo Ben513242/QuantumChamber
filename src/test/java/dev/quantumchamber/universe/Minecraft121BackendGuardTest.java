@@ -28,12 +28,13 @@ class Minecraft121BackendGuardTest {
     @TempDir Path temp;
 
     @Test
-    void rejectsEveryVersionExceptExactPinnedVersion() {
-        for (String version : List.of("1.21.1", "1.20.6", "1.21-pre1", "1.21+custom", "")) {
+    void acceptsOnlyTheTwoVerifiedVersions() {
+        for (String version : List.of("1.21.2", "1.20.6", "1.21-pre1", "1.21+custom", "")) {
             assertThrows(IllegalArgumentException.class,
                     () -> Minecraft121DynamicDimensionBackend.requireVersion(version));
         }
-        assertDoesNotThrow(() -> Minecraft121DynamicDimensionBackend.requireVersion("1.21"));
+        for (String version : List.of("1.21", "1.21.1"))
+            assertDoesNotThrow(() -> Minecraft121DynamicDimensionBackend.requireVersion(version));
     }
 
     @Test

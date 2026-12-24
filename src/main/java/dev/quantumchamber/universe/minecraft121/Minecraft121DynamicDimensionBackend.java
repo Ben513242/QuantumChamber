@@ -38,6 +38,8 @@ import org.slf4j.LoggerFactory;
 /** 由 lifecycle owner 在 server thread 的安全邊界呼叫；schema2 物化前重核 checked catalog，schema1 沿既有路徑。 */
 public final class Minecraft121DynamicDimensionBackend implements DynamicDimensionBackend {
     private static final Logger LOGGER = LoggerFactory.getLogger(Minecraft121DynamicDimensionBackend.class);
+    /** 和 {@code fabric.mod.json} 的 {@code depends.minecraft} 相同。這個 backend 直接用原版內部的建構與存檔，其他版本要先驗過才能加。 */
+    private static final List<String> SUPPORTED_VERSIONS = List.of("1.21", "1.21.1");
     private final UniverseRuntimeRegistry<MinecraftServer, ServerWorld> runtime = new UniverseRuntimeRegistry<>();
     private final FailureOwnership<MinecraftServer, RegistryKey<World>, ServerWorld> failures = new FailureOwnership<>();
     private final Map<ServerWorld, BorderBinding> borders = new IdentityHashMap<>();
@@ -497,8 +499,8 @@ public final class Minecraft121DynamicDimensionBackend implements DynamicDimensi
     }
 
     static void requireVersion(String version) {
-        if (!"1.21".equals(version)) {
-            throw new IllegalArgumentException("動態 world backend 僅支援 Minecraft 1.21: " + version);
+        if (!SUPPORTED_VERSIONS.contains(version)) {
+            throw new IllegalArgumentException("動態 world backend 僅支援 Minecraft " + SUPPORTED_VERSIONS + ": " + version);
         }
     }
 
