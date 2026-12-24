@@ -36,6 +36,7 @@
     "EntitySuperpositionTeleportMixin",
     "PlayerEntityShoulderSuperpositionMixin",
     "ServerChunkLoadingManagerStaleUnloadMixin",
+    "ChunkHolderEarlyTrackingMixin",
     "PalettedBlockInfoListConcurrentCacheMixin",
     "DirectionTransformationEagerMappingsMixin",
     "StrongholdGeneratorStateMixin",

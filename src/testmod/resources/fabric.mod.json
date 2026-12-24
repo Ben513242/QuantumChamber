@@ -46,6 +46,7 @@
       "dev.quantumchamber.gametest.SleepingEntryGameTests",
       "dev.quantumchamber.gametest.EntryVelocityGameTests",
       "dev.quantumchamber.gametest.DoorHintGameTests",
+      "dev.quantumchamber.gametest.ChunkTrackingGameTests",
       "dev.quantumchamber.gametest.DepartureCueGameTests",
       "dev.quantumchamber.gametest.UnopenedLootOverwriteGameTests",
       "dev.quantumchamber.gametest.OtherModMiningGameTests",
