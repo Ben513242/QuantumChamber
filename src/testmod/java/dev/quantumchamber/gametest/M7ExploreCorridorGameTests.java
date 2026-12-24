@@ -39,6 +39,7 @@ import dev.quantumchamber.transfer.SessionTransferService;
 import dev.quantumchamber.universe.DimensionRole;
 import dev.quantumchamber.universe.Minecraft121SettingsLifecycle;
 import dev.quantumchamber.universe.Minecraft121VanillaPresetProfileProvider;
+import dev.quantumchamber.universe.OverworldPreset;
 import dev.quantumchamber.universe.UniverseId;
 import dev.quantumchamber.universe.UniverseLifecycleService;
 import dev.quantumchamber.universe.UniverseRegistryState;
@@ -333,7 +334,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
             var lease = Minecraft121SettingsLifecycle.acquire(e.server);
             c.assertTrue(station.rootWorldSeed() != canonicalSeed && settings.getCompound("Parameters").getString("OverworldPreset").equals("amplified")
                     && settings.getCompound("Parameters").getByte("GenerateStructures") == 1 && !lease.sourceGenerateStructures()
-                    && Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(lease).equals(Optional.of("normal")),
+                    && Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(lease).equals(Optional.of(OverworldPreset.NORMAL)),
                     "M8_T7_PRECONDITION：B 與 canonical 的 seed、preset、結構設定都不同：station=" + station + " canonicalSeed=" + canonicalSeed);
             discovery(e, List.of(here, elsewhere));
             depart(e, label, sid -> awaitPublished(e, sid, e.candidateKeys(sid), label, () -> {

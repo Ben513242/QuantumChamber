@@ -33,7 +33,7 @@ public final class M6UniverseGameTests implements FabricGameTest {
         var policy = dev.quantumchamber.candidate.M6CandidatePolicySelector.forNewSession(server).freeze(-1,
                 entropy.entropyFingerprint(), new dev.quantumchamber.candidate.SourceFamilyRef.Vanilla(
                         net.minecraft.world.World.OVERWORLD, dev.quantumchamber.universe.DimensionRole.OVERWORLD));
-        context.assertEquals(policy.policyVersion(), 3, "selectorFreezesPolicyThreeForNewSession");
+        context.assertEquals(policy.policyVersion(), dev.quantumchamber.candidate.NewUniverseIntent.CURRENT_POLICY, "選擇器凍結目前的 policy");
         context.assertEquals(0, policy.familyCapabilityVersion(), "新 session 固定 family0");
         context.complete();
     }
@@ -394,7 +394,7 @@ public final class M6UniverseGameTests implements FabricGameTest {
                 var policy = initial.candidateContext().orElseThrow();
                 context.assertEquals(dev.quantumchamber.superposition.SessionState.ARMING, initial.state(), "正式 ARMING");
                 // 舊checked policy1/2的磁碟不升版由SessionJournalSchemaFiveTest具名守住；本案驗正式current入口。
-                context.assertEquals(policy.policyVersion(), 3, "FORMAL_ENTRY_POLICY_THREE：正式新session必須凍結policy3");
+                context.assertEquals(policy.policyVersion(), dev.quantumchamber.candidate.NewUniverseIntent.CURRENT_POLICY, "FORMAL_ENTRY_POLICY：正式新 session 必須凍結目前的 policy");
                 context.assertEquals(0, policy.familyCapabilityVersion(), "固定 family0");
                 context.assertTrue(initial.candidateLedger().isEmpty(), "ARMING 不偷產 snapshot");
                 context.complete();
@@ -413,8 +413,8 @@ public final class M6UniverseGameTests implements FabricGameTest {
             fixture.trustedTeardown(3, () -> {
                 context.assertEquals(dev.quantumchamber.superposition.SessionState.ARMING, initial.state(), "正式 ARMING");
                 var policy = initial.candidateContext().orElseThrow();
-                context.assertTrue(policy.isM6(), "FORMAL_ENTRY_POLICY_THREE：新玩家 session 必須凍結 M6 policy3");
-                context.assertEquals(policy.policyVersion(), 3, "固定 policy3");
+                context.assertTrue(policy.isM6(), "FORMAL_ENTRY_POLICY：新玩家 session 必須凍結 M6 policy");
+                context.assertEquals(policy.policyVersion(), dev.quantumchamber.candidate.NewUniverseIntent.CURRENT_POLICY, "固定目前的 policy");
                 context.assertEquals(0, policy.familyCapabilityVersion(), "固定 family0");
                 context.assertTrue(initial.candidateLedger().isEmpty(), "ARMING 不偷產 snapshot");
                 context.complete();

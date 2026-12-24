@@ -292,7 +292,7 @@ class CandidateResolverTest {
     }
 
     @Test void m6PolicyRejectsFutureVersionsAndWrongCapability() {
-        for (int version : new int[] {0, 4, 5}) assertThrows(IllegalArgumentException.class,
+        for (int version : new int[] {0, 5, 6}) assertThrows(IllegalArgumentException.class,
                 () -> new CandidatePolicySnapshot(Identifier.of("quantumchamber:m6_profiles_v1"), version, 2,
                         5, 20, 75, -1, 4096, bytes(), SOURCE, 0));
         for (int capability : new int[] {-1, 1, 2}) assertThrows(IllegalArgumentException.class,
@@ -346,8 +346,8 @@ class CandidateResolverTest {
     }
     static UniverseProfileRegistry builtinRegistry() {
         var registry = new UniverseProfileRegistry();
-        registry.register(new Minecraft121VanillaPresetProfileProvider("quantumchamber:vanilla_normal_v1"));
-        registry.register(new Minecraft121VanillaPresetProfileProvider("quantumchamber:vanilla_amplified_v1"));
+        registry.register(new Minecraft121VanillaPresetProfileProvider(dev.quantumchamber.universe.OverworldPreset.NORMAL));
+        registry.register(new Minecraft121VanillaPresetProfileProvider(dev.quantumchamber.universe.OverworldPreset.AMPLIFIED));
         registry.freeze(); return registry;
     }
     record SettingsFixture(LifecycledResourceManagerImpl resources,

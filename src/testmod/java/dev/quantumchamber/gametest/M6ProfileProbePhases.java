@@ -85,7 +85,7 @@ public final class M6ProfileProbePhases {
                 proof.put("configuredSeed",properties.getProperty("level-seed"));
                 proof.put("seed",Long.toString(owner.getOverworld().getSeed()));
                 var settings=Minecraft121SettingsLifecycle.acquire(owner);
-                var preset=Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(settings).orElse("");
+                var preset=Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(settings).map(OverworldPreset::id).orElse("");
                 proof.put("preset",preset);proof.put("generateStructures",owner.getSaveProperties().getGeneratorOptions().shouldGenerateStructures());
                 require(owner.getOverworld().getRegistryKey().equals(net.minecraft.world.World.OVERWORLD),"VANILLA_CONTROL_WORLD_KEY");
                 require(owner.getOverworld().getSeed()==CONTROL_SEED && owner.getSaveProperties().getGeneratorOptions().getSeed()==CONTROL_SEED
@@ -124,7 +124,7 @@ public final class M6ProfileProbePhases {
                 proof.put("matchedMaturity","FULL_3X3");snapshot("AFTER_SAMPLE");
                 // 正式 block/biome 快照已固定；以下只讀事後設定及密度，不再要求任何 chunk。
                 var parameters=new NbtCompound();parameters.putString("OverworldPreset",expectedPreset);parameters.putBoolean("GenerateStructures",true);
-                var providerId=expectedPreset.equals("normal")?Minecraft121VanillaPresetProfileProvider.NORMAL_ID:Minecraft121VanillaPresetProfileProvider.AMPLIFIED_ID;
+                var providerId=expectedPreset.equals("normal")?OverworldPreset.NORMAL.providerId():OverworldPreset.AMPLIFIED.providerId();
                 var frozen=Minecraft121SettingsLifecycle.registry().createSnapshot(providerId,1,
                         parameters,Minecraft121SettingsLifecycle.acquire(server));
                 proof.put("frozenSettings",Map.of("frozenSeed",Long.toString(world.getSeed()),"providerId",frozen.providerId(),
@@ -189,7 +189,7 @@ public final class M6ProfileProbePhases {
             sampled=true;proof.put("sampleTick",server.getTicks());
             proof.put("sampleCount",sample.get("sampleCount"));proof.put("blockHash",sample.get("blockHash"));proof.put("biomeHash",sample.get("biomeHash"));
             var parameters=new NbtCompound();parameters.putString("OverworldPreset",expectedPreset);parameters.putBoolean("GenerateStructures",true);
-            var providerId=expectedPreset.equals("normal")?Minecraft121VanillaPresetProfileProvider.NORMAL_ID:Minecraft121VanillaPresetProfileProvider.AMPLIFIED_ID;
+            var providerId=expectedPreset.equals("normal")?OverworldPreset.NORMAL.providerId():OverworldPreset.AMPLIFIED.providerId();
             var frozen=Minecraft121SettingsLifecycle.registry().createSnapshot(providerId,1,parameters,Minecraft121SettingsLifecycle.acquire(server));
             proof.put("frozenSettings",Map.of("frozenSeed",Long.toString(world.getSeed()),"providerId",frozen.providerId(),
                     "providerVersion",frozen.providerVersion(),"parameters",frozen.parameters().toString(),"snapshotSnbt",frozen.toNbt().toString(),
@@ -440,7 +440,7 @@ public final class M6ProfileProbePhases {
                         && enabledPacks.equals(sourceProof.get("runtimePackOrder").getAsString()),"SAME_RESTART_PACK_ORDER");
             }
             String preset=Set.of("same-seed-restart","profile-restart").contains(chain)?"normal":"amplified";
-            require(Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(Minecraft121SettingsLifecycle.acquire(server)).orElse("").equals(preset),"SAME_CANONICAL_PRESET");
+            require(Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(Minecraft121SettingsLifecycle.acquire(server)).map(OverworldPreset::id).orElse("").equals(preset),"SAME_CANONICAL_PRESET");
             var canonicalFlow=new Flow(preset,server.getOverworld());flows.add(canonicalFlow);
             // 先掛同一 row 參考；失敗也必留下已觀測的條件，不等成功才公開證據。
             proof.put("variants",flows.stream().map(f -> f.row).toList());
@@ -592,7 +592,7 @@ public final class M6ProfileProbePhases {
                     Vec3d.ofCenter(lever),Direction.NORTH,lever,false)).isAccepted(),"SAME_FORMAL_LEVER");
             var initial=SessionRecoveryState.get(server).flushedRecords().values().stream().filter(r -> r.chamberUuid().equals(controller.chamberUuid())).findFirst().orElseThrow();
             sid=initial.sessionUuid();
-            require(initial.state()==SessionState.ARMING && initial.candidateContext().orElseThrow().policyVersion()==3
+            require(initial.state()==SessionState.ARMING && initial.candidateContext().orElseThrow().policyVersion()==NewUniverseIntent.CURRENT_POLICY
                     && initial.candidateContext().orElseThrow().familyCapabilityVersion()==0
                     && initial.candidateContext().orElseThrow().sourceFamilyRef().equals(new SourceFamilyRef.Vanilla(net.minecraft.world.World.OVERWORLD,DimensionRole.OVERWORLD)),"formalEntryFreezesPolicyThreeAndSourceSnapshot");
             row.put("formalLeverEntry",true);stage=2;
@@ -625,7 +625,7 @@ public final class M6ProfileProbePhases {
             var sourceSnapshot=Minecraft121SettingsLifecycle.registry().createSnapshot("quantumchamber:vanilla_"+preset+"_v1",1,parameters,lease);
             var targetParameters=parameters.copy();targetParameters.putString("OverworldPreset",targetPreset());
             var targetSnapshot=Minecraft121SettingsLifecycle.registry().createSnapshot("quantumchamber:vanilla_"+targetPreset()+"_v1",1,targetParameters,lease);
-            require(intent.policyVersion()==3 && record.candidateContext().orElseThrow().policyVersion()==3
+            require(intent.policyVersion()==NewUniverseIntent.CURRENT_POLICY && record.candidateContext().orElseThrow().policyVersion()==NewUniverseIntent.CURRENT_POLICY
                     && intent.familyCapabilityVersion()==0 && profileId().equals(intent.profileId())
                     && intent.rootWorldSeed()==source.getSeed() && intent.sourceRootWorldSeed()==source.getSeed()
                     && intent.sourceSettingsSnapshot().toNbt().equals(sourceSnapshot.toNbt())
@@ -968,7 +968,7 @@ public final class M6ProfileProbePhases {
             String targetPreset=toggle?(preset.equals("normal")?"amplified":"normal"):preset;
             var targetParameters=expectedParameters.copy();targetParameters.putString("OverworldPreset",targetPreset);
             var expectedTarget=Minecraft121SettingsLifecycle.registry().createSnapshot("quantumchamber:vanilla_"+targetPreset+"_v1",1,targetParameters,Minecraft121SettingsLifecycle.acquire(server));
-            require(policy.policyVersion()==3 && policy.familyCapabilityVersion()==0 && intent.policyVersion()==3 && intent.familyCapabilityVersion()==0
+            require(policy.policyVersion()==NewUniverseIntent.CURRENT_POLICY && policy.familyCapabilityVersion()==0 && intent.policyVersion()==NewUniverseIntent.CURRENT_POLICY && intent.familyCapabilityVersion()==0
                     && intent.rootWorldSeed()==SEED && intent.sourceRootWorldSeed()==SEED
                     && intent.sourceSettingsSnapshot().toNbt().equals(expected.toNbt()) && intent.targetSettingsSnapshot().toNbt().equals(expectedTarget.toNbt()),
                     "SAME_OWNER_SETTINGS_EXACT: frozen intent");
@@ -1097,7 +1097,7 @@ public final class M6ProfileProbePhases {
     static ServerWorld fixtureSource(MinecraftServer server,UniverseId id,String preset) {
         var catalog=UniverseRegistryState.get(server);catalog.upgradeEnvelope();catalog.flush(server);
         var parameters=new NbtCompound();parameters.putString("OverworldPreset",preset);parameters.putBoolean("GenerateStructures",true);
-        var snapshot=Minecraft121SettingsLifecycle.registry().createSnapshot("quantumchamber:vanilla_"+preset+"_v1",1,parameters,Minecraft121SettingsLifecycle.acquire(server));
+        var snapshot=Minecraft121SettingsLifecycle.registry().createSnapshot(OverworldPreset.byId(preset).orElseThrow().providerId(),1,parameters,Minecraft121SettingsLifecycle.acquire(server));
         var roles=new EnumMap<DimensionRole,UniverseWorldDescriptor>(DimensionRole.class);
         for(var role:DimensionRole.values())roles.put(role,new UniverseWorldDescriptor(UniverseKeys.world(id,role),role,null,SeedPolicy.EXPLICIT_ROOT_SEED_V1,1));
         catalog.allocateM6(new UniverseRecord(new UniverseDefinition(2,id,catalog.records().size(),roles),DesiredAvailability.DISABLED,

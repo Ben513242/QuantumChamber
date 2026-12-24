@@ -45,14 +45,13 @@ public final class GenerationSettingsSnapshot {
         }
         requireType(parameters, "OverworldPreset", NbtElement.STRING_TYPE);
         requireType(parameters, "GenerateStructures", NbtElement.BYTE_TYPE);
-        var preset = parameters.getString("OverworldPreset");
-        if (!preset.equals("normal") && !preset.equals("amplified")) throw new IllegalArgumentException("未知 OverworldPreset");
+        if (OverworldPreset.byId(parameters.getString("OverworldPreset")).isEmpty()) throw new IllegalArgumentException("未知 OverworldPreset");
         byte structures = parameters.getByte("GenerateStructures");
         if (structures != 0 && structures != 1) throw new IllegalArgumentException("GenerateStructures 必須是 0 或 1");
     }
 
     public static boolean isBuiltin(String id) {
-        return id.equals("quantumchamber:vanilla_normal_v1") || id.equals("quantumchamber:vanilla_amplified_v1");
+        return OverworldPreset.byProviderId(id).isPresent();
     }
 
     private static void requireType(NbtCompound nbt, String key, int type) {
@@ -79,6 +78,12 @@ public final class GenerationSettingsSnapshot {
 
     public String providerId() { return value.getString("ProviderId"); }
     public int providerVersion() { return value.getInt("ProviderVersion"); }
+    /** 內建 provider 的地形種類；其他 provider 丟出。 */
+    public OverworldPreset preset() {
+        var preset = OverworldPreset.byId(value.getCompound("Parameters").getString("OverworldPreset"));
+        if (preset.isEmpty() || !preset.get().providerId().equals(providerId())) throw new IllegalArgumentException("ProviderId 與 OverworldPreset 不符");
+        return preset.get();
+    }
     public NbtCompound parameters() { return value.getCompound("Parameters").copy(); }
     public byte[] outputFingerprint() { return value.getByteArray("OutputFingerprint").clone(); }
     public NbtCompound toNbt() { return value.copy(); }

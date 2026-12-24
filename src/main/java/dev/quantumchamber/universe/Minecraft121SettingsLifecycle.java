@@ -287,8 +287,7 @@ public final class Minecraft121SettingsLifecycle {
 
     public static synchronized void initialize() {
         if (initialized) throw new IllegalStateException("M6 lifecycle 重複初始化");
-        REGISTRY.register(new Minecraft121VanillaPresetProfileProvider(Minecraft121VanillaPresetProfileProvider.NORMAL_ID));
-        REGISTRY.register(new Minecraft121VanillaPresetProfileProvider(Minecraft121VanillaPresetProfileProvider.AMPLIFIED_ID));
+        for (var preset : OverworldPreset.values()) REGISTRY.register(new Minecraft121VanillaPresetProfileProvider(preset));
         REGISTRY.freeze();
         INSTANCE.bind(new Registrar() {
             @Override public <T> void register(Event<T> event, T listener) { event.register(listener); }

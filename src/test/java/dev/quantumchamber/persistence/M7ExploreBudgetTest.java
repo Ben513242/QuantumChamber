@@ -3,9 +3,12 @@ package dev.quantumchamber.persistence;
 import static dev.quantumchamber.persistence.M7ExploreRecordTest.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.quantumchamber.candidate.CandidateBytes;
+import dev.quantumchamber.candidate.NewUniverseIntent;
 import dev.quantumchamber.persistence.HomeJournalBudget.CapacityExceeded;
 import dev.quantumchamber.persistence.HomeJournalBudget.Reserve;
 import dev.quantumchamber.persistence.SessionRecoveryState.CommitResult;
+import dev.quantumchamber.universe.OverworldPreset;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -126,9 +129,13 @@ class M7ExploreBudgetTest {
         assertEquals(home, reserve(ledger(active(), List.of(three.get(SOURCE)))).receipt(), "只有 SOURCE：還能選 HOME");
         assertEquals(0, reserve(choose(active(), SOURCE)).receipt(), "選了 SOURCE 就沒有收據");
         // 合法的 NEW 每一種形狀都不大於空 ledger 用的那一筆；混在一起時取最大的。
-        var shapes = newShapes(); long worst = 0;
-        for (var shape : shapes) worst = Math.max(worst, reserve(ledger(active(), List.of(shape))).receipt());
-        assertEquals(worst, reserve(ledger(active(), List.of())).receipt()); assertEquals(worst, reserve(ledger(active(), shapes)).receipt());
+        for (int policy : new int[] {3, 4}) {
+            var row = active(); at(row, "Explore/CandidateContext").putInt("PolicyVersion", policy);
+            var shapes = newShapes(policy); long worst = 0;
+            for (var shape : shapes) worst = Math.max(worst, reserve(ledger(row, List.of(shape))).receipt());
+            assertEquals(worst, reserve(ledger(row, List.of())).receipt(), "policy " + policy);
+            assertEquals(worst, reserve(ledger(row, shapes)).receipt(), "policy " + policy);
+        }
     }
 
     /** 一般門列與 HOME 列：預留檢查放行的最大一列，它最壞的收據恰好 16 MiB，發佈與讀回都經有界 tracker；再多一個位元組，檢查就拒絕，收據也確實讀不回。 */
@@ -235,15 +242,16 @@ class M7ExploreBudgetTest {
         data.put("CloseIntent", at(closed, "Home/CloseIntent").copy()); data.put("Session", session);
         var wrapper = new NbtCompound(); wrapper.putInt("DataVersion", 3953); wrapper.put("data", data); return wrapper;
     }
-    /** policy 3 合法的六種 NEW：random、same-seed、toggle，來源各為 normal 與 amplified。material 的首 byte 決定 profile。 */
-    private static List<NbtCompound> newShapes() {
+    /** {@code policy} 合法的每一種 NEW：每個 profile 配每一種來源地形。 */
+    private static List<NbtCompound> newShapes(int policy) {
         var result = new ArrayList<NbtCompound>();
-        var profiles = List.of("quantumchamber:same_seed_fresh_v1", "quantumchamber:random_vanilla_v1", "quantumchamber:same_seed_toggle_amplified_v1");
-        for (int profile = 0; profile < 3; profile++) for (var preset : List.of("normal", "amplified")) {
+        var sources = policy == 3 ? List.of(OverworldPreset.NORMAL, OverworldPreset.AMPLIFIED) : List.of(OverworldPreset.values());
+        for (var profile : NewUniverseIntent.profiles(policy)) for (var source : sources) {
             var entry = entry(result.size(), "NEGATIVE_LATERAL", "NEW", 40 + result.size()); var intent = at(entry, "Candidate/Intent");
-            byte[] material = new byte[32]; material[0] = (byte) profile; intent.putByteArray("GenerationSeedMaterial", material); intent.putString("ProfileId", profiles.get(profile));
-            intent.put("SourceSettingsSnapshot", CandidateJournalCodecTest.snapshot(preset));
-            intent.put("TargetSettingsSnapshot", CandidateJournalCodecTest.snapshot(profile == 0 ? preset : profile == 1 || preset.equals("amplified") ? "normal" : "amplified"));
+            byte[] material = new byte[32]; while (!NewUniverseIntent.selectedProfileId(policy, new CandidateBytes(material)).equals(profile)) material[0]++;
+            intent.putInt("PolicyVersion", policy); intent.putByteArray("GenerationSeedMaterial", material); intent.putString("ProfileId", profile);
+            intent.put("SourceSettingsSnapshot", CandidateJournalCodecTest.snapshot(source.id()));
+            intent.put("TargetSettingsSnapshot", CandidateJournalCodecTest.snapshot(NewUniverseIntent.targetPreset(profile, source).id()));
             result.add(entry);
         }
         return result;

@@ -121,10 +121,10 @@ public final class Minecraft121ServerWorldFactory {
                     || !row.equals(catalog.records().get(row.definition().universeId()))) {
                 throw new IllegalStateException("schema2 生成權威不符");
             }
-            var resolved = Minecraft121SettingsLifecycle.registry().resolve(
-                    GenerationSettingsSnapshot.fromNbt(row.generation().targetSettingsSnapshot()),
-                    Minecraft121SettingsLifecycle.acquire(server));
+            var snapshot = GenerationSettingsSnapshot.fromNbt(row.generation().targetSettingsSnapshot());
+            var resolved = Minecraft121SettingsLifecycle.registry().resolve(snapshot, Minecraft121SettingsLifecycle.acquire(server));
             options = Objects.requireNonNull(resolved.roles().get(descriptor.role()), "provider 缺少目標 role");
+            if (snapshot.preset() == OverworldPreset.SPIRAL) options = SpiralTerrain.warp(options);
             owner = new GenerationOwner(server, descriptor, row.generation().rootWorldSeed(), resolved.generateStructures());
         }
         final var capturedOwner = owner;

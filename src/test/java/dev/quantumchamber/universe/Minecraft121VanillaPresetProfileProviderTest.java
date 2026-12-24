@@ -39,8 +39,8 @@ class Minecraft121VanillaPresetProfileProviderTest {
     }
 
     @Test void builtinProviderRejectsPresetMismatchWithId() {
-        var normal = new Minecraft121VanillaPresetProfileProvider(Minecraft121VanillaPresetProfileProvider.NORMAL_ID);
-        var amplified = new Minecraft121VanillaPresetProfileProvider(Minecraft121VanillaPresetProfileProvider.AMPLIFIED_ID);
+        var normal = new Minecraft121VanillaPresetProfileProvider(OverworldPreset.NORMAL);
+        var amplified = new Minecraft121VanillaPresetProfileProvider(OverworldPreset.AMPLIFIED);
         assertEquals(1, normal.version()); assertEquals(1, amplified.version());
         assertEquals(Minecraft121VanillaPresetProfileProvider.CAPABILITY, normal.adapterCapabilities());
         assertEquals(Minecraft121VanillaPresetProfileProvider.CAPABILITY, amplified.adapterCapabilities());
@@ -52,25 +52,37 @@ class Minecraft121VanillaPresetProfileProviderTest {
 
     @Test void detectOverworldPresetMatchesOnlyExactVanillaNormalOrAmplified() {
         try (var f = Minecraft121WorldgenRegistryFixture.load()) {
-            var normal = new Minecraft121VanillaPresetProfileProvider(Minecraft121VanillaPresetProfileProvider.NORMAL_ID);
-            var amplified = new Minecraft121VanillaPresetProfileProvider(Minecraft121VanillaPresetProfileProvider.AMPLIFIED_ID);
+            var normal = new Minecraft121VanillaPresetProfileProvider(OverworldPreset.NORMAL);
+            var amplified = new Minecraft121VanillaPresetProfileProvider(OverworldPreset.AMPLIFIED);
             var source = new Lease(f.registries());
             var normalOption = normal.resolveGenerationSettings(params("normal"), source).roles().get(DimensionRole.OVERWORLD);
             var amplifiedOption = amplified.resolveGenerationSettings(params("amplified"), source).roles().get(DimensionRole.OVERWORLD);
             var otherOption = normal.resolveGenerationSettings(params("normal"), source).roles().get(DimensionRole.NETHER);
-            assertEquals("normal", Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(
+            assertEquals(OverworldPreset.NORMAL, Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(
                     new Lease(withOverworld(f.registries(), normalOption))).orElseThrow());
-            assertEquals("amplified", Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(
+            assertEquals(OverworldPreset.AMPLIFIED, Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(
                     new Lease(withOverworld(f.registries(), amplifiedOption))).orElseThrow());
             assertTrue(Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(
                     new Lease(withOverworld(f.registries(), otherOption))).isEmpty());
         }
     }
 
+    /** 主世界是巨大生態域時，以前認不出來，整趟都被送回（1.6.0 設計第 4 題）。 */
+    @Test void detectsLargeBiomesAndNeverMistakesTheMainWorldForSpiral() {
+        try (var f = Minecraft121WorldgenRegistryFixture.load()) {
+            var source = new Lease(f.registries());
+            for (var preset : OverworldPreset.values()) {
+                var option = new Minecraft121VanillaPresetProfileProvider(preset).resolveGenerationSettings(params(preset.id()), source).roles().get(DimensionRole.OVERWORLD);
+                assertEquals(preset == OverworldPreset.SPIRAL ? OverworldPreset.NORMAL : preset, Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(
+                        new Lease(withOverworld(f.registries(), option))).orElseThrow());
+            }
+        }
+    }
+
     @Test void detectOverworldPresetReturnsEmptyForDirectDimensionTypeEntry() {
         try (var f = Minecraft121WorldgenRegistryFixture.load()) {
             var source = new Lease(f.registries());
-            var normal = new Minecraft121VanillaPresetProfileProvider(Minecraft121VanillaPresetProfileProvider.NORMAL_ID)
+            var normal = new Minecraft121VanillaPresetProfileProvider(OverworldPreset.NORMAL)
                     .resolveGenerationSettings(params("normal"), source).roles().get(DimensionRole.OVERWORLD);
             var direct = new DimensionOptions(RegistryEntry.of(normal.dimensionTypeEntry().value()), normal.chunkGenerator());
             assertTrue(Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(
@@ -81,7 +93,7 @@ class Minecraft121VanillaPresetProfileProviderTest {
     @Test void detectOverworldPresetReturnsEmptyForFlatGenerator() {
         try (var f = Minecraft121WorldgenRegistryFixture.load()) {
             var source = new Lease(f.registries());
-            var normal = new Minecraft121VanillaPresetProfileProvider(Minecraft121VanillaPresetProfileProvider.NORMAL_ID)
+            var normal = new Minecraft121VanillaPresetProfileProvider(OverworldPreset.NORMAL)
                     .resolveGenerationSettings(params("normal"), source).roles().get(DimensionRole.OVERWORLD);
             var biome = f.registries().get(RegistryKeys.BIOME).getEntry(BiomeKeys.PLAINS).orElseThrow();
             var flat = new DimensionOptions(normal.dimensionTypeEntry(),

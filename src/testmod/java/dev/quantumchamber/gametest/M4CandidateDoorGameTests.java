@@ -4,6 +4,7 @@ import static dev.quantumchamber.gametest.M5GameTestSupport.cleanupFixtures;
 import static dev.quantumchamber.gametest.M5GameTestSupport.collapseFixture;
 import static dev.quantumchamber.gametest.M5GameTestSupport.whenTicks;
 
+import dev.quantumchamber.chamber.TripSounds;
 import dev.quantumchamber.candidate.CandidateSelection;
 import dev.quantumchamber.candidate.SourceFamilyRef;
 import dev.quantumchamber.corridor.*;
@@ -52,9 +53,11 @@ public final class M4CandidateDoorGameTests {
             try { first=use(fixture,cell(view,key,1,1),fixture.players.getFirst().player()); }
             finally { selectionProbe=null; }
             var selected=fixture.record();
-            var message=messages(fixture.players.getFirst());
+            var firstHud=M5GameTestSupport.hud(fixture.players.getFirst());var message=firstHud.overlays();
             var rejected=use(fixture,cell(view,second,1,1),fixture.players.get(1).player());
-            var secondMessage=messages(fixture.players.get(1));
+            var secondHud=M5GameTestSupport.hud(fixture.players.get(1));var secondMessage=secondHud.overlays();
+            context.assertEquals(List.of(TripSounds.DOOR_LOCKED),firstHud.sounds(),"點門的人聽到選門鎖定");
+            context.assertEquals(List.of(TripSounds.DOOR_LOCKED,TripSounds.REFUSED),secondHud.sounds(),"隊友也聽到選門鎖定；之後再點別的門是被拒絕");
             for(int z=1;z<=5;z++) for(int y=1;y<=5;y++) {
                 var pos=cell(view,key,y,z);
                 context.assertEquals(net.minecraft.util.ActionResult.FAIL,use(fixture,pos,fixture.players.getFirst().player()),"同門25格在MEASURED都由候選互動拒絕");
@@ -210,7 +213,7 @@ public final class M4CandidateDoorGameTests {
         context.waitAndRun(2,fixture::power);
         whenWithin(context,3,60,() -> probe.fired,fired -> context.runAtTick(fired+1,() -> {
             batchFaultProbe=null;
-            assertNewSessionPolicyThree(context,probe.faulted);
+            assertNewSessionPolicy(context,probe.faulted);
             var sid=probe.faulted.sessionUuid(); var journal=SessionRecoveryState.get(fixture.server);
             var current=journal.records().get(sid); var flushed=journal.flushedRecords().get(sid);
             context.assertTrue(flushed!=null && current!=null,"batch fault 後 session record 不得消失");
@@ -1056,7 +1059,7 @@ public final class M4CandidateDoorGameTests {
         context.waitAndRun(2,fixture::power);
         whenWithin(context,3,60,() -> fixture.activeReady() && fixture.pages.selectableDoors(fixture.record().sessionUuid()).size()==358,tick -> {
             publishProbe=null;
-            assertNewSessionPolicyThree(context,fixture.record());
+            assertNewSessionPolicy(context,fixture.record());
             fixture.trustedTeardown(tick+1,() -> {
                 context.assertTrue(probe.observed && probe.rejected,"真候選batch未flush窗口：側門互動拒絕且current/durable零額外mutation"); M4PerTestUniverseProbe.complete(context);
             });
@@ -1124,12 +1127,12 @@ public final class M4CandidateDoorGameTests {
     private static void assertNormalSource(TestContext context) {
         context.assertTrue(Boolean.getBoolean("quantumchamber.gametest.m4NormalOnly"), "M4_NORMAL_SCOPE：必須使用 normal 專用 run");
         var lease=dev.quantumchamber.universe.Minecraft121SettingsLifecycle.acquire(context.getWorld().getServer());
-        context.assertEquals("normal",dev.quantumchamber.universe.Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(lease).orElse("unknown"),
+        context.assertEquals("normal",dev.quantumchamber.universe.Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(lease).map(dev.quantumchamber.universe.OverworldPreset::id).orElse("unknown"),
                 "M4_NORMAL_PRESET：必須辨識真 normal 來源");
     }
-    private static void assertNewSessionPolicyThree(TestContext context,SessionRecoveryRecord record) {
+    private static void assertNewSessionPolicy(TestContext context,SessionRecoveryRecord record) {
         var policy=record.candidateContext().orElseThrow();
-        context.assertEquals(policy.policyVersion(),3,"M4_NORMAL_POLICY：新 session 固定 policy3");
+        context.assertEquals(policy.policyVersion(),dev.quantumchamber.candidate.NewUniverseIntent.CURRENT_POLICY,"M4_NORMAL_POLICY：新 session 固定目前的 policy");
         context.assertEquals(0,policy.familyCapabilityVersion(),"M4_NORMAL_POLICY：新 session 固定 family0");
     }
     /**
@@ -1140,7 +1143,7 @@ public final class M4CandidateDoorGameTests {
         var fixture=new M2CorridorGameTests.NativeEntry(context,people,Direction.NORTH);
         context.waitAndRun(2,fixture::power);
         when(context,3,() -> fixture.activeReady() && fixture.pages.selectableDoors(fixture.record().sessionUuid()).size()==358,
-                tick -> { assertNewSessionPolicyThree(context,fixture.record()); M5TestHooks.suspendCollapse(fixture.record().sessionUuid()); ready.accept(fixture,tick); });
+                tick -> { assertNewSessionPolicy(context,fixture.record()); M5TestHooks.suspendCollapse(fixture.record().sessionUuid()); ready.accept(fixture,tick); });
     }
     private static net.minecraft.util.ActionResult use(M2CorridorGameTests.NativeEntry fixture,BlockPos pos,net.minecraft.server.network.ServerPlayerEntity player) {
         return M5GameTestSupport.interact(fixture.target,pos,player);
@@ -1748,7 +1751,7 @@ public final class M4CandidateDoorGameTests {
         if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"native_start_freezes_candidate_context_before_geometry_windows");
         context.assertEquals("normal",dev.quantumchamber.universe.Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(
-                dev.quantumchamber.universe.Minecraft121SettingsLifecycle.acquire(context.getWorld().getServer())).orElse("unknown"),
+                dev.quantumchamber.universe.Minecraft121SettingsLifecycle.acquire(context.getWorld().getServer())).map(dev.quantumchamber.universe.OverworldPreset::id).orElse("unknown"),
                 "M4_DEFAULT_NORMAL：default 必須辨識真 normal 來源");
         var fixture = new M2CorridorGameTests.NativeEntry(context, 1, Direction.NORTH);
         context.waitAndRun(2, fixture::power);
@@ -1757,7 +1760,7 @@ public final class M4CandidateDoorGameTests {
             context.assertEquals(SessionState.ARMING, initial.state(), "入場先承認 ARMING");
             fixture.trustedTeardown(tick + 1, () -> {
                 context.assertTrue(initial.candidateContext().isPresent(), "原生新 session 必須在 ARMING 凍結 candidate context");
-                assertNewSessionPolicyThree(context,initial);
+                assertNewSessionPolicy(context,initial);
                 var policy = initial.candidateContext().orElseThrow();
                 context.assertEquals(new SourceFamilyRef.Vanilla(World.OVERWORLD, DimensionRole.OVERWORLD), policy.sourceFamilyRef(), "凍結真來源 family");
                 context.assertTrue(initial.candidateLedger().isEmpty(), "ARMING 不能提早生成候選");

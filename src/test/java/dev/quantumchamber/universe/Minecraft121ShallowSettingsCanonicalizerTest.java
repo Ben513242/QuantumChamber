@@ -44,7 +44,7 @@ class Minecraft121ShallowSettingsCanonicalizerTest {
     private static Minecraft121ShallowSettingsCanonicalizer.Result result(Lease lease, String preset, boolean structures) {
         var params = parameters(preset, structures);
         var provider = new Minecraft121VanillaPresetProfileProvider("normal".equals(preset)
-                ? Minecraft121VanillaPresetProfileProvider.NORMAL_ID : Minecraft121VanillaPresetProfileProvider.AMPLIFIED_ID);
+                ? OverworldPreset.NORMAL : OverworldPreset.AMPLIFIED);
         return new Minecraft121ShallowSettingsCanonicalizer().canonicalize(provider.resolveGenerationSettings(params, lease), params, lease);
     }
     private static String ascii(byte[] bytes) { return new String(bytes, StandardCharsets.ISO_8859_1); }
@@ -116,7 +116,7 @@ class Minecraft121ShallowSettingsCanonicalizerTest {
             var second = result(new Lease(f.registries(), true), "normal", false);
             assertFalse(Arrays.equals(first.fingerprint(), second.fingerprint()));
             var params = parameters("normal", false);
-            var resolved = new Minecraft121VanillaPresetProfileProvider(Minecraft121VanillaPresetProfileProvider.NORMAL_ID)
+            var resolved = new Minecraft121VanillaPresetProfileProvider(OverworldPreset.NORMAL)
                     .resolveGenerationSettings(params, new Lease(f.registries(), true));
             assertArrayEquals(independentEnvelope(resolved, params, f.registries()), second.canonical());
         }
@@ -138,7 +138,7 @@ class Minecraft121ShallowSettingsCanonicalizerTest {
         try (var f = Minecraft121WorldgenRegistryFixture.load()) {
             var params = parameters("normal", true);
             var lease = new Lease(f.registries(), true);
-            var resolved = new Minecraft121VanillaPresetProfileProvider(Minecraft121VanillaPresetProfileProvider.NORMAL_ID)
+            var resolved = new Minecraft121VanillaPresetProfileProvider(OverworldPreset.NORMAL)
                     .resolveGenerationSettings(params, lease);
             assertArrayEquals(independentEnvelope(resolved, params, f.registries()),
                     new Minecraft121ShallowSettingsCanonicalizer().canonicalize(resolved, params, lease).canonical());
@@ -152,14 +152,14 @@ class Minecraft121ShallowSettingsCanonicalizerTest {
         try (var f = Minecraft121WorldgenRegistryFixture.load()) {
             var params = parameters("large_biomes", true);
             assertThrows(IllegalArgumentException.class, () -> new Minecraft121VanillaPresetProfileProvider(
-                    Minecraft121VanillaPresetProfileProvider.NORMAL_ID).resolveGenerationSettings(params, new Lease(f.registries(), true)));
+                    OverworldPreset.NORMAL).resolveGenerationSettings(params, new Lease(f.registries(), true)));
         }
     }
     @Test void shallowRejectsMissingRoleOrNullOptions() {
         try (var f = Minecraft121WorldgenRegistryFixture.load()) {
             var lease = new Lease(f.registries(), true); var params = parameters("normal", true);
             var roles = new EnumMap<>(new Minecraft121VanillaPresetProfileProvider(
-                    Minecraft121VanillaPresetProfileProvider.NORMAL_ID).resolveGenerationSettings(params, lease).roles());
+                    OverworldPreset.NORMAL).resolveGenerationSettings(params, lease).roles());
             roles.remove(DimensionRole.END);
             assertThrows(IllegalArgumentException.class, () -> new Minecraft121ShallowSettingsCanonicalizer()
                     .canonicalize(new UniverseProfileProvider.ResolvedSettings(roles, true), params, lease));
@@ -170,7 +170,7 @@ class Minecraft121ShallowSettingsCanonicalizerTest {
     @Test void shallowRequiresValidLeaseBeforeAndAfterEncode() {
         try (var f = Minecraft121WorldgenRegistryFixture.load()) {
             var params = parameters("normal", true);
-            var resolved = new Minecraft121VanillaPresetProfileProvider(Minecraft121VanillaPresetProfileProvider.NORMAL_ID)
+            var resolved = new Minecraft121VanillaPresetProfileProvider(OverworldPreset.NORMAL)
                     .resolveGenerationSettings(params, new Lease(f.registries(), true));
             var before = new Lease(f.registries(), true); before.invalidateAt = 1;
             assertThrows(IllegalStateException.class, () -> new Minecraft121ShallowSettingsCanonicalizer().canonicalize(resolved, params, before));
@@ -182,7 +182,7 @@ class Minecraft121ShallowSettingsCanonicalizerTest {
         try (var f = Minecraft121WorldgenRegistryFixture.load()) {
             var lease = new Lease(f.registries(), true); var params = parameters("normal", true);
             var roles = new EnumMap<>(new Minecraft121VanillaPresetProfileProvider(
-                    Minecraft121VanillaPresetProfileProvider.NORMAL_ID).resolveGenerationSettings(params, lease).roles());
+                    OverworldPreset.NORMAL).resolveGenerationSettings(params, lease).roles());
             var old = roles.get(DimensionRole.OVERWORLD);
             roles.put(DimensionRole.OVERWORLD, new DimensionOptions(RegistryEntry.of(old.dimensionTypeEntry().value()), old.chunkGenerator()));
             var error = assertThrows(IllegalArgumentException.class, () -> new Minecraft121ShallowSettingsCanonicalizer()

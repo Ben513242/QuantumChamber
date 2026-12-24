@@ -42,6 +42,8 @@
     "NetherFortressGeneratorStateMixin",
     "EndCityGeneratorStateMixin",
     "EndCityBridgeStateMixin",
+    "DensityNoiseAccess",
+    "DensityShiftAccess",
     "PersistentStateManagerJournalCacheMixin"
   ]
 }

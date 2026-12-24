@@ -1,5 +1,6 @@
 package dev.quantumchamber.universe;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import net.minecraft.nbt.NbtCompound;
@@ -18,28 +19,21 @@ import net.minecraft.world.dimension.DimensionTypes;
 import net.minecraft.world.gen.chunk.ChunkGeneratorSettings;
 import net.minecraft.world.gen.chunk.NoiseChunkGenerator;
 
-/** 1.21 原版 normal／amplified 的兩個 version 1 provider id。 */
+/** 內建地形種類的 provider（version 1）。螺旋的三個 role 和普通相同，差別只在 {@code OverworldPreset}；地形在建立世界時才扭曲。 */
 public final class Minecraft121VanillaPresetProfileProvider implements UniverseProfileProvider {
-    public static final String NORMAL_ID = "quantumchamber:vanilla_normal_v1";
-    public static final String AMPLIFIED_ID = "quantumchamber:vanilla_amplified_v1";
     public static final String CAPABILITY = "quantumchamber:m6-settings-shallow-v1";
-    private final String id;
-    private final String preset;
+    private final OverworldPreset preset;
 
-    public Minecraft121VanillaPresetProfileProvider(String id) {
-        if (!NORMAL_ID.equals(id) && !AMPLIFIED_ID.equals(id)) throw new IllegalArgumentException("UNKNOWN_BUILTIN_PROVIDER");
-        this.id = id;
-        this.preset = NORMAL_ID.equals(id) ? "normal" : "amplified";
-    }
+    public Minecraft121VanillaPresetProfileProvider(OverworldPreset preset) { this.preset = java.util.Objects.requireNonNull(preset, "preset"); }
 
-    @Override public String id() { return id; }
+    @Override public String id() { return preset.providerId(); }
     @Override public int version() { return 1; }
     @Override public String adapterCapabilities() { return CAPABILITY; }
     @Override public ParameterSchema parameterSchema() { return this::validate; }
 
     private void validate(NbtCompound parameters) {
         GenerationSettingsSnapshot.validateBuiltinParameters(parameters);
-        if (!preset.equals(parameters.getString("OverworldPreset"))) throw new IllegalArgumentException("PROVIDER_PRESET_MISMATCH");
+        if (!preset.id().equals(parameters.getString("OverworldPreset"))) throw new IllegalArgumentException("PROVIDER_PRESET_MISMATCH");
     }
 
     @Override public ResolvedSettings resolveGenerationSettings(NbtCompound parameters, ServerSettingsContext lease) {
@@ -52,7 +46,7 @@ public final class Minecraft121VanillaPresetProfileProvider implements UniverseP
                                 RegistryKeys.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST,
                                 MultiNoiseBiomeSourceParameterLists.OVERWORLD)),
                                 entry(registries, RegistryKeys.CHUNK_GENERATOR_SETTINGS,
-                                        "normal".equals(preset) ? ChunkGeneratorSettings.OVERWORLD : ChunkGeneratorSettings.AMPLIFIED))),
+                                        overworldSettings()))),
                 DimensionRole.NETHER, new DimensionOptions(
                         entry(registries, RegistryKeys.DIMENSION_TYPE, DimensionTypes.THE_NETHER),
                         new NoiseChunkGenerator(MultiNoiseBiomeSource.create(entry(registries,
@@ -67,13 +61,21 @@ public final class Minecraft121VanillaPresetProfileProvider implements UniverseP
         return new ResolvedSettings(roles, parameters.getByte("GenerateStructures") == 1);
     }
 
+    private RegistryKey<ChunkGeneratorSettings> overworldSettings() {
+        return switch (preset) {
+            case NORMAL, SPIRAL -> ChunkGeneratorSettings.OVERWORLD;
+            case AMPLIFIED -> ChunkGeneratorSettings.AMPLIFIED;
+            case LARGE_BIOMES -> ChunkGeneratorSettings.LARGE_BIOMES;
+        };
+    }
+
     private static <T> RegistryEntry.Reference<T> entry(DynamicRegistryManager.Immutable registries,
             RegistryKey<? extends net.minecraft.registry.Registry<T>> registryKey, RegistryKey<T> key) {
         return registries.get(registryKey).getEntry(key).orElseThrow(() -> new IllegalStateException("MISSING_SETTINGS_ENTRY:" + key.getValue()));
     }
 
-    /** 只在來源 Overworld 與兩個原版 shallow 設定逐 byte 相同時辨認。 */
-    public static Optional<String> detectOverworldPreset(ServerSettingsContext lease) {
+    /** 只在來源 Overworld 與原版的普通、巨大化或巨大生態域設定逐 byte 相同時辨認。 */
+    public static Optional<OverworldPreset> detectOverworldPreset(ServerSettingsContext lease) {
         lease.requireValid();
         var registries = lease.registries();
         var actual = registries.get(RegistryKeys.DIMENSION).get(DimensionOptions.OVERWORLD);
@@ -86,14 +88,14 @@ public final class Minecraft121VanillaPresetProfileProvider implements UniverseP
             lease.requireValid();
             return Optional.empty();
         }
-        for (String id : new String[] {NORMAL_ID, AMPLIFIED_ID}) {
+        for (var preset : List.of(OverworldPreset.NORMAL, OverworldPreset.AMPLIFIED, OverworldPreset.LARGE_BIOMES)) {
             var parameters = new NbtCompound();
-            parameters.putString("OverworldPreset", NORMAL_ID.equals(id) ? "normal" : "amplified");
+            parameters.putString("OverworldPreset", preset.id());
             parameters.putByte("GenerateStructures", (byte)(lease.sourceGenerateStructures() ? 1 : 0));
-            var expected = new Minecraft121VanillaPresetProfileProvider(id)
+            var expected = new Minecraft121VanillaPresetProfileProvider(preset)
                     .resolveGenerationSettings(parameters, lease).roles().get(DimensionRole.OVERWORLD);
             if (java.util.Arrays.equals(encoded, Minecraft121ShallowSettingsCanonicalizer.encodeRole(expected, lease)))
-                return Optional.of(NORMAL_ID.equals(id) ? "normal" : "amplified");
+                return Optional.of(preset);
         }
         return Optional.empty();
     }

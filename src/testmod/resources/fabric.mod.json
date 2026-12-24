@@ -34,6 +34,7 @@
       "dev.quantumchamber.gametest.M6UniverseParityGameTests",
       "dev.quantumchamber.gametest.M6UniversePortalGameTests",
       "dev.quantumchamber.gametest.M6SettingsGameTests",
+      "dev.quantumchamber.gametest.M6UniverseTerrainGameTests",
       "dev.quantumchamber.gametest.M6RaceGameTests",
       "dev.quantumchamber.gametest.M6GateCanaryGameTests",
       "dev.quantumchamber.gametest.M1ChamberGameTests",
@@ -45,6 +46,7 @@
       "dev.quantumchamber.gametest.SleepingEntryGameTests",
       "dev.quantumchamber.gametest.EntryVelocityGameTests",
       "dev.quantumchamber.gametest.DoorHintGameTests",
+      "dev.quantumchamber.gametest.DepartureCueGameTests",
       "dev.quantumchamber.gametest.UnopenedLootOverwriteGameTests",
       "dev.quantumchamber.gametest.OtherModMiningGameTests",
       "dev.quantumchamber.gametest.HostReturnSaveGameTests",
@@ -98,6 +100,6 @@
   "depends": {
     "quantumchamber": "*",
     "fabric-api": "*",
-    "minecraft": "1.21"
+    "minecraft": ["1.21", "1.21.1"]
   }
 }

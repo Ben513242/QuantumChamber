@@ -12,8 +12,8 @@ import org.junit.jupiter.api.Test;
 
 class UniverseProfileRegistryTest {
     @BeforeAll static void bootstrap() { Minecraft121WorldgenRegistryFixture.bootstrap(); }
-    private static final String NORMAL = Minecraft121VanillaPresetProfileProvider.NORMAL_ID;
-    private static final String AMPLIFIED = Minecraft121VanillaPresetProfileProvider.AMPLIFIED_ID;
+    private static final String NORMAL = OverworldPreset.NORMAL.providerId();
+    private static final String AMPLIFIED = OverworldPreset.AMPLIFIED.providerId();
     private static NbtCompound params(String preset, boolean structures) {
         var value = new NbtCompound();
         value.putString("OverworldPreset", preset);
@@ -22,8 +22,8 @@ class UniverseProfileRegistryTest {
     }
     private static UniverseProfileRegistry builtin() {
         var result = new UniverseProfileRegistry();
-        result.register(new Minecraft121VanillaPresetProfileProvider(NORMAL));
-        result.register(new Minecraft121VanillaPresetProfileProvider(AMPLIFIED));
+        result.register(new Minecraft121VanillaPresetProfileProvider(OverworldPreset.NORMAL));
+        result.register(new Minecraft121VanillaPresetProfileProvider(OverworldPreset.AMPLIFIED));
         result.freeze();
         return result;
     }
@@ -79,7 +79,7 @@ class UniverseProfileRegistryTest {
     @Test void createSnapshotRequiresFrozenRegistry() {
         try (var f = Minecraft121WorldgenRegistryFixture.load()) {
             var registry = new UniverseProfileRegistry();
-            registry.register(new Minecraft121VanillaPresetProfileProvider(NORMAL));
+            registry.register(new Minecraft121VanillaPresetProfileProvider(OverworldPreset.NORMAL));
             assertThrows(IllegalStateException.class, () -> registry.createSnapshot(NORMAL, 1, params("normal", true), new Lease(f.registries())));
             registry.freeze();
             assertEquals(NORMAL, registry.createSnapshot(NORMAL, 1, params("normal", true), new Lease(f.registries())).providerId());
@@ -113,7 +113,7 @@ class UniverseProfileRegistryTest {
             assertThrows(IllegalStateException.class, () -> registry.createSnapshot(NORMAL, 1, params("normal", true), before));
             var direct = new Lease(f.registries());
             var parameters = params("normal", true);
-            var provider = new Minecraft121VanillaPresetProfileProvider(NORMAL);
+            var provider = new Minecraft121VanillaPresetProfileProvider(OverworldPreset.NORMAL);
             var resolved = provider.resolveGenerationSettings(parameters, direct);
             new Minecraft121ShallowSettingsCanonicalizer().canonicalize(resolved, parameters, direct);
             var after = new Lease(f.registries()); after.failAt = direct.checks.get() + 2;

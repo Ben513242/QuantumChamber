@@ -132,7 +132,8 @@ public record HomeSessionRecord(UUID sessionUuid, UUID chamberUuid, ChamberOrigi
         public Explore {
             Objects.requireNonNull(candidateSelection); Objects.requireNonNull(destination); Objects.requireNonNull(sealedReason);
             // isM6 的 policy 已固定 PolicyId、schema 2、權重、容量 4096 與 FamilyCapabilityVersion 0（CandidatePolicySnapshot）。
-            check(candidateContext.isM6() && candidateContext.policyVersion() == 3, "候選 policy");
+            // 這種列從 policy 3 開始才有。
+            check(candidateContext.isM6() && candidateContext.policyVersion() >= 3, "候選 policy");
             candidateLedger = candidateLedger.stream().sorted(SessionRecoveryRecord.LEDGER_ORDER).toList();
             check(candidateLedger.size() <= candidateContext.maxCandidateEntries(), "候選容量");
             var doors = new HashSet<DoorKey>(); var ids = new HashSet<CandidateId>();

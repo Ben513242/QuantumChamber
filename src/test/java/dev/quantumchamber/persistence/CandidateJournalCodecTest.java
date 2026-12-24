@@ -84,7 +84,7 @@ class CandidateJournalCodecTest {
     @Test void unknownOrExtraNewFieldsAreRejected() {
         var row = m6Entry(UUID.randomUUID()); row.getCompound("Candidate").getCompound("Intent").putInt("Extra", 1);
         assertThrows(IllegalArgumentException.class, () -> CandidateJournalCodec.entry(row));
-        var context = m6Context(); context.putInt("PolicyVersion", 4);
+        var context = m6Context(); context.putInt("PolicyVersion", 5);
         assertThrows(IllegalArgumentException.class, () -> CandidateJournalCodec.context(context));
         var futureFamily = m6Context(); futureFamily.putInt("FamilyCapabilityVersion", 1);
         assertThrows(IllegalArgumentException.class, () -> CandidateJournalCodec.context(futureFamily));
@@ -129,7 +129,7 @@ class CandidateJournalCodecTest {
         candidate.put("Intent", intent); entry.put("Candidate", candidate); return entry;
     }
     static NbtCompound snapshot(String preset) {
-        var nbt = new NbtCompound(); nbt.putInt("SnapshotVersion", 1); nbt.putString("ProviderId", "quantumchamber:vanilla_" + preset + "_v1");
+        var nbt = new NbtCompound(); nbt.putInt("SnapshotVersion", 1); nbt.putString("ProviderId", dev.quantumchamber.universe.OverworldPreset.byId(preset).orElseThrow().providerId());
         nbt.putInt("ProviderVersion", 1); var params = new NbtCompound(); params.putString("OverworldPreset", preset); params.putByte("GenerateStructures", (byte) 0);
         nbt.put("Parameters", params); nbt.putByteArray("OutputFingerprint", new byte[32]); return nbt;
     }

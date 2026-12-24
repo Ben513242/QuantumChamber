@@ -168,9 +168,9 @@ public final class CandidateLedgerService {
         var preset = dev.quantumchamber.universe.Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(lease)
                 .orElseThrow(UnknownSourcePresetException::new);
         var parameters = new net.minecraft.nbt.NbtCompound();
-        parameters.putString("OverworldPreset", preset);
+        parameters.putString("OverworldPreset", preset.id());
         parameters.putByte("GenerateStructures", (byte)(lease.sourceGenerateStructures() ? 1 : 0));
-        var snapshot = registry.createSnapshot("quantumchamber:vanilla_" + preset + "_v1", 1, parameters, lease);
+        var snapshot = registry.createSnapshot(preset.providerId(), 1, parameters, lease);
         lease.requireValid();
         return new SourceGenerationSnapshot(canonicalSeed.getAsLong(), snapshot);
     }

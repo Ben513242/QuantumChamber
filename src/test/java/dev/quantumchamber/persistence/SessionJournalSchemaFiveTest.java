@@ -318,8 +318,10 @@ class SessionJournalSchemaFiveTest {
         row.put("CandidateLedger", ledger); return row;
     }
     private static byte[] uniqueBytes(int ordinal, int index) { return java.nio.ByteBuffer.allocate(32).putInt(ordinal).putInt(index).array(); }
+    /** 帶當下 Minecraft 的 DataVersion：存檔寫出的就是它，1.21 與 1.21.1 不同。 */
     private static NbtCompound wrapData(NbtCompound data) {
-        var wrapped = new NbtCompound(); wrapped.putInt("DataVersion", 3953); wrapped.put("data", data); return wrapped;
+        net.minecraft.SharedConstants.createGameVersion();
+        var wrapped = new NbtCompound(); NbtHelper.putDataVersion(wrapped); wrapped.put("data", data); return wrapped;
     }
     private static long allocatedBytes(NbtCompound wrapped) throws Exception {
         var bytes = new ByteArrayOutputStream(); NbtIo.writeCompressed(wrapped, bytes);
@@ -887,8 +889,8 @@ class SessionJournalSchemaFiveTest {
     }
     private static UniverseProfileRegistry builtin() {
         var registry = new UniverseProfileRegistry();
-        registry.register(new Minecraft121VanillaPresetProfileProvider("quantumchamber:vanilla_normal_v1"));
-        registry.register(new Minecraft121VanillaPresetProfileProvider("quantumchamber:vanilla_amplified_v1"));
+        registry.register(new Minecraft121VanillaPresetProfileProvider(dev.quantumchamber.universe.OverworldPreset.NORMAL));
+        registry.register(new Minecraft121VanillaPresetProfileProvider(dev.quantumchamber.universe.OverworldPreset.AMPLIFIED));
         registry.freeze(); return registry;
     }
     private record Settings(LifecycledResourceManagerImpl resources, DynamicRegistryManager.Immutable registries) implements AutoCloseable {

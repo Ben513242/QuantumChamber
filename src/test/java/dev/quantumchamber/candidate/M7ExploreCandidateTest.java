@@ -183,7 +183,7 @@ class M7ExploreCandidateTest {
     @Test void oneFailingProfileKeepsOtherNewDoors() {
         try (var settings = CandidateResolverTest.settingsFixture()) {
             // 沒有 amplified 的 provider；當站是 normal，所以只有 toggle 產生不了。
-            var registry = new UniverseProfileRegistry(); registry.register(new Minecraft121VanillaPresetProfileProvider("quantumchamber:vanilla_normal_v1")); registry.freeze();
+            var registry = new UniverseProfileRegistry(); registry.register(new Minecraft121VanillaPresetProfileProvider(dev.quantumchamber.universe.OverworldPreset.NORMAL)); registry.freeze();
             var lease = new Lease(settings.registries(), true);
             var source = new Source(registry.createSnapshot("quantumchamber:vanilla_normal_v1", 1, CandidateResolverTest.parameters("normal", true), lease));
             CandidateLedgerService.InputsLoader inputs = () -> new CandidateInputs(new CandidateResolver(entropy, registry, () -> lease), discovery, source::get);

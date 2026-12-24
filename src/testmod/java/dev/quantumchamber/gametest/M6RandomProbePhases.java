@@ -817,7 +817,7 @@ public final class M6RandomProbePhases {
             server=owner; source=owner.getOverworld();
             guarded(() -> {
                 require(server.getSavePath(net.minecraft.util.WorldSavePath.ROOT).toRealPath().equals(root.resolve("world").toRealPath()), "FORMAL_ROOT_IDENTITY");
-                var preset=Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(Minecraft121SettingsLifecycle.acquire(server));
+                var preset=Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(Minecraft121SettingsLifecycle.acquire(server)).map(OverworldPreset::id);
                 require(preset.orElse("").equals("normal"), "FORMAL_SOURCE_NOT_NORMAL");
                 proof.put("sourcePreset","normal");
                 if(phase.equals("intent")) unknownProviderBeforeIntent();
@@ -928,7 +928,7 @@ public final class M6RandomProbePhases {
                             +" uuid="+controller.chamberUuid()+" state="+controller.chamberState()+" readiness="+readiness));
             sid=initial.sessionUuid();
             var policy=initial.candidateContext().orElseThrow();
-            require(initial.state()==SessionState.ARMING && policy.isM6() && policy.policyVersion()==3
+            require(initial.state()==SessionState.ARMING && policy.isM6() && policy.policyVersion()==NewUniverseIntent.CURRENT_POLICY
                     && policy.familyCapabilityVersion()==0,"FORMAL_ARMING_POLICY_TWO");
             proof.put("formalLeverEntry",true);proof.put("armingPolicy",policy.policyVersion());proof.put("familyCapability",policy.familyCapabilityVersion());stage=2;
         }
@@ -967,7 +967,7 @@ public final class M6RandomProbePhases {
         private void takeIntent(SessionRecoveryRecord row) {
             require(row.selectedCandidate().orElseThrow() instanceof QuantumCandidate.New,"FORMAL_NOT_NEW");
             intent=((QuantumCandidate.New)row.selectedCandidate().orElseThrow()).intent();
-            require(intent.isM6() && intent.policyVersion()==3 && intent.familyCapabilityVersion()==0
+            require(intent.isM6() && intent.policyVersion()==NewUniverseIntent.CURRENT_POLICY && intent.familyCapabilityVersion()==0
                     && row.candidateContext().orElseThrow().policyVersion()==intent.policyVersion()
                     && NewUniverseIntent.RANDOM_PROFILE_ID.equals(intent.profileId()),"FORMAL_FROZEN_POLICY");
             require(intent.sourceRootWorldSeed()==server.getSaveProperties().getGeneratorOptions().getSeed()
@@ -1069,7 +1069,7 @@ public final class M6RandomProbePhases {
         /** expected 僅由 checked frozen target 與 root 建立，絕不沿用 actual generator 的 settings。 */
         private void partialNativeConsumers(ServerWorld world) throws Exception {
             var target=intent.targetSettingsSnapshot();
-            var resolved=new Minecraft121VanillaPresetProfileProvider(target.providerId())
+            var resolved=new Minecraft121VanillaPresetProfileProvider(target.preset())
                     .resolveGenerationSettings(target.parameters(),Minecraft121SettingsLifecycle.acquire(server));
             var expectedGenerator=(NoiseChunkGenerator)resolved.roles().get(DimensionRole.OVERWORLD).chunkGenerator();
             require(world.getChunkManager().getChunkGenerator() instanceof NoiseChunkGenerator,"PARTIAL_NATIVE_CONSUMER_EXACT: generator");

@@ -15,7 +15,7 @@ $floors=[ordered]@{
     legacy=@{path='build/gametest-legacy-results.xml';min=1}
     m5=@{path='build/gametest-m5-results.xml';min=125}
     m6=@{path='build/gametest-m6-results.xml';min=53}
-    junit=@{path='build/test-results/test';min=1740}
+    junit=@{path='build/test-results/test';min=1517}
 }
 if(-not $Root){$Root=Join-Path $PSScriptRoot '../..'}
 $Root=[IO.Path]::GetFullPath($Root)

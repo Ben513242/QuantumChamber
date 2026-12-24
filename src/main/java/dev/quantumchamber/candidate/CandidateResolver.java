@@ -87,16 +87,11 @@ public final class CandidateResolver {
         registry.resolve(source.settings(), lease);
         var profile = NewUniverseIntent.selectedProfileId(policy.policyVersion(), material);
         var target = source.settings();
-        if (NewUniverseIntent.RANDOM_PROFILE_ID.equals(profile)) {
+        if (!NewUniverseIntent.SAME_SEED_PROFILE_ID.equals(profile)) {
+            var preset = NewUniverseIntent.targetPreset(profile, source.settings().preset());
             var parameters = source.settings().parameters();
-            parameters.putString("OverworldPreset", "normal");
-            target = registry.createSnapshot("quantumchamber:vanilla_normal_v1", 1, parameters, lease);
-        }
-        if (NewUniverseIntent.TOGGLE_AMPLIFIED_PROFILE_ID.equals(profile)) {
-            var parameters = source.settings().parameters();
-            String preset = parameters.getString("OverworldPreset").equals("normal") ? "amplified" : "normal";
-            parameters.putString("OverworldPreset", preset);
-            target = registry.createSnapshot("quantumchamber:vanilla_" + preset + "_v1", 1, parameters, lease);
+            parameters.putString("OverworldPreset", preset.id());
+            target = registry.createSnapshot(preset.providerId(), 1, parameters, lease);
         }
         var intent = new NewUniverseIntent(token, material, policy.policyVersion(),
                 profile, 1,

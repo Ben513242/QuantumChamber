@@ -9,6 +9,7 @@ import dev.quantumchamber.corridor.DoorKey;
 import dev.quantumchamber.corridor.HomeDoorLayout;
 import dev.quantumchamber.superposition.SessionState;
 import dev.quantumchamber.universe.GenerationSettingsSnapshot;
+import dev.quantumchamber.universe.OverworldPreset;
 import static dev.quantumchamber.persistence.HomeSessionRecord.*;
 import static dev.quantumchamber.superposition.SessionState.*;
 
@@ -82,7 +83,7 @@ public final class HomeJournalBudget {
     private static HomeSessionRecord proxy(HomeSessionRecord r,NbtCompound encoded) {
         var people=r.participants().stream().map(p -> new SessionRecoveryRecord.Participant(p.playerUuid(),
                 p.sourcePosition(),p.sourceVelocity(),p.yaw(),p.pitch(),new NbtCompound(),p.returned())).toList();
-        var explore=r.selected() ? r.explore() : r.explore().map(e -> e.withLedger(List.of(largest(r.sessionUuid(),e.candidateLedger(),encoded))));
+        var explore=r.selected() ? r.explore() : r.explore().map(e -> e.withLedger(List.of(largest(r.sessionUuid(),e,encoded))));
         return row(r,people,leases(r.spaceLeases().size()),r.state(),r.home(),explore);
     }
     /**
@@ -97,24 +98,26 @@ public final class HomeJournalBudget {
         return List.copyOf(result);
     }
     /** {@code encoded} 的 CandidateLedger 與 {@code ledger} 逐筆對應、次序相同（codec 核對過 canonical 順序）。 */
-    private static CandidateLedgerEntry largest(UUID sid,List<CandidateLedgerEntry> ledger,NbtCompound encoded) {
+    private static CandidateLedgerEntry largest(UUID sid,HomeSessionRecord.Explore explore,NbtCompound encoded) {
         var raw=encoded.getCompound("Explore").getList("CandidateLedger",NbtElement.COMPOUND_TYPE); int best=-1,size=0;
         for(int i=0;i<raw.size();i++) {
             int bytes=raw.getCompound(i).getSizeInBytes();
             if(bytes>size) { best=i; size=bytes; }
         }
-        return best<0 ? worst(sid) : ledger.get(best);
+        return best<0 ? worst(sid,explore.candidateContext().policyVersion()) : explore.candidateLedger().get(best);
     }
-    /** 編碼最大的合法候選：profile 名稱最長的 toggle，來源與目標恰好一個 normal、一個 amplified。只供計量，不會寫出。 */
-    private static CandidateLedgerEntry worst(UUID sid) {
-        byte[] material=new byte[32]; material[0]=2; // policy 3 由這個 material 選出 toggle
+    /** 編碼最大的合法候選：profile 名稱最長的 toggle，來源是名稱最長的巨大生態域（policy 3 只有普通與巨大化）、目標是巨大化。只供計量，不會寫出。 */
+    private static CandidateLedgerEntry worst(UUID sid,int policyVersion) {
+        // 候選要和這一列凍結的 policy 相同，否則代理列不合法、整份紀錄寫不出去：升級當下還在路上的旅程是 policy 3。這兩個 material 各自選出 toggle。
+        byte[] material=new byte[32]; material[0]=(byte)(policyVersion==3 ? 2 : 7);
         var zero=new CandidateBytes(new byte[32]);
         return new CandidateLedgerEntry(new DoorKey(sid,0,DoorKey.DoorWallSide.NEGATIVE_LATERAL),new QuantumCandidate.New(new CandidateId(zero),
-                new NewUniverseIntent(zero,new CandidateBytes(material),3,NewUniverseIntent.TOGGLE_AMPLIFIED_PROFILE_ID,1,0,settings("normal"),settings("amplified"),0)));
+                new NewUniverseIntent(zero,new CandidateBytes(material),policyVersion,NewUniverseIntent.TOGGLE_AMPLIFIED_PROFILE_ID,1,0,
+                        settings(policyVersion==3 ? OverworldPreset.NORMAL : OverworldPreset.LARGE_BIOMES),settings(OverworldPreset.AMPLIFIED),0)));
     }
-    private static GenerationSettingsSnapshot settings(String preset) {
-        var parameters=new NbtCompound(); parameters.putString("OverworldPreset",preset); parameters.putByte("GenerateStructures",(byte)0);
-        var n=new NbtCompound(); n.putInt("SnapshotVersion",1); n.putString("ProviderId","quantumchamber:vanilla_"+preset+"_v1"); n.putInt("ProviderVersion",1);
+    private static GenerationSettingsSnapshot settings(OverworldPreset preset) {
+        var parameters=new NbtCompound(); parameters.putString("OverworldPreset",preset.id()); parameters.putByte("GenerateStructures",(byte)0);
+        var n=new NbtCompound(); n.putInt("SnapshotVersion",1); n.putString("ProviderId",preset.providerId()); n.putInt("ProviderVersion",1);
         n.put("Parameters",parameters); n.putByteArray("OutputFingerprint",new byte[32]);
         return GenerationSettingsSnapshot.fromNbt(n);
     }
