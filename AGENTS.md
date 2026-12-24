@@ -14,7 +14,8 @@
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
 - 工作樹：
-  - 1.5.0 工作樹 `.worktrees/release-1-5-0`（2026-12-23 從 main `9fac8fbd` 開出，分支 `codex/release-1-5-0` 保留）：使用者同意在整合紀錄併進 main 之後刪除（原文在 1.5.0 note「發布裁示」）；結果由下一個任務的 Step0 記錄。
+  - 目前：1.6.0 工作樹 `.worktrees/release-1-6-0`（2026-12-24 從 main `9af9675b` 開出，分支 `codex/release-1-6-0`）。
+  - 1.5.0 工作樹 `.worktrees/release-1-5-0` 已在 2026-12-24 退役，結果記在 1.6.0 note 的 Step0；分支 `codex/release-1-5-0` 保留。
   - 1.4.0 工作樹 `.worktrees/release-1-4-0` 已在 2026-12-23 退役，結果記在 1.5.0 note 的 Step0；分支 `codex/release-1-4-0` 保留。
   - 1.3.3 修復工作樹 `.worktrees/fix-1-3-3` 已在 2026-12-22 退役，結果記在 1.4.0 note 的 Step0；分支 `codex/fix-1-3-3` 保留。
   - M5 門偶發修正工作樹 `.worktrees/m5-door-flake` 已在 2026-12-22 退役，結果記在 1.3.3 note 的 Step0；分支 `codex/m5-door-flake` 保留。
@@ -88,7 +89,9 @@
   - note `docs/implementation-notes/2026-12-23-release-1-5-0.md`：最上方是整合紀錄；設計裁示、第 13 項裁示與發布裁示的原文都在裡面。設計 `docs/superpowers/specs/2026-12-23-release-1-5-0-design.md`（v1.0）。
   - 人工驗收 `docs/manual-acceptance/2026-12-23-release-1-5-0-smoke.md`：第一輪 16 項過 15 項，第 13 項改規則後第二輪 9 項全過。
   - 通道打開之後、沒人穿過就重開：開服時由 `RestartReopen` 退回準備中再打開（取代 M5 spec 第 12 節「開服時仍打開的通道直接結束」；三份 spec 都有修訂）。等待期間原艙與它的投影艙都算使用中，最多約 5 分鐘；使用者知道，沒有要求縮短。
-- **下一個任務**：範圍還沒決定，使用者說開始才開工。Step0 要記錄 `.worktrees/release-1-5-0` 的退役結果，以及 main 與 tag 的 push CI 讀回（run 51498478134、51498481445）；`upgrade-check.ps1` 的 `-From` 預設改成 `v1.5.0`。還沒處理的項目在 `docs/reviews/2026-12-22-full-review.md`。
+- **1.6.0 進行中**（2026-12-24 開工）：支援 1.21.1、新的宇宙類型、四種提示音、三項量測、移除封存程式。
+  - note `docs/implementation-notes/2026-12-24-release-1-6-0.md`（Step0 有裁示原文、1.5.0 的退役與 CI 讀回；接著是查證與量測）；設計 `docs/superpowers/specs/2026-12-24-release-1-6-0-design.md`。
+  - 設計是 v0.1 草案，文末 8 題等使用者裁示；同意之前不實作。還沒處理的舊項目在 `docs/reviews/2026-12-22-full-review.md`。
 - **1.4.0 已完成並發布**（2026-12-23）：走廊等待、宇宙上限、提示字句、入場重試與測試缺口。
   - annotated tag `v1.4.0` 的 peeled 是 `dfc5e0f2`；GitHub Release 附 `quantumchamber-1.4.0.jar`；main 以 `--ff-only` 從 `37e19d2b` 前進到 `271c92c1`，再前進到整合紀錄文件。分支 `codex/release-1-4-0` 保留。
   - note `docs/implementation-notes/2026-12-22-release-1-4-0.md`：最上方是整合紀錄；範圍裁示、13 題裁示與發布裁示的原文都在裡面。設計 `docs/superpowers/specs/2026-12-22-release-1-4-0-design.md`（v1.0）。
