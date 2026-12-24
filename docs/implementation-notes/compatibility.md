@@ -14,6 +14,7 @@
 | --- | --- | --- |
 | 玩家／載具移動 | M5 對 `onPlayerMove` 與 `onVehicleMove` 分別要求注入點命中，以免位置凍結默默失效。 | 其他模組若改寫並移除其中一個注入點，啟動會 fail closed。這是保守的相容性取捨，不代表已與所有移動模組共測。 |
 | chunk 卸載 | M5 的 `ServerChunkLoadingManagerStaleUnloadMixin` 接上原版 1.21 的私有 `tryUnloadChunk`，處理曾使關閉世界停在 `Saving worlds` 的 M5 觸發點。 | C2ME、Moonrise 等重寫 chunk 卸載或 holder 管理的模組可能改寫或取代目標；注入點失配時可能開服失敗，並可能與它們自己的修正重疊。尚無這些完整組合的實機相容性驗收。 |
+| chunk 生成途中停止載入 | 1.6.0 的 `ChunkHolderEarlyTrackingMixin` 接上原版的私有 `ChunkHolder.decreaseLevel` 呼叫點：chunk 還沒載入完，裡面的實體不先開始追蹤，避免剛生成的悅靈讓伺服器永遠卡住。 | 1.21.1 正式伺服器配 Lithium 0.15.2、配 C2ME 0.4.0-alpha.0.30（Fabric Loader 0.19.5）都能開服、生成區塊、正常關閉。C2ME、Moonrise 若用自己的流程取代 `updateFutures`，這個修正可能套上了卻不會執行；那時是否仍會卡住沒有驗過。 |
 | 結構範本快取 | H6 將 `PalettedBlockInfoList.blockToInfos` 換成 thread-safe map。C2ME 對同一欄位使用 `synchronizedMap`；依這兩個注入方式分析，無論先後，欄位仍是 thread-safe map。 | 這是定點程式分析，並非整套 C2ME 實機驗收。若別的模組假設欄位必為 `HashMap`，可能失敗；目前沒有確認這種模組。 |
 | 方向轉換表 | H8 將 `DirectionTransformation` 的 mappings 在類別初始化後建好；針對 C2ME 的建構子初始化寫法做過定點 `compat-c2me` 驗證，兩者並存的結果相同。 | 此驗證不是完整 C2ME 安裝測試。若其他模組 `@Overwrite map`，呼叫會進入它的版本；該覆寫版是否避免 race，須由覆寫模組自己保證。`require=1` 不能證明語意完全相同。 |
 
