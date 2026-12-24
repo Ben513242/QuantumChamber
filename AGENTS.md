@@ -15,7 +15,7 @@
 
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
-- 工作樹：`.worktrees/release-1-6-0`（分支 `codex/release-1-6-0`）在 1.6.0 的整合紀錄併進 main 之後刪除（使用者 2026-12-24 同意），結果由下一個任務的 Step0 記錄。`.worktrees/m6-w10-m5-producer`（W10 producer）保留不動。實際狀態以 `git worktree list` 與檔案系統為準；退役的工作樹，分支都保留。
+- 工作樹：目前是 `.worktrees/release-1-7-0`（分支 `codex/release-1-7-0`）。`.worktrees/m6-w10-m5-producer`（W10 producer）保留不動。實際狀態以 `git worktree list` 與檔案系統為準；退役的工作樹，分支都保留。
 - `EnterWorktree` 會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。
 - 不用 `reset --hard`、`checkout --`、`clean`、`add -A`、不帶參數的 `stash`、`amend`；逐檔 stage。`main` 只用 `--ff-only`。不 force push、不刪遠端 ref、不建 PR。`LICENSE` 是 MIT，不要自行更換授權。
 - 正常 push 有持續授權（使用者 2026-10-24）。push 與手動觸發 CI 避開本機 06:45～08:00。
@@ -64,9 +64,11 @@
 - W10：`pwsh -NoProfile -File scripts/verification/m5-collapse-probe.ps1 -Only w10`；producer 的身分核對與重建見 `scripts/verification/README.md`。
 
 ## 目前接手入口
+- **1.7.0 進行中**（2026-12-24 開工，工作樹 `.worktrees/release-1-7-0`，分支 `codex/release-1-7-0`）：自選去過的宇宙（走廊左邊第一扇金色的指定門）。
+  - note `docs/implementation-notes/2026-12-24-release-1-7-0.md`：Step0 有裁示原文與 1.6.0 的收尾紀錄，接著是實作、審查與測試。
+  - 設計 `docs/superpowers/specs/2026-12-24-release-1-7-0-design.md`（v1.0，5 題都選建議項）。
 - **最近發布的是 1.6.0**（2026-12-24）：同一個 JAR 支援 1.21 與 1.21.1、五種新宇宙、四種提示音，並修正悅靈卡死伺服器。tag `v1.6.0` 指向 `2c0c73db`，main 前進到 `b3e2236f`，再前進到整合紀錄文件。
   - note `docs/implementation-notes/2026-12-24-release-1-6-0.md`：最上方是整合紀錄，裁示原文、量測與卡死的根因都在裡面。
   - 設計 `docs/superpowers/specs/2026-12-24-release-1-6-0-design.md`（v1.0）；人工驗收 `docs/manual-acceptance/2026-12-24-release-1-6-0-smoke.md`（16 項全過，發布版再走一趟也通過）。
-- **下一個任務**：使用者說開始才開工。Step0 要記錄 `.worktrees/release-1-6-0` 的退役結果，以及 main 與 tag 的 push CI 讀回（run 51576079452、51576104053）；`upgrade-check.ps1` 的 `-From` 預設改成 `v1.6.0`。
-- 還沒處理的項目：`docs/reviews/2026-12-22-full-review.md`，標「要」先問使用者的要逐項問。1.7.0 預定做「自選已去過的宇宙」。
+- 還沒處理的項目：`docs/reviews/2026-12-22-full-review.md`，標「要」先問使用者的要逐項問。
 - 每一版的改動看 `CHANGELOG.md`；細節看 `docs/implementation-notes/` 與 `docs/superpowers/specs/` 裡同日期的檔案，更早的接手入口在 `docs/archive/`。
