@@ -24,6 +24,8 @@ $manifest=@(
     [pscustomobject]@{chain='profile-restart';m6ProbeSchema=1;expectedMode='FUNCTIONAL';phases=@('source','new','restart')}
     [pscustomobject]@{chain='profile-amplified-restart';m6ProbeSchema=1;expectedMode='FUNCTIONAL';phases=@('source','new','restart')}
 )
+# 新的一趟要用的規則版本，與 NewUniverseIntent.CURRENT_POLICY 相同；升版時兩邊一起改。
+$currentPolicy=4
 if(-not $IsWindows){throw 'M6_NATIVE_PLATFORM_UNSUPPORTED：owned Win32_Process原生鏈僅支援Windows'}
 if($IdleSeconds -ne 90 -or $PhaseMinutes -ne 3 -or $BlockMinutes -ne 60){throw 'M6_NATIVE_BUDGET_MISMATCH：phase3分/idle90秒/block60分'}
 if($AllEnabled -and $PSBoundParameters.ContainsKey('Chain')){throw 'M6_CHAIN_SELECTION_MIXED：AllEnabled不能同時指定Chain'}
@@ -69,7 +71,7 @@ function Assert-DiagnosticReceipt($receipt,[string]$Phase,[string]$Nonce,[string
     if($Phase -ceq 'save-reopen' -and -not $receipt.diagnosticAssertions.reopenExact){throw 'M6_REOPEN_ORACLE_MISSING'}
 }
 function Assert-GameplayReceipt($receipt,$chain,$phase,$owned,$state) {
-    if($receipt.armingPolicy -ne 3 -or $receipt.policyVersion -ne 3 -or $receipt.familyCapability -ne 0){throw 'M6_FORMAL_POLICY_THREE'}
+    if($receipt.armingPolicy -ne $currentPolicy -or $receipt.policyVersion -ne $currentPolicy -or $receipt.familyCapability -ne 0){throw "M6_FORMAL_POLICY：新的一趟要用 policy $currentPolicy"}
     if($receipt.m6ProbeSchema -ne 1 -or $receipt.expectedMode -cne 'FUNCTIONAL' -or $receipt.chain -cne $chain -or $receipt.phase -cne $phase -or $receipt.nonce -cne $owned.nonce -or $receipt.startupNonce -cne $state.StartupNonce){throw 'M6_FORMAL_RECEIPT_IDENTITY'}
     if($receipt.status -cne 'PASS' -or @($receipt.failures).Count -or -not $receipt.functionalPassed){throw 'M6_FORMAL_BEHAVIOR_FAILED'}
     if($receipt.runtimeScope -cne 'testmod-present' -or 'quantumchamber-testmod' -notin $receipt.loadedModIds){throw 'M6_FORMAL_RUNTIME_SCOPE'}
@@ -280,7 +282,7 @@ function Assert-ProfileReceipt($receipt,$phase,$owned,$state,[string]$ExpectedCh
                 }
             }
         }
-        if(-not $row.formalLeverEntry -or -not $row.formalBatch -or -not $row.formalSelected -or -not $row.emptyStorageBeforeAllocation -or $row.sourceTargetExact -ne (-not $toggle) -or $row.targetMatchesFrozenToggle -ne $toggle -or $row.policyVersion -ne 3 -or $row.profileId -cne $profile -or $row.sourceIdentity -cne 'minecraft:overworld' -or $row.uuid -cnotmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or $row.allocationToken -cnotmatch '^[0-9a-f]{64}$'){throw 'M6_SAME_FORMAL_ENTRY'}
+        if(-not $row.formalLeverEntry -or -not $row.formalBatch -or -not $row.formalSelected -or -not $row.emptyStorageBeforeAllocation -or $row.sourceTargetExact -ne (-not $toggle) -or $row.targetMatchesFrozenToggle -ne $toggle -or $row.policyVersion -ne $currentPolicy -or $row.profileId -cne $profile -or $row.sourceIdentity -cne 'minecraft:overworld' -or $row.uuid -cnotmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or $row.allocationToken -cnotmatch '^[0-9a-f]{64}$'){throw 'M6_SAME_FORMAL_ENTRY'}
         if($phase -cne 'source') {
             if(-not $row.catalogChecked -or -not $row.allocationChecked -or -not $row.buildingAbsent -or -not $row.editsIndependent -or $row.matchedMaturity -cne 'FULL_3X3' -or $row.sampleCount -ne 1440 -or $row.terrain -cnotmatch '^[0-9a-f]{64}$' -or $row.biomes -cnotmatch '^[0-9a-f]{64}$' -or @($row.structures).Count -ne 3 -or @($row.targetStructures).Count -ne 3){throw 'M6_SAME_GENERATION_OR_ISOLATION'}
             $requests=@('32,32=minecraft:full')+@(foreach($x in 31..33){foreach($z in 31..33){"$x,$z=minecraft:full"}})
