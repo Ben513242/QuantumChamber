@@ -11,7 +11,7 @@ import org.slf4j.LoggerFactory;
 public enum TripSounds {
     /** 只差關門就會出發（{@link DepartureCue}）。 */
     READY_TO_DEPART(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, 1.0F),
-    /** 選門已寫入，之後不能改選。 */
+    /** 選門已寫入，之後不能改選；回到艙內時播（{@link DoorLockedCue}）。 */
     DOOR_LOCKED(SoundEvents.ITEM_LODESTONE_COMPASS_LOCK, 1.0F),
     /** 門口的量子膜變成可以穿過。 */
     PASSAGE_OPENED(SoundEvents.BLOCK_BEACON_ACTIVATE, 1.0F),
@@ -29,7 +29,10 @@ public enum TripSounds {
 
     public SoundEvent sound() { return sound; }
 
-    public static void initialize() { DepartureCue.initialize(); }
+    public static void initialize() {
+        DepartureCue.initialize();
+        DoorLockedCue.initialize();
+    }
 
     /** 玩家是 null 或送出丟出時不做事（只記 DEBUG）：提示音不影響流程。 */
     public void play(PlayerEntity player) {

@@ -352,8 +352,9 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
                     };
                     kinds.merge(kind, 1, Integer::sum);
                 }
-                c.assertTrue(kinds.keySet().equals(Set.of("SOURCE", "EXISTING", NewUniverseIntent.SAME_SEED_PROFILE_ID, NewUniverseIntent.TOGGLE_AMPLIFIED_PROFILE_ID, NewUniverseIntent.RANDOM_PROFILE_ID)),
-                        "M8_T7_PRECONDITION：五種候選都出現，上面的斷言才都驗到：" + kinds);
+                var every = new HashSet<>(NewUniverseIntent.profiles(NewUniverseIntent.CURRENT_POLICY));
+                every.addAll(Set.of("SOURCE", "EXISTING"));
+                c.assertTrue(kinds.keySet().equals(every), "M8_T7_PRECONDITION：每一種候選都出現，上面的斷言才都驗到：" + kinds);
                 e.lowCancel(sid, label, e::finish);
             }));
         });
@@ -368,6 +369,8 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
             case NewUniverseIntent.SAME_SEED_PROFILE_ID -> intent.rootWorldSeed() == seed && intent.targetSettingsSnapshot().toNbt().equals(settings);
             case NewUniverseIntent.TOGGLE_AMPLIFIED_PROFILE_ID -> intent.rootWorldSeed() == seed && target.getString("OverworldPreset").equals("normal");
             case NewUniverseIntent.RANDOM_PROFILE_ID -> intent.rootWorldSeed() != seed && target.getString("OverworldPreset").equals("normal");
+            case NewUniverseIntent.LARGE_BIOMES_PROFILE_ID -> intent.rootWorldSeed() != seed && target.getString("OverworldPreset").equals("large_biomes");
+            case NewUniverseIntent.SPIRAL_PROFILE_ID -> intent.rootWorldSeed() != seed && target.getString("OverworldPreset").equals("spiral");
             default -> false;
         };
         c.assertTrue(follows, "NEW_TARGET_NOT_STATION：" + intent.profileId() + " 的目標以當站為基準：seed=" + intent.rootWorldSeed() + " target=" + target);

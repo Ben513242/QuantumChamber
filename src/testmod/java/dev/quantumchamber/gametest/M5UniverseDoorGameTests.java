@@ -31,8 +31,11 @@ import static dev.quantumchamber.gametest.M5UniverseSupport.whenRegisteredWithDo
 
 import dev.quantumchamber.candidate.QuantumCandidate;
 import dev.quantumchamber.candidate.UniverseDiscoveryState;
+import dev.quantumchamber.chamber.ArmAttemptResult;
+import dev.quantumchamber.chamber.ChamberActivationService;
 import dev.quantumchamber.chamber.ChamberCollapsePort;
 import dev.quantumchamber.chamber.ChamberControllerBlock;
+import dev.quantumchamber.chamber.ChamberControllerBlockEntity;
 import dev.quantumchamber.chamber.ChamberProtectionService;
 import dev.quantumchamber.chamber.ChamberSessionGateway;
 import dev.quantumchamber.chamber.ChamberSessions;
@@ -45,6 +48,7 @@ import dev.quantumchamber.collapse.SealedReason;
 import dev.quantumchamber.collapse.UniverseAllocationLedger;
 import dev.quantumchamber.gametest.M5GameTestSupport.DormantOrigin;
 import dev.quantumchamber.persistence.SessionRecoveryState;
+import dev.quantumchamber.registry.ModEffects;
 import dev.quantumchamber.superposition.SessionState;
 import dev.quantumchamber.universe.DesiredAvailability;
 import dev.quantumchamber.universe.UniverseId;
@@ -55,11 +59,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.block.Blocks;
+import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.test.GameTest;
@@ -86,6 +92,7 @@ public final class M5UniverseDoorGameTests implements FabricGameTest {
      * <li>關門被拒、紀錄還在；同一個 tick 原艙門就改成一般開門（不再是 sealed 量子膜），一則終局失敗的 WARN。</li>
      * <li>退避期內（+100）：門仍是一般開門（準備不把膜套回去）；這時參與者用門照一般門（關上、再打開），不結束旅程、也不再寫 journal。</li>
      * <li>退避期滿之後：準備恢復，門又套上 sealed 量子膜（「退避期已過，PREPARE 恢復」一則）；參與者再關一次門，這次終局成立：紀錄移除、門關上、latch 為真。</li>
+     * <li>之後參與者開門要出來：只差關門，但旅程剛取消，「可以出發」的提示音不響（1.6.0 C4）。</li>
      * </ol>
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_s16_failed_door_cancel_releases_the_membrane", tickLimit = 1500)
@@ -119,10 +126,19 @@ public final class M5UniverseDoorGameTests implements FabricGameTest {
                 whenTicks(context, (int) context.getTick() + CollapseBackoff.INITIAL_TICKS, 20, () -> M5GameTestSupport.doorSealed(world, frame), resumed -> {
                     witness.put("membraneBackAfterTheBackoff", server.getTicks() >= failedAt + CollapseBackoff.INITIAL_TICKS
                             && capture.marked(Level.INFO, CollapseService.LOG_MARKER.getName(), "退避期已過，PREPARE 恢復", sid.toString()).size() == 1);
+                    p.addStatusEffect(new StatusEffectInstance(ModEffects.QUANTUM_STATE, 10_000));
                     interact(world, door, p);
                     witness.put("secondCloseCancels", M9PrepareTimeoutSupport.gone(journal, sid)
                             && M9PrepareTimeoutSupport.infos(capture, sid, M9PrepareTimeoutSupport.PARTICIPANT_INFO) == 1 && fault.ticks().size() == 2);
                     witness.put("closedAndLatched", doorAll(world, frame, false, MembraneState.NONE) && M9PrepareTimeoutSupport.latched(world, frame));
+                    ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                    M5GameTestSupport.hud(origin.connection);
+                    interact(world, door, p);
+                    ChamberControllerBlock.refreshState(world, frame.controllerPos());
+                    var missing = new ChamberActivationService().evaluateReadiness(world, (ChamberControllerBlockEntity) world.getBlockEntity(frame.controllerPos())).failureReasons();
+                    witness.put("onlyTheDoorIsLeft " + missing, missing.equals(Set.of(ArmAttemptResult.Failure.UNSEALED)));
+                    var heard = M5GameTestSupport.hud(origin.connection).sounds();
+                    witness.put("leavingAfterTheCancelIsSilent " + heard, heard.isEmpty());
                     LOGGER.info("S16_FAILED_DOOR_CANCEL failedAt={} resumed={} attempts={} witness={}", failedAt, resumed, fault.ticks(), witness);
                     releaseThenComplete(context, hooks, witness, "關門取消寫不出去時先放開量子膜（S16）：" + witness + " attempts=" + fault.ticks(), 20, () -> true);
                 }, () -> "S16_FIXTURE：退避期滿之後 PREPARE 沒有恢復（門沒有套回 sealed 量子膜）：record=" + M5GameTestSupport.state(journal, sid), hooks);

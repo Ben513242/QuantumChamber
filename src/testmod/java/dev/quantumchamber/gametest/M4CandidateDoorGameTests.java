@@ -56,8 +56,8 @@ public final class M4CandidateDoorGameTests {
             var firstHud=M5GameTestSupport.hud(fixture.players.getFirst());var message=firstHud.overlays();
             var rejected=use(fixture,cell(view,second,1,1),fixture.players.get(1).player());
             var secondHud=M5GameTestSupport.hud(fixture.players.get(1));var secondMessage=secondHud.overlays();
-            context.assertEquals(List.of(TripSounds.DOOR_LOCKED),firstHud.sounds(),"點門的人聽到選門鎖定");
-            context.assertEquals(List.of(TripSounds.DOOR_LOCKED,TripSounds.REFUSED),secondHud.sounds(),"隊友也聽到選門鎖定；之後再點別的門是被拒絕");
+            context.assertEquals(List.of(),firstHud.sounds(),"還在走廊時先不播選門鎖定");
+            context.assertEquals(List.of(TripSounds.REFUSED),secondHud.sounds(),"之後再點別的門是被拒絕");
             for(int z=1;z<=5;z++) for(int y=1;y<=5;y++) {
                 var pos=cell(view,key,y,z);
                 context.assertEquals(net.minecraft.util.ActionResult.FAIL,use(fixture,pos,fixture.players.getFirst().player()),"同門25格在MEASURED都由候選互動拒絕");
@@ -83,7 +83,7 @@ public final class M4CandidateDoorGameTests {
                     context.assertEquals(Optional.of(expected),selected.candidateSelection(),"durable selectedBy/time/door/candidate固定");
                     context.assertTrue(probe.before && probe.after && probe.exclusive,"flush前後持有同一guard且尚未送成功訊息");
                     context.assertTrue(frozen && remapRejected && occupied && rearm,"MEASURED停止publish/remap、保留mapping並阻止rearm");
-                });
+                },() -> { for(var person : fixture.players) assertLockedSoundAfterReturning(context,person); });
             });
         });
     }
@@ -1071,7 +1071,19 @@ public final class M4CandidateDoorGameTests {
      * q7：斷言失敗時仍收尾（finally）——把 MEASURED 重設回 SUPERPOSITION 並觸發一般返還（斷電），玩家連線保留到 recovery 把人送回原艙，
      * 不讓 session 卡在 MEASURED 封鎖後續 batch；收尾本身的例外附在原失敗上，不遮蔽原因。原失敗直接回報，不等收尾逾時。
      */
-    private static void selectionTeardown(M2CorridorGameTests.NativeEntry fixture,int tick,Runnable assertions) {
+    /** 客戶端換世界時會停掉所有聲音，所以選門鎖定要排在最後一次換世界的封包之後，而且每個人各一次。 */
+    private static void assertLockedSoundAfterReturning(TestContext context,ConnectedGameTestPlayer person) {
+        int changedWorld=-1,index=0; var heard=new ArrayList<Integer>();
+        for(var packet : person.drainOutbound(Object.class)) {
+            if(packet instanceof net.minecraft.network.packet.s2c.play.PlayerRespawnS2CPacket) changedWorld=index;
+            if(packet instanceof net.minecraft.network.packet.s2c.play.PlaySoundS2CPacket sound && sound.getSound().value()==TripSounds.DOOR_LOCKED.sound()) heard.add(index);
+            index++;
+        }
+        context.assertTrue(changedWorld>=0 && heard.size()==1 && heard.getFirst()>changedWorld,"回到艙內之後才聽到選門鎖定：換世界="+changedWorld+" 聲音="+heard);
+    }
+
+    private static void selectionTeardown(M2CorridorGameTests.NativeEntry fixture,int tick,Runnable assertions) { selectionTeardown(fixture,tick,assertions,() -> {}); }
+    private static void selectionTeardown(M2CorridorGameTests.NativeEntry fixture,int tick,Runnable assertions,Runnable returned) {
         try { assertions.run(); }
         catch(RuntimeException | Error failure) {
             org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").error("M4_SELECTION_ASSERTION_FAILED {}",failure.getMessage());
@@ -1083,7 +1095,7 @@ public final class M4CandidateDoorGameTests {
             throw failure;
         }
         M4CandidateTestAccess.resetMeasuredForTeardown(fixture.server,fixture.pages,fixture.record().sessionUuid());
-        fixture.trustedTeardown(tick,() -> M4PerTestUniverseProbe.complete(fixture.context));
+        fixture.trustedTeardown(tick,() -> { returned.run(); M4PerTestUniverseProbe.complete(fixture.context); });
     }
 
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m4_normal_m4_select_mapping_windows",tickLimit=100000)

@@ -72,11 +72,12 @@ public final class SpiralTerrain {
             double x = pos.blockX() * xzScale + shiftX.sample(pos);
             double y = pos.blockY() * yScale + shiftY.sample(pos);
             double z = pos.blockZ() * xzScale + shiftZ.sample(pos);
-            double distance = Math.sqrt(x * x + z * z);
+            // StrictMath：Windows 與 Linux 算出來要逐位元相同，世界搬到別的機器地形才接得起來。
+            double distance = StrictMath.sqrt(x * x + z * z);
             // 原點本身沒有方向，ln(0) 也沒有定義。
             if (distance < 1.0E-9) return noise.sample(x, y, z);
-            double angle = TWIST * Math.log(distance);
-            double cos = Math.cos(angle), sin = Math.sin(angle);
+            double angle = TWIST * StrictMath.log(distance);
+            double cos = StrictMath.cos(angle), sin = StrictMath.sin(angle);
             return noise.sample(x * cos - z * sin, y, x * sin + z * cos);
         }
 

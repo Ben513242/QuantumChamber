@@ -1,6 +1,7 @@
 package dev.quantumchamber.candidate;
 
 import dev.quantumchamber.chamber.ChamberSessions;
+import dev.quantumchamber.chamber.DoorLockedCue;
 import dev.quantumchamber.chamber.M7HomeFeedback;
 import dev.quantumchamber.chamber.TripSounds;
 import dev.quantumchamber.corridor.CorridorPageManager;
@@ -144,9 +145,9 @@ public final class CandidateDoorInteraction {
         TripSounds.REFUSED.play(player);
     }
 
-    /** 選門已寫入：同一趟在線的每個人都聽到，不只點門的人（1.6.0 C4）。回家門的選定也用它。 */
+    /** 選門已寫入，回家門的選定也用它：提示音等整隊回到艙內才播（1.6.0 C4）。 */
     public static void soundLocked(net.minecraft.server.MinecraftServer server, java.util.Collection<SessionRecoveryRecord.Participant> crew) {
-        for (var person : crew) TripSounds.DOOR_LOCKED.play(server.getPlayerManager().getPlayer(person.playerUuid()));
+        DoorLockedCue.selected(server, crew.stream().map(SessionRecoveryRecord.Participant::playerUuid).toList());
     }
 
     /** guard 已釋放後同步標記 failure；不發任何成功訊息，也不依賴 refresh、斷線或重啟收斂。 */

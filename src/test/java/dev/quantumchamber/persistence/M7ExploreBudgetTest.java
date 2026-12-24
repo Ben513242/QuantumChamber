@@ -129,7 +129,7 @@ class M7ExploreBudgetTest {
         assertEquals(home, reserve(ledger(active(), List.of(three.get(SOURCE)))).receipt(), "只有 SOURCE：還能選 HOME");
         assertEquals(0, reserve(choose(active(), SOURCE)).receipt(), "選了 SOURCE 就沒有收據");
         // 合法的 NEW 每一種形狀都不大於空 ledger 用的那一筆；混在一起時取最大的。
-        for (int policy : new int[] {3, 4}) {
+        for (int policy = 3; policy <= NewUniverseIntent.CURRENT_POLICY; policy++) {
             var row = active(); at(row, "Explore/CandidateContext").putInt("PolicyVersion", policy);
             var shapes = newShapes(policy); long worst = 0;
             for (var shape : shapes) worst = Math.max(worst, reserve(ledger(row, List.of(shape))).receipt());

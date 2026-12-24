@@ -243,6 +243,18 @@ class M7HomeHistoryTest {
         assertThrows(RuntimeException.class,() -> SessionRecoveryState.load(target).requireHealthy());
         assertArrayEquals(before,Files.readAllBytes(receipt)); assertArrayEquals(hot,Files.readAllBytes(target));
     }
+    /** 1.21 寫好收據、還沒移除旅程紀錄就當機，換 1.21.1 開服：接得回來，紀錄照常移除。以前整台伺服器開不起來。 */
+    @Test void aReceiptWrittenByAnOlderMinecraftStillMatches() throws Exception {
+        var frozen=closed(31); var store=new HomeReceiptStore(save);
+        var target=save.resolve("data/session.dat");
+        SessionJournalStore.write(target,M7BudgetSpikeTest.wrap(List.of(HomeJournalCodec.encode(frozen))));
+        store.publishOrVerify(frozen);
+        var older=HomeReceiptStore.wrapper(frozen); older.putInt("DataVersion",older.getInt("DataVersion")-2);
+        NbtIo.writeCompressed(older,save.resolve("data/quantumchamber_home_receipts").resolve(frozen.sessionUuid()+".dat"));
+        var state=SessionRecoveryState.load(target); state.requireHealthy();
+        assertDoesNotThrow(() -> store.publishOrVerify(frozen));
+        assertTrue(state.terminateHome(store,() -> state.save(target.toFile(),null),frozen).removed());
+    }
     @Test void receiptRoundTripThroughShortNameOrLinkedSaveRoot() throws Exception {
         var longRoot=Files.createDirectory(save.resolve("Return Home World With Long Name"));
         Path alias;

@@ -765,6 +765,13 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         run: ./gradlew runGameTestM6 --no-daemon $MC
+      # 防的是 MC 變數寫錯或沒帶到：測試會靜靜改用 1.21 跑，整個 job 照樣綠燈。
+      - name: 確認跑的真的是 1.21.1
+        if: ${{ !cancelled() }}
+        run: |
+          for run in gametest gametest-m5 gametest-m6; do
+            grep -q "Loading Minecraft 1.21.1 " "run/$run/logs/latest.log" || { echo "$run 不是用 1.21.1 跑的"; exit 1; }
+          done
       - name: 上傳 1.21.1 測試證據
         timeout-minutes: 3
         if: always()

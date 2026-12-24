@@ -1,9 +1,26 @@
 package dev.quantumchamber.gametest;
 
+import dev.quantumchamber.candidate.CandidateEntropyState;
+import dev.quantumchamber.candidate.CandidateResolver;
+import dev.quantumchamber.candidate.M6CandidatePolicySelector;
+import dev.quantumchamber.candidate.NewUniverseIntent;
+import dev.quantumchamber.candidate.QuantumCandidate;
+import dev.quantumchamber.candidate.SourceFamilyRef;
+import dev.quantumchamber.candidate.SourceGenerationSnapshot;
+import dev.quantumchamber.collapse.CollapseAuthorities;
+import dev.quantumchamber.collapse.UniverseAllocationLedger;
+import dev.quantumchamber.corridor.DoorKey;
+import dev.quantumchamber.universe.DesiredAvailability;
+import dev.quantumchamber.universe.DimensionRole;
+import dev.quantumchamber.universe.GenerationSettingsSnapshot;
+import dev.quantumchamber.universe.Minecraft121SettingsLifecycle;
 import dev.quantumchamber.universe.OverworldPreset;
 import dev.quantumchamber.universe.UniverseId;
+import dev.quantumchamber.universe.UniverseLifecycleService;
+import dev.quantumchamber.universe.UniverseRegistryState;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
@@ -12,6 +29,7 @@ import net.minecraft.block.Blocks;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.TestContext;
+import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.Heightmap;
 import net.minecraft.world.gen.chunk.ChunkGeneratorSettings;
@@ -60,6 +78,40 @@ public final class M6UniverseTerrainGameTests implements FabricGameTest {
                 context.assertTrue(top > 0 && top < 320, preset + " 的地表高度：" + top);
                 context.assertEquals(terrain(first, spot), terrain(second, spot), preset + "：同種子的兩個宇宙逐格相同");
             }
+        }
+        context.complete();
+    }
+
+    /**
+     * 從普通宇宙的走廊抽到這兩種門：配置、登錄、開出世界都成立，種子是新的，地形是抽到的那一種。防的風險：門選得到、宇宙卻開不出來，整隊被送回。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m6_universe_terrain_doors", tickLimit = 6000)
+    public void unusual_doors_open_the_universe_they_promise(TestContext context) throws Exception {
+        var server = context.getWorld().getServer();
+        var catalog = UniverseRegistryState.get(server);
+        var sourceId = UniverseId.of(UUID.randomUUID());
+        M6ProfileProbePhases.fixtureSource(server, sourceId, OverworldPreset.NORMAL.id());
+        var source = catalog.flushedRecords().get(sourceId).generation();
+        var entropy = CandidateEntropyState.loadOrCreate(server.getSavePath(WorldSavePath.ROOT), false);
+        var policy = M6CandidatePolicySelector.forNewSession(server).freeze(-1, entropy.entropyFingerprint(), new SourceFamilyRef.Catalog(sourceId, DimensionRole.OVERWORLD));
+        var resolver = new CandidateResolver(entropy, Minecraft121SettingsLifecycle.registry(), () -> Minecraft121SettingsLifecycle.acquire(server));
+        var session = UUID.randomUUID();
+        for (var wanted : Map.of(NewUniverseIntent.LARGE_BIOMES_PROFILE_ID, OverworldPreset.LARGE_BIOMES, NewUniverseIntent.SPIRAL_PROFILE_ID, OverworldPreset.SPIRAL).entrySet()) {
+            var intent = IntStream.range(0, 4096).mapToObj(station -> resolver.resolve(new DoorKey(session, station, DoorKey.DoorWallSide.NEGATIVE_LATERAL), policy, List.of(),
+                            () -> new SourceGenerationSnapshot(source.rootWorldSeed(), GenerationSettingsSnapshot.fromNbt(source.targetSettingsSnapshot()))))
+                    .filter(QuantumCandidate.New.class::isInstance).map(door -> ((QuantumCandidate.New) door).intent())
+                    .filter(found -> found.profileId().equals(wanted.getKey())).findFirst().orElseThrow();
+            var id = UniverseAllocationLedger.deriveUniverseId(intent.allocationToken());
+            var authority = CollapseAuthorities.get(server);
+            context.assertTrue(authority.lookupOrAppendAllocation(intent).succeeded(), wanted + "：配置");
+            context.assertTrue(authority.allocateOrVerifyCatalog(intent, CollapseAuthorities.AvailabilityPolicy.MATERIALIZE_RETRY).succeeded(), wanted + "：登錄");
+            catalog.changeAvailability(id, DesiredAvailability.EAGER_ENABLED);
+            catalog.flush(server);
+            var opened = UniverseLifecycleService.materializeAllocated(server, id);
+            context.assertTrue(opened.active(), wanted + "：開出世界：" + opened.detail());
+            var row = catalog.flushedRecords().get(id).generation();
+            context.assertEquals(wanted.getValue(), GenerationSettingsSnapshot.fromNbt(row.targetSettingsSnapshot()).preset(), "地形種類");
+            context.assertTrue(row.rootWorldSeed() != source.rootWorldSeed() && opened.world().orElseThrow().getSeed() == row.rootWorldSeed(), wanted + "：新的種子");
         }
         context.complete();
     }

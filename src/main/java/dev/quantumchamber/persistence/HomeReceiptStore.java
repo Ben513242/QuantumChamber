@@ -117,7 +117,12 @@ public final class HomeReceiptStore {
             throw new IOException("既有回程歷史不能與未結案熱列共存");
         verify(stored,wrapper(h));
     }
+    /**
+     * 內容要完全相同；DataVersion 可以較舊：在 1.21 寫好收據之後當機、換 1.21.1 開服時，只有它不同，不接受的話伺服器開不起來（1.6.0）。
+     * 較新的（換回舊版本開）照舊拒絕。
+     */
     private static void verify(Optional<Receipt> actual,NbtCompound expected) throws IOException {
-        if(actual.isEmpty() || !actual.get().wrapped().equals(expected)) throw new IOException("既有 SID 收據與結案快照不符");
+        if(actual.isEmpty() || actual.get().wrapped().getInt("DataVersion")>expected.getInt("DataVersion")
+                || !actual.get().wrapped().getCompound("data").equals(expected.getCompound("data"))) throw new IOException("既有 SID 收據與結案快照不符");
     }
 }

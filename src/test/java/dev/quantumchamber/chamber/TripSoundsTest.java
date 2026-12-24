@@ -3,6 +3,7 @@ package dev.quantumchamber.chamber;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.Set;
+import java.util.UUID;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.util.Identifier;
@@ -14,22 +15,31 @@ class TripSoundsTest {
     private static final StartRejectionNotices.Key KEY = new StartRejectionNotices.Key(
             RegistryKey.of(RegistryKeys.WORLD, Identifier.of("minecraft", "overworld")), BlockPos.ORIGIN);
 
+    private static final UUID A = new UUID(0, 1), B = new UUID(0, 2);
+
+    /** 待機時刷新一次；{@code people} 是門以外的條件都齊時艙內的人。 */
+    private static Set<UUID> idle(DepartureCue cue, boolean doorOpen, UUID... people) {
+        return cue.update(KEY, ChamberState.IDLE, () -> new DepartureCue.Inside(Set.of(people), doorOpen));
+    }
+
     @Test void theDepartureCueSoundsOnlyWhenTheConditionTurnsTrue() {
         var cue = new DepartureCue();
-        assertFalse(cue.update(KEY, ChamberState.IDLE, () -> false));
-        assertTrue(cue.update(KEY, ChamberState.IDLE, () -> true));
-        assertFalse(cue.update(KEY, ChamberState.IDLE, () -> true), "一直成立只響一次");
-        assertFalse(cue.update(KEY, ChamberState.IDLE, () -> false));
-        assertTrue(cue.update(KEY, ChamberState.IDLE, () -> true), "不成立過再成立");
+        assertEquals(Set.of(), idle(cue, true));
+        assertEquals(Set.of(A), idle(cue, true, A));
+        assertEquals(Set.of(), idle(cue, true, A), "一直成立只響一次");
+        assertEquals(Set.of(B), idle(cue, true, A, B), "帶著藥效後來才進艙的人也聽得到，先到的人不重複");
+        assertEquals(Set.of(), idle(cue, true));
+        assertEquals(Set.of(A, B), idle(cue, true, A, B), "不成立過再成立");
     }
 
     @Test void aTripThatJustEndedStaysSilent() {
-        for (var during : Set.of(ChamberState.READY, ChamberState.ARMED, ChamberState.PASSAGE)) {
+        for (var during : Set.of(ChamberState.READY, ChamberState.ARMED, ChamberState.PASSAGE)) for (boolean closedFirst : new boolean[] {false, true}) {
             var cue = new DepartureCue();
-            assertFalse(cue.update(KEY, during, () -> { throw new AssertionError("旅程中不用看條件"); }));
-            assertFalse(cue.update(KEY, ChamberState.IDLE, () -> true), during + " 之後人還在艙內、門開著");
-            assertFalse(cue.update(KEY, ChamberState.INVALID, () -> true), "斷電");
-            assertTrue(cue.update(KEY, ChamberState.IDLE, () -> true), "重新供電");
+            assertEquals(Set.of(), cue.update(KEY, during, () -> { throw new AssertionError("旅程中不用看條件"); }));
+            if (closedFirst) for (int i = 0; i < 3; i++) assertEquals(Set.of(), idle(cue, false, A), "關門取消，人還在艙內");
+            assertEquals(Set.of(), idle(cue, true, A), during + " 之後開門要出來");
+            assertEquals(Set.of(), cue.update(KEY, ChamberState.INVALID, () -> { throw new AssertionError("斷電時不用看條件"); }));
+            assertEquals(Set.of(A), idle(cue, true, A), "重新供電");
         }
     }
 

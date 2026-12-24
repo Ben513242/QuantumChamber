@@ -124,7 +124,7 @@ public final class Minecraft121ServerWorldFactory {
             var snapshot = GenerationSettingsSnapshot.fromNbt(row.generation().targetSettingsSnapshot());
             var resolved = Minecraft121SettingsLifecycle.registry().resolve(snapshot, Minecraft121SettingsLifecycle.acquire(server));
             options = Objects.requireNonNull(resolved.roles().get(descriptor.role()), "provider 缺少目標 role");
-            if (snapshot.preset() == OverworldPreset.SPIRAL) options = SpiralTerrain.warp(options);
+            if (snapshot.preset() == OverworldPreset.SPIRAL && descriptor.role() == DimensionRole.OVERWORLD) options = SpiralTerrain.warp(options);
             owner = new GenerationOwner(server, descriptor, row.generation().rootWorldSeed(), resolved.generateStructures());
         }
         final var capturedOwner = owner;

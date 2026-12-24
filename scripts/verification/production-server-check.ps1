@@ -9,9 +9,16 @@ $Jar = (Resolve-Path -LiteralPath $Jar).Path
 $root = Join-Path ([IO.Path]::GetTempPath()) "qc-production-$Minecraft-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
 New-Item -ItemType Directory -Path (Join-Path $root 'mods') -Force | Out-Null
 Copy-Item -LiteralPath $Jar -Destination (Join-Path $root 'mods')
-Invoke-WebRequest "https://meta.fabricmc.net/v2/versions/loader/$Minecraft/$Loader/1.0.3/server/jar" -OutFile (Join-Path $root 'server.jar') -MaximumRetryCount 3 -RetryIntervalSec 5
+# -MaximumRetryCount 只在收到 HTTP 錯誤碼時重試；斷線與 DNS 失敗也要再試，才不會把網路問題當成 JAR 壞掉。
+function Get-File([string]$Uri, [string]$Path) {
+    foreach ($attempt in 1..4) {
+        try { Invoke-WebRequest $Uri -OutFile $Path; return }
+        catch { if ($attempt -eq 4) { throw "下載失敗 ${Uri}：$($_.Exception.Message)" }; Start-Sleep -Seconds (5 * $attempt) }
+    }
+}
+Get-File "https://meta.fabricmc.net/v2/versions/loader/$Minecraft/$Loader/1.0.3/server/jar" (Join-Path $root 'server.jar')
 $api = [uri]::EscapeDataString($FabricApi)
-Invoke-WebRequest "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/$api/fabric-api-$api.jar" -OutFile (Join-Path $root 'mods/fabric-api.jar') -MaximumRetryCount 3 -RetryIntervalSec 5
+Get-File "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/$api/fabric-api-$api.jar" (Join-Path $root 'mods/fabric-api.jar')
 'eula=true' | Set-Content -LiteralPath (Join-Path $root 'eula.txt')
 "server-port=0`nserver-ip=127.0.0.1`nonline-mode=false`nview-distance=4`nsimulation-distance=4" | Set-Content -LiteralPath (Join-Path $root 'server.properties')
 

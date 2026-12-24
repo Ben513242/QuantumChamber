@@ -222,20 +222,27 @@ class SessionRecoveryStateTest {
         var file=directory.resolve("removed.dat"); var blocked=file.resolve("impossible.dat").toFile();
         state.markDirty(); state.save(file.toFile(),null); state.remove(id);
         assertThrows(UncheckedIOException.class,() -> state.checkedSave(blocked,null));
-        assertTrue(retained(state,id),"寫出失敗時還不能丟掉歷史");
+        assertTrue(retained(state,id,"authorityHistory","checkedAuthority"),"寫出失敗時還不能丟掉歷史");
         for(var changed : candidateAuthorityChanges(original)) assertThrows(IllegalArgumentException.class,() -> state.put(changed));
         state.put(original); state.save(file.toFile(),null);
-        assertTrue(retained(state,id),"確認之前放回來的，照舊是進行中的旅程");
+        assertTrue(retained(state,id,"records"),"確認之前放回來的，照舊是進行中的旅程");
         state.remove(id); state.save(file.toFile(),null);
-        assertFalse(retained(state,id),"確認移除之後不再持有整份紀錄");
+        assertFalse(retained(state,id,"records","flushed","authorityHistory","checkedAuthority"),"確認移除之後不再持有整份紀錄");
         assertThrows(IllegalStateException.class,() -> state.put(original),"同一趟不能再放回");
         assertTrue(state.records().isEmpty()); assertTrue(state.recoveryWritesSafe()); assertFalse(state.isDirty());
         assertTrue(SessionRecoveryState.load(file).flushedRecords().isEmpty());
     }
 
-    private static boolean retained(SessionRecoveryState state,UUID id) throws Exception {
+    /** 還沒寫出過就移除的旅程：只剩記憶體裡的歷史擋得住被改過的內容，下一次存檔之前不能丟。 */
+    @Test void aRemovalBeforeTheFirstWriteStillRejectsChangedContent() {
+        var state=new SessionRecoveryState(); var original=candidateRecord(false);
+        state.put(original); state.remove(original.sessionUuid());
+        for(var changed : candidateAuthorityChanges(original)) assertThrows(IllegalArgumentException.class,() -> state.put(changed));
+    }
+
+    private static boolean retained(SessionRecoveryState state,UUID id,String... fields) throws Exception {
         boolean found=false;
-        for(var name : List.of("records","flushed","authorityHistory","checkedAuthority")) {
+        for(var name : fields) {
             var field=SessionRecoveryState.class.getDeclaredField(name); field.setAccessible(true);
             found|=((java.util.Map<?,?>)field.get(state)).containsKey(id);
         }
