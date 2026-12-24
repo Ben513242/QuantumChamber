@@ -29,12 +29,12 @@
 - **升級檢查**：發布前跑一次 `upgrade-check.ps1`；改到存檔格式、宇宙設定、塌縮或返還時也跑。
 - **W10（M5 舊版存檔 → 現版）**：只在存檔格式或塌縮流程有改動時，本機跑。它綁本機的 producer 工作樹，不進 CI。
 - **偶發失敗**：紅燈就是失敗，不用重跑把它變成綠燈。確認是偶發之後修掉，或移到不擋合併的隔離 job（建立前先報告）。
-- **審查依風險**：一般 Task 一席審查即可結案。可能壞檔、吞物或死鎖的高風險 Task 要完整的邊界測試與兩席獨立審查。
-- **人工驗收**：客戶端至少要有一次用正式 JAR（`runClient` 是開發版），加上常見模組與光影。
+- **審查依風險**：一般 Task 一席審查即可結案。可能壞檔、吞物或死鎖的高風險 Task 要完整的邊界測試與兩席獨立審查，核心分支做少量定向負控；不做人工逐列 mutation。
+- **人工驗收**：客戶端至少要有一次用正式 JAR（`runClient` 是開發版）。代操作的工具在 repo 外的 `C:\Users\Ben\Documents\QC-acceptance-evidence\tools`。
 - **不新增**：綁死實作細節的原始碼正則守門測試；驗證腳本的 `-SelfTest`、log 輪替鑑識、hash 證據鏈或負控 fixture。新增測試、CI 步驟或保護機制之前，先說明它防的是哪個真實風險。
-- **結案紀錄**：每個 Task 10 行以內（改動摘要、跑了哪個 Tier、已知遺留）。
+- **結案紀錄**：每個 Task 10 行以內（改動摘要、跑了哪個 Tier、已知遺留）。不另派子代理起草或審查長篇結案文件。
 - **程式碼健康**：新邏輯優先抽成獨立的小類別，不再堆進破千行的大檔（`HomePassage`、`CorridorPageManager`、`SuperpositionSessionManager`）。
-- 不假造測試結果。失敗時照實記錄、保留 root，修正後換新的 root 重跑。
+- 不假造測試結果；以 Gradle 與 probe 的 exit code、JUnit／GameTest XML 為準。失敗時照實記錄、保留 root，修正後換新的 root 重跑。
 
 ## 紅線：必須先問使用者
 - 修改已定案的 binding spec 或玩家可見的玩法規則（縮小 spec 的驗收也算）。
@@ -68,5 +68,5 @@
   - note `docs/implementation-notes/2026-12-24-release-1-6-0.md`：Step0 有裁示原文，接著是查證、量測與各片結案。
   - 設計 `docs/superpowers/specs/2026-12-24-release-1-6-0-design.md`（v1.0，8 題都選建議項）。
 - **最近發布的是 1.5.0**（2026-12-24）：tag `v1.5.0` 指向 `034a0bb2`，main 停在 `9af9675b`。note `docs/implementation-notes/2026-12-23-release-1-5-0.md`。
-- 還沒處理的項目：`docs/reviews/2026-12-22-full-review.md`。1.7.0 預定做「自選已去過的宇宙」。
+- 還沒處理的項目：`docs/reviews/2026-12-22-full-review.md`，標「要」先問使用者的要逐項問。1.7.0 預定做「自選已去過的宇宙」。
 - 每一版的改動看 `CHANGELOG.md`；細節看 `docs/implementation-notes/` 與 `docs/superpowers/specs/` 裡同日期的檔案，更早的接手入口在 `docs/archive/`。

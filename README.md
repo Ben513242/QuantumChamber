@@ -2,7 +2,7 @@
 
 在 Minecraft 裡蓋一座 7×7×7 的量子艙，喝下量子態藥水、關上艙門，就會進入一條量子走廊；選一扇門，世界就塌縮成另一個平行宇宙。到了那裡，你身後會出現一座投影艙，可以從它回家，也可以繼續往下一個宇宙出發。
 
-> **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21 and 1.21.1 (the same JAR). Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (freshly generated terrain: a new seed, the same seed, or the same seed with normal and amplified terrain swapped). The projection chamber that appears behind you takes you home or on to the next universe. Since 1.1.0, `/quantumchamber journal` keeps a personal log of the universes you have visited, with names and notes, plus three exploration advancements. Since 1.2.0, a new projection chamber arrives with a copy of the departure chamber's nearby redstone circuit (levers keep their state, supports become stone), so it is usually powered on arrival; departing from a projection chamber now requires the origin chamber to be powered, enabled and intact. Since 1.3.0, right-clicking a chamber controller with a spyglass in the main hand (or looking at it and running `/quantumchamber status`) prints a private status report in chat (powered or not, whether it can depart and why, what to do next) without changing anything, and a four-step "量子艙入門" (Quantum Chamber Basics) advancement tab hands out an in-game manual. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0+1.21 and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
+> **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21 and 1.21.1 (the same JAR). Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (freshly generated terrain: a new seed, the same seed, the same seed with normal and amplified terrain swapped, large biomes, or a spiral world whose biomes wind around the origin). The projection chamber that appears behind you takes you home or on to the next universe. Since 1.1.0, `/quantumchamber journal` keeps a personal log of the universes you have visited, with names and notes, plus three exploration advancements. Since 1.2.0, a new projection chamber arrives with a copy of the departure chamber's nearby redstone circuit (levers keep their state, supports become stone), so it is usually powered on arrival; departing from a projection chamber now requires the origin chamber to be powered, enabled and intact. Since 1.3.0, right-clicking a chamber controller with a spyglass in the main hand (or looking at it and running `/quantumchamber status`) prints a private status report in chat (powered or not, whether it can depart and why, what to do next) without changing anything, and a four-step "量子艙入門" (Quantum Chamber Basics) advancement tab hands out an in-game manual. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0 or later for your Minecraft version, and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
 
 ## 世界觀
 
@@ -87,11 +87,11 @@
   - 新種子的巨大生態域；
   - 新種子的螺旋宇宙：生態域與海陸繞著座標原點旋成螺旋，每一帶都比較窄。洞穴、礦物與結構照原版規則，地獄與終界不受影響。做法參考 [spiral-worlds](https://github.com/oskar2517/spiral-worlds)（MIT 授權）。
 - 原本的主世界可以是普通、巨大化或巨大生態域（1.6.0 起）。超平坦、單一生態域，或用資料包、模組改過主世界地形設定的存檔，產生不出新的宇宙，出發後會被送回原艙。
-- 提示音（1.6.0 起）：都是原版音效，跟著「方塊」音量，只有同一趟的人聽得到。
-  - 紫水晶輕響：只差關門就會出發。條件一直齊著只響一次；旅程剛結束時不響。
-  - 磁石羅盤鎖定：有人選好門了，整隊都聽得到。
+- 提示音（1.6.0 起）：都是原版音效，跟著「方塊」音量，附近不相干的人聽不到。
+  - 紫水晶輕響：只差關門就會出發。條件一直齊著，每個人只聽到一次；旅程剛結束時不響。從投影艙出發時，關上門之後才檢查原艙，原艙沒電、停用或損壞時響過也不會出發。
+  - 磁石羅盤鎖定：有人選好門了，整隊被送回艙內時都聽得到。
   - 烽火台啟動：門口的量子膜可以穿過了。
-  - 音階盒低音：出發或點門被拒，原因看畫面下方的文字。
+  - 音階盒低音：出發或點門被拒，原因看畫面下方的文字。去開別人正在使用的艙門也會聽到。
 - 所有世界共用同一個時間與天氣。在平行宇宙睡覺也能跳過夜晚並停雨（1.5.0 起），全伺服器會一起天亮。要多少人睡照遊戲規則 `playersSleepingPercentage`，每個世界各算各的：一個人獨自在某個宇宙睡著，就會讓所有世界天亮。
 - 在平行宇宙點得起地獄門（1.5.0 起），通往所有世界共用的地獄：
   - 從地獄門回來，會回到你進去的那個宇宙；掉落物、生物與礦車也一樣。騎著坐騎時以騎的人為準。
@@ -197,7 +197,7 @@ M1–M5 的已合併版本請從主 checkout `C:\Users\Ben\Documents\minecraft Q
 
 M4 當時，完整側門右鍵只會 checked 鎖定候選，門保持關閉、不配置 Universe；返還後的 DORMANT 收據把原艙封鎖，等待 M5 接手。M5 沿用該收據續行，不重抽候選；M4 的歷史行為與證據見 [M4 候選門紀錄](docs/implementation-notes/2026-09-21-m4-candidate-doors.md)。
 
-**不可降版與存檔檔案**：M4 曾把 session journal 寫成 schema 3，M4 之前的 build 不能讀。M5 第一次完成 M5 authority 初始化後的 checked 寫入會把 journal 升為 schema 4；此後 M4 build 讀取會 fail closed。M5 的 `data/quantumchamber_universe_allocations.dat` 與 `data/quantumchamber_projections.dat` 不可刪除或用舊備份覆蓋。測試新版本請用世界複本。M9 開過的存檔幾乎都不能再用 M8 開（推論：閒置的原艙會自動把外殼換成 M8 不認得的自適應合金；接管過舊外殼、或停服時有「從投影艙經一般門出發、逾時取消還沒收尾」的旅程也不行），各種情況見下方 M9 節的「存檔與降版」。M10 起，有高階艙或高階投影的存檔不能再用 M9 開，見下方 M10 節的「存檔與降版」。
+**不可降版與存檔檔案**：M4 曾把 session journal 寫成 schema 3，M4 之前的 build 不能讀。M5 第一次完成 M5 authority 初始化後的 checked 寫入會把 journal 升為 schema 4；此後 M4 build 讀取會 fail closed。M5 的 `data/quantumchamber_universe_allocations.dat` 與 `data/quantumchamber_projections.dat` 不可刪除或用舊備份覆蓋。測試新版本請用世界複本。M9 開過的存檔幾乎都不能再用 M8 開（推論：閒置的原艙會自動把外殼換成 M8 不認得的自適應合金；接管過舊外殼、或停服時有「從投影艙經一般門出發、逾時取消還沒收尾」的旅程也不行），各種情況見下方 M9 節的「存檔與降版」。M10 起，有高階艙或高階投影的存檔不能再用 M9 開，見下方 M10 節的「存檔與降版」。用 1.6.0 開出過新的宇宙（不論哪一種地形），就不能再用 1.5.0 出發；其中有巨大生態域或螺旋宇宙時，1.5.0 連世界都開不了。
 
 首次確認 HOME 的 ARMING 寫入會將熱 journal 升至 schema 6。旅程結束後即使熱 journal 清空，也會保留版本 6。舊版無法讀取此存檔。請在升級前備份整個世界，並一併保留單趟回程收據 `data/quantumchamber_home_receipts/<sid>.dat`。M8 起，存檔裡還有從投影艙出發、還沒結束的旅程時，不能用 M7 版開啟（見下方「M8 連續穿越」的「存檔與降版」）。
 
