@@ -52,6 +52,8 @@ public final class QuantumBulkheadBlock extends Block implements FluidFillable {
      * {@link #membrane} 都不看它，{@link #withOpen}／{@link #withDoor} 也不改它。
      */
     public static final BooleanProperty HOME_MARKER = BooleanProperty.of("home_marker");
+    /** 指定門標記（1.7.0 S1），規則同 {@link #HOME_MARKER}：只有走廊幾何 Builder 寫，只把關門換成金色的模型，另外會微微發光。 */
+    public static final BooleanProperty CHOSEN_MARKER = BooleanProperty.of("chosen_marker");
     /**
      * M9 門板拼圖的位置（spec 5.2）：0＝未拼好，1～25＝位置（1＋row×5＋col，{@link DoorPanels#panel}）。舊存檔沒有這個屬性，讀入時是預設的 0。只由 {@link #withPanel} 寫
      * （{@code M9AppearanceWriteGuardTest} 守門）；{@link #withOpen}／{@link #withDoor} 不改它。值域的上限是 {@link DoorPanels#CELLS}（審查 T1 Q-M5：不另寫 25）。
@@ -67,12 +69,13 @@ public final class QuantumBulkheadBlock extends Block implements FluidFillable {
     public QuantumBulkheadBlock(AbstractBlock.Settings settings) {
         // bedrock 的預設 suffocates／blockVision 是「blocksMovement 且碰撞為完整方塊」，sealed 量子膜也成立；改成只有關門成立。
         super(settings.suffocates(QuantumBulkheadBlock::closedDoor).blockVision(QuantumBulkheadBlock::closedDoor));
-        setDefaultState(getDefaultState().with(OPEN, false).with(MEMBRANE, MembraneState.NONE).with(HOME_MARKER, false).with(PANEL, 0));
+        setDefaultState(getDefaultState().with(OPEN, false).with(MEMBRANE, MembraneState.NONE).with(HOME_MARKER, false).with(CHOSEN_MARKER, false)
+                .with(PANEL, 0));
     }
 
     @Override
     protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
-        builder.add(OPEN, MEMBRANE, HOME_MARKER, PANEL);
+        builder.add(OPEN, MEMBRANE, HOME_MARKER, CHOSEN_MARKER, PANEL);
     }
 
     /**
@@ -88,11 +91,11 @@ public final class QuantumBulkheadBlock extends Block implements FluidFillable {
 
     /**
      * 依狀態的光照（M9 spec 5.4；{@code ModBlocks} 的 luminance）：只有關門、不是回家門、已拼好而且在十字上（row 或 col 是 2，{@link DoorPanels#onCross}）的 9 格發光。
-     * row／col 的推算只有 {@link DoorPanels} 一份（審查 T1 Q-M4 的建議）。
+     * row／col 的推算只有 {@link DoorPanels} 一份（審查 T1 Q-M4 的建議）。走廊很暗，指定門整扇用同一個亮度，才找得到（1.7.0 S1）。
      */
     public static int luminance(BlockState state) {
         if (state.get(OPEN) || state.get(HOME_MARKER)) return 0;
-        return DoorPanels.onCross(state.get(PANEL)) ? CROSS_LUMINANCE : 0;
+        return state.get(CHOSEN_MARKER) || DoorPanels.onCross(state.get(PANEL)) ? CROSS_LUMINANCE : 0;
     }
 
     /**

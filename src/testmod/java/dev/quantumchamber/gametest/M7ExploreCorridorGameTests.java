@@ -138,7 +138,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
     }
 
     /** 等 checked ledger 恰好涵蓋 {@code expected}（而且都可選）；走廊中途離開 SUPERPOSITION 就立刻失敗。 */
-    private static void awaitPublished(HomeEntry e, UUID sid, Set<DoorKey> expected, String label, Runnable then) {
+    static void awaitPublished(HomeEntry e, UUID sid, Set<DoorKey> expected, String label, Runnable then) {
         M7HomeClosureGameTests.until(e.c, label + "/published", 60, () -> {
             requireInCorridor(e, sid, label);
             return e.pages.selectableDoors(sid).equals(expected) && keys(e.ledger(sid)).containsAll(expected);
@@ -168,14 +168,15 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
         return instances.getFirst();
     }
 
-    /** 第一次換頁：參與者走到邏輯 z，正式 tick 準備新實例、搬移並退休舊實例，之後執行 {@code then}。只預先生成走廊 chunk，不呼叫換頁 API。 */
-    private static void remap(HomeEntry e, UUID sid, double z, String label, Runnable then) {
+    /** 換一次頁：參與者走到邏輯 z，正式 tick 準備新實例、搬移並退休舊實例，之後執行 {@code then}。只預先生成走廊 chunk，不呼叫換頁 API。 */
+    static void remap(HomeEntry e, UUID sid, double z, String label, Runnable then) {
         var old = view(e, sid);
+        long next = e.pages.currentMappings(sid).epoch() + 1;
         var slots = Set.of(old.ref().slotId());
         e.walkHome(sid, e.player(0), z);
         M7HomeClosureGameTests.until(e.c, label + "/union", 200, () -> e.newLeaseWritten(sid, slots), e.step(() -> {
             e.pregenerateNewLeases(sid, slots, label);
-            M7HomeClosureGameTests.until(e.c, label + "/remapped", 600, () -> e.remappedOnce(sid, old), e.step(then),
+            M7HomeClosureGameTests.until(e.c, label + "/remapped", 600, () -> e.remapped(sid, old, next), e.step(then),
                     e.step(() -> { throw new GameTestException("REMAP_NOT_COMPLETED（" + label + "）：" + e.spaceDiagnostics(sid) + " row=" + e.homeRow()); }));
         }), e.timeout(label + "/union"));
     }

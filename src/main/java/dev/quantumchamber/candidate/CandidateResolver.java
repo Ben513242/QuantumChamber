@@ -2,6 +2,7 @@ package dev.quantumchamber.candidate;
 
 import dev.quantumchamber.corridor.DoorKey;
 import dev.quantumchamber.universe.GeneratorProfile;
+import dev.quantumchamber.universe.UniverseId;
 import dev.quantumchamber.universe.UniverseProfileRegistry;
 import dev.quantumchamber.universe.ServerSettingsContext;
 import java.util.List;
@@ -42,13 +43,15 @@ public final class CandidateResolver {
         return resolve(doorKey, policy, eligiblePool, sourceSupplier, false);
     }
 
-    /**
-     * {@code universesFull}：宇宙已達全服上限（{@link UniverseLimit}）。原本是新宇宙的門改成已存在的宇宙；沒有可去的宇宙時留在這裡。
-     * 其他門不變，也不取來源設定。
-     */
-    public QuantumCandidate resolve(DoorKey doorKey, CandidatePolicySnapshot policy,
-            List<UniverseDiscoveryRecord> eligiblePool, Supplier<SourceGenerationSnapshot> sourceSupplier, boolean universesFull) {
+    /** 指定門（1.7.0 S1）：通往玩家指定的 {@code universe}，它必須在這一趟凍結的候選範圍裡。 */
+    public QuantumCandidate chosen(DoorKey doorKey, CandidatePolicySnapshot policy, List<UniverseDiscoveryRecord> eligiblePool, UniverseId universe) {
         Objects.requireNonNull(doorKey, "doorKey");
+        if (checkedPool(policy, eligiblePool).stream().noneMatch(record -> record.universeId().equals(universe)))
+            throw new IllegalArgumentException("指定的宇宙不在這一趟的候選範圍");
+        return new QuantumCandidate.Existing(new CandidateId(derivation.derive(DerivationDomain.CHOSEN_CANDIDATE_ID, doorKey, policy.candidateSchemaVersion())), universe);
+    }
+
+    private List<UniverseDiscoveryRecord> checkedPool(CandidatePolicySnapshot policy, List<UniverseDiscoveryRecord> eligiblePool) {
         Objects.requireNonNull(policy, "policy");
         if (!fingerprint.equals(policy.entropyFingerprint())) {
             throw new IllegalArgumentException("Candidate policy entropy fingerprint 不符");
@@ -61,6 +64,17 @@ public final class CandidateResolver {
                 throw new IllegalArgumentException("Candidate pool 含不合格 discovery record");
             }
         }
+        return pool;
+    }
+
+    /**
+     * {@code universesFull}：宇宙已達全服上限（{@link UniverseLimit}）。原本是新宇宙的門改成已存在的宇宙；沒有可去的宇宙時留在這裡。
+     * 其他門不變，也不取來源設定。
+     */
+    public QuantumCandidate resolve(DoorKey doorKey, CandidatePolicySnapshot policy,
+            List<UniverseDiscoveryRecord> eligiblePool, Supplier<SourceGenerationSnapshot> sourceSupplier, boolean universesFull) {
+        Objects.requireNonNull(doorKey, "doorKey");
+        var pool = checkedPool(policy, eligiblePool);
         int schema = policy.candidateSchemaVersion();
         var id = new CandidateId(derivation.derive(DerivationDomain.CANDIDATE_ID, doorKey, schema));
         int bucket = derivation.bucket(doorKey, schema);

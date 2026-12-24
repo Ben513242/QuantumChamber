@@ -492,6 +492,9 @@ class ChamberStatusReportTest {
                 collectKeys(line, used);
             }
         }
+        // 1.7.0 S1：「指定的宇宙」那一行不經快照，由 ChosenUniverseLine 接在最後。
+        used.add(ChosenUniverseLine.PREFIX + "ready");
+        for (var reason : dev.quantumchamber.chosen.ChosenDoor.Reason.values()) used.add(ChosenUniverseLine.PREFIX + ChosenUniverseLine.key(reason));
         var zh = lang("zh_tw");
         var en = lang("en_us");
         for (var key : used) {

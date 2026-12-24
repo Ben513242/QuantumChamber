@@ -91,13 +91,13 @@ class M9BlockStateResourceTest {
     // ---- 狀態數（spec 7.3） ----
 
     @Test
-    void bulkheadHasFiveHundredTwentyStates() {
+    void bulkheadHasOneThousandFortyStates() {
         var manager = ModBlocks.QUANTUM_BULKHEAD.getStateManager();
         assertAll(
                 () -> assertSame(QuantumBulkheadBlock.PANEL, manager.getProperty("panel"), "bulkhead 有 panel 屬性"),
                 () -> assertEquals(IntProperty.class, QuantumBulkheadBlock.PANEL.getClass(), "panel 是原版 IntProperty"),
                 () -> assertEquals(IntStream.rangeClosed(0, 25).boxed().collect(Collectors.toSet()), Set.copyOf(QuantumBulkheadBlock.PANEL.getValues()), "panel 值域 0～25"),
-                () -> assertEquals(520, manager.getStates().size(), "open×membrane×home_marker×panel＝2×5×2×26"),
+                () -> assertEquals(1040, manager.getStates().size(), "open×membrane×home_marker×chosen_marker×panel＝2×5×2×2×26"),
                 () -> assertEquals(0, ModBlocks.QUANTUM_BULKHEAD.getDefaultState().get(QuantumBulkheadBlock.PANEL), "預設 panel=0"));
     }
 
@@ -174,7 +174,7 @@ class M9BlockStateResourceTest {
                 if (!state.equals(viaCodec)) wrong.add("BlockState.CODEC：" + state + " → " + viaCodec);
             }
         }
-        assertEquals(520 + 24 + 40, count, "bulkhead、Controller、合金的全部狀態");
+        assertEquals(1040 + 24 + 40, count, "bulkhead、Controller、合金的全部狀態");
         assertEquals(List.of(), first(wrong), "寫出再讀回不同（共 " + wrong.size() + " 處）");
     }
 
@@ -183,7 +183,7 @@ class M9BlockStateResourceTest {
     @Test
     void withOpenAndWithDoorKeepPanel() {
         var states = ModBlocks.QUANTUM_BULKHEAD.getStateManager().getStates();
-        assertEquals(520, states.size(), "走訪 bulkhead 的全部狀態");
+        assertEquals(1040, states.size(), "走訪 bulkhead 的全部狀態");
         List<String> wrong = new ArrayList<>();
         for (BlockState state : states) {
             for (boolean open : new boolean[] {false, true}) keepsPanel(wrong, state, "withOpen " + open, QuantumBulkheadBlock.withOpen(state, open));
@@ -199,7 +199,7 @@ class M9BlockStateResourceTest {
     void withPanelChangesOnlyPanelAndRejectsInvalidInput() {
         var manager = ModBlocks.QUANTUM_BULKHEAD.getStateManager();
         var states = manager.getStates();
-        assertEquals(520, states.size(), "走訪 bulkhead 的全部狀態");
+        assertEquals(1040, states.size(), "走訪 bulkhead 的全部狀態");
         List<String> wrong = new ArrayList<>();
         for (BlockState state : states) {
             for (int panel = 0; panel <= 25; panel++) {
@@ -253,6 +253,7 @@ class M9BlockStateResourceTest {
             if (!state.get(QuantumBulkheadBlock.OPEN)) {
                 int panel = state.get(QuantumBulkheadBlock.PANEL);
                 expected = state.get(QuantumBulkheadBlock.HOME_MARKER) ? NS + "block/quantum_bulkhead_home"
+                        : state.get(QuantumBulkheadBlock.CHOSEN_MARKER) ? NS + "block/quantum_bulkhead_chosen"
                         : panel == 0 ? NS + "block/quantum_bulkhead" : NS + "block/quantum_bulkhead_cross_" + panel;
             } else {
                 MembraneState membrane = state.get(QuantumBulkheadBlock.MEMBRANE);
@@ -515,9 +516,10 @@ class M9BlockStateResourceTest {
         Set<Integer> litPanels = new TreeSet<>();
         for (BlockState state : ModBlocks.QUANTUM_BULKHEAD.getStateManager().getStates()) {
             int panel = state.get(QuantumBulkheadBlock.PANEL);
-            boolean lit = !state.get(QuantumBulkheadBlock.OPEN) && !state.get(QuantumBulkheadBlock.HOME_MARKER) && CROSS_PANELS.contains(panel);
-            if (state.getLuminance() > 0) litPanels.add(panel);
-            checks.add(() -> assertEquals(lit, state.getLuminance() > 0, state + "：只有關門、已拼好、不是回家門、在十字上的 9 格發光：" + state.getLuminance()));
+            boolean lit = !state.get(QuantumBulkheadBlock.OPEN) && !state.get(QuantumBulkheadBlock.HOME_MARKER)
+                    && (state.get(QuantumBulkheadBlock.CHOSEN_MARKER) || CROSS_PANELS.contains(panel));
+            if (state.getLuminance() > 0 && !state.get(QuantumBulkheadBlock.CHOSEN_MARKER)) litPanels.add(panel);
+            checks.add(() -> assertEquals(lit, state.getLuminance() > 0, state + "：只有關門、不是回家門，而且是指定門或在十字上的 9 格才發光：" + state.getLuminance()));
         }
         checks.add(() -> assertEquals(9, CROSS_PANELS.size(), "十字明列 9 格"));
         checks.add(() -> assertEquals(new TreeSet<>(CROSS_PANELS), litPanels, "會發光的 panel 恰為十字 9 格 {3,8,11,12,13,14,15,18,23}"));

@@ -72,7 +72,7 @@ class MembraneStateTest {
         SharedConstants.createGameVersion();
         Bootstrap.initialize();
         // server 載入 data pack 後以 Blocks.refreshShapeCache() 建立每個 state 的 shape cache（isSolid、isFullCube 等都依賴它）；
-        // JUnit 不經過那一步，所以對 bulkhead 的全部 state（M7 T5-1 起 20 個，M9 起 520 個）明確建立，與 runtime 一致。
+        // JUnit 不經過那一步，所以對 bulkhead 的全部 state（M7 T5-1 起 20 個，M9 起 520 個，1.7.0 起 1040 個）明確建立，與 runtime 一致。
         ModBlocks.QUANTUM_BULKHEAD.getStateManager().getStates().forEach(BlockState::initShapeCache);
     }
 
@@ -219,7 +219,7 @@ class MembraneStateTest {
     @Test
     void withOpenFalseAlwaysClearsTheMembraneAndOpeningFromClosedIsAPlainOpenDoor() {
         List<Executable> checks = new ArrayList<>();
-        // 走訪笛卡兒積的全部狀態（M7 T5-1 起 20 個，M9 起 520 個），包含只可能由指令寫出的 open=false＋*_x/z。
+        // 走訪笛卡兒積的全部狀態（M7 T5-1 起 20 個，M9 起 520 個，1.7.0 起 1040 個），包含只可能由指令寫出的 open=false＋*_x/z。
         for (BlockState state : ModBlocks.QUANTUM_BULKHEAD.getStateManager().getStates()) {
             String label = state.toString();
             BlockState closed = QuantumBulkheadBlock.withOpen(state, false);
@@ -467,7 +467,7 @@ class MembraneStateTest {
     void blockstateMapsEveryStateToExactlyOneModel() throws IOException {
         // M7 T5-1：home_marker 加入 open×membrane 的笛卡兒積；關門依標記選 HOME 模型或舊 bulkhead，開門（含量子膜）與標記無關。
         requireHomeMarker();
-        assertEquals(520, ModBlocks.QUANTUM_BULKHEAD.getStateManager().getStates().size(), "open×membrane×home_marker×panel");
+        assertEquals(1040, ModBlocks.QUANTUM_BULKHEAD.getStateManager().getStates().size(), "open×membrane×home_marker×chosen_marker×panel");
         JsonObject variants = json("/assets/quantumchamber/blockstates/quantum_bulkhead.json").getAsJsonObject("variants");
         assertNotNull(variants, "variants");
         List<Executable> checks = new ArrayList<>();
@@ -492,6 +492,7 @@ class MembraneStateTest {
                 // M9（spec 第 13 節）：home_marker=false 的關門依 panel 對到通用面板（0）或十字（1～25）。
                 int panel = state.get(QuantumBulkheadBlock.PANEL);
                 String expected = state.get(QuantumBulkheadBlock.HOME_MARKER) ? "quantumchamber:block/quantum_bulkhead_home"
+                        : state.get(QuantumBulkheadBlock.CHOSEN_MARKER) ? "quantumchamber:block/quantum_bulkhead_chosen"
                         : panel == 0 ? "quantumchamber:block/quantum_bulkhead" : "quantumchamber:block/quantum_bulkhead_cross_" + panel;
                 checks.add(() -> assertEquals(expected, model, state + " 關門"));
                 checks.add(() -> assertEquals(0, rotation, state + " 關門不旋轉"));

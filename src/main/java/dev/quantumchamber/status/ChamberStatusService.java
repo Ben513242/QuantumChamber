@@ -1,6 +1,6 @@
 package dev.quantumchamber.status;
 
-import java.util.List;
+import java.util.ArrayList;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -31,9 +31,11 @@ public final class ChamberStatusService {
 
     /** 對 {@code player} 送 {@code world} 裡 {@code controller} 這座控制器的狀態報告；讀不到時改送一行。呼叫端已確認那一格是控制器、所在 chunk 已載入。 */
     public static void report(ServerPlayerEntity player, ServerWorld world, BlockPos controller) {
-        List<Text> lines;
+        var lines = new ArrayList<Text>();
         try {
-            lines = ChamberStatusReport.compose(ChamberStatusReader.read(world, controller));
+            var snapshot = ChamberStatusReader.read(world, controller);
+            lines.addAll(ChamberStatusReport.compose(snapshot));
+            ChosenUniverseLine.read(player, world, controller, snapshot.kind()).ifPresent(lines::add);
         } catch (RuntimeException failure) {
             unreadable(player, world, controller, failure);
             return;

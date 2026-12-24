@@ -42,6 +42,7 @@ class G1LangTest {
             "advice.unpowered", "advice.disabled", "advice.root_unpowered", "advice.root_disabled", "advice.root_invalid",
             "advice.door_fault", "advice.rearm", "advice.entry_retry", "advice.origin_retry",
             "step.enter", "step.effect", "step.close", "note.root_check", "note.overworld_only",
+            "chosen.ready", "chosen.no_projection", "chosen.already_there", "chosen.dimension", "chosen.unavailable",
             "error.target", "error.owner", "error.unreadable");
     private static final List<String> GUIDE_SUFFIXES = List.of(
             "basics.title", "basics.description", "controller.title", "controller.description",

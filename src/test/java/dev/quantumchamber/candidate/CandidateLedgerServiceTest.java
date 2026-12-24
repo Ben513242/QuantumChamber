@@ -120,6 +120,29 @@ class CandidateLedgerServiceTest {
         assertEquals(accepted.universeId(), assertInstanceOf(QuantumCandidate.Existing.class, candidate).universeId());
     }
 
+    /**
+     * 1.7.0 S1：指定門寫成通往指定宇宙的「已存在」候選，讀回相同、選得到；其他門照抽。識別碼和同一扇門抽到的不同，事後分得出來。
+     * 不在這一趟凍結範圍裡的宇宙整批不寫，不會寫成別的宇宙。
+     */
+    @Test void chosenDoorLeadsToTheChosenUniverseAndIsToldApart() {
+        var target = CandidateResolverTest.universe(1, 1); var later = CandidateResolverTest.universe(1, 2);
+        var discovery = UniverseDiscoveryState.fromRecords(List.of(CandidateResolverTest.record(target, 0, true), CandidateResolverTest.record(later, 1, true)));
+        CandidateLedgerService.InputsLoader inputs = () -> new CandidateLedgerService.CandidateInputs(resolver, discovery);
+        var door = dev.quantumchamber.corridor.ChosenDoorLayout.key(SESSION); var other = key(37);
+        var drawn = port(List.of()); var chosen = port(List.of());
+        assertFalse(service.commitCandidates(drawn, OWNER, inputs, SESSION, List.of(door, other)).sessionFailed());
+        assertEquals(List.of(door, other), service.commitCandidates(chosen, OWNER, inputs, SESSION, List.of(door, other), Optional.of(target)).committedKeys());
+        var before = drawn.state.flushedRecords().get(SESSION).candidateLedger(); var after = chosen.state.flushedRecords().get(SESSION).candidateLedger();
+        assertEquals(target, assertInstanceOf(QuantumCandidate.Existing.class, after.getFirst().candidate()).universeId());
+        assertNotEquals(before.getFirst().candidate().candidateId(), after.getFirst().candidate().candidateId());
+        assertEquals(before.getLast(), after.getLast(), "其他門不受指定影響");
+        assertEquals(CandidateLedgerService.SelectionOutcome.SELECTED, select(chosen, door, PLAYER, 9));
+
+        var outside = port(List.of());
+        assertTrue(service.commitCandidates(outside, OWNER, inputs, SESSION, List.of(door), Optional.of(later)).sessionFailed());
+        assertTrue(outside.state.flushedRecords().get(SESSION).candidateLedger().isEmpty());
+    }
+
     /** 1.4.0 W2：從原艙出發的走廊。達到上限之後提交的門沒有新宇宙；之前已經寫進 ledger 的新宇宙門不變，選了照樣成立。 */
     @Test void universeLimitStopsNewDoorsButKeepsPublishedOnes() {
         var discovery = UniverseDiscoveryState.fromRecords(List.of(CandidateResolverTest.record(CandidateResolverTest.universe(1, 1), 0, true)));

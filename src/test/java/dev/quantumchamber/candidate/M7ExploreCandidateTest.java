@@ -101,6 +101,22 @@ class M7ExploreCandidateTest {
         assertEquals(home, legacy.record.candidateLedger().getFirst().doorKey());
     }
 
+    /** 1.7.0 S1：從投影艙出發時，指定門通往指定的宇宙；同一批的其他門照抽。指定當站自己不成立，只有那一扇不發佈。 */
+    @Test void chosenDoorLeadsToTheChosenUniverse() {
+        var door = dev.quantumchamber.corridor.ChosenDoorLayout.key(SESSION); var others = doors(OTHER, 2, 4);
+        var due = new ArrayList<>(others); due.add(door);
+        var drawn = new Port(row(List.of())); var chosen = new Port(row(List.of())); var here = new Port(row(List.of()));
+        commit(drawn, new ExploreProgress(), others, refusing(), 0);
+        service.commitExplore(chosen, () -> {}, refusing(), SESSION, due, new ExploreProgress(), 0, Optional.of(ELSEWHERE));
+        service.commitExplore(here, () -> {}, refusing(), SESSION, due, new ExploreProgress(), 0, Optional.of(STATION));
+        // ledger 依站號排序，指定門在 station 1，排最前面。
+        var ledger = chosen.row.explore().orElseThrow().candidateLedger();
+        assertEquals(door, ledger.getFirst().doorKey());
+        assertEquals(ELSEWHERE, assertInstanceOf(QuantumCandidate.Existing.class, ledger.getFirst().candidate()).universeId());
+        assertEquals(drawn.row.explore().orElseThrow().candidateLedger(), ledger.subList(1, ledger.size()), "其他門不受指定影響");
+        assertEquals(new HashSet<>(others), here.keys());
+    }
+
     /**
      * NEW 的來源取不到、或寫入沒有成立：只有那些門延後，依 200、400… 重試；退避期間新的頁照常，NEW 直接延後、不再取來源。恢復之後發佈的內容與一開始就成功時相同。
      */

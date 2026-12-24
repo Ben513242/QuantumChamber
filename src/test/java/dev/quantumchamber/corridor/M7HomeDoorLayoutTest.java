@@ -298,6 +298,7 @@ class M7HomeDoorLayoutTest {
         for (Property<?> property : state.getProperties()) {
             String value = name(state, property);
             if (property.getName().equals("home_marker") && value.equals("false")) continue;
+            if (property.getName().equals("chosen_marker") && value.equals("false")) continue;
             if (property.getName().equals("panel") && value.equals("0")) continue;
             if (property.getName().equals("lamp") && value.equals("0")) continue;
             parts.put(property.getName(), value);

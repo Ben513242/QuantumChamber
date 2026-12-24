@@ -419,6 +419,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         try {
             var owner=world.getServer();
             if(owner==null || owner!=server || !owner.isOnThread() || player==null || player.isSpectator()) return;
+            // 1.7.0 S1：指定門以關門的人的指定為準。
+            dev.quantumchamber.chosen.ChosenUniverses.doorClosed(world,controllerPos,player.getUuid());
             var refused=localPresence(world,controllerPos)==Presence.BUSY ? M7HomeFeedback.Reason.CHAMBER_BUSY : refusedEntryAttempt(world,controllerPos);
             if(refused!=null) {
                 M7HomeFeedback.actionbar(player,refused);
@@ -605,7 +607,12 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         catch(RuntimeException failure) { return settleFailedHomeStart(owner,chamber,sid,failure); }
         if(admitted==null) return homeAbandons.containsKey(sid) ? StartResult.STAGING : StartResult.REJECTED;
         dev.quantumchamber.collapse.DepartureRootCheck.release(owner,entry,controller.getPos());
-        try { homeSourceTicket(admitted); pages.prepareHome(admitted.prepared); }
+        try {
+            homeSourceTicket(admitted);
+            pages.chooseDoor(admitted.prepared,dev.quantumchamber.chosen.ChosenUniverses.forDeparture(entry,admitted.frame,chamber,requested,
+                    admitted.initial.explore().orElseThrow().candidateContext()));
+            pages.prepareHome(admitted.prepared);
+        }
         catch(RuntimeException failure) { failHome(admitted,failure); }
         return StartResult.STAGING;
     }
@@ -1467,7 +1474,9 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         var previous=abandonWarnings.remove(chamber);
         if(previous!=null) org.slf4j.LoggerFactory.getLogger("quantumchamber").info("入場 ARMING 已恢復 checked 落盤：chamber={}（先前放棄原因：{}）",chamber,previous.reason());
         try {
-            sourceTicket(initial); pages.prepare(prepared);
+            sourceTicket(initial);
+            pages.chooseDoor(prepared,dev.quantumchamber.chosen.ChosenUniverses.forDeparture(source,frame,chamber,requested,candidateContext));
+            pages.prepare(prepared);
             return StartResult.STAGING;
         } catch(RuntimeException failure) {
             fail(runtime,failure); return StartResult.STAGING;

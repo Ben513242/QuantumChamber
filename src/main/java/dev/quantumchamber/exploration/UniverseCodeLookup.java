@@ -1,5 +1,6 @@
 package dev.quantumchamber.exploration;
 
+import dev.quantumchamber.universe.UniverseId;
 import dev.quantumchamber.universe.UniverseRegistryState;
 import java.util.Optional;
 import net.minecraft.registry.RegistryKey;
@@ -20,8 +21,11 @@ public final class UniverseCodeLookup {
      */
     public static Optional<String> codeOf(MinecraftServer server, RegistryKey<World> worldKey) {
         var record = UniverseRegistryState.get(server).findByWorldKey(worldKey);
-        if (record.isEmpty()) return Optional.empty();
-        var codes = UniverseShortCodes.codes(UniverseShortCodes.catalogOrdinals(server));
-        return Optional.ofNullable(codes.get(record.get().definition().universeId().value()));
+        return record.flatMap(found -> codeOf(server, found.definition().universeId()));
+    }
+
+    /** 同上，由宇宙的 ID 查。 */
+    public static Optional<String> codeOf(MinecraftServer server, UniverseId universe) {
+        return Optional.ofNullable(UniverseShortCodes.codes(UniverseShortCodes.catalogOrdinals(server)).get(universe.value()));
     }
 }

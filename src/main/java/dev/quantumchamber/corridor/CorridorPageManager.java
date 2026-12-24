@@ -6,6 +6,8 @@ import dev.quantumchamber.candidate.CandidateLedgerService;
 import dev.quantumchamber.candidate.CandidateSelection;
 import dev.quantumchamber.candidate.QuantumCandidate;
 import dev.quantumchamber.candidate.UniverseLimit;
+import dev.quantumchamber.chosen.ChosenDoor;
+import dev.quantumchamber.chosen.ChosenDoorNotice;
 import dev.quantumchamber.persistence.SessionSemantics;
 import java.util.List;
 import java.util.Map;
@@ -577,13 +579,21 @@ public final class CorridorPageManager {
         // manager.tick 本身按 server tick 去重；此欄再防止同 session 的其他路徑重複提交。
         if(!missing.isEmpty() && space.candidateTick!=server.getTicks()) {
             space.candidateTick=server.getTicks();
-            var result=exclusiveOperation(space.id,() -> candidates.commitCandidates(server,space.id,missing));
+            var result=exclusiveOperation(space.id,() -> candidates.commitCandidates(server,space.id,missing,space.chosen.destination()));
             if(result.sessionFailed()) throw new IllegalStateException("候選 checked batch 失敗，禁止發布實體門");
         }
         if(!publishable(space)) return;
         var ledger=journal.flushedRecords().get(space.id).candidateLedger();
         space.selectable=published(complete,ledger);
         noticeNowhere(space,ledger);
+        noticeChosen(space);
+    }
+
+    /** 1.7.0 S1：指定門可以選之後（或知道這一趟不會有指定門時）說明一次。 */
+    private void noticeChosen(Space space) {
+        if(space.chosenNoticed || space.chosen instanceof ChosenDoor.Door && !space.selectable.containsKey(ChosenDoorLayout.key(space.id))) return;
+        space.chosenNoticed=true;
+        ChosenDoorNotice.tell(world,space.id,ids(space.source),space.chosen);
     }
 
     /** 1.4.0 W2（使用者 2026-12-23 第 4 題）：宇宙已達上限又沒有別的宇宙可去時，對還在走廊裡的參與者說一次；同一趟不重複。 */
@@ -630,12 +640,13 @@ public final class CorridorPageManager {
         exploreLedger(space).forEach(entry -> missing.remove(entry.doorKey()));
         var due=space.candidateProgress.due(missing,server.getTicks());
         if (!due.isEmpty()) {
-            exclusiveOperation(space.id,() -> { candidates.commitExplore(server,space.id,due,space.candidateProgress); return null; });
+            exclusiveOperation(space.id,() -> { candidates.commitExplore(server,space.id,due,space.candidateProgress,space.chosen.destination()); return null; });
             if (!publishable(space)) return;
         }
         var ledger=exploreLedger(space);
         space.selectable=published(complete,ledger);
         noticeNowhere(space,ledger);
+        noticeChosen(space);
     }
     private List<dev.quantumchamber.candidate.CandidateLedgerEntry> exploreLedger(Space space) { return homeDurable(space).explore().orElseThrow().candidateLedger(); }
 
@@ -922,6 +933,12 @@ public final class CorridorPageManager {
             for (int slot : space.leases.keySet()) { allocator.release(slot); protectedLeases.remove(slot); }
             spaces.remove(sessionUuid); throw failure;
         }
+    }
+    /** 1.7.0 S1：決定這一趟的指定門。只能在預留之後、{@link #prepare}／{@link #prepareHome} 之前。 */
+    public void chooseDoor(PreparedMappings initial, ChosenDoor chosen) {
+        var space=pending(initial);
+        if (initial.baseEpoch()!=0 || space.queued || space.releasing) throw new IllegalStateException("走廊已經開始建造，不能再決定指定門");
+        space.chosen=Objects.requireNonNull(chosen,"chosen");
     }
     public void prepare(PreparedMappings initial) {
         var space=pending(initial);
@@ -2256,8 +2273,8 @@ public final class CorridorPageManager {
     }
     static final class Build {
         final MappingView view; final CorridorGeometry.Builder builder; CorridorGeometry.Cell next;
-        Build(MappingView view,boolean front,boolean rear,SessionSemantics semantics,HomeDoorLayout.Mode mode) {
-            this.view=view; builder=new CorridorGeometry.Builder(view,front,rear,semantics,mode);
+        Build(MappingView view,boolean front,boolean rear,SessionSemantics semantics,HomeDoorLayout.Mode mode,boolean chosenDoor) {
+            this.view=view; builder=new CorridorGeometry.Builder(view,front,rear,semantics,mode,chosenDoor);
         }
     }
     static final class Space {
@@ -2302,6 +2319,9 @@ public final class CorridorPageManager {
         int candidateTick=Integer.MIN_VALUE;
         /** 已經說過沒有別的宇宙可去（{@link #noticeNowhere}）。 */
         boolean nowhereNoticed;
+        /** 1.7.0 S1：這一趟的指定門，排入建造之前決定（{@link #chooseDoor}），之後不變。 */
+        ChosenDoor chosen=ChosenDoor.NONE;
+        boolean chosenNoticed;
         /** M8 走廊的候選進度；其他走廊不用。 */
         final CandidateLedgerService.ExploreProgress candidateProgress=new CandidateLedgerService.ExploreProgress();
         int checkpointBackoff,checkpointRetryTick,checkpointFailures; SessionRecoveryRecord checkpointFailedFor;
@@ -2318,7 +2338,7 @@ public final class CorridorPageManager {
         /** pending 的新實例各排一份建造工作；沿用的實例不重建。初始與換頁都用同一個 {@link #mode}。 */
         void queueBuilds() {
             for (var view : pending.target().instances()) if (!current.instances().contains(view))
-                builds.put(view.ref().slotId(),new Build(view,frontOpen,rearOpen,semantics,mode));
+                builds.put(view.ref().slotId(),new Build(view,frontOpen,rearOpen,semantics,mode,chosen instanceof ChosenDoor.Door));
         }
     }
 }

@@ -124,6 +124,24 @@ class M7ExploreDoorLayoutTest {
                 SessionSemantics.LEGACY_FORWARD_CONSUMED, Mode.HOME_WITH_CANDIDATES), "有 HOME 門的走廊只用 lateral 語意");
     }
 
+    /** 1.7.0 S1：有指定門時，只有左邊第一扇的 25 格帶標記，和右邊的 HOME 門並存；其他格和沒有指定門時相同。換頁之後那一扇不會出現第二次。 */
+    @Test void chosenDoorMarksOnlyTheFirstDoorOnTheLeft() {
+        var chosen = ModBlocks.QUANTUM_BULKHEAD.getDefaultState().with(QuantumBulkheadBlock.CHOSEN_MARKER, true);
+        for (var mode : List.of(Mode.LEGACY, Mode.HOME_WITH_CANDIDATES)) for (var facing : FACINGS) for (var pages : List.of(Set.of(0L), Set.of(0L, 1L), Set.of(7L), Set.of(-7L))) {
+            var view = view(pages, facing);
+            var expected = build(view, false, true, mode);
+            if (view.aliasStartBlock() <= 9 && view.aliasEndBlock() >= 14) for (long z = 9; z <= 13; z++) for (int y = 1; y <= 5; y++) {
+                assertEquals(Optional.of(ChosenDoorLayout.key(SESSION)), CorridorGeometry.sideDoorKey(SESSION, view, LATERAL, cell(view, 0, y, z)));
+                assertEquals(ModBlocks.QUANTUM_BULKHEAD.getDefaultState(), expected.put(cell(view, 0, y, z), chosen), "沒有指定時是一般門");
+            }
+            var actual = new HashMap<BlockPos, BlockState>();
+            var builder = new CorridorGeometry.Builder(view, false, true, LATERAL, mode, true);
+            for (CorridorGeometry.Cell cell; (cell = builder.next()) != null; ) actual.put(cell.position(), cell.state());
+            assertEquals(expected, actual, mode + " " + facing + " " + pages);
+        }
+        assertThrows(IllegalArgumentException.class, () -> new CorridorGeometry.Builder(view(Set.of(0L), Direction.NORTH), false, false, LATERAL, Mode.HOME_ONLY, true));
+    }
+
     /**
      * 入口 overlay 的 343 格不受模式影響：連接開口（{@code commitHomeInitial} 寫成 AIR 的 50 格）在開啟之後是空氣，唯一的門是入口返還門，所以 station0 兩側都沒有候選門。
      */
@@ -226,6 +244,7 @@ class M7ExploreDoorLayoutTest {
         var parts = new TreeMap<String, String>();
         for (var property : state.getProperties()) parts.put(property.getName(), value(state, property));
         parts.remove("home_marker", "false");
+        parts.remove("chosen_marker", "false");
         parts.remove("panel", "0");
         parts.remove("lamp", "0");
         return Registries.BLOCK.getId(state.getBlock()) + parts.toString();

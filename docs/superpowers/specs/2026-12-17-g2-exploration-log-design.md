@@ -373,3 +373,10 @@ lang key 用 `message.quantumchamber.journal.*` 與 `advancements.quantumchamber
 
 正文不改，以這一節為準。依據 [小收尾 spec](2026-12-19-small-wrapup-design.md) 3.1；使用者裁示原文在 note `docs/implementation-notes/2026-12-19-small-wrapup.md` 的 Step0 第 1 題。
 - 第 4 節字句表「讀不到」那一列（`G2:223`）與 `G2:147` 的引文：`message.quantumchamber.journal.unavailable` 改成「旅行資料無法讀取：剛重新載入設定就稍後再試，一直出現請找管理員。」，英文「Travel data can't be read. If settings were just reloaded, try again later; if it keeps happening, ask an admin.」。和出發被拒的同義句（M9 `start_rejected.data_unavailable`）字句相同。觸發條件與回覆方式不變。
+
+## 修訂（2026-12-24，1.7.0；使用者同意設計）
+
+正文不動，以下取代對應字句。規則、驗收見 [1.7.0 設計](2026-12-24-release-1-7-0-design.md) 的 S1，裁示原文在 note `docs/implementation-notes/2026-12-24-release-1-7-0.md` 的「設計裁示」節。
+- **3.5 指令**：多一個 `/quantumchamber journal target <代號>`，指定下一趟要去的宇宙；省略代號是取消。規則同其他子指令：只限玩家本人、只能指定自己紀錄裡的宇宙。
+- **第 4 節字句**：列表裡在宇宙目錄中的每一列後面多一個可以點的「[指定]」或「[已指定]」；有指定時，位置那一行之後多一行「已指定：…」。
+- 到達指定的宇宙時（3.3 的到達記錄點），指定就用掉。指定不寫進玩家資料，探險紀錄的存檔格式不變。

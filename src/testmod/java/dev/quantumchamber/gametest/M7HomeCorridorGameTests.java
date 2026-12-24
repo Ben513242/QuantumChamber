@@ -1685,10 +1685,13 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
         }
 
         /** 一次換頁已完成：mapping 前進到 epoch 2 的唯一新實例，舊實例已退休（checked 列與 Space 都只剩新實例的租約）。 */
-        boolean remappedOnce(UUID sid, CorridorPageManager.MappingView oldView) {
+        boolean remappedOnce(UUID sid, CorridorPageManager.MappingView oldView) { return remapped(sid, oldView, 2); }
+
+        /** 同上，換頁之後 mapping 是第 {@code epoch} 份（同一趟連續換頁用）。 */
+        boolean remapped(UUID sid, CorridorPageManager.MappingView oldView, long epoch) {
             var current = pages.currentMappings(sid);
             var row = homeRow();
-            if (row == null || current.epoch() != 2 || current.instances().size() != 1) return false;
+            if (row == null || current.epoch() != epoch || current.instances().size() != 1) return false;
             var slot = current.instances().getFirst().ref().slotId();
             return slot != oldView.ref().slotId() && row.spaceLeases().size() == 1 && row.spaceLeases().getFirst().slotId() == slot
                     && row.equals(journal.allSessions().get(sid)) && spaceSlots(sid).equals(Set.of(slot));

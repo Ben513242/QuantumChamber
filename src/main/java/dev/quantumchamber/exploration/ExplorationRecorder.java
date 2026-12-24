@@ -99,6 +99,7 @@ public final class ExplorationRecorder {
     // ---------------------------------------------------------------- 內部（不接例外，由上面的入口接）
 
     private static void arrive(ServerPlayerEntity player, UUID session, UniverseId destination, String from) {
+        dev.quantumchamber.chosen.ChosenUniverses.arrived(player.getUuid(), destination);
         var access = (ExplorationJournalAccess) player;
         var journal = read(player, session, access);
         if (journal == null) return;

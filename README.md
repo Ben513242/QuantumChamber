@@ -2,7 +2,7 @@
 
 在 Minecraft 裡蓋一座 7×7×7 的量子艙，喝下量子態藥水、關上艙門，就會進入一條量子走廊；選一扇門，世界就塌縮成另一個平行宇宙。到了那裡，你身後會出現一座投影艙，可以從它回家，也可以繼續往下一個宇宙出發。
 
-> **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21 and 1.21.1 (the same JAR). Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (freshly generated terrain: a new seed, the same seed, the same seed with normal and amplified terrain swapped, large biomes, or a spiral world whose biomes wind around the origin). The projection chamber that appears behind you takes you home or on to the next universe. Since 1.1.0, `/quantumchamber journal` keeps a personal log of the universes you have visited, with names and notes, plus three exploration advancements. Since 1.2.0, a new projection chamber arrives with a copy of the departure chamber's nearby redstone circuit (levers keep their state, supports become stone), so it is usually powered on arrival; departing from a projection chamber now requires the origin chamber to be powered, enabled and intact. Since 1.3.0, right-clicking a chamber controller with a spyglass in the main hand (or looking at it and running `/quantumchamber status`) prints a private status report in chat (powered or not, whether it can depart and why, what to do next) without changing anything, and a four-step "量子艙入門" (Quantum Chamber Basics) advancement tab hands out an in-game manual. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0 or later for your Minecraft version, and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
+> **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21 and 1.21.1 (the same JAR). Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (freshly generated terrain: a new seed, the same seed, the same seed with normal and amplified terrain swapped, large biomes, or a spiral world whose biomes wind around the origin). The projection chamber that appears behind you takes you home or on to the next universe. Since 1.1.0, `/quantumchamber journal` keeps a personal log of the universes you have visited, with names and notes, plus three exploration advancements. Since 1.2.0, a new projection chamber arrives with a copy of the departure chamber's nearby redstone circuit (levers keep their state, supports become stone), so it is usually powered on arrival; departing from a projection chamber now requires the origin chamber to be powered, enabled and intact. Since 1.3.0, right-clicking a chamber controller with a spyglass in the main hand (or looking at it and running `/quantumchamber status`) prints a private status report in chat (powered or not, whether it can depart and why, what to do next) without changing anything, and a four-step "量子艙入門" (Quantum Chamber Basics) advancement tab hands out an in-game manual. Since 1.7.0, you can choose a universe you have already visited in that journal; on the next trip the first door on the left of the corridor turns gold and leads there, as long as the chamber has been there before. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0 or later for your Minecraft version, and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
 
 ## 世界觀
 
@@ -62,6 +62,10 @@
    - 全員帶著藥效進艙、關門。走廊裡會有一扇青色的回家門，點它，再穿過投影艙的膜，就回到原艙。
    - 點其他門則是前往下一個宇宙。
 9. **探險紀錄**（1.1.0 起）：輸入 `/quantumchamber journal` 查看自己到過哪些宇宙（例如 `U-7`）與回家次數；用 `/quantumchamber journal name U-7 礦坑世界` 取名、`/quantumchamber journal note U-7 北邊有村莊` 寫備註。名字與備註只有自己看得到。
+10. **回到去過的宇宙**（1.7.0 起）：
+    - 在探險紀錄裡，點那個宇宙後面的「[指定]」，或輸入 `/quantumchamber journal target U-7`。
+    - 由你關門出發。走廊**左邊第一扇門**會變成金色，點它就到指定的宇宙；其他門照舊是隨機的。
+    - 你用的那座艙要到過那個宇宙。條件與細節見下方「G2 探險紀錄與成就」的「自選去過的宇宙」。
 
 各階段的完整規則、提示訊息與限制，見下方各 milestone 段落（M2、M5、M7～M10）、「G2 探險紀錄與成就」與「G1 查看艙的狀態與新手指引」。
 
@@ -661,8 +665,22 @@ M10 加了一種更大的艙：在 7×7×7 的艙外面隔一格、再包一圈�
 - `/quantumchamber journal [頁]`：列出到過的宇宙，最近抵達的在前，一頁 8 筆；開頭顯示目前位置、到過幾個宇宙、回家幾次。
 - `/quantumchamber journal name <代號> [名字]`：替紀錄裡的宇宙取名，最多 24 個字；省略名字就清除。
 - `/quantumchamber journal note <代號> [備註]`：寫備註，最多 100 個字；省略就清除。
+- `/quantumchamber journal target <代號>`（1.7.0 起）：指定下一趟要去的宇宙，和點列表後面的「[指定]」相同；省略代號就取消。
 - 名字與備註不能有格式碼（§）或控制字元。
 - 代號像 `U-7`，依宇宙建立的順序編號，全服一致；指令裡可以寫 `U-7`、`u-7` 或 `7`。兩個宇宙號碼相同時（不應發生），會顯示成 `U-7-ab12` 這種加上識別碼的寫法，這時指令也要寫完整的 `U-7-ab12`。
+
+**自選去過的宇宙**（1.7.0 起；規格見 [1.7.0 設計](docs/superpowers/specs/2026-12-24-release-1-7-0-design.md)）
+
+- 指定之後照平常的方式出發。走廊左邊第一扇門變成金色，通往指定的宇宙，剛進走廊時畫面下方會說明。不想去也可以選別扇門。從投影艙出發也一樣，回家門仍在右邊第一扇。
+- 點了金色的門之後，和一般的門完全相同。沒有額外代價，照舊每人一瓶藥水。
+- **能指定的**：自己的探險紀錄裡有的宇宙。
+- **會出現金色門的條件**：你用的那座艙到過那個宇宙，也就是那裡已經有它的投影艙；在原地重蓋的艙，可以沿用舊艙到過的宇宙。
+  - 這是為了安全：投影艙第一次出現會蓋掉那裡的方塊，如果哪裡都能指定，就能故意蓋掉別人的基地。在別處新蓋的艙，要先抽到過那個宇宙才能指定。
+- **不會出現的情況**：這座艙沒到過、你就在那個宇宙、從地獄或終界出發、那個宇宙目前去不了。旅程照常，畫面下方會告訴你原因。
+  - 出發前可以先用望遠鏡看控制器：狀態報告最後會多一行，寫指定的宇宙從這座艙去不去得了。
+- **多人**：以關門的人的指定為準。隊友沒去過也能一起去，只會看到代號，看不到你取的名字。
+  - 關門的人不在艙裡，或門在伺服器重開之前就關好了，都算沒有人關門，這一趟不會有金色的門，也不會說明；重新開關一次門就好。只有一個人出發時，門早就關好也算數。
+- **保留多久**：到達那個宇宙、改成別的、取消，或伺服器（單人世界）重開為止。
 
 **記什麼**
 
@@ -689,7 +707,7 @@ M10 加了一種更大的艙：在 7×7×7 的艙外面隔一格、再包一圈�
 3. 用舊版 mod 開檔，紀錄會無聲消失，不會壞檔。
 4. 紀錄是個人的：名字與備註不共享，隊友之間用代號溝通。
 5. op 用 `/data get entity` 本來就看得到玩家資料，包括紀錄（原版行為）。
-6. 代號只用來顯示與在指令裡指名，不是世界身分，也不能拿來傳送。
+6. 代號只用來顯示與在指令裡指名，不是世界身分，也不能拿來傳送；指定宇宙（1.7.0 起）之後仍要從艙出發。
 7. 一個人最多記 4096 個宇宙，超過之後不再新增。
 8. 取名與備註要等下一次玩家存檔（自動存檔、登出、停服、下一次跨越）才寫進磁碟。
 9. 紀錄損壞之後停止記錄，也不再發放探險成就；旅行不受影響。沒有自助重設，要由管理員離線編輯玩家資料。
@@ -712,7 +730,7 @@ M10 加了一種更大的艙：在 7×7×7 的艙外面隔一格、再包一圈�
 
 **報告長什麼樣**
 
-最多 8 行，常見是 5～7 行：
+最多 8 行，常見是 5～7 行（1.7.0 起，指定了宇宙時最後多一行，寫從這座艙去不去得了）：
 
 - **這座**：原艙或投影艙、大小（7×7×7 或高階 11×11×11）與所在的地方（原本世界、地獄、終界，投影艙寫宇宙代號 `U-7`）。原艙還沒登記時寫「還沒登記」。
 - **供電**：有電或沒電；原艙另外寫「啟用：是／否」；結構完整、不完整（外殼不完整、艙門不完整、艙門混用），或「無法確認（有區塊沒載入）」。

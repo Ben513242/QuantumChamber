@@ -2,6 +2,7 @@ package dev.quantumchamber.candidate;
 
 import dev.quantumchamber.collapse.CollapseBackoff;
 import dev.quantumchamber.persistence.HomeJournalBudget.CapacityExceeded;
+import dev.quantumchamber.corridor.ChosenDoorLayout;
 import dev.quantumchamber.corridor.DoorKey;
 import dev.quantumchamber.corridor.HomeDoorLayout;
 import dev.quantumchamber.persistence.FailureText;
@@ -9,6 +10,7 @@ import dev.quantumchamber.persistence.HomeSessionRecord;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.superposition.SessionState;
+import dev.quantumchamber.universe.UniverseId;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -76,9 +78,13 @@ public final class CandidateLedgerService {
     @FunctionalInterface interface InputsLoader { CandidateInputs load() throws IOException; }
 
     public CandidateBatchResult commitCandidates(MinecraftServer server, UUID sessionUuid, List<DoorKey> completeKeys) {
+        return commitCandidates(server, sessionUuid, completeKeys, Optional.empty());
+    }
+    /** {@code chosen}：這一趟的指定門（{@link ChosenDoorLayout}）通往的宇宙（1.7.0 S1）；同一趟每一批都要相同。 */
+    public CandidateBatchResult commitCandidates(MinecraftServer server, UUID sessionUuid, List<DoorKey> completeKeys, Optional<UniverseId> chosen) {
         CandidateBatchResult result;
         try {
-            result = commitCandidates(journal(server), () -> requireServerThread(server), () -> inputs(server), sessionUuid, completeKeys);
+            result = commitCandidates(journal(server), () -> requireServerThread(server), () -> inputs(server), sessionUuid, completeKeys, chosen);
         } catch (RuntimeException exception) {
             LOGGER.warn("候選 batch 無法進入 checked 提交，session={} 將安全返還：{}", sessionUuid, FailureText.describe(exception));
             return failedBatch();
@@ -102,6 +108,10 @@ public final class CandidateLedgerService {
     }
     CandidateBatchResult commitCandidates(JournalPort journal, Runnable threadGuard, InputsLoader inputs,
             UUID sessionUuid, List<DoorKey> completeKeys) {
+        return commitCandidates(journal, threadGuard, inputs, sessionUuid, completeKeys, Optional.empty());
+    }
+    CandidateBatchResult commitCandidates(JournalPort journal, Runnable threadGuard, InputsLoader inputs,
+            UUID sessionUuid, List<DoorKey> completeKeys, Optional<UniverseId> chosen) {
         try {
             threadGuard.run();
             var previous = candidateRecord(journal, sessionUuid);
@@ -121,8 +131,8 @@ public final class CandidateLedgerService {
             var loaded = inputs.load();
             var pool = loaded.discovery().eligibleSnapshot(context.discoveryWatermark(), context.sourceFamilyRef());
             var ledger = new ArrayList<>(previous.candidateLedger());
-            for (var key : missing) ledger.add(new CandidateLedgerEntry(key, loaded.resolver().resolve(key, context, pool,
-                    () -> loaded.source().apply(context.sourceFamilyRef()), loaded.universesFull())));
+            for (var key : missing) ledger.add(new CandidateLedgerEntry(key, candidate(loaded, key, context, pool,
+                    () -> loaded.source().apply(context.sourceFamilyRef()), chosen)));
             var next = copy(previous, ledger, previous.candidateSelection().orElseThrow(), previous.state());
             try { return committedKeys(commitChecked(journal, previous, next), requested); }
             catch(CapacityExceeded pending) {
@@ -139,6 +149,13 @@ public final class CandidateLedgerService {
             }
             return failedBatch();
         }
+    }
+
+    /** 一扇門的候選：指定門通往指定的宇宙，其他照 policy 抽。 */
+    private static QuantumCandidate candidate(CandidateInputs loaded, DoorKey key, CandidatePolicySnapshot context, List<UniverseDiscoveryRecord> pool,
+            Supplier<SourceGenerationSnapshot> source, Optional<UniverseId> chosen) {
+        if (chosen.isPresent() && key.equals(ChosenDoorLayout.key(key.sessionUuid()))) return loaded.resolver().chosen(key, context, pool, chosen.get());
+        return loaded.resolver().resolve(key, context, pool, source, loaded.universesFull());
     }
 
     /** 只由 NEW lazy 分支呼叫；以凍結來源取得當次 exact server 的設定 lease。 */
@@ -393,7 +410,7 @@ public final class CandidateLedgerService {
      * 也不呼叫 {@code onUnknownSourcePreset}（M8 spec D-11、D-20）。
      * <p>例外是寫入之後 journal 不能再寫（M8 spec 7.4）：寫出結果不明時，下一次存檔核對之前換頁會返還當站；結果是 QUARANTINED 時由隔離收斂返還當站。
      */
-    public void commitExplore(MinecraftServer server, UUID sessionUuid, List<DoorKey> due, ExploreProgress progress) {
+    public void commitExplore(MinecraftServer server, UUID sessionUuid, List<DoorKey> due, ExploreProgress progress, Optional<UniverseId> chosen) {
         commitExplore(new ExplorePort() {
             @Override public HomeSessionRecord checkedRow(UUID sid) { return (HomeSessionRecord) SessionRecoveryState.get(server).allFlushedSessions().get(sid); }
             @Override public boolean writable(UUID sid) {
@@ -403,10 +420,15 @@ public final class CandidateLedgerService {
             @Override public SessionRecoveryState.CommitResult append(HomeSessionRecord expected, HomeSessionRecord next) {
                 return SessionRecoveryState.get(server).commitHomeRestore(server, expected, next);
             }
-        }, () -> requireServerThread(server), () -> inputs(server), sessionUuid, due, progress, server.getTicks());
+        }, () -> requireServerThread(server), () -> inputs(server), sessionUuid, due, progress, server.getTicks(), chosen);
     }
 
     void commitExplore(ExplorePort journal, Runnable threadGuard, InputsLoader inputs, UUID sessionUuid, List<DoorKey> due, ExploreProgress progress, long tick) {
+        commitExplore(journal, threadGuard, inputs, sessionUuid, due, progress, tick, Optional.empty());
+    }
+
+    void commitExplore(ExplorePort journal, Runnable threadGuard, InputsLoader inputs, UUID sessionUuid, List<DoorKey> due, ExploreProgress progress, long tick,
+            Optional<UniverseId> chosen) {
         var batch = due; var failed = new HashSet<DoorKey>();
         boolean retry = progress.backoff.ready(tick);
         if (retry) progress.sourceFailed = false;
@@ -430,7 +452,7 @@ public final class CandidateLedgerService {
             var ledger = new ArrayList<>(explore.candidateLedger());
             for (var key : batch) {
                 source.requested = false;
-                try { ledger.add(new CandidateLedgerEntry(key, loaded.resolver().resolve(key, context, pool, source, loaded.universesFull()))); }
+                try { ledger.add(new CandidateLedgerEntry(key, candidate(loaded, key, context, pool, source, chosen))); }
                 catch (RuntimeException failure) {
                     failed.add(key);
                     if (!source.unavailable()) progress.warn(sessionUuid, "投影走廊的候選無法產生", ExploreProgress.DEFERRED, failure);

@@ -173,7 +173,8 @@ final class ExplorationGameTestSupport {
         long n = allocationOrdinal + 1;
         String code = "U-" + n, name = "北方 冰原", note = "有村莊與沙漠神殿";
         String header = j("header", 1, 0), location = j("location", code), page = j("page", 1, 1), from = j("place.home_world");
-        String plain = j("entry", code, 1, entry.get().firstDay(), entry.get().lastDay(), from);
+        // 1.7.0 S1：catalog 裡的宇宙，每一列後面有「[指定]」。
+        String button = " " + j("target_button"), plain = j("entry", code, 1, entry.get().firstDay(), entry.get().lastDay(), from) + button;
         var replies = new ArrayList<List<String>>();
         Function<String, List<String>> run = arguments -> {
             var reply = journal(connection, arguments);
@@ -184,7 +185,7 @@ final class ExplorationGameTestSupport {
         witness.put("journalNamesByCode", run.apply("name " + code + " " + name).equals(List.of(j("named", code, name)))
                 && journalOf(player).find(universe).flatMap(ExplorationJournal.UniverseEntry::name).equals(Optional.of(name)));
         witness.put("journalListsTheName", run.apply("").equals(List.of(header, location,
-                j("entry_named", code, name, 1, entry.get().firstDay(), entry.get().lastDay(), from), page)));
+                j("entry_named", code, name, 1, entry.get().firstDay(), entry.get().lastDay(), from) + button, page)));
         witness.put("journalClearsTheNameByLowerCaseCode", run.apply("name u-" + n).equals(List.of(j("name_cleared", code)))
                 && journalOf(player).find(universe).flatMap(ExplorationJournal.UniverseEntry::name).isEmpty());
         witness.put("journalNotesByNumber", run.apply("note " + n + " " + note).equals(List.of(j("noted", code)))

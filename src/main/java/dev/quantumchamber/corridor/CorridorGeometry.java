@@ -123,6 +123,7 @@ public final class CorridorGeometry {
         private final boolean frontOpen, rearOpen;
         private final SessionSemantics semantics;
         private final HomeDoorLayout.Mode mode;
+        private final boolean chosenDoor;
         private final long volume;
         private long index;
         private int overlay;
@@ -144,10 +145,15 @@ public final class CorridorGeometry {
          * 入口 overlay 與其他格三種模式相同（M7 spec §4.2、M8 spec 3.1）。有 HOME 門的走廊只用 lateral 語意。
          */
         Builder(CorridorPageManager.MappingView view, boolean frontOpen, boolean rearOpen,SessionSemantics semantics,HomeDoorLayout.Mode mode) {
+            this(view,frontOpen,rearOpen,semantics,mode,false);
+        }
+        /** {@code chosenDoor}：{@link ChosenDoorLayout} 的 25 格帶指定門標記（1.7.0 S1），其他格不變。 */
+        Builder(CorridorPageManager.MappingView view, boolean frontOpen, boolean rearOpen,SessionSemantics semantics,HomeDoorLayout.Mode mode,boolean chosenDoor) {
             this.view=view; this.frontOpen=frontOpen; this.rearOpen=rearOpen;
             this.semantics=java.util.Objects.requireNonNull(semantics);
             if (mode.homeDoor() && semantics!=SessionSemantics.LATERAL_BUFF_MAINTAINED) throw new IllegalArgumentException("HOME 走廊只用 LATERAL_BUFF_MAINTAINED");
-            this.mode=mode;
+            if (chosenDoor && !mode.candidateDoors()) throw new IllegalArgumentException("沒有一般門的走廊不能有指定門");
+            this.mode=mode; this.chosenDoor=chosenDoor;
             volume = Math.multiplyExact(view.aliasEndBlock()-view.aliasStartBlock(),49);
             if (!hasEntrance(view)) overlay=343;
         }
@@ -165,7 +171,8 @@ public final class CorridorGeometry {
                 if (side && y>0 && y<6 && Math.floorMod(logicalZ,8)>=1 && Math.floorMod(logicalZ,8)<=5) {
                     if (mode.homeDoor() && HomeDoorLayout.isHomeCell(x,y,logicalZ)) {
                         state=ModBlocks.QUANTUM_BULKHEAD.getDefaultState().with(QuantumBulkheadBlock.HOME_MARKER,true);
-                    } else if (mode.candidateDoors()) state=ModBlocks.QUANTUM_BULKHEAD.getDefaultState();
+                    } else if (mode.candidateDoors()) state=ModBlocks.QUANTUM_BULKHEAD.getDefaultState()
+                            .with(QuantumBulkheadBlock.CHOSEN_MARKER,chosenDoor && ChosenDoorLayout.isChosenCell(x,y,logicalZ));
                 }
                 return new Cell(block(frame(view),x,y,Math.toIntExact(logicalZ-view.logicalAnchorBlock())),state);
             }

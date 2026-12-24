@@ -7,19 +7,30 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+import dev.quantumchamber.chosen.ChosenDoorNotice;
+import dev.quantumchamber.chosen.ChosenUniverses;
 import dev.quantumchamber.mixin.ServerCommandSourceAccessor;
+import dev.quantumchamber.universe.UniverseId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.minecraft.command.CommandSource;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.text.ClickEvent;
+import net.minecraft.text.HoverEvent;
 import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,6 +53,11 @@ public final class ExplorationCommands {
     static final String NAMED = PREFIX + "named", NAME_CLEARED = PREFIX + "name_cleared", NOTED = PREFIX + "noted", NOTE_CLEARED = PREFIX + "note_cleared",
             NOT_FOUND = PREFIX + "not_found", INVALID_TEXT = PREFIX + "invalid_text", OWNER_ONLY = PREFIX + "owner_only", UNAVAILABLE = PREFIX + "unavailable",
             CORRUPT = PREFIX + "corrupt";
+    /** 1.7.0 S1：指定下一趟要去的宇宙。 */
+    static final String TARGET_BUTTON = PREFIX + "target_button", TARGET_BUTTON_HOVER = PREFIX + "target_button_hover", TARGET_ACTIVE = PREFIX + "target_active",
+            TARGET_ACTIVE_HOVER = PREFIX + "target_active_hover", TARGETED = PREFIX + "targeted", TARGET_CLEARED = PREFIX + "target_cleared", TARGET_NONE = PREFIX + "target_none",
+            TARGET_CURRENT = PREFIX + "target_current";
+    private static final String TARGET_COMMAND = "/quantumchamber journal target";
     /** 一頁 8 筆，配合聊天欄的高度（spec D-4）。 */
     static final int PAGE_SIZE = 8;
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
@@ -73,7 +89,9 @@ public final class ExplorationCommands {
                 .then(literal("note").then(argument("code", StringArgumentType.word())
                         .executes(context -> edit(context, Field.NOTE, ""))
                         .then(argument("text", StringArgumentType.greedyString())
-                                .executes(context -> edit(context, Field.NOTE, StringArgumentType.getString(context, "text"))))))));
+                                .executes(context -> edit(context, Field.NOTE, StringArgumentType.getString(context, "text"))))))
+                .then(literal("target").executes(ExplorationCommands::clearTarget)
+                        .then(argument("code", StringArgumentType.word()).suggests(ExplorationCommands::suggestVisited).executes(ExplorationCommands::target)))));
     }
 
     // ---------------------------------------------------------------- 查看
@@ -102,12 +120,16 @@ public final class ExplorationCommands {
         int page = Math.min(requestedPage, pages);
         reply(source, Text.translatable(HEADER, entries.size(), journal.home().map(ExplorationJournal.HomeEntry::returns).orElse(0)));
         reply(source, Text.translatable(LOCATION, location));
+        var target = ChosenUniverses.of(player.getUuid());
+        target.ifPresent(universe -> reply(source, Text.translatable(TARGET_CURRENT, ChosenDoorNotice.label(player, universe, true))));
         for (var entry : entries.subList((page - 1) * PAGE_SIZE, Math.min(entries.size(), page * PAGE_SIZE))) {
             var code = code(codes, entry.universe());
             var from = ExplorationJournal.FROM_ROOT.equals(entry.lastFrom()) ? Text.translatable(PLACE_HOME_WORLD) : code(codes, UUID.fromString(entry.lastFrom()));
-            reply(source, entry.name()
+            var row = entry.name()
                     .map(name -> Text.translatable(ENTRY_NAMED, code, Text.literal(name), entry.arrivals(), entry.firstDay(), entry.lastDay(), from))
-                    .orElseGet(() -> Text.translatable(ENTRY, code, entry.arrivals(), entry.firstDay(), entry.lastDay(), from)));
+                    .orElseGet(() -> Text.translatable(ENTRY, code, entry.arrivals(), entry.firstDay(), entry.lastDay(), from));
+            if (codes.containsKey(entry.universe())) row.append(" ").append(targetButton(codes.get(entry.universe()), target.filter(id -> id.value().equals(entry.universe())).isPresent()));
+            reply(source, row);
             entry.note().ifPresent(note -> reply(source, Text.translatable(NOTE, Text.literal(note))));
         }
         journal.home().ifPresent(home -> reply(source, Text.translatable(HOME, home.returns(), home.lastDay())));
@@ -119,6 +141,63 @@ public final class ExplorationCommands {
     private static Text code(Map<UUID, String> codes, UUID universe) {
         var code = codes.get(universe);
         return code == null ? Text.translatable(UNCATALOGED) : Text.literal(code);
+    }
+
+    // ---------------------------------------------------------------- 指定下一趟要去的宇宙（1.7.0 S1）
+
+    /** 列表每一列後面可以點的「[指定]」；已指定的那一列點下去是取消。 */
+    private static Text targetButton(String code, boolean active) {
+        return Text.translatable(active ? TARGET_ACTIVE : TARGET_BUTTON).styled(style -> style.withColor(active ? Formatting.GRAY : Formatting.GOLD)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, active ? TARGET_COMMAND : TARGET_COMMAND + " " + code))
+                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Text.translatable(active ? TARGET_ACTIVE_HOVER : TARGET_BUTTON_HOVER))));
+    }
+
+    /** 只能指定自己紀錄裡的宇宙。這座艙去不去得了，出發時才看（{@link ChosenUniverses#forDeparture}）。 */
+    private static int target(CommandContext<ServerCommandSource> context) {
+        var source = context.getSource();
+        var player = owner(source);
+        if (player == null) return 0;
+        var journal = journal(source, player);
+        if (journal == null) return 0;
+        var input = StringArgumentType.getString(context, "code");
+        Optional<UUID> universe;
+        try {
+            universe = UniverseShortCodes.resolve(input, UniverseShortCodes.codes(UniverseShortCodes.catalogOrdinals(player.getServer()))).filter(id -> journal.find(id).isPresent());
+        } catch (RuntimeException failure) {
+            return unavailable(source, player, failure);
+        }
+        if (universe.isEmpty()) {
+            source.sendError(Text.translatable(NOT_FOUND, Text.literal(input)));
+            return 0;
+        }
+        var id = UniverseId.of(universe.get());
+        ChosenUniverses.choose(player.getUuid(), id);
+        reply(source, Text.translatable(TARGETED, ChosenDoorNotice.label(player, id, true)));
+        return 1;
+    }
+
+    private static int clearTarget(CommandContext<ServerCommandSource> context) {
+        var player = owner(context.getSource());
+        if (player == null) return 0;
+        reply(context.getSource(), Text.translatable(ChosenUniverses.cancel(player.getUuid()) ? TARGET_CLEARED : TARGET_NONE));
+        return 1;
+    }
+
+    /** 自己去過的宇宙代號，提示文字是自己取的名字。讀不到時不提示。 */
+    private static CompletableFuture<Suggestions> suggestVisited(CommandContext<ServerCommandSource> context, SuggestionsBuilder builder) {
+        var player = context.getSource().getPlayer();
+        if (player == null) return builder.buildFuture();
+        try {
+            var codes = UniverseShortCodes.codes(UniverseShortCodes.catalogOrdinals(player.getServer()));
+            for (var entry : ((ExplorationJournalAccess) player).quantumchamber$getExplorationJournal().universes()) {
+                var code = codes.get(entry.universe());
+                if (code == null || !CommandSource.shouldSuggest(builder.getRemainingLowerCase(), code.toLowerCase(Locale.ROOT))) continue;
+                if (entry.name().isPresent()) builder.suggest(code, Text.literal(entry.name().get())); else builder.suggest(code);
+            }
+        } catch (RuntimeException unreadable) {
+            LOGGER.debug("指定宇宙的指令提示讀不到旅行資料：{}", unreadable.toString());
+        }
+        return builder.buildFuture();
     }
 
     // ---------------------------------------------------------------- 取名與備註

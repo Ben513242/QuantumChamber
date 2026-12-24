@@ -48,7 +48,27 @@ class ExplorationLangTest {
             List.of("owner_only", "只能由玩家本人查看或修改自己的探險紀錄。", "Only you can view or change your own journal."),
             List.of("unavailable", "旅行資料無法讀取：剛重新載入設定就稍後再試，一直出現請找管理員。",
                     "Travel data can't be read. If settings were just reloaded, try again later; if it keeps happening, ask an admin."),
-            List.of("corrupt", "探險紀錄資料損壞，無法讀取；旅行不受影響。", "Your journal data is damaged and cannot be read; travel is not affected."));
+            List.of("corrupt", "探險紀錄資料損壞，無法讀取；旅行不受影響。", "Your journal data is damaged and cannot be read; travel is not affected."),
+            List.of("target_button", "[指定]", "[Choose]"),
+            List.of("target_button_hover", "由你關門出發時，走廊左邊第一扇門會變成金色，通往這裡",
+                    "When you close the door to depart, the first door on the left of the corridor turns gold and leads here"),
+            List.of("target_active", "[已指定]", "[Chosen]"),
+            List.of("target_active_hover", "點一下取消指定", "Click to clear this choice"),
+            List.of("targeted", "已指定 %s。由你關門出發時，走廊左邊第一扇門會變成金色，通往那裡；你用的艙要先到過那個宇宙。",
+                    "Chose %s. When you close the door to depart, the first door on the left of the corridor turns gold and leads there. The chamber you use must have been to that universe before."),
+            List.of("target_cleared", "已取消指定。", "Choice cleared."),
+            List.of("target_none", "目前沒有指定宇宙。", "You have not chosen a universe."),
+            List.of("target_current", "已指定：%s", "Chosen: %s"));
+
+    /** 1.7.0 S1：剛進走廊時對指定門的說明。 */
+    private static final String C = "message.quantumchamber.chosen.";
+    private static final List<List<String>> CHOSEN = List.of(
+            List.of("door", "左邊第一扇金色的門通往 %s。", "The gold door, first on the left, leads to %s."),
+            List.of("named", "%s「%s」", "%s \"%s\""),
+            List.of("refused.dimension", "這一趟沒有金色的門：地獄與終界的艙去不了 %s。", "No gold door on this trip: chambers in the Nether and the End cannot reach %s."),
+            List.of("refused.already_there", "這一趟沒有金色的門：你已經在 %s。", "No gold door on this trip: you are already in %s."),
+            List.of("refused.unavailable", "這一趟沒有金色的門：%s 目前去不了。", "No gold door on this trip: %s cannot be reached right now."),
+            List.of("refused.no_projection", "這一趟沒有金色的門：這座艙在 %s 還沒有可用的投影艙。", "No gold door on this trip: this chamber has no usable projection chamber in %s yet."));
 
     /**
      * J3：成就的標題與說明（spec 第 4 節「另一個世界：第一次穿過量子膜，抵達平行宇宙。」這種寫法以第一個冒號分成標題與說明）。分頁的根 {@code journal} 的標題是「成就分頁」那一列；
@@ -69,6 +89,11 @@ class ExplorationLangTest {
     @Test
     void journalMessagesMatchTheSpecInBothLocales() throws IOException {
         assertAll(checks(P, TEXTS, "journal"));
+    }
+
+    @Test
+    void chosenDoorMessagesExistInBothLocales() throws IOException {
+        assertAll(checks(C, CHOSEN, "chosen"));
     }
 
     @Test

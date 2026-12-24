@@ -48,13 +48,13 @@ class M9LightLevelTest {
     }
 
     @Test
-    void bulkheadLightIsSevenOnlyOnClosedAssembledCross() {
+    void bulkheadLightIsSevenOnlyOnClosedAssembledCrossAndChosenDoor() {
         var states = ModBlocks.QUANTUM_BULKHEAD.getStateManager().getStates();
         List<Executable> checks = new ArrayList<>();
-        checks.add(() -> assertEquals(520, states.size(), "走訪 bulkhead 的全部狀態"));
+        checks.add(() -> assertEquals(1040, states.size(), "走訪 bulkhead 的全部狀態"));
         for (BlockState state : states) {
             boolean lit = !state.get(QuantumBulkheadBlock.OPEN) && !state.get(QuantumBulkheadBlock.HOME_MARKER)
-                    && CROSS_PANELS.contains(state.get(QuantumBulkheadBlock.PANEL));
+                    && (state.get(QuantumBulkheadBlock.CHOSEN_MARKER) || CROSS_PANELS.contains(state.get(QuantumBulkheadBlock.PANEL)));
             int want = lit ? CROSS_LIGHT : 0;
             checks.add(() -> assertEquals(want, state.getLuminance(), state + " 的光照"));
         }
