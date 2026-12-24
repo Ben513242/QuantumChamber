@@ -2,7 +2,7 @@
 
 在 Minecraft 裡蓋一座 7×7×7 的量子艙，喝下量子態藥水、關上艙門，就會進入一條量子走廊；選一扇門，世界就塌縮成另一個平行宇宙。到了那裡，你身後會出現一座投影艙，可以從它回家，也可以繼續往下一個宇宙出發。
 
-> **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21. Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (freshly generated terrain: a new seed, the same seed, or the same seed with normal and amplified terrain swapped). The projection chamber that appears behind you takes you home or on to the next universe. Since 1.1.0, `/quantumchamber journal` keeps a personal log of the universes you have visited, with names and notes, plus three exploration advancements. Since 1.2.0, a new projection chamber arrives with a copy of the departure chamber's nearby redstone circuit (levers keep their state, supports become stone), so it is usually powered on arrival; departing from a projection chamber now requires the origin chamber to be powered, enabled and intact. Since 1.3.0, right-clicking a chamber controller with a spyglass in the main hand (or looking at it and running `/quantumchamber status`) prints a private status report in chat (powered or not, whether it can depart and why, what to do next) without changing anything, and a four-step "量子艙入門" (Quantum Chamber Basics) advancement tab hands out an in-game manual. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0+1.21 and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
+> **English summary:** QuantumChamber is a server-authoritative Fabric mod for Minecraft 1.21 and 1.21.1 (the same JAR). Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; choose a door to collapse into a persistent parallel universe (freshly generated terrain: a new seed, the same seed, or the same seed with normal and amplified terrain swapped). The projection chamber that appears behind you takes you home or on to the next universe. Since 1.1.0, `/quantumchamber journal` keeps a personal log of the universes you have visited, with names and notes, plus three exploration advancements. Since 1.2.0, a new projection chamber arrives with a copy of the departure chamber's nearby redstone circuit (levers keep their state, supports become stone), so it is usually powered on arrival; departing from a projection chamber now requires the origin chamber to be powered, enabled and intact. Since 1.3.0, right-clicking a chamber controller with a spyglass in the main hand (or looking at it and running `/quantumchamber status`) prints a private status report in chat (powered or not, whether it can depart and why, what to do next) without changing anything, and a four-step "量子艙入門" (Quantum Chamber Basics) advancement tab hands out an in-game manual. Requires Fabric Loader 0.17.2+, Fabric API 0.102.0+1.21 and Java 21, on both the client and the server. Saves must be on a local Windows NTFS drive or a local Linux filesystem. MIT licensed.
 
 ## 世界觀
 
@@ -18,7 +18,8 @@
 
 ## 下載與安裝
 
-- 需求：Minecraft 1.21、Fabric Loader 0.17.2 以上、Fabric API 0.102.0+1.21 以上、Java 21。
+- 需求：Minecraft 1.21 或 1.21.1（1.6.0 起，同一個 JAR）、Fabric Loader 0.17.2 以上、配合該版本的 Fabric API（0.102.0 以上）、Java 21。
+- 1.21 的世界可以直接用 1.21.1 開，進行中的旅程也接得回來；用 1.21.1 開過之後，原版不建議再退回 1.21。
 - 從 GitHub Releases 下載 `quantumchamber-<版本>.jar`，放進 `mods` 資料夾。**client 與伺服器都要裝，而且版本要相同**：兩端版本不同時，方塊狀態對不上。
 - 先備份世界。這個 mod 會在存檔裡寫自己的資料，開過之後不能退回舊版本（見下方「不可降版與存檔檔案」）。
 
@@ -43,6 +44,8 @@
    - 7：條件都齊；
    - 11：旅程進行中；
    - 15：通道可以穿過。
+
+   有電、艙內每個人都有藥效、只差關門時，你會聽到一聲紫水晶輕響（1.6.0 起，見下方「提示音」）。
 5. **出發**：新蓋好的艙門是關著的，先在艙外右鍵控制器或艙門開門。全員帶著量子態效果進艙，從艙內右鍵艙門或控制器關門，就會進入量子走廊。手上拿著望遠鏡（主手、不蹲下）時，右鍵控制器是查看狀態、不是開關門，見下一步。有人騎乘時不會出發（1.3.3 起），畫面下方會提示先下來。
 6. **查看狀態**（1.3.0 起）：
    - 主手拿望遠鏡、不蹲下，右鍵控制器；或看著控制器輸入 `/quantumchamber status`。
@@ -77,7 +80,18 @@
   - 7×7×7 的投影艙還會在本體外 2 格內，蓋掉複製紅石電路用到的格（這些格不會直接致死，但寫在人身上的方塊會造成窒息傷害；見下方「投影艙的紅石電路」）。高階艙的範圍本來就是 11×11×11，不多蓋。
 - 從投影艙出發前，原艙要有電、已啟用、結構完整；原艙所在的區塊沒載入時，會先載入它再檢查，通常約 0～10 秒（見下方「投影艙的紅石電路」）。
 - 平行宇宙只有主世界；地獄與終界和原本的世界共用。
-- 新的平行宇宙是重新生成的地形，不是來源世界的複製：可能換新種子、可能和來源同種子同地形，也可能同種子但把一般與巨大化地形互換。
+- 新的平行宇宙是重新生成的地形，不是來源世界的複製。有五種，機會相等（1.6.0 起；之前只有前三種）：
+  - 新種子的普通地形；
+  - 和來源同種子、同地形；
+  - 和來源同種子，但把一般與巨大化地形互換（來源是巨大生態域或螺旋時變成巨大化）；
+  - 新種子的巨大生態域；
+  - 新種子的螺旋宇宙：生態域與海陸繞著座標原點旋成螺旋，每一帶都比較窄。洞穴、礦物與結構照原版規則，地獄與終界不受影響。做法參考 [spiral-worlds](https://github.com/oskar2517/spiral-worlds)（MIT 授權）。
+- 原本的主世界可以是普通、巨大化或巨大生態域（1.6.0 起）。超平坦、單一生態域，或用資料包、模組改過主世界地形設定的存檔，產生不出新的宇宙，出發後會被送回原艙。
+- 提示音（1.6.0 起）：都是原版音效，跟著「方塊」音量，只有同一趟的人聽得到。
+  - 紫水晶輕響：只差關門就會出發。條件一直齊著只響一次；旅程剛結束時不響。
+  - 磁石羅盤鎖定：有人選好門了，整隊都聽得到。
+  - 烽火台啟動：門口的量子膜可以穿過了。
+  - 音階盒低音：出發或點門被拒，原因看畫面下方的文字。
 - 所有世界共用同一個時間與天氣。在平行宇宙睡覺也能跳過夜晚並停雨（1.5.0 起），全伺服器會一起天亮。要多少人睡照遊戲規則 `playersSleepingPercentage`，每個世界各算各的：一個人獨自在某個宇宙睡著，就會讓所有世界天亮。
 - 在平行宇宙點得起地獄門（1.5.0 起），通往所有世界共用的地獄：
   - 從地獄門回來，會回到你進去的那個宇宙；掉落物、生物與礦車也一樣。騎著坐騎時以騎的人為準。
@@ -268,7 +282,7 @@ M4 當時，完整側門右鍵只會 checked 鎖定候選，門保持關閉、�
 **走廊**
 
 - 入口旁的下一個門位是回家門（門板中央青色）；其餘門位都是一般門（紫色），外觀一樣，點了才知道是哪一種。和從 A 出發時一樣，一般門約 5% 是「留在這裡」、約 20% 是「已去過的宇宙」、約 75% 是「新的宇宙」；還沒有可去的已知宇宙時，「已去過的」也會變成新的。達到 `quantumchamberMaxUniverses` 的上限時相反：「新的宇宙」改成「已去過的宇宙」，沒有可去的就是「留在這裡」。
-- 以當站為準：「新的宇宙」依當站的世界設定產生（可能與當站同種子、同地形設定，可能把一般與巨大化地形互換，也可能換新種子）；「已去過的宇宙」是整個存檔已經發現的宇宙，包括別座艙發現的，但不含當站，A 所在的主世界也不會出現。
+- 以當站為準：「新的宇宙」依當站的世界設定產生（五種類型見上方的規則說明）；「已去過的宇宙」是整個存檔已經發現的宇宙，包括別座艙發現的，但不含當站，A 所在的主世界也不會出現。
 - 走得很遠之後不再出現新的一般門（見下方「已知限制」）；回家門與已經出現的門照常可以點。
 
 **選門**
@@ -790,7 +804,7 @@ M9 起的外觀：量子艙門關著而且拼好時，25 格拼成一整面紫�
 
 ## 鎖定版本
 
-- Minecraft 1.21
+- Minecraft 1.21（編譯基準；同一個 JAR 也支援 1.21.1）
 - Java 21
 - Gradle Wrapper 8.8
 - Fabric Loom 1.7.4
