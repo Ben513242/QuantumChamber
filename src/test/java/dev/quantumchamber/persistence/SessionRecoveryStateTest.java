@@ -210,15 +210,36 @@ class SessionRecoveryStateTest {
         assertTrue(fresh.recoveryWritesSafe());
         var file=directory.resolve("abort-new-session.dat"); fresh.save(file.toFile(),null);
         assertTrue(SessionRecoveryState.load(file).flushedRecords().isEmpty(),"之後任何寫出都不得承認未 checked 的新 session");
-        // 已 checked 後移除的同 UUID：重新放入時沒有 flushed authority，屬未 checked；還原只回到最後 checked authority，不能讓 remove→reinsert 繞過。
-        // H3 q1 起 abort 只回退 candidate authority（legacy record 沒有，不再回退），所以這裡改用 candidate record 驗證同一性質。
+    }
+
+    /**
+     * 沒選門就回來的旅程：移除寫出並讀回確認之後，記憶體裡不再留整份紀錄（一趟約 1 MB，伺服器不重開就一直累積），只擋同一趟被放回。
+     * 確認之前（還沒寫出、寫出失敗）照舊保留，才擋得住被改過的內容。
+     */
+    @Test void aConfirmedRemovalKeepsOnlyTheSessionId() throws Exception {
         var state=SessionRecoveryState.fromNbt(SessionRecoverySchema3Test.fixture(false,false));
-        var original=state.records().values().iterator().next();
-        state.remove(original.sessionUuid()); state.save(directory.resolve("removed.dat").toFile(),null);
-        state.put(original); assertFalse(state.recoveryWritesSafe(),"移除後重新放入的同 UUID 沒有 flushed authority");
-        assertTrue(state.abortUnchecked(original));
-        assertTrue(state.records().isEmpty());
+        var original=state.records().values().iterator().next(); var id=original.sessionUuid();
+        var file=directory.resolve("removed.dat"); var blocked=file.resolve("impossible.dat").toFile();
+        state.markDirty(); state.save(file.toFile(),null); state.remove(id);
+        assertThrows(UncheckedIOException.class,() -> state.checkedSave(blocked,null));
+        assertTrue(retained(state,id),"寫出失敗時還不能丟掉歷史");
         for(var changed : candidateAuthorityChanges(original)) assertThrows(IllegalArgumentException.class,() -> state.put(changed));
+        state.put(original); state.save(file.toFile(),null);
+        assertTrue(retained(state,id),"確認之前放回來的，照舊是進行中的旅程");
+        state.remove(id); state.save(file.toFile(),null);
+        assertFalse(retained(state,id),"確認移除之後不再持有整份紀錄");
+        assertThrows(IllegalStateException.class,() -> state.put(original),"同一趟不能再放回");
+        assertTrue(state.records().isEmpty()); assertTrue(state.recoveryWritesSafe()); assertFalse(state.isDirty());
+        assertTrue(SessionRecoveryState.load(file).flushedRecords().isEmpty());
+    }
+
+    private static boolean retained(SessionRecoveryState state,UUID id) throws Exception {
+        boolean found=false;
+        for(var name : List.of("records","flushed","authorityHistory","checkedAuthority")) {
+            var field=SessionRecoveryState.class.getDeclaredField(name); field.setAccessible(true);
+            found|=((java.util.Map<?,?>)field.get(state)).containsKey(id);
+        }
+        return found;
     }
 
     /** H3 q1：CAS 成立時也只回退尚未 checked 的 candidate authority；candidate 三欄位已 checked、只差進度的 current 不得倒退。 */
@@ -733,7 +754,8 @@ class SessionRecoveryStateTest {
         assertFalse(state.isDirty());
         assertTrue(state.flushedRecords().isEmpty());
         assertEquals(2, SessionJournalStore.read(target).getCompound("data").getInt("SchemaVersion"));
-        state.put(SessionRecoveryState.fromNbt(fixture("ARMING", true)).records().values().iterator().next());
+        var another = fixture("ARMING", true); record(another).putUuid("SessionUuid", UUID.fromString("00000000-0000-0000-0000-00000000000a"));
+        state.put(SessionRecoveryState.fromNbt(another).records().values().iterator().next());
         assertThrows(UncheckedIOException.class, () -> state.checkedSave(target.resolve("impossible.dat").toFile(), null));
         assertTrue(state.isDirty());
         assertTrue(state.flushedRecords().isEmpty());

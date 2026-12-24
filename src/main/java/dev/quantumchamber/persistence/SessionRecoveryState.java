@@ -177,9 +177,9 @@ public final class SessionRecoveryState extends PersistentState {
         }
     }
     private final Map<UUID, JournalSession> records = new LinkedHashMap<>();
-    // 僅存活於本 process；remove 與空 journal flush 都不能抹去同 UUID 的最後 authority。
+    // 僅存活於本 process；remove 之後到讀回確認之前，都不能抹去同 UUID 的最後 authority。
     private final Map<UUID, JournalSession> authorityHistory = new LinkedHashMap<>();
-    // 最後一份經 strict load／readback 承認的 authority（一般 remove 後仍保留）；只供 restoreCheckedAuthority 還原 history
+    // 最後一份經 strict load／readback 承認的 authority（一般 remove 之後保留到讀回確認，見 settleRemoved）；只供 restoreCheckedAuthority 還原 history
     // （abortUnchecked、convergeQuarantined、commitRestore 與 terminate 的失敗還原）。checked 終局讀回確認後才修剪該 session。
     private final Map<UUID, JournalSession> checkedAuthority = new LinkedHashMap<>();
     // CAS 還原失敗或 owner 未能還原的 session：未 checked current 永不寫出，寫入時只用上一份 flushed authority；由 convergeQuarantined 收斂。
@@ -211,6 +211,8 @@ public final class SessionRecoveryState extends PersistentState {
     private boolean m5ReadyThisInstance;
     // 已 checked 終局（讀回確認不存在）的 session：本 process 內 put 一律拒絕同一個 UUID。
     private final java.util.Set<UUID> terminated = new HashSet<>();
+    // 已經 remove、寫出還沒讀回確認的 session。
+    private final java.util.Set<UUID> removedUnconfirmed = new HashSet<>();
     // roll-forward 類寫入（spec §6）尚未經 checked flush 讀回確認的 session；collapse view 只在這時採用 current。
     private final java.util.Set<UUID> rollForwardPending = new HashSet<>();
     // 「讀回已確認之後才出現的例外」最近一次 WARN 的去重鍵（FailureText.dedupeKey），以 session 為單位；該 session 下一次乾淨的
@@ -1005,7 +1007,22 @@ public final class SessionRecoveryState extends PersistentState {
                 .anyMatch(record -> record!=null && (record instanceof HomeSessionRecord || receiptRetained(record.state()))))
             throw new IllegalStateException("MEASURED 與塌縮狀態的 receipt 必須保留，不能經一般 remove 消耗（只有 checked 終局 API 可以移除）");
         if (records.remove(id) == null) return false;
+        removedUnconfirmed.add(id);
         markDirty(); return true;
+    }
+    /**
+     * 一般 remove 的寫出已讀回確認：整份歷史不再需要，只留 process 內 tombstone 擋同一趟被放回（1.6.0 C5），和 {@link #terminate} 相同。
+     * 沒選門就回來的旅程一趟有三百多扇門，整份留著約占 1 MB，直到伺服器重開。
+     */
+    private void settleRemoved() {
+        removedUnconfirmed.removeIf(id -> {
+            // 寫出之前又放了回來：照舊是進行中的旅程。
+            if (records.containsKey(id)) return true;
+            if (flushed.containsKey(id)) return false;
+            authorityHistory.remove(id); checkedAuthority.remove(id); confirmedFailureWarnings.remove(id);
+            terminated.add(id);
+            return true;
+        });
     }
     public void flush(MinecraftServer server) {
         requireServerThread(server);
@@ -1149,6 +1166,7 @@ public final class SessionRecoveryState extends PersistentState {
                 flushed = decoded.allFlushedSessions();
                 authorityHistory.putAll(flushed);
                 checkedAuthority.putAll(flushed);
+                settleRemoved();
                 candidateInitialized |= actual.getCompound("data").getInt("SchemaVersion") >= 3;
                 schemaFiveEvidence |= actual.getCompound("data").getInt("SchemaVersion") >= 5;
                 schemaSixEvidence |= actual.getCompound("data").getInt("SchemaVersion") == 6;
