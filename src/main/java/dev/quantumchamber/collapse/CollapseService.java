@@ -12,6 +12,7 @@ import dev.quantumchamber.chamber.ChamberOccupantService;
 import dev.quantumchamber.chamber.ChamberPowerCoordinator;
 import dev.quantumchamber.chamber.ChamberRegistryState;
 import dev.quantumchamber.chamber.ChamberSessions;
+import dev.quantumchamber.chamber.TripSounds;
 import dev.quantumchamber.chamber.WorldChamberBlockView;
 import dev.quantumchamber.corridor.CorridorPageManager;
 import dev.quantumchamber.persistence.CollapseFields;
@@ -740,6 +741,7 @@ public final class CollapseService {
         originDoors.openPassage(next);
         refresh(next, "提交 PASSAGE_READY 之後刷新 Controller");
         notifyInside(next, MESSAGE_PASSAGE_OPENED);
+        for (var insider : inside(next)) TripSounds.PASSAGE_OPENED.play(server.getPlayerManager().getPlayer(insider));
     }
 
     /** PASSAGE_READY 之前必須都已確認的權威（spec §10.2「相關權威」，純函式）：catalog、discovery、projection ledger，NEW 另加 allocation ledger。 */

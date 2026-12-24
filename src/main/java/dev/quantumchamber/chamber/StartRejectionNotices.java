@@ -74,6 +74,11 @@ public final class StartRejectionNotices {
         return previous == null || previous.category() != category || now - previous.sentTick() >= RESEND_TICKS;
     }
 
+    /** 提示音（1.6.0 C4）：同一個原因每 10 秒重送的文字不再響一次；「正在檢查」還不是被拒。 */
+    static boolean soundsFirstTime(Entry previous, StartRejection category) {
+        return category != StartRejection.ROOT_CHECKING && (previous == null || previous.category() != category);
+    }
+
     /** {@code onUse}（[D-27]）：點擊者不在這個 tick 已送出的對象之內時，由 {@code onUse} 對他送一則。 */
     static boolean onUseSends(SameTick tick, UUID clicker) {
         return !tick.sent().contains(clicker);
@@ -172,8 +177,10 @@ public final class StartRejectionNotices {
             var player = players.getPlayer(id);
             if (player != null) online.add(player);
         }
+        var previous = entries.get(key);
+        boolean sound = soundsFirstTime(previous, reason.get());
         var targets = rejected(key, reason.get(), world.getServer().getTicks(), online.stream().map(PlayerEntity::getUuid).toList());
-        for (var player : online) if (targets.contains(player.getUuid())) send(player, reason.get());
+        for (var player : online) if (targets.contains(player.getUuid())) send(player, reason.get(), sound);
     }
 
     /**
@@ -184,7 +191,7 @@ public final class StartRejectionNotices {
         try {
             var tick = INSTANCE.sameTick(new Key(world.getRegistryKey(), pos), world.getServer().getTicks());
             if (tick.isEmpty()) return false;
-            if (onUseSends(tick.get(), player.getUuid())) send(player, tick.get().category());
+            if (onUseSends(tick.get(), player.getUuid())) send(player, tick.get().category(), tick.get().category() != StartRejection.ROOT_CHECKING);
             return true;
         } catch (RuntimeException failure) {
             LOGGER.debug("出發被拒的提示：Controller 的同 tick 查詢丟出例外，照舊送艙體字句：{}", failure.toString());
@@ -196,9 +203,10 @@ public final class StartRejectionNotices {
      * 送一則被拒提示（所有送出都經這裡；testmod 的 {@code StartRejectionPromptSwitchMixin} 在開頭依開關取消，見證「只讀」）。以類別的完整 key 送 actionbar（投影艙電路 spec 4.3：
      * 原艙檢查的類別不是 {@code m9.} 開頭）；比照 {@link M9Feedback#actionbar}，玩家是 null 或送出丟出時不做事（只記 DEBUG）。
      */
-    private static void send(PlayerEntity player, StartRejection category) {
+    private static void send(PlayerEntity player, StartRejection category, boolean sound) {
         if (player == null) return;
         try { player.sendMessage(Text.translatable(category.key()), true); }
         catch (RuntimeException failure) { LOGGER.debug("出發被拒的提示沒有送出（{}）：{}", category, failure.toString()); }
+        if (sound) TripSounds.REFUSED.play(player);
     }
 }

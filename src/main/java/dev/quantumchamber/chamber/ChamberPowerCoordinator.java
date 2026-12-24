@@ -109,6 +109,8 @@ public final class ChamberPowerCoordinator {
             });
             // M9 spec 5.3：燈號寫在 changeState 之後；Dead 只在 next＝INVALID 時看。
             writeLamp(world, controller, ChamberLamp.lamp(next, next == ChamberState.INVALID && entry.dead()));
+            DepartureCue.refreshed(world, controller, projection, next, controller.activationBlocked(),
+                    () -> new ChamberActivationService().evaluateEntryReadiness(world, controller));
             return;
         }
         if (role.isEmpty() || controller.instanceKind() != ChamberInstanceKind.ORIGIN) {
@@ -217,6 +219,9 @@ public final class ChamberPowerCoordinator {
         }
         // M9 spec 5.3、[D-17]：燈號寫在保護協調與量子膜正規化之後。上面的事後核對拿的是開頭讀下的 block，燈號若先寫，核對會失敗、保護協調不完成。
         writeLamp(world, controller, ChamberLamp.lamp(next, false));
+        // 要斷電才能再試的艙，關門不會出發。
+        DepartureCue.refreshed(world, controller, frame, next, controller.activationBlocked() || controller.candidateRetryRequiresLow(),
+                () -> activation.evaluateReadiness(world, controller));
     }
 
     /** M9 T4：只算得出 INVALID 的分支（{@code changeState} 之後寫燈號 0；spec 5.3 的 :74、:85、:92、:97）。 */

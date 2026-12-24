@@ -1,6 +1,7 @@
 package dev.quantumchamber.gametest;
 
 import com.mojang.authlib.GameProfile;
+import dev.quantumchamber.chamber.TripSounds;
 import dev.quantumchamber.candidate.QuantumCandidate;
 import dev.quantumchamber.chamber.AdaptiveAlloyBlock;
 import dev.quantumchamber.chamber.ChamberCollapsePort;
@@ -31,6 +32,7 @@ import dev.quantumchamber.registry.ModBlocks;
 import dev.quantumchamber.registry.ModEffects;
 import dev.quantumchamber.superposition.SessionState;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
@@ -55,6 +57,7 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.network.packet.s2c.play.ClearTitleS2CPacket;
 import net.minecraft.network.packet.s2c.play.GameMessageS2CPacket;
 import net.minecraft.network.packet.s2c.play.OverlayMessageS2CPacket;
+import net.minecraft.network.packet.s2c.play.PlaySoundS2CPacket;
 import net.minecraft.network.packet.s2c.play.SubtitleS2CPacket;
 import net.minecraft.network.packet.s2c.play.TitleFadeS2CPacket;
 import net.minecraft.network.packet.s2c.play.TitleS2CPacket;
@@ -1610,8 +1613,10 @@ final class M5GameTestSupport {
     static Hud hud(ConnectedGameTestPlayer connection) {
         var overlays = new ArrayList<String>();
         var titles = new ArrayList<String>();
+        var sounds = new ArrayList<TripSounds>();
         for (var packet : connection.drainOutbound(Object.class)) {
             switch (packet) {
+                case PlaySoundS2CPacket sound -> Arrays.stream(TripSounds.values()).filter(cue -> cue.sound() == sound.getSound().value()).forEach(sounds::add);
                 case GameMessageS2CPacket message when message.overlay() -> overlays.add(textKey(message.content()));
                 case OverlayMessageS2CPacket overlay -> overlays.add(textKey(overlay.text()));
                 case TitleFadeS2CPacket fade -> titles.add("fade " + fade.getFadeInTicks() + "/" + fade.getStayTicks() + "/" + fade.getFadeOutTicks());
@@ -1621,7 +1626,7 @@ final class M5GameTestSupport {
                 default -> { }
             }
         }
-        return Hud.of(overlays, titles);
+        return Hud.of(overlays, titles, sounds);
     }
 
     /** M9 的 actionbar 提示的 key 前首碼（M9 spec 第 10 節）。{@link Hud#overlays} 濾掉以它開頭的 key，另放在 {@link Hud#m9Overlays}（M9 spec 第 13 節、plan [P-12]）。 */
@@ -1633,11 +1638,11 @@ final class M5GameTestSupport {
      * <p>M9 spec 第 13 節（plan [P-12]，T6 Step 0）：{@code overlays} 不含 {@link #M9_KEY_PREFIX} 開頭的 key（只濾這個前首碼；M9 之前沒有這種 key，以精確清單或空集合斷言 actionbar 的
      * 既有案例因此不受 M9 新提示影響）。濾掉的 key 依送出順序放在 {@code m9Overlays}，M9 的案例以它做具名斷言（V07、V09、V27、V28）。
      */
-    record Hud(List<String> overlays, List<String> titles, List<String> m9Overlays) {
+    record Hud(List<String> overlays, List<String> titles, List<String> m9Overlays, List<TripSounds> sounds) {
         /** 把讀到的 actionbar 分成 M9 與其他（各自保持送出順序）。 */
-        static Hud of(List<String> all, List<String> titles) {
+        static Hud of(List<String> all, List<String> titles, List<TripSounds> sounds) {
             return new Hud(all.stream().filter(key -> !key.startsWith(M9_KEY_PREFIX)).toList(), List.copyOf(titles),
-                    all.stream().filter(key -> key.startsWith(M9_KEY_PREFIX)).toList());
+                    all.stream().filter(key -> key.startsWith(M9_KEY_PREFIX)).toList(), List.copyOf(sounds));
         }
     }
 

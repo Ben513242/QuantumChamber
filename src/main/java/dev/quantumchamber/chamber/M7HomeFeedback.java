@@ -67,6 +67,16 @@ public final class M7HomeFeedback {
         EXPLORE_CONTROLLER_PASSAGE
     }
 
+    /** 點門或關門被拒的原因，送出時加上「被拒絕」的提示音（1.6.0 C4）；等待與結果類的不加。 */
+    static boolean refused(Reason reason) {
+        return switch (reason) {
+            case ROOT_UNPOWERED, ROOT_DISABLED, ROOT_DESTROYED, ROOT_INVALID, CHECK_TIMEOUT, CHAMBER_BUSY, ENTRY_UNVERIFIED, DEAD_CHAMBER, SELECT_FAILED,
+                    HOME_SELECTING, DOOR_SELECT_FAILED, JOURNAL_STOPPED -> true;
+            case CHECKING_ROOT, RETURN_STOPPED, PASSAGE_CLOSED, TRANSFER_FAILED, HOME_ARRIVED, CORRIDOR_BUILDING, CONTROLLER_PASSAGE, NOT_CROSSED,
+                    EXPLORE_CONTROLLER_PASSAGE -> false;
+        };
+    }
+
     /** {@code reason} 的 translatable key（純函式）。 */
     public static String key(Reason reason) {
         return switch (Objects.requireNonNull(reason, "reason")) {
@@ -114,6 +124,7 @@ public final class M7HomeFeedback {
         if (player == null) return;
         try { player.sendMessage(text(reason), true); }
         catch (RuntimeException failure) { LOGGER.debug("回程提示沒有送出（{}）：{}", reason, failure.toString()); }
+        if (refused(reason)) TripSounds.REFUSED.play(player);
     }
 
     /** 對 {@code player} 送一則 title：先送淡入、停留、淡出，再送 title；不送 subtitle、不用 actionbar。玩家是 null 或送出丟出時不做事（只記 DEBUG）。 */

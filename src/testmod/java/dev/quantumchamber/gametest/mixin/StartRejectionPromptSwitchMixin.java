@@ -16,9 +16,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(value=StartRejectionNotices.class,remap=false)
 abstract class StartRejectionPromptSwitchMixin {
-    @Inject(method="send(Lnet/minecraft/entity/player/PlayerEntity;Ldev/quantumchamber/chamber/StartRejection;)V",
+    @Inject(method="send(Lnet/minecraft/entity/player/PlayerEntity;Ldev/quantumchamber/chamber/StartRejection;Z)V",
             at=@At("HEAD"),cancellable=true,remap=false,require=1,allow=1)
-    private static void quantumchamberTest$silence(PlayerEntity player,StartRejection category,CallbackInfo callback) {
+    private static void quantumchamberTest$silence(PlayerEntity player,StartRejection category,boolean sound,CallbackInfo callback) {
         if(M9TestHooks.startRejectionPromptsSilenced()) callback.cancel();
     }
 }

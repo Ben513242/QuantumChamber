@@ -2,6 +2,7 @@ package dev.quantumchamber.candidate;
 
 import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.chamber.M7HomeFeedback;
+import dev.quantumchamber.chamber.TripSounds;
 import dev.quantumchamber.corridor.CorridorPageManager;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.persistence.SessionRecoveryState;
@@ -56,9 +57,13 @@ public final class CandidateDoorInteraction {
             });
             if (outcome == CandidateLedgerService.SelectionOutcome.SELECTED) {
                 tellSelected(player);
+                soundLocked(server, SessionRecoveryState.get(server).flushedRecords().get(sessionUuid).participants());
                 return Optional.of(ActionResult.SUCCESS);
             }
-            if (unsupportedDimension[0]) player.sendMessage(Text.translatable(MESSAGE_DIMENSION_DOOR_UNAVAILABLE), true);
+            if (unsupportedDimension[0]) {
+                player.sendMessage(Text.translatable(MESSAGE_DIMENSION_DOOR_UNAVAILABLE), true);
+                TripSounds.REFUSED.play(player);
+            }
             if (outcome == CandidateLedgerService.SelectionOutcome.ALREADY_SELECTED) tellLocked(player);
             if (waiting[0]) tellWaiting(sessions, player);
             if (outcome == CandidateLedgerService.SelectionOutcome.COMMIT_FAILED) {
@@ -110,6 +115,7 @@ public final class CandidateDoorInteraction {
         }
         LOGGER.info("一般門選門已 checked（MEASURED）：session={} player={} station={} side={}", sessionUuid, player.getUuid(), door.key().logicalStationIndex(), door.key().wallSide());
         tellSelected(player);
+        soundLocked(server, SessionRecoveryState.get(server).allFlushedSessions().get(sessionUuid).participants());
         return ActionResult.SUCCESS;
     }
 
@@ -133,7 +139,15 @@ public final class CandidateDoorInteraction {
 
     private static void tellSelected(ServerPlayerEntity player) { player.sendMessage(Text.translatable("message.quantumchamber.candidate.selected"), true); }
     /** 已選定之後再點門。從投影艙出發的走廊，HOME 門也用它（M8 spec D-28）。 */
-    public static void tellLocked(ServerPlayerEntity player) { player.sendMessage(Text.translatable("message.quantumchamber.candidate.locked"), true); }
+    public static void tellLocked(ServerPlayerEntity player) {
+        player.sendMessage(Text.translatable("message.quantumchamber.candidate.locked"), true);
+        TripSounds.REFUSED.play(player);
+    }
+
+    /** 選門已寫入：同一趟在線的每個人都聽到，不只點門的人（1.6.0 C4）。回家門的選定也用它。 */
+    public static void soundLocked(net.minecraft.server.MinecraftServer server, java.util.Collection<SessionRecoveryRecord.Participant> crew) {
+        for (var person : crew) TripSounds.DOOR_LOCKED.play(server.getPlayerManager().getPlayer(person.playerUuid()));
+    }
 
     /** guard 已釋放後同步標記 failure；不發任何成功訊息，也不依賴 refresh、斷線或重啟收斂。 */
     private static void failSession(CorridorPageManager pages, java.util.UUID sessionUuid) {

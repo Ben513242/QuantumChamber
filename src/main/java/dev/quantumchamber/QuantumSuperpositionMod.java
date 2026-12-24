@@ -43,6 +43,7 @@ public final class QuantumSuperpositionMod implements ModInitializer {
         ChamberControllerLoadSyncQueue.initialize();
         // M9 spec 3.3：出發被拒提示的去重紀錄不持久化，SERVER_STOPPED 時清空。
         dev.quantumchamber.chamber.StartRejectionNotices.initialize();
+        dev.quantumchamber.chamber.TripSounds.initialize();
         // G2 spec 3.3：探險紀錄的 WARN 去重不持久化，SERVER_STOPPED 時清空。
         dev.quantumchamber.exploration.ExplorationRecorder.initialize();
         // G2 spec 3.5：/quantumchamber journal。

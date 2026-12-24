@@ -28,6 +28,7 @@ import static dev.quantumchamber.gametest.M5UniverseSupport.reapplyQueuedTicks;
 import static dev.quantumchamber.gametest.M5UniverseSupport.releaseThenComplete;
 import static dev.quantumchamber.gametest.M5UniverseSupport.sealedWith;
 
+import dev.quantumchamber.chamber.TripSounds;
 import dev.quantumchamber.chamber.ChamberControllerBlock;
 import dev.quantumchamber.chamber.ChamberControllerBlockEntity;
 import dev.quantumchamber.chamber.ChamberFrame;
@@ -124,8 +125,10 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                 witness.put("readyCommittedWithTheNonParticipantInside", passageOpened(capture, sid) == 1 && ready.collapse().crossed().isEmpty()
                         && ready.collapse().passageExpiresAtGameTime() == ready.collapse().passageOpenedAtGameTime() + 1200);
                 witness.put("passableMembrane", M5GameTestSupport.doorPassable(world, frame));
-                witness.put("openedMessageOnlyToTheParticipantInside", M5GameTestSupport.overlayKeys(origin.connection).contains(CollapseService.MESSAGE_PASSAGE_OPENED)
-                        && !M5GameTestSupport.overlayKeys(outsider).contains(CollapseService.MESSAGE_PASSAGE_OPENED));
+                var insideHud = M5GameTestSupport.hud(origin.connection); var outsideHud = M5GameTestSupport.hud(outsider);
+                witness.put("openedMessageOnlyToTheParticipantInside", insideHud.overlays().contains(CollapseService.MESSAGE_PASSAGE_OPENED)
+                        && !outsideHud.overlays().contains(CollapseService.MESSAGE_PASSAGE_OPENED));
+                witness.put("openedSoundOnlyToTheParticipantInside", insideHud.sounds().equals(List.of(TripSounds.PASSAGE_OPENED)) && outsideHud.sounds().isEmpty());
                 MinecartEntity[] cart = {null};
                 at(context, readyAt + 1, hooks, () -> {
                     M5GameTestSupport.standInDoorway(n, frame, 2.5, 1, 0.7, 0, 0, Vec3d.ZERO);

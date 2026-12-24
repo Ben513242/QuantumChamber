@@ -1,5 +1,6 @@
 package dev.quantumchamber.gametest;
 
+import dev.quantumchamber.chamber.TripSounds;
 import dev.quantumchamber.chamber.ChamberControllerBlock;
 import dev.quantumchamber.corridor.CorridorPageManager;
 import dev.quantumchamber.corridor.DoorKey;
@@ -132,6 +133,7 @@ public final class DoorHintGameTests implements FabricGameTest {
             for (var connection : trip.f.players) {
                 var hud = M5GameTestSupport.hud(connection);
                 c.assertTrue(hud.overlays().equals(List.of(JOURNAL_STOPPED)) && hud.m9Overlays().isEmpty(), "W4_START_HINT：出發被拒要說明旅程紀錄已停止寫入：" + hud);
+                c.assertEquals(List.of(TripSounds.REFUSED), hud.sounds(), "出發被拒的提示音");
             }
             c.assertTrue(trip.f.record() == null, "W4_FIXTURE：沒有出發：" + trip.f.record());
             stop.close();

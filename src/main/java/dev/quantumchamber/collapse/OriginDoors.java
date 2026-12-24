@@ -13,6 +13,7 @@ import dev.quantumchamber.chamber.ChamberOriginAuthority;
 import dev.quantumchamber.chamber.ChamberPowerCoordinator;
 import dev.quantumchamber.chamber.ChamberRegistryState;
 import dev.quantumchamber.chamber.ChamberSessionGateway;
+import dev.quantumchamber.chamber.TripSounds;
 import dev.quantumchamber.collapse.CollapseService.Prepare;
 import dev.quantumchamber.collapse.CollapseService.Track;
 import dev.quantumchamber.persistence.FailureText;
@@ -495,6 +496,7 @@ final class OriginDoors {
                         home.state() == SessionState.PASSAGE_READY ? HomeClosure.DoorPhase.PASSAGE : HomeClosure.DoorPhase.PREPARE, server.getOverworld().getTime());
                 case REFUSE_BUSY -> {
                     player.sendMessage(Text.translatable(MESSAGE_CHAMBER_BUSY), true);
+                    TripSounds.REFUSED.play(player);
                     LOGGER.debug(LOG_MARKER, "回程 B 門的開關被拒、不改門（非參與者；這座艙已有旅程進行中）：session={} chamber={} 玩家={}", sid, home.chamberUuid(), player.getUuid());
                     yield ChamberCollapsePort.DoorUse.REFUSED;
                 }

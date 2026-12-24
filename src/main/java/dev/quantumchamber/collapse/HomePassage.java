@@ -14,6 +14,7 @@ import dev.quantumchamber.chamber.ChamberPowerCoordinator;
 import dev.quantumchamber.chamber.ChamberSessions;
 import dev.quantumchamber.chamber.ChamberSpaceCoordinates;
 import dev.quantumchamber.chamber.M7HomeFeedback;
+import dev.quantumchamber.chamber.TripSounds;
 import dev.quantumchamber.chamber.WorldChamberBlockView;
 import dev.quantumchamber.collapse.HomeEndpointAuthority.EntryStatus;
 import dev.quantumchamber.collapse.HomeEndpointAuthority.RootStatus;
@@ -905,6 +906,7 @@ public final class HomePassage {
         if (!state.general && now - state.acquiredAt >= LEASE_TICKS - 1) renewLeaseAtBoundary(next, state, now);
         passable(next, state, now);
         if (state.general) tell(inside(next), CollapseService.MESSAGE_PASSAGE_OPENED);
+        for (var id : inside(next)) TripSounds.PASSAGE_OPENED.play(online(id));
     }
 
     /**
