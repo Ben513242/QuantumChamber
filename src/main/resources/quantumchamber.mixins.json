@@ -15,7 +15,6 @@
     "ItemEntityNetherOriginMixin",
     "StructurePlacementCalculatorDeferredMixin",
     "ChunkGeneratingUniverseSettingsMixin",
-    "DataPackContentsRefreshSealMixin",
     "WorldSetBlockStateMixin",
     "ServerPlayerRecoveryCheckpointMixin",
     "ServerPlayerExplorationJournalMixin",
@@ -43,16 +42,6 @@
     "NetherFortressGeneratorStateMixin",
     "EndCityGeneratorStateMixin",
     "EndCityBridgeStateMixin",
-    "StructureTemplateManagerSettingsGateMixin",
-    "StructureTemplateSettingsGateMixin",
-    "StructureTemplateManagerSettingsAccessor",
-    "StructureTemplateSettingsAccessor",
-    "EndIslandsSettingsStateMixin",
-    "SimplexSettingsStateMixin",
-    "DensityBinarySettingsAccess",
-    "InterpolatedSettingsStateMixin",
-    "OctavePerlinSettingsStateMixin",
-    "PerlinSettingsStateMixin",
     "PersistentStateManagerJournalCacheMixin"
   ]
 }

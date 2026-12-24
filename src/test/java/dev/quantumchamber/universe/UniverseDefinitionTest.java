@@ -171,7 +171,7 @@ class UniverseDefinitionTest {
         var definition = legacy.copy();
         definition.remove("DesiredAvailability");
         byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
-                .digest(Minecraft121SettingsGraph.canonicalNbt(definition, 1024 * 1024));
+                .digest(CanonicalNbt.encode(definition, 1024 * 1024));
         var migrated = newM6RecordNbt();
         migrated.putString("Provenance", "MIGRATED_SCHEMA1");
         migrated.putByteArray("LegacySchemaOneDigest", digest);

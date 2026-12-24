@@ -13,10 +13,9 @@
 
 ## M6 Task8B2-G 定向
 
-`Minecraft121TemplateAccessGateTest` 驗固定 1.21 manager/template 的 shared wrap、identity 關聯、retire/no-upgrade/nested 與 100ms lease 拒絕；`Minecraft121SettingsContextsTest` 驗同server、epoch、inflight/失敗與 stop 的 lease 失效。這些是 JUnit 單元及離線原生方法證據，正式 server reload/worker 與設定快照成功路徑仍依後續 gate。
+`Minecraft121SettingsContextsTest` 驗同server、epoch、inflight/失敗與 stop 的 lease 失效。這些是 JUnit 單元及離線原生方法證據，正式 server reload/worker 與設定快照成功路徑仍依後續 gate。
 
 ```powershell
-pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6JUnit -TestClass dev.quantumchamber.universe.Minecraft121TemplateAccessGateTest -Label m6-settings-gate
 pwsh -NoProfile -File scripts/verification/gates.ps1 -Mode M6JUnit -TestClass dev.quantumchamber.universe.Minecraft121SettingsContextsTest -Label m6-settings-contexts
 ```
 

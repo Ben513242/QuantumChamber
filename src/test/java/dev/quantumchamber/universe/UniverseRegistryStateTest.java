@@ -145,7 +145,7 @@ class UniverseRegistryStateTest {
 
     private static byte[] rowBytes(NbtCompound row) throws Exception {
         // compound key 的物理迭代順序不屬於 NBT 語意；canonical bytes 保留型別、全部欄位與 list 次序。
-        return Minecraft121SettingsGraph.canonicalNbt(row, 1024 * 1024);
+        return CanonicalNbt.encode(row, 1024 * 1024);
     }
 
     private static UniverseRecord m6CatalogFixture() {

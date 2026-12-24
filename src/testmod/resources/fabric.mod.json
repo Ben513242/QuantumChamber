@@ -34,7 +34,6 @@
       "dev.quantumchamber.gametest.M6UniverseParityGameTests",
       "dev.quantumchamber.gametest.M6UniversePortalGameTests",
       "dev.quantumchamber.gametest.M6SettingsGameTests",
-      "dev.quantumchamber.gametest.M6RefreshSealGameTests",
       "dev.quantumchamber.gametest.M6RaceGameTests",
       "dev.quantumchamber.gametest.M6GateCanaryGameTests",
       "dev.quantumchamber.gametest.M1ChamberGameTests",

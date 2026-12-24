@@ -35,7 +35,7 @@ public final class Minecraft121ShallowSettingsCanonicalizer {
             throw new IllegalArgumentException("SHALLOW_STRUCTURES_MISMATCH");
         lease.requireValid();
         var roles = new NbtCompound();
-        // 宣告順序故意不同於 canonical key 排序；Graph 的 NBT encoder 負責排序。
+        // 宣告順序故意不同於 canonical key 排序；CanonicalNbt 負責排序。
         roles.put("overworld", encodeRoleNbt(resolved.roles().get(DimensionRole.OVERWORLD), lease));
         roles.put("the_nether", encodeRoleNbt(resolved.roles().get(DimensionRole.NETHER), lease));
         roles.put("the_end", encodeRoleNbt(resolved.roles().get(DimensionRole.END), lease));
@@ -53,12 +53,12 @@ public final class Minecraft121ShallowSettingsCanonicalizer {
     static byte[] canonicalEnvelope(NbtCompound envelope) {
         if (envelope == null || !envelope.getKeys().equals(ENVELOPE_KEYS))
             throw new IllegalArgumentException("SHALLOW_ENVELOPE_INVALID");
-        return Minecraft121SettingsGraph.canonicalNbt(envelope, 8192);
+        return CanonicalNbt.encode(envelope, 8192);
     }
 
     static byte[] encodeRole(DimensionOptions option, ServerSettingsContext lease) {
         lease.requireValid();
-        byte[] result = Minecraft121SettingsGraph.canonicalNbt(encodeRoleNbt(option, lease), 8192);
+        byte[] result = CanonicalNbt.encode(encodeRoleNbt(option, lease), 8192);
         lease.requireValid();
         return result;
     }
