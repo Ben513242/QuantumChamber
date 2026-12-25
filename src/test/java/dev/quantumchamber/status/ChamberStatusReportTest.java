@@ -152,6 +152,26 @@ class ChamberStatusReportTest {
         assertEquals(List.of("advice.admin"), argTokens(lines.get(5)));
     }
 
+    /** 1.8.0 S2：地形不支援時，其他條件都齊也要說不行；艙體就緒（喝了藥、關了門，出發被拒）時也一樣，不能寫「條件都齊」。 */
+    @Test
+    void v01_origin_worldUnsupported_isBlockedEvenWhenTheChamberIsReady() {
+        for (var snap : List.of(origin(), origin().ready(true).lamp(Lamp.READY, 7), origin().ready(true).lamp(Lamp.READY, 7).rejection(StartRejection.WORLD_UNSUPPORTED))) {
+            var lines = compose(snap.blockers(Blocker.WORLD_UNSUPPORTED));
+            assertEquals(List.of("title", "this.origin", "power.origin", "lamp", "depart.blocked", "next"), heads(lines));
+            assertEquals(List.of("reason.world_unsupported"), argTokens(lines.get(4)));
+            assertEquals(List.of("advice.world_unsupported"), argTokens(lines.get(5)));
+        }
+    }
+
+    /** 1.8.0 S2：還沒蓋好的艙也先說地形不支援，玩家才不會補完結構、接好電才發現出發不了。 */
+    @Test
+    void v02_worldUnsupported_isListedBeforeWhatThePlayerCouldFix() {
+        var lines = compose(origin().incomplete(Fault.SHELL).powered(false).enabled(false)
+                .blockers(Blocker.STRUCTURE, Blocker.UNPOWERED, Blocker.DISABLED, Blocker.WORLD_UNSUPPORTED));
+        assertEquals(List.of("reason.world_unsupported", "separator.reason", "reason.structure", "fault.shell", "separator.reason", "reason.unpowered"), argTokens(lines.get(4)));
+        assertEquals(List.of("advice.world_unsupported"), argTokens(lines.get(5)));
+    }
+
     @Test
     void v01_origin_inNetherOrEnd_addsOverworldOnlyNoteAtTheEnd() {
         for (var place : List.of(Place.NETHER, Place.END)) {

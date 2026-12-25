@@ -1,5 +1,6 @@
 package dev.quantumchamber.status;
 
+import dev.quantumchamber.candidate.SourceWorldSupport;
 import dev.quantumchamber.chamber.ChamberControllerBlock;
 import dev.quantumchamber.chamber.ChamberControllerBlockEntity;
 import dev.quantumchamber.chamber.ChamberDetector;
@@ -178,6 +179,8 @@ final class ChamberStatusReader {
                 case MISMATCH -> blockers.add(Blocker.IDENTITY);
             }
         }
+        // 1.8.0 S2：和出發時同一個判斷；判斷不了時回 false，只少這一項
+        if (SourceWorldSupport.blocksDeparture(server)) blockers.add(Blocker.WORLD_UNSUPPORTED);
         if (structure.structure() == Structure.INCOMPLETE) blockers.add(Blocker.STRUCTURE);
         if (!entity.wasPowered()) blockers.add(Blocker.UNPOWERED);
         if (entity.activationBlocked()) blockers.add(Blocker.DOOR_FAULT);

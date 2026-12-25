@@ -36,6 +36,8 @@ public final class M9Feedback {
         START_REJECTED_PLATFORM_UNSUPPORTED("start_rejected.platform_unsupported"),
         /** 出發被拒：別的模組換掉了存檔元件（1.7.0）。 */
         START_REJECTED_STORAGE_REPLACED("start_rejected.storage_replaced"),
+        /** 出發被拒：這個世界的地形開不出新的宇宙（1.8.0 S2）。 */
+        START_REJECTED_WORLD_UNSUPPORTED("start_rejected.world_unsupported"),
         /** 出發被拒：旅行資料暫時讀不到（spec 3.2）。 */
         START_REJECTED_DATA_UNAVAILABLE("start_rejected.data_unavailable"),
         /** 出發被拒：走廊容量已滿（spec 3.2）。 */

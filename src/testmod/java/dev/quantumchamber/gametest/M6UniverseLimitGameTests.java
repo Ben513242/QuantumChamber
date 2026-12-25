@@ -38,6 +38,21 @@ public final class M6UniverseLimitGameTests implements FabricGameTest {
         return (int) UniverseRegistryState.get(server).records().values().stream().filter(record -> record.desiredAvailability() == DesiredAvailability.EAGER_ENABLED).count();
     }
 
+    /** 把上限設成剛好已達上限（沒有任何宇宙時先造一個）；M6 的主世界是超平坦，這樣才出發得了（1.8.0 S2）。{@code hooks} 釋放時還原。 */
+    static void reach(MinecraftServer server, M2CorridorGameTests.TestHooks hooks) {
+        if (loadedAtStartup(server) == 0) M6ProfileProbePhases.fixtureSource(server, UniverseId.of(UUID.randomUUID()), "normal");
+        limit(server, hooks, loadedAtStartup(server));
+    }
+
+    /**
+     * 進了走廊才發現開不出新的宇宙（1.8.0 S2 的後盾）：上電時已達上限，所以從超平坦也放行；出發受理之後管理員取消上限，走廊接著抽到的新宇宙就認不出來源。
+     */
+    static void powerThenLift(M2CorridorGameTests.NativeEntry fixture, M2CorridorGameTests.TestHooks hooks) {
+        reach(fixture.server, hooks);
+        fixture.power();
+        limit(fixture.server, hooks, 0);
+    }
+
     /**
      * 全服只有一份：原版的三個世界與平行宇宙拿到同一份遊戲規則，在哪個世界下 {@code /gamerule} 都改到伺服器讀的那一份。負數被指令拒絕。
      * 防的風險：管理員站在平行宇宙裡設了上限，卻沒有生效。

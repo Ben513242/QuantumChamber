@@ -16,6 +16,8 @@ public enum StartRejection {
     PLATFORM_UNSUPPORTED(M9Feedback.Message.START_REJECTED_PLATFORM_UNSUPPORTED.key()),
     /** 1.7.0：別的模組換掉了區塊的存檔元件（{@code ChunkStorageSupport}），旅程收不了尾；改設定並重開之前不會變好。 */
     STORAGE_REPLACED(M9Feedback.Message.START_REJECTED_STORAGE_REPLACED.key()),
+    /** 1.8.0 S2：來源世界認不出地形種類、也還沒達到宇宙上限（{@code SourceWorldSupport}），走廊裡會開不出新的宇宙。只有從原艙出發才擋。 */
+    WORLD_UNSUPPORTED(M9Feedback.Message.START_REJECTED_WORLD_UNSUPPORTED.key()),
     /** 凍結候選 context 失敗（{@code /reload}、discovery／entropy 讀不到、legacy 列待清理）。 */
     DATA_UNAVAILABLE(M9Feedback.Message.START_REJECTED_DATA_UNAVAILABLE.key()),
     /** 走廊容量（{@code reserveInitial}／{@code reserveHomeInitial} 被拒）：等別隊離開就會有空間，之後自動出發。 */

@@ -35,6 +35,8 @@ final class M9StartRejectionSupport {
     static final String PLATFORM_UNSUPPORTED = PREFIX + "platform_unsupported";
     /** 1.7.0：別的模組換掉了存檔元件。 */
     static final String STORAGE_REPLACED = PREFIX + "storage_replaced";
+    /** 1.8.0 S2：來源世界的地形開不出新的宇宙。 */
+    static final String WORLD_UNSUPPORTED = PREFIX + "world_unsupported";
     static final String DATA_UNAVAILABLE = PREFIX + "data_unavailable";
     static final String CORRIDOR_FULL = PREFIX + "corridor_full";
     static final String JOURNAL_UNAVAILABLE = PREFIX + "journal_unavailable";

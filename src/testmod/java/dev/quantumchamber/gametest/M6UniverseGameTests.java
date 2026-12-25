@@ -125,7 +125,7 @@ public final class M6UniverseGameTests implements FabricGameTest {
                     };
                     dev.quantumchamber.chamber.ChamberSessions.install(decorator);
                 }
-                controllerIdentity=fixture.controller();fixture.power();attempt=fixture.record();
+                controllerIdentity=fixture.controller();M6UniverseLimitGameTests.powerThenLift(fixture,hooks);attempt=fixture.record();
                 if(attempt==null){finish("RETRY_INITIAL_ARMING_MISSING",3);return;}
                 ids.add(attempt.sessionUuid());poll(3);
             });
@@ -159,7 +159,7 @@ public final class M6UniverseGameTests implements FabricGameTest {
                     var presence=dev.quantumchamber.chamber.ChamberSessions.gateway().presence(fixture.server,fixture.controller().chamberUuid());
                     if(stage==1) {
                         context.assertTrue(!fixture.controller().createNbt(fixture.server.getRegistryManager()).getBoolean("CandidateRetryRequiresLow"),"實際LOW解除旗標");
-                        fixture.power();stage=2;retryStartedAt=tick;stableAt=-1;poll(tick+1);return;
+                        M6UniverseLimitGameTests.powerThenLift(fixture,hooks);stage=2;retryStartedAt=tick;stableAt=-1;poll(tick+1);return;
                     }
                     if((stage==0 || stage==3) && returning && current==null && presence==dev.quantumchamber.chamber.ChamberSessionGateway.Presence.NONE) {
                         if(stableAt<0){stableAt=tick;poll(tick+1);return;}
@@ -385,8 +385,9 @@ public final class M6UniverseGameTests implements FabricGameTest {
     public void formal_entry_freezes_policy_three_without_changing_older_sessions(TestContext context) {
         if (!NativeCheckpointCases.begin(context)) return;
         var fixture = new M2CorridorGameTests.NativeEntry(context, 1);
-        context.runAtTick(2, () -> {
-            fixture.power();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        M5GameTestSupport.at(context, 2, hooks, () -> {
+            M6UniverseLimitGameTests.powerThenLift(fixture, hooks);
             var initial = fixture.record();
             context.assertTrue(initial != null, "真拉桿入場須同步寫入 ARMING");
             // 先走既有正式收尾；預期policy斷言失敗不得留下活動fixture。
@@ -398,7 +399,7 @@ public final class M6UniverseGameTests implements FabricGameTest {
                 context.assertEquals(0, policy.familyCapabilityVersion(), "固定 family0");
                 context.assertTrue(initial.candidateLedger().isEmpty(), "ARMING 不偷產 snapshot");
                 context.complete();
-            });
+            }, hooks);
         });
     }
 
@@ -406,8 +407,9 @@ public final class M6UniverseGameTests implements FabricGameTest {
     public void formal_entry_freezes_policy_two_on_flat(TestContext context) {
         if (!NativeCheckpointCases.begin(context)) return;
         var fixture = new M2CorridorGameTests.NativeEntry(context, 1);
-        context.runAtTick(2, () -> {
-            fixture.power();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        M5GameTestSupport.at(context, 2, hooks, () -> {
+            M6UniverseLimitGameTests.powerThenLift(fixture, hooks);
             var initial = fixture.record();
             context.assertTrue(initial != null, "真拉桿入場須同步寫入 ARMING");
             fixture.trustedTeardown(3, () -> {
@@ -418,60 +420,58 @@ public final class M6UniverseGameTests implements FabricGameTest {
                 context.assertEquals(0, policy.familyCapabilityVersion(), "固定 family0");
                 context.assertTrue(initial.candidateLedger().isEmpty(), "ARMING 不偷產 snapshot");
                 context.complete();
-            });
+            }, hooks);
         });
     }
 
+    /** 出發時已達上限、之後取消上限：進了走廊才抽到產生不了的新宇宙，整隊安全返還（1.8.0 S2 之後，超平坦只剩這樣會走到這裡）。 */
     @GameTest(templateName="quantumchamber:m1_empty", batchId="m6_universe_random", tickLimit=100000)
     public void flat_unknown_new_fails_closed_and_returns(TestContext context) {
         if (!NativeCheckpointCases.begin(context)) return;
         var fixture = new M2CorridorGameTests.NativeEntry(context, 1);
         var capture = new LogCapture("quantumchamber");
-        context.runAtTick(2, () -> {
-            fixture.power();
+        var hooks = new M2CorridorGameTests.TestHooks();
+        hooks.add(capture::close);
+        M5GameTestSupport.at(context, 2, hooks, () -> {
+            M6UniverseLimitGameTests.powerThenLift(fixture, hooks);
             var initial = fixture.record();
-            context.assertTrue(initial != null, "未知 preset 仍允許正式 ARMING");
-            awaitUnknownNew(context, fixture, capture, initial, 3, System.nanoTime() + 60_000_000_000L);
+            context.assertTrue(initial != null, "出發時已達上限，未知 preset 仍允許正式 ARMING");
+            awaitUnknownNew(context, fixture, capture, hooks, initial, 3, System.nanoTime() + 60_000_000_000L);
         });
     }
 
     /** 真 batch 的 NEW 失敗須帶分支／候選見證；看到拒因立即斷電，避免重入。 */
     private static void awaitUnknownNew(TestContext context, M2CorridorGameTests.NativeEntry fixture,
-            LogCapture capture, dev.quantumchamber.persistence.SessionRecoveryRecord initial, int tick, long deadline) {
+            LogCapture capture, M2CorridorGameTests.TestHooks hooks, dev.quantumchamber.persistence.SessionRecoveryRecord initial, int tick, long deadline) {
         var sid = initial.sessionUuid();
-        context.runAtTick(tick, () -> {
+        M5GameTestSupport.at(context, tick, hooks, () -> {
             var failures = capture.entries().stream().filter(entry -> entry.message().contains(sid.toString())
                     && entry.message().contains("不支援來源 preset")).toList();
             if (failures.isEmpty()) {
                 if (System.nanoTime() >= deadline) {
-                    fixture.trustedTeardown(tick + 1, () -> {
-                        try { context.assertTrue(false, "FLAT_NEW_REJECTION_MISSING：未觀察到正式 NEW 拒因"); }
-                        finally { capture.close(); }
-                    });
-                } else awaitUnknownNew(context, fixture, capture, initial, tick + 1, deadline);
+                    fixture.trustedTeardown(tick + 1, () -> context.assertTrue(false, "FLAT_NEW_REJECTION_MISSING：未觀察到正式 NEW 拒因"), hooks);
+                } else awaitUnknownNew(context, fixture, capture, hooks, initial, tick + 1, deadline);
                 return;
             }
             fixture.trustedTeardown(tick + 1, () -> {
-                try {
-                    var event = failures.stream().map(LogCapture.Entry::message)
-                            .filter(message -> exactNewWitness(fixture.server, initial, message)).findFirst();
-                    context.assertTrue(event.isPresent(), "FLAT_NEW_WITNESS_MISSING：真 batch 的同 SID／DoorKey／bucket／ID fingerprint 必須精確相符");
-                    var message = event.orElseThrow();
-                    context.assertTrue(!exactNewWitness(fixture.server, initial, message.replace(sid.toString(), java.util.UUID.randomUUID().toString())),
-                            "錯誤 SID 不可採計");
-                    context.assertTrue(!exactNewWitness(fixture.server, initial, message.replaceFirst("candidateIdSha256=[0-9a-f]{64}", "candidateIdSha256=" + "0".repeat(64))),
-                            "錯誤 fingerprint 不可採計");
-                    context.assertTrue(!exactNewWitness(fixture.server, initial, message.replaceFirst("bucket=[0-9]+", "bucket=100")),
-                            "錯誤 bucket 不可採計");
-                    var lease = dev.quantumchamber.universe.Minecraft121SettingsLifecycle.acquire(fixture.server);
-                    context.assertTrue(dev.quantumchamber.universe.Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(lease).isEmpty(),
-                            "真 flat 不能辨識成 normal/amplified");
-                    context.assertTrue(!dev.quantumchamber.persistence.SessionRecoveryState.get(fixture.server).flushedRecords().containsKey(sid),
-                            "安全返還後 checked 移除 session");
-                    fixture.assertInventory();
-                    context.complete();
-                } finally { capture.close(); }
-            });
+                var event = failures.stream().map(LogCapture.Entry::message)
+                        .filter(message -> exactNewWitness(fixture.server, initial, message)).findFirst();
+                context.assertTrue(event.isPresent(), "FLAT_NEW_WITNESS_MISSING：真 batch 的同 SID／DoorKey／bucket／ID fingerprint 必須精確相符");
+                var message = event.orElseThrow();
+                context.assertTrue(!exactNewWitness(fixture.server, initial, message.replace(sid.toString(), java.util.UUID.randomUUID().toString())),
+                        "錯誤 SID 不可採計");
+                context.assertTrue(!exactNewWitness(fixture.server, initial, message.replaceFirst("candidateIdSha256=[0-9a-f]{64}", "candidateIdSha256=" + "0".repeat(64))),
+                        "錯誤 fingerprint 不可採計");
+                context.assertTrue(!exactNewWitness(fixture.server, initial, message.replaceFirst("bucket=[0-9]+", "bucket=100")),
+                        "錯誤 bucket 不可採計");
+                var lease = dev.quantumchamber.universe.Minecraft121SettingsLifecycle.acquire(fixture.server);
+                context.assertTrue(dev.quantumchamber.universe.Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(lease).isEmpty(),
+                        "真 flat 不能辨識成 normal/amplified");
+                context.assertTrue(!dev.quantumchamber.persistence.SessionRecoveryState.get(fixture.server).flushedRecords().containsKey(sid),
+                        "安全返還後 checked 移除 session");
+                fixture.assertInventory();
+                context.complete();
+            }, hooks);
         });
     }
 

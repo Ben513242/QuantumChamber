@@ -1440,6 +1440,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         if(!checkpointCapable()) return rejected(source,controller,StartRejection.PLATFORM_UNSUPPORTED);
         // 1.7.0：別的模組換掉存檔元件時（C2ME 的預設設定），旅程永遠收不了尾，同樣在動任何東西之前拒絕。
         if(!dev.quantumchamber.persistence.ChunkStorageSupport.supported(source)) return rejected(source,controller,StartRejection.STORAGE_REPLACED);
+        // 1.8.0 S2：來源世界開不出新的宇宙時，進了走廊也只會整隊被送回；從投影艙出發（startHome）不擋，回家門一定要走得到。
+        if(dev.quantumchamber.candidate.SourceWorldSupport.blocksDeparture(server)) return rejected(source,controller,StartRejection.WORLD_UNSUPPORTED);
         // 1.3.3 S3：登記要先落盤，旅程紀錄才不會指向磁碟上沒有的艙（重啟後整隊凍結）；失敗已由登記檔記 ERROR。
         try { ChamberRegistryState.get(server).flush(server); }
         catch(RuntimeException unwritten) { return rejected(source,controller,journalRejection()); }

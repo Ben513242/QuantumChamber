@@ -1528,7 +1528,19 @@ public final class M4CandidateDoorGameTests {
     public void isolated_legacy_schema2_then_empty_schema3_authority_gates_windows(TestContext context) {
         if(!NativeCheckpointCases.begin(context)) return;
         M4PerTestUniverseProbe.begin(context,"isolated_legacy_schema2_then_empty_schema3_authority_gates_windows");
+        normalCanonical(context.getWorld().getServer());
         authorityRejections(context,true);
+    }
+
+    /**
+     * legacy run 的主世界是超平坦，出發會先因為地形不支援被擋（1.8.0 S2），測不到缺權威的拒絕，所以把來源設定換成普通（同 M7 的 {@code flatCanonical}，方向相反）。
+     * 已載入的世界不受影響；這個 run 只有這一案，不必還原。
+     */
+    private static void normalCanonical(MinecraftServer server) {
+        var registries=server.getRegistryManager();
+        var normal=registries.get(net.minecraft.registry.RegistryKeys.WORLD_PRESET).entryOf(net.minecraft.world.gen.WorldPresets.DEFAULT).value()
+                .createDimensionsRegistryHolder().dimensions().get(net.minecraft.world.dimension.DimensionOptions.OVERWORLD);
+        M4CandidateTestAccess.set(registries.get(net.minecraft.registry.RegistryKeys.DIMENSION).getEntry(net.minecraft.world.dimension.DimensionOptions.OVERWORLD).orElseThrow(),"value",normal);
     }
 
     private static void authorityRejections(TestContext context,boolean legacyOnly) {
@@ -1588,6 +1600,8 @@ public final class M4CandidateDoorGameTests {
                         }
                         fixture.power();
                         fixture.assertNoSession();
+                        context.assertEquals(Optional.of(dev.quantumchamber.chamber.StartRejection.DATA_UNAVAILABLE),
+                                dev.quantumchamber.chamber.StartRejectionNotices.lastCategory(context.getWorld(),fixture.frame.controllerPos()),mode+" 是因為權威讀不到才拒絕，不是別的原因先擋下");
                         context.assertEquals(current,journal.records(),mode+" start不得改current journal");
                         context.assertEquals(durable,journal.flushedRecords(),mode+" start不得改durable journal");
                         context.assertEquals(spaces,M4CandidateTestAccess.get(fixture.pages,"spaces"),mode+" start不得reserve space");
@@ -1652,6 +1666,7 @@ public final class M4CandidateDoorGameTests {
                 var backup=java.nio.file.Files.createTempFile(root.resolve("data"),"m4-empty-schema3-",".backup");
                 java.nio.file.Files.move(target,backup,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 dev.quantumchamber.chamber.ChamberSessionGateway.StartResult startResult;
+                Optional<dev.quantumchamber.chamber.StartRejection> rejection;
                 List<Boolean> unchanged;
                 try {
                     // 只隔離供電事件的自動入場；受測的顯式 start 使用完整正式 gateway。
@@ -1667,20 +1682,22 @@ public final class M4CandidateDoorGameTests {
                             "受測start前置：uuid="+fixture.controller().chamberUuid()+" blocked="+fixture.controller().activationBlocked()
                                     +" power="+context.getWorld().isReceivingRedstonePower(fixture.frame.controllerPos())+" "+preview);
                     startResult=manager.start(context.getWorld(),fixture.controller(),fixture.players.stream().map(player -> player.player().getUuid()).toList());
+                    rejection=manager.consumeStartRejection(context.getWorld(),fixture.controller());
                     unchanged=List.of(!java.nio.file.Files.exists(target),records.equals(state.records()),durable.equals(state.flushedRecords()),
                             spaces.equals(M4CandidateTestAccess.get(fixture.pages,"spaces")),sessions.equals(M4CandidateTestAccess.get(manager,"sessions")),
                             java.util.Arrays.equals(journalBytes,java.nio.file.Files.readAllBytes(journalPath)));
                 } finally {
                     java.nio.file.Files.move(backup,target,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 }
-                var witness=unchanged;
+                var witness=unchanged; var reason=rejection;
                 Runnable verify=() -> {
                     var scenario=missingDiscovery ? "discovery" : "entropy";
                     org.slf4j.LoggerFactory.getLogger("quantumchamber-testmod").info(
                             "M4_EMPTY_SCHEMA3_AUTHORITY kind={} start={} fileMissing={} currentSame={} flushedSame={} spaceSame={} sessionSame={} bytesSame={}",
                             scenario,startResult,witness.get(0),witness.get(1),witness.get(2),witness.get(3),witness.get(4),witness.get(5));
-                    if(startResult!=dev.quantumchamber.chamber.ChamberSessionGateway.StartResult.REJECTED || witness.contains(false))
-                        findings.add(scenario+" start="+startResult+" unchanged="+witness);
+                    if(startResult!=dev.quantumchamber.chamber.ChamberSessionGateway.StartResult.REJECTED || witness.contains(false)
+                            || !reason.equals(Optional.of(dev.quantumchamber.chamber.StartRejection.DATA_UNAVAILABLE)))
+                        findings.add(scenario+" start="+startResult+" reason="+reason+" unchanged="+witness);
                     context.waitAndRun(1,next);
                 };
                 if(context.getWorld().isReceivingRedstonePower(fixture.frame.controllerPos())) fixture.power();

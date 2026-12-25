@@ -107,12 +107,15 @@ public record ChamberStatusSnapshot(
     /**
      * spec 4.3 乙表的原因；宣告順序就是列出的順序（乙 1～13，乙 9 的四種原因排在同一格）。
      * {@code STRUCTURE} 的缺項附加在快照的 {@code faults}。
+     * <p>1.8.0 S2 的 {@code WORLD_UNSUPPORTED}（只有原艙）排在玩家自己修得好的原因之前：地形不支援時，補好結構、接好電也出發不了。它也是唯一會和「就緒」同時成立的原因：
+     * 艙體的條件齊了，出發還是被拒。
      */
     public enum Blocker {
         REGISTRY,
         DEAD,
         IDENTITY,
         ENTRY_UNVERIFIED,
+        WORLD_UNSUPPORTED,
         STRUCTURE,
         OVERLAP,
         UNPOWERED,

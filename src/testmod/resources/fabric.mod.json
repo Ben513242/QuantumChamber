@@ -31,6 +31,7 @@
       "dev.quantumchamber.gametest.M6UniverseRespawnGameTests",
       "dev.quantumchamber.gametest.M6UniverseReloadGameTests",
       "dev.quantumchamber.gametest.M6UniverseLimitGameTests",
+      "dev.quantumchamber.gametest.M6UnsupportedWorldGameTests",
       "dev.quantumchamber.gametest.M6ChosenDoorGameTests",
       "dev.quantumchamber.gametest.M6UniverseParityGameTests",
       "dev.quantumchamber.gametest.M6UniversePortalGameTests",

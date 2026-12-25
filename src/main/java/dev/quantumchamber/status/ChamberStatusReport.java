@@ -177,7 +177,8 @@ public final class ChamberStatusReport {
             case OTHER_END_BUSY: return Departure.of(t("depart.busy"));
             case NONE: break;
         }
-        if (s.ready()) {
+        // 1.8.0 S2：地形不支援時艙體照樣就緒，但不會出發，所以往下列出原因，不寫「條件都齊」
+        if (s.ready() && !s.blockers().contains(Blocker.WORLD_UNSUPPORTED)) {
             return Departure.of(s.lastRejection()
                     .map(rejection -> t("depart.ready_notice", Text.translatable(rejection.key())))
                     .orElseGet(() -> t("depart.ready")));
@@ -223,6 +224,7 @@ public final class ChamberStatusReport {
             case DEAD -> t("reason.dead");
             case IDENTITY -> t("reason.identity");
             case ENTRY_UNVERIFIED -> t("reason.entry_unverified");
+            case WORLD_UNSUPPORTED -> t("reason.world_unsupported");
             case STRUCTURE -> t("reason.structure", faultsText(s));
             case OVERLAP -> t("reason.overlap");
             case UNPOWERED -> t("reason.unpowered");
@@ -242,6 +244,7 @@ public final class ChamberStatusReport {
         return t(switch (blocker) {
             case REGISTRY, IDENTITY, ENTRY_UNVERIFIED, ROOT_IDENTITY -> "advice.admin";
             case DEAD -> "advice.dead";
+            case WORLD_UNSUPPORTED -> "advice.world_unsupported";
             case STRUCTURE -> structureAdviceKey(s);
             case OVERLAP -> "advice.overlap";
             case UNPOWERED -> "advice.unpowered";
