@@ -9,10 +9,10 @@
 # w1、w6x、w7、advanced 的平行宇宙是 M6 之前的格式（沒有設定指紋），只有 formal-home-trip 產生玩家現在會開出的那一種，所以都要跑。
 # 只在本機跑、不進 CI；什麼時候要跑見 README「升級檢查」。結果看 exit code；證據是舊版的 halt.json 與現版的 final.json。失敗時兩邊的 root 與 evidence 都保留並印出路徑。
 # 參數：
-#   -From        已發布的 tag（預設 v1.6.0）。
+#   -From        已發布的 tag（預設 v1.7.0）。
 #   -SourceRepo  有這個 tag 的 repo，只讀（預設是這支腳本所在的 repo）。
 #   -Chains      只跑其中幾條。
-param([string]$From = 'v1.6.0', [string]$SourceRepo = '', [string[]]$Chains = @('w1', 'w6x', 'w7', 'formal-home-trip', 'advanced'))
+param([string]$From = 'v1.7.0', [string]$SourceRepo = '', [string[]]$Chains = @('w1', 'w6x', 'w7', 'formal-home-trip', 'advanced'))
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'probe-common.ps1')
 $project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path

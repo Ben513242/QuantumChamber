@@ -1482,7 +1482,7 @@ M10 plan P6（spec 8.7、V15；plan P-8「比照 M9 另立的表」）。防的�
 防的風險：升級之後舊世界打不開（例如平行宇宙的設定指紋對不上，整個世界開不起來），或舊的旅程、投影、探險紀錄讀錯而卡人、掉東西。跨重啟鏈的兩邊都是同一版，看不到這種問題。
 
 ```powershell
-pwsh -NoProfile -File scripts/verification/upgrade-check.ps1                    # v1.6.0 的世界 → 現在的程式
+pwsh -NoProfile -File scripts/verification/upgrade-check.ps1                    # v1.7.0 的世界 → 現在的程式
 pwsh -NoProfile -File scripts/verification/upgrade-check.ps1 -From v1.5.0       # 換成別的已發布版本
 pwsh -NoProfile -File scripts/verification/upgrade-check.ps1 -Chains w7         # 只跑一條
 ```
