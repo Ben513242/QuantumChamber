@@ -395,7 +395,7 @@ M2-1、M2-2 使用者已回報驗過（見 D 段），但 M4 之後入場與返�
 
 ### B-4 legacy schema1 舊房間
 
-- 來源：[M1.1 契約](../implementation-notes/m1.1-contract.md) §4；[M1.1 紀錄](../implementation-notes/m1.1-origin-maintenance.md)「核准行為」倒數第二項（`m1.1-origin-maintenance.md:13`）；[玩家指引](../implementation-notes/m1-player-build-verification.md)「6.」的「舊版世界」段；[README](../../README.md)「M1.2 基礎與歷史驗證」（schema1 讀為保守的 `UNKNOWN`）。
+- 來源：[M1.1 契約](../implementation-notes/m1.1-contract.md) §4；[M1.1 紀錄](../implementation-notes/m1.1-origin-maintenance.md)「核准行為」倒數第二項（`m1.1-origin-maintenance.md:13`）；[玩家指引](../implementation-notes/m1-player-build-verification.md)「6.」的「舊版世界」段；[README](../archive/README-through-v1-7-0.md)「M1.2 基礎與歷史驗證」（schema1 讀為保守的 `UNKNOWN`）。
 - 範圍：只驗 Chamber registry 為 schema1 的舊房間。M2 session journal 的舊 schema1／2 return-only 恢復已由 GameTest 與跨 JVM 證據涵蓋，要人工重現需要舊版 M2 build，不列入本項。
 - 可用存檔調查（2026-09-24 唯讀檢查）：
   - `run/server/m1-smoke/data/quantumchamber_chambers.dat` 為 `SchemaVersion=1`，只有一筆 ORIGIN：anchor `103 106 100`、`NORTH`、`Enabled=1`、UUID `[-616379319, 1488932183, -1377398559, 266153682]`；SHA-256 與 M1 紀錄一致。

@@ -11,7 +11,7 @@
 - **宇宙 U**：B 所在的平行宇宙主世界，world key 形如 `quantumchamber:universe/<UUID>/overworld`（M6 人工清單 :11）。
 - **回程走廊**：從 B 進入的走廊，只有一扇 **HOME 門**（回家的門）。
 - **量子膜**：門口的膜。準備中不可穿過，通道開啟後可穿過；用比較器（開啟時 15）或實際走過去分辨（README :41）。
-- 出處縮寫：「規格」＝[binding spec](../superpowers/specs/2026-11-13-m7-return-home-design.md)；「plan」＝[M7 plan](../superpowers/plans/2026-11-13-m7-return-home.md)；「note」＝[M7 實作紀錄](../implementation-notes/2026-11-13-m7-return-home.md)；「技術債表」＝ note「M7 已知限制與技術債」節（:156–:223）；「M6 清單」＝[M6 人工 smoke](2026-10-24-m6-manual-smoke.md)；「M5 規格」＝[M5 spec](../superpowers/specs/2026-10-01-m5-collapse-passage-design.md)；「README」＝[README](../../README.md)；冒號加數字是行號；反引號內是 GameTest 案名。
+- 出處縮寫：「規格」＝[binding spec](../superpowers/specs/2026-11-13-m7-return-home-design.md)；「plan」＝[M7 plan](../superpowers/plans/2026-11-13-m7-return-home.md)；「note」＝[M7 實作紀錄](../implementation-notes/2026-11-13-m7-return-home.md)；「技術債表」＝ note「M7 已知限制與技術債」節（:156–:223）；「M6 清單」＝[M6 人工 smoke](2026-10-24-m6-manual-smoke.md)；「M5 規格」＝[M5 spec](../superpowers/specs/2026-10-01-m5-collapse-passage-design.md)；「README」＝[README](../archive/README-through-v1-7-0.md)；冒號加數字是行號；反引號內是 GameTest 案名。
 
 ## 總表
 
