@@ -3100,6 +3100,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
     /** 生存玩家挖 {@code pos}：開始挖沒有任何提示，挖完方塊移除，恰掉一個 {@code item}（沒有附加的 component：控制器即不帶 block entity 資料），也沒有被拒的提示。 */
     private static void minedBack(TestContext context, ConnectedGameTestPlayer miner, ServerWorld world, BlockPos pos, net.minecraft.item.Item item, String step) {
         var player = miner.player();
+        takeDrops(world, pos); // 場地在天然地形裡、位置隨機：清場地時，洞穴的苔蘚毯、杜鵑等會變成掉落物落到艙邊，先清掉才只算這次挖出來的
         M5GameTestSupport.hud(miner);
         startMining(player, world, pos);
         var started = M5GameTestSupport.hud(miner);
@@ -3119,6 +3120,7 @@ public final class M1ChamberGameTests implements FabricGameTest {
     private static void refused(TestContext context, ConnectedGameTestPlayer miner, ServerWorld world, BlockPos pos, Block block, String step) {
         var player = miner.player();
         int damage = player.getMainHandStack().getDamage();
+        takeDrops(world, pos); // 同 minedBack：先清掉天然地形落下來的
         context.assertEquals(maintenanceCallback().interact(player, world, Hand.MAIN_HAND, pos, Direction.NORTH), ActionResult.FAIL,
                 "M9_ATTACK_NOT_REFUSED（" + step + "）：開始挖的 callback 回 FAIL");
         M5GameTestSupport.hud(miner);
