@@ -9,12 +9,17 @@ import dev.quantumchamber.universe.UniverseLifecycleService;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.PointedDripstoneBlock;
+import net.minecraft.block.enums.Thickness;
 import net.minecraft.fluid.Fluid;
 import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.registry.tag.TagKey;
@@ -37,11 +42,15 @@ final class OutsideForecast {
     static final String PREFIX = "message.quantumchamber.outside.";
     /** 原版的摔落傷害是「落差減 3」無條件進位，滿血 20：落差無條件進位之後，4 格起受傷、23 格起摔死。 */
     private static final int HURTS = 4, KILLS = 23;
+    /** 落在朝上的石筍尖上，原版的傷害是「落差減 1」的兩倍。 */
+    private static final int SPIKE_HURTS = 2, SPIKE_KILLS = 11;
+    /** 往外看幾格：穿過膜的人還在往前走，第二格就是懸崖時停不住。預載剛好涵蓋本體外 3 格（{@link PassageTransferPolicy#preloadChunks}）。 */
+    private static final int AHEAD = 3;
 
-    /** 由危險到安全；五欄取排在最前面的一種。 */
-    enum Kind { LAVA, VOID, DEADLY_FALL, FALL, UNDERWATER, BLOCKED, WATER, CLEAR }
+    /** 由危險到安全；取排在最前面的一種。 */
+    enum Kind { LAVA, VOID, DEADLY_FALL, FALL, UNDERWATER, BLOCKED, HIGH_WATER, WATER, CLEAR }
 
-    /** @param drop 離地幾格；只有 {@link Kind#DEADLY_FALL} 與 {@link Kind#FALL} 用得到，其他是 0 */
+    /** @param drop 往下幾格；只有字句裡有格數的種類用得到，其他是 0 */
     record Forecast(Kind kind, int drop) {
         Text text() {
             var key = PREFIX + kind.name().toLowerCase(Locale.ROOT);
@@ -85,19 +94,28 @@ final class OutsideForecast {
     }
 
     /**
-     * 看艙門 5 欄門外的第一格（高階艙是外裝甲外面的第一格），合併成一種。有一欄的區塊沒載入時是空的。
+     * 門口的狀況看艙門 5 欄門外的第一格地形（高階艙是外裝甲外面的第一格）；岩漿、虛空與會受傷的落差另外往外看 {@value #AHEAD} 格、左右各多看一欄，高階艙的門前通道也在裡面。
+     * 有一格的區塊沒載入時是空的。
      * @param bottom 世界底部的 local y
      */
     static Optional<Forecast> read(ChamberTier tier, Cells cells, int bottom) {
-        int z = -1 - (tier.size() - ChamberGeometry.OUTER_SIZE) / 2;
-        var columns = new ArrayList<Forecast>();
-        for (int x = 1; x <= 5; x++) {
-            if (cells.at(x, 1, z) == null) return Optional.empty();
-            columns.add(column(cells, x, z, bottom));
-        }
+        for (int z = -AHEAD; z < 0; z++) for (int x = 0; x <= 6; x++) if (cells.at(x, 1, z) == null) return Optional.empty();
+        int first = -1 - (tier.size() - ChamberGeometry.OUTER_SIZE) / 2;
+        var columns = IntStream.rangeClosed(1, 5).mapToObj(x -> column(cells, x, first, bottom)).toList();
         // 只擋住一部分時，走得出去的是沒擋住的那幾欄。
         var open = columns.stream().filter(column -> column.kind() != Kind.BLOCKED).toList();
-        return (open.isEmpty() ? columns : open).stream().min(Comparator.comparing(Forecast::kind).thenComparing(Forecast::drop, Comparator.reverseOrder()));
+        var door = worst(open.isEmpty() ? columns : open);
+        var seen = new ArrayList<>(List.of(door));
+        for (int z = -AHEAD; z < 0; z++) for (int x = 0; x <= 6; x++) {
+            var ahead = column(cells, x, z, bottom);
+            // 門口整排擋住時掉不下去，只有岩漿要先說：挖開就會碰到。
+            if (ahead.kind() == Kind.LAVA || door.kind() != Kind.BLOCKED && ahead.kind().compareTo(Kind.FALL) <= 0) seen.add(ahead);
+        }
+        return Optional.of(worst(seen));
+    }
+
+    private static Forecast worst(List<Forecast> forecasts) {
+        return forecasts.stream().min(Comparator.comparing(Forecast::kind).thenComparing(Forecast::drop, Comparator.reverseOrder())).orElseThrow();
     }
 
     /** 站在門口時腳在 y=1、頭在 y=2。 */
@@ -110,14 +128,17 @@ final class OutsideForecast {
         for (int y = 1; y >= bottom; y--) {
             var state = cells.at(x, y, z);
             if (holds(state, FluidTags.LAVA)) return new Forecast(Kind.LAVA, 0);
-            if (holds(state, FluidTags.WATER)) return new Forecast(Kind.WATER, 0);
-            if (solid(state)) return landing(MathHelper.ceil(1 - y - top(state)));
+            if (holds(state, FluidTags.WATER)) return -y >= HURTS ? new Forecast(Kind.HIGH_WATER, -y) : new Forecast(Kind.WATER, 0);
+            if (solid(state)) return landing(state, MathHelper.ceil(1 - y - top(state)));
         }
         return new Forecast(Kind.VOID, 0);
     }
 
-    private static Forecast landing(int drop) {
-        return drop >= KILLS ? new Forecast(Kind.DEADLY_FALL, drop) : drop >= HURTS ? new Forecast(Kind.FALL, drop) : new Forecast(Kind.CLEAR, 0);
+    private static Forecast landing(BlockState ground, int drop) {
+        boolean spike = ground.isOf(Blocks.POINTED_DRIPSTONE) && ground.get(PointedDripstoneBlock.VERTICAL_DIRECTION) == Direction.UP
+                && ground.get(PointedDripstoneBlock.THICKNESS) == Thickness.TIP;
+        return drop >= (spike ? SPIKE_KILLS : KILLS) ? new Forecast(Kind.DEADLY_FALL, drop)
+                : drop >= (spike ? SPIKE_HURTS : HURTS) ? new Forecast(Kind.FALL, drop) : new Forecast(Kind.CLEAR, 0);
     }
 
     /** 液體露在碰撞箱外面才碰得到：含水的完整方塊（例如樹葉）是實地，含水的半磚是水。 */

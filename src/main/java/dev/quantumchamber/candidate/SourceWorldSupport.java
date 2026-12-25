@@ -3,10 +3,13 @@ package dev.quantumchamber.candidate;
 import dev.quantumchamber.universe.Minecraft121SettingsLifecycle;
 import dev.quantumchamber.universe.Minecraft121VanillaPresetProfileProvider;
 import dev.quantumchamber.universe.OverworldPreset;
+import java.lang.ref.WeakReference;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.dimension.DimensionOptions;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,13 +21,23 @@ import org.slf4j.LoggerFactory;
  */
 public final class SourceWorldSupport {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
+    /** 上一次認不出來的設定：擋下期間每秒都會問，而把生態域清單直接寫進去的設定，辨認一次要編碼數千筆。設定換掉就重新辨認。 */
+    private static volatile WeakReference<DimensionOptions> unrecognized = new WeakReference<>(null);
 
     private SourceWorldSupport() {}
 
     /** 現在從原艙出發，會不會因為地形不支援而走不完。限 server thread；只讀，出發與狀態報告都問這裡。 */
     public static boolean blocksDeparture(MinecraftServer server) {
-        return blocksDeparture(() -> UniverseLimit.reached(server),
-                () -> Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(Minecraft121SettingsLifecycle.acquire(server)));
+        return blocksDeparture(() -> UniverseLimit.reached(server), () -> source(server));
+    }
+
+    private static Optional<OverworldPreset> source(MinecraftServer server) {
+        var lease = Minecraft121SettingsLifecycle.acquire(server);
+        var settings = lease.registries().get(RegistryKeys.DIMENSION).get(DimensionOptions.OVERWORLD);
+        if (settings != null && unrecognized.get() == settings) return Optional.empty();
+        var preset = Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(lease);
+        if (preset.isEmpty()) unrecognized = new WeakReference<>(settings);
+        return preset;
     }
 
     /** 設定讀不到時（例如 {@code /reload} 期間）不判定、回 false：出發由後面凍結候選 context 的那一步說明原因，狀態報告只少這一項。 */

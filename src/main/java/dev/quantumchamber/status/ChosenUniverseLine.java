@@ -1,6 +1,7 @@
 package dev.quantumchamber.status;
 
 import dev.quantumchamber.candidate.SourceFamilyRef;
+import dev.quantumchamber.candidate.SourceWorldSupport;
 import dev.quantumchamber.chamber.ChamberControllerBlock;
 import dev.quantumchamber.chamber.ChamberControllerBlockEntity;
 import dev.quantumchamber.chamber.ChamberFrame;
@@ -27,6 +28,8 @@ final class ChosenUniverseLine {
     static Optional<Text> read(ServerPlayerEntity player, ServerWorld world, BlockPos controller, Kind kind) {
         var target = ChosenUniverses.of(player.getUuid());
         if (target.isEmpty() || kind == Kind.UNRECOGNIZED || kind == Kind.CORRIDOR_ENTRANCE) return Optional.empty();
+        // 1.8.0 S2：這座艙根本不能出發，報告已經寫了原因，不再說指定的宇宙去得了。
+        if (kind != Kind.PROJECTION && SourceWorldSupport.blocksDeparture(world.getServer())) return Optional.empty();
         try {
             var refusal = kind == Kind.PROJECTION ? projection(world, controller, target.get()) : origin(world, controller, target.get());
             return Optional.of(Text.translatable(PREFIX + refusal.map(ChosenUniverseLine::key).orElse("ready"), ChosenDoorNotice.label(player, target.get(), true)));

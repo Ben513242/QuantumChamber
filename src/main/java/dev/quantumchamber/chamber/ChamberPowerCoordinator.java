@@ -109,7 +109,7 @@ public final class ChamberPowerCoordinator {
             });
             // M9 spec 5.3：燈號寫在 changeState 之後；Dead 只在 next＝INVALID 時看。
             writeLamp(world, controller, ChamberLamp.lamp(next, next == ChamberState.INVALID && entry.dead()));
-            DepartureCue.refreshed(world, controller, projection, next, controller.activationBlocked(),
+            DepartureCue.refreshed(world, controller, projection, next, controller::activationBlocked,
                     () -> new ChamberActivationService().evaluateEntryReadiness(world, controller));
             return;
         }
@@ -219,8 +219,9 @@ public final class ChamberPowerCoordinator {
         }
         // M9 spec 5.3、[D-17]：燈號寫在保護協調與量子膜正規化之後。上面的事後核對拿的是開頭讀下的 block，燈號若先寫，核對會失敗、保護協調不完成。
         writeLamp(world, controller, ChamberLamp.lamp(next, false));
-        // 要斷電才能再試的艙，關門不會出發。
-        DepartureCue.refreshed(world, controller, frame, next, controller.activationBlocked() || controller.candidateRetryRequiresLow(),
+        // 要斷電才能再試的艙，以及地形開不出新宇宙的世界（1.8.0 S2），關門不會出發。
+        DepartureCue.refreshed(world, controller, frame, next, () -> controller.activationBlocked() || controller.candidateRetryRequiresLow()
+                        || dev.quantumchamber.candidate.SourceWorldSupport.blocksDeparture(world.getServer()),
                 () -> activation.evaluateReadiness(world, controller));
     }
 

@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -55,7 +56,7 @@ final class DepartureCue {
     }
 
     /** 供電協調器的刷新之後呼叫。{@code readiness} 是這座艙的資格預覽，沒有人在艙內時不算。判斷丟出時不響，不影響刷新。 */
-    static void refreshed(ServerWorld world, ChamberControllerBlockEntity controller, ChamberFrame frame, ChamberState state, boolean blocked,
+    static void refreshed(ServerWorld world, ChamberControllerBlockEntity controller, ChamberFrame frame, ChamberState state, BooleanSupplier blocked,
             Supplier<ArmAttemptResult> readiness) {
         try {
             var players = world.getServer().getPlayerManager();
@@ -66,11 +67,10 @@ final class DepartureCue {
         }
     }
 
-    private static Inside inside(ServerWorld world, ChamberFrame frame, boolean blocked, Supplier<ArmAttemptResult> readiness) {
-        if (blocked) return Inside.NOT_READY;
+    private static Inside inside(ServerWorld world, ChamberFrame frame, BooleanSupplier blocked, Supplier<ArmAttemptResult> readiness) {
         var people = new ChamberOccupantService().findParticipants(world, frame);
         // 有人騎乘時關門會被拒（1.3.3 S6），資格預覽不含這一項。
-        if (people.isEmpty() || people.stream().anyMatch(Entity::hasVehicle)) return Inside.NOT_READY;
+        if (people.isEmpty() || people.stream().anyMatch(Entity::hasVehicle) || blocked.getAsBoolean()) return Inside.NOT_READY;
         var missing = readiness.get().failureReasons();
         if (!Set.of(ArmAttemptResult.Failure.UNSEALED).containsAll(missing)) return Inside.NOT_READY;
         return new Inside(people.stream().map(Entity::getUuid).collect(Collectors.toUnmodifiableSet()), !missing.isEmpty());

@@ -58,12 +58,18 @@ class OutsideForecastTest {
 
         Terrain at(int x, int y, BlockState state) { cells.put(new BlockPos(x, y, z), state); return this; }
         Terrain row(int y, BlockState state) { for (int x = 1; x <= 5; x++) at(x, y, state); return this; }
-        @Override public BlockState at(int x, int y, int z) { return cells.getOrDefault(new BlockPos(x, y, z), Blocks.AIR.getDefaultState()); }
+        /** 沒有放過方塊的欄是平地；要看懸空時把那一欄放成空氣。 */
+        @Override public BlockState at(int x, int y, int z) {
+            var placed = cells.get(new BlockPos(x, y, z));
+            if (placed != null) return placed;
+            return y == 0 && cells.keySet().stream().noneMatch(pos -> pos.getX() == x && pos.getZ() == z) ? STONE : Blocks.AIR.getDefaultState();
+        }
         Forecast read() { return read(ChamberTier.STANDARD); }
         Forecast read(ChamberTier tier) { return OutsideForecast.read(tier, this, BOTTOM).orElseThrow(); }
     }
 
-    private static Terrain terrain() { return new Terrain(); }
+    /** 緊貼門外的那一排是懸空，往外與兩側是平地。 */
+    private static Terrain terrain() { return new Terrain().row(0, Blocks.AIR.getDefaultState()); }
     private static Terrain ground() { return terrain().row(0, STONE); }
     private static Forecast of(Kind kind) { return new Forecast(kind, 0); }
 
@@ -103,8 +109,9 @@ class OutsideForecastTest {
     @Test void waterAtTheHeadOrBelow() {
         assertEquals(of(Kind.UNDERWATER), ground().row(1, WATER).row(2, WATER).read());
         assertEquals(of(Kind.WATER), ground().row(1, WATER).read(), "只到腳");
-        assertEquals(of(Kind.WATER), terrain().row(-30, WATER).read(), "很高，但掉進水裡");
-        assertEquals(of(Kind.WATER), terrain().row(-30, Blocks.STONE_SLAB.getDefaultState().with(Properties.WATERLOGGED, true)).read(), "含水的半磚：先碰到水");
+        assertEquals(of(Kind.WATER), terrain().row(-3, WATER).read());
+        assertEquals(new Forecast(Kind.HIGH_WATER, 4), terrain().row(-4, WATER).read(), "掉下去的時間夠走過水面，要說有多高");
+        assertEquals(new Forecast(Kind.HIGH_WATER, 30), terrain().row(-30, Blocks.STONE_SLAB.getDefaultState().with(Properties.WATERLOGGED, true)).read(), "含水的半磚：先碰到水");
         assertEquals(new Forecast(Kind.DEADLY_FALL, 30), terrain().row(-30, Blocks.OAK_LEAVES.getDefaultState().with(Properties.WATERLOGGED, true)).read(), "含水的樹葉踩得到，水碰不到");
     }
 
@@ -125,9 +132,10 @@ class OutsideForecastTest {
         columns.put(Kind.FALL, x -> mixed[0].at(x, -10, STONE));
         columns.put(Kind.UNDERWATER, x -> mixed[0].at(x, 0, STONE).at(x, 1, WATER).at(x, 2, WATER));
         columns.put(Kind.BLOCKED, x -> mixed[0].at(x, 0, STONE).at(x, 2, STONE));
+        columns.put(Kind.HIGH_WATER, x -> mixed[0].at(x, -8, WATER));
         columns.put(Kind.WATER, x -> mixed[0].at(x, 0, WATER));
         columns.put(Kind.CLEAR, x -> mixed[0].at(x, 0, STONE));
-        var order = List.of(Kind.LAVA, Kind.VOID, Kind.DEADLY_FALL, Kind.FALL, Kind.UNDERWATER, Kind.WATER, Kind.CLEAR);
+        var order = List.of(Kind.LAVA, Kind.VOID, Kind.DEADLY_FALL, Kind.FALL, Kind.UNDERWATER, Kind.HIGH_WATER, Kind.WATER, Kind.CLEAR);
         for (var one : Kind.values()) for (var others : Kind.values()) {
             mixed[0] = terrain();
             for (int x = 1; x <= 5; x++) columns.get(x == 4 ? one : others).accept(x);
@@ -136,25 +144,57 @@ class OutsideForecastTest {
         }
     }
 
-    /** 高階艙看外裝甲外面的第一格，不看門前通道裡的格。 */
-    @Test void advancedChamberLooksBeyondTheArmor() {
-        var outside = ground();
+    /** 走出膜之後停不住：往外三格、左右各多一欄裡的岩漿、虛空與落差都要說。 */
+    @Test void dangersWithinThreeBlocksCount() {
+        for (int z = -3; z < 0; z++) for (int x : new int[] {0, 3, 6}) {
+            var where = "x=" + x + " z=" + z;
+            assertEquals(of(Kind.LAVA), beyond(x, z).at(x, 0, LAVA).read(), where);
+            assertEquals(of(Kind.VOID), beyond(x, z).at(x, 0, Blocks.AIR.getDefaultState()).read(), where);
+            assertEquals(new Forecast(Kind.DEADLY_FALL, 30), beyond(x, z).at(x, -30, STONE).read(), where);
+            assertEquals(new Forecast(Kind.FALL, 6), beyond(x, z).at(x, -6, STONE).read(), where);
+        }
+        assertEquals(of(Kind.CLEAR), beyond(3, -2).at(3, 0, WATER).read(), "一步之外的水窪不危險");
+        assertEquals(of(Kind.CLEAR), beyond(3, -3).row(0, STONE).row(1, STONE).row(2, STONE).read(), "前面是上坡或牆，門口仍走得出去");
+        assertEquals(of(Kind.CLEAR), beyond(3, -4).at(3, 1, LAVA).read(), "三格以外不看");
+        var walled = ground().row(2, STONE);
+        walled.z = -2;
+        assertEquals(of(Kind.BLOCKED), walled.at(3, -30, STONE).read(), "門口整排擋住時，後面的落差掉不下去");
+        assertEquals(of(Kind.LAVA), walled.at(4, 1, LAVA).read(), "挖開就會碰到的岩漿要先說");
+    }
+
+    /** 只有 {@code (x, z)} 這一欄沒有地面，其他都是平地；之後放的方塊都在這一排。 */
+    private static Terrain beyond(int x, int z) {
+        var terrain = ground();
+        terrain.z = z;
+        return terrain.at(x, 0, Blocks.AIR.getDefaultState());
+    }
+
+    /** 高階艙門口的狀況看外裝甲外面的第一格；門前通道地面低 2 格是正常的，但通道裡的岩漿要說（再訪時不會清掉）。 */
+    @Test void advancedChamberLooksBeyondTheArmorAndIntoTheDoorway() {
+        var outside = new Terrain();
+        for (int z = -2; z < 0; z++) for (int x = 0; x <= 6; x++) { outside.z = z; outside.at(x, -2, STONE); }
+        assertEquals(of(Kind.CLEAR), outside.read(ChamberTier.ADVANCED));
         outside.z = -3;
-        outside.row(0, STONE).at(3, 1, LAVA);
-        assertEquals(of(Kind.LAVA), outside.read(ChamberTier.ADVANCED));
-        assertEquals(of(Kind.CLEAR), outside.read(ChamberTier.STANDARD), "一般艙只看緊貼門外的那一格");
-        var passage = terrain();
-        passage.row(1, LAVA).z = -2;
-        passage.row(1, LAVA).z = -3;
-        passage.row(0, STONE);
-        assertEquals(of(Kind.CLEAR), passage.read(ChamberTier.ADVANCED));
+        outside.row(2, STONE);
+        assertEquals(of(Kind.BLOCKED), outside.read(ChamberTier.ADVANCED));
+        outside.z = -1;
+        assertEquals(of(Kind.LAVA), outside.at(5, -1, LAVA).read(ChamberTier.ADVANCED));
+    }
+
+    /** 落在朝上的石筍尖上，原版傷害是（落差－1）的兩倍：離地 11 格就摔死。 */
+    @Test void stalagmitesHurtMore() {
+        var spike = Blocks.POINTED_DRIPSTONE.getDefaultState();
+        assertEquals(of(Kind.CLEAR), terrain().row(0, spike).read());
+        assertEquals(new Forecast(Kind.FALL, 3), terrain().row(-2, spike).read());
+        assertEquals(new Forecast(Kind.FALL, 10), terrain().row(-9, spike).read());
+        assertEquals(new Forecast(Kind.DEADLY_FALL, 11), terrain().row(-10, spike).read());
     }
 
     @Test void nothingIsSaidWhenAColumnIsNotLoaded() {
         var ground = ground();
-        for (int missing = 1; missing <= 5; missing++) {
-            int gone = missing;
-            assertEquals(Optional.empty(), OutsideForecast.read(ChamberTier.STANDARD, (x, y, z) -> x == gone ? null : ground.at(x, y, z), BOTTOM));
+        for (int column = 0; column < 21; column++) {
+            int goneX = column % 7, goneZ = -1 - column / 7;
+            assertEquals(Optional.empty(), OutsideForecast.read(ChamberTier.STANDARD, (x, y, z) -> x == goneX && z == goneZ ? null : ground.at(x, y, z), BOTTOM));
         }
     }
 
@@ -172,17 +212,18 @@ class OutsideForecastTest {
         }
     }
 
-    /** 玩家看到的字句逐字等於設計 S3 的表；而且 {@code message.quantumchamber.outside.*} 恰是這八個 key。 */
+    /** 玩家看到的字句逐字等於設計 S3 的表；而且 {@code message.quantumchamber.outside.*} 恰是這九個 key。 */
     @Test void messagesMatchTheDesignInBothLanguages() throws Exception {
         var rows = List.of(
                 new Row(of(Kind.LAVA), "門外預報：有岩漿，不要直接走出去。", "Outside the door: lava. Do not walk straight out."),
-                new Row(of(Kind.VOID), "門外預報：下面沒有地面，走出去會掉進虛空。", "Outside the door: no ground below. Walking out drops you into the void."),
-                new Row(new Forecast(Kind.DEADLY_FALL, 40), "門外預報：懸空，離地約 40 格，沒有防護會摔死。", "Outside the door: a drop of about 40 blocks. It will kill you without protection."),
-                new Row(new Forecast(Kind.FALL, 7), "門外預報：懸空，離地約 7 格，直接走出去會受傷。", "Outside the door: a drop of about 7 blocks. Walking straight out will hurt you."),
+                new Row(of(Kind.VOID), "門外預報：有地方下面沒有地面，會掉進虛空。", "Outside the door: a spot with no ground below. You could fall into the void."),
+                new Row(new Forecast(Kind.DEADLY_FALL, 40), "門外預報：有懸空的地方，離地約 40 格，沒有防護會摔死。", "Outside the door: a drop of about 40 blocks. It will kill you without protection."),
+                new Row(new Forecast(Kind.FALL, 7), "門外預報：有懸空的地方，離地約 7 格，掉下去會受傷。", "Outside the door: a drop of about 7 blocks. Falling will hurt you."),
                 new Row(of(Kind.UNDERWATER), "門外預報：在水裡，走出去要憋氣。", "Outside the door: underwater. Hold your breath when you walk out."),
                 new Row(of(Kind.BLOCKED), "門外預報：被方塊擋住，要挖開才走得出去。", "Outside the door: blocked. You will have to dig your way out."),
+                new Row(new Forecast(Kind.HIGH_WATER, 9), "門外預報：懸空，下面約 9 格是水。", "Outside the door: a drop of about 9 blocks into water."),
                 new Row(of(Kind.WATER), "門外預報：下面是水。", "Outside the door: water below."),
-                new Row(of(Kind.CLEAR), "門外預報：可以直接走出去。", "Outside the door: safe to walk out."));
+                new Row(of(Kind.CLEAR), "門外預報：門口三格內沒看到危險，可以走出去。", "Outside the door: no danger seen within three blocks."));
         assertEquals(Arrays.asList(Kind.values()), rows.stream().map(row -> row.forecast().kind()).toList(), "每一種都有字句");
         for (var language : List.of("zh_tw", "en_us")) {
             try (var stream = OutsideForecastTest.class.getResourceAsStream("/assets/quantumchamber/lang/" + language + ".json");
