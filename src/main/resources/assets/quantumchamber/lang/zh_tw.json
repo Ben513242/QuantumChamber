@@ -249,7 +249,7 @@
   "message.quantumchamber.status.reason.origin_retry": "上一次出發被拒，要先斷電再通電一次",
   "message.quantumchamber.status.advice.admin": "請管理員處理。",
   "message.quantumchamber.status.advice.dead": "在原艙原本的位置、同一朝向重蓋一座艙；新艙去過這個宇宙之後，這座投影艙就能再出發。",
-  "message.quantumchamber.status.advice.world_unsupported": "改在普通、巨大化或巨大生態域的世界蓋艙。",
+  "message.quantumchamber.status.advice.world_unsupported": "換一個主世界是普通、巨大化或巨大生態域的存檔。",
   "message.quantumchamber.status.advice.structure": "補齊 7×7×7 的合金外殼與正面中央 5×5 的艙門。",
   "message.quantumchamber.status.advice.mixed": "這座艙的艙門有的開、有的關，玩家無法自己修好，請管理員處理。",
   "message.quantumchamber.status.advice.projection_structure": "投影艙的方塊在平行宇宙放不下也挖不動，請管理員查看伺服器 log。",

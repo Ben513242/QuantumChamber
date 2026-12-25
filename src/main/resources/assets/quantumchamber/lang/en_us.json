@@ -249,7 +249,7 @@
   "message.quantumchamber.status.reason.origin_retry": "the last departure was rejected; cut and restore power once first",
   "message.quantumchamber.status.advice.admin": "Ask an admin to handle it.",
   "message.quantumchamber.status.advice.dead": "Rebuild a chamber at the origin's exact position and facing; once the new chamber has visited this universe, this projection chamber can depart again.",
-  "message.quantumchamber.status.advice.world_unsupported": "Build a chamber in a default, amplified or large biomes world instead.",
+  "message.quantumchamber.status.advice.world_unsupported": "Use a save whose overworld is default, amplified or large biomes.",
   "message.quantumchamber.status.advice.structure": "Complete the 7×7×7 alloy shell and the 5×5 doors in the middle of the front.",
   "message.quantumchamber.status.advice.mixed": "Some of this chamber's doors are open and some are closed; players cannot fix this themselves, so ask an admin.",
   "message.quantumchamber.status.advice.projection_structure": "Projection blocks cannot be placed or mined in a parallel universe; ask an admin to check the server log.",
