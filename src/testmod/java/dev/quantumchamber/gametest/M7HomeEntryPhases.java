@@ -872,13 +872,16 @@ final class M7HomeEntryPhases {
                     ChamberInstanceKind.PROJECTION);
         }
 
-        /** A 的艙體（7×7×7，不外擴：外圍是自然地形）方塊狀態與 Controller 以外的 block entity NBT 的 SHA-256。 */
+        /**
+         * A 的艙體（7×7×7，不外擴：外圍是自然地形）方塊狀態與 Controller 以外的 block entity NBT 的 SHA-256。
+         * 1.7.0 的艙門多了 {@code chosen_marker}：false 視同沒有這個屬性，升級檢查才能和舊版算的摘要比對；true 照樣算進去。
+         */
         private String aSnapshot() {
             var bounds = ChamberGeometry.bounds(FRAME);
             var snapshot = new TreeMap<String, String>();
             for (var pos : BlockPos.iterate(bounds.getMinX(), bounds.getMinY(), bounds.getMinZ(), bounds.getMaxX(), bounds.getMaxY(), bounds.getMaxZ())) {
                 var key = pos.toShortString();
-                snapshot.put(key, String.valueOf(overworld.getBlockState(pos)));
+                snapshot.put(key, String.valueOf(overworld.getBlockState(pos)).replace("chosen_marker=false,", ""));
                 var entity = overworld.getBlockEntity(pos);
                 if (entity != null && !pos.equals(FRAME.controllerPos())) snapshot.put(key + "#nbt", String.valueOf(entity.createNbt(overworld.getRegistryManager())));
             }
