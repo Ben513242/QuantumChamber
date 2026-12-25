@@ -34,6 +34,8 @@ public final class M9Feedback {
         START_REJECTED_PARTICIPANT_RIDING("start_rejected.participant_riding"),
         /** 出發被拒：平台或磁碟不支援（spec 3.2）。 */
         START_REJECTED_PLATFORM_UNSUPPORTED("start_rejected.platform_unsupported"),
+        /** 出發被拒：別的模組換掉了存檔元件（1.7.0）。 */
+        START_REJECTED_STORAGE_REPLACED("start_rejected.storage_replaced"),
         /** 出發被拒：旅行資料暫時讀不到（spec 3.2）。 */
         START_REJECTED_DATA_UNAVAILABLE("start_rejected.data_unavailable"),
         /** 出發被拒：走廊容量已滿（spec 3.2）。 */

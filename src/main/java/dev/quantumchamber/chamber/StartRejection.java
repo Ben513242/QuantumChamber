@@ -14,6 +14,8 @@ public enum StartRejection {
     PARTICIPANT_RIDING(M9Feedback.Message.START_REJECTED_PARTICIPANT_RIDING.key()),
     /** 平台或存檔所在的磁碟不支援原生玩家 checkpoint（{@code checkpointCapable}）。 */
     PLATFORM_UNSUPPORTED(M9Feedback.Message.START_REJECTED_PLATFORM_UNSUPPORTED.key()),
+    /** 1.7.0：別的模組換掉了區塊的存檔元件（{@code ChunkStorageSupport}），旅程收不了尾；改設定並重開之前不會變好。 */
+    STORAGE_REPLACED(M9Feedback.Message.START_REJECTED_STORAGE_REPLACED.key()),
     /** 凍結候選 context 失敗（{@code /reload}、discovery／entropy 讀不到、legacy 列待清理）。 */
     DATA_UNAVAILABLE(M9Feedback.Message.START_REJECTED_DATA_UNAVAILABLE.key()),
     /** 走廊容量（{@code reserveInitial}／{@code reserveHomeInitial} 被拒）：等別隊離開就會有空間，之後自動出發。 */

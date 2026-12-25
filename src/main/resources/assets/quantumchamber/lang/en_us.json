@@ -137,6 +137,7 @@
   "message.quantumchamber.m9.start_rejected.participant_busy": "A participant is still on another trip.",
   "message.quantumchamber.m9.start_rejected.participant_riding": "Someone is riding. Dismount before departing.",
   "message.quantumchamber.m9.start_rejected.platform_unsupported": "This save's drive or system does not support quantum travel.",
+  "message.quantumchamber.m9.start_rejected.storage_replaced": "A mod (such as C2ME) replaced world saving, so you cannot depart. See the README.",
   "message.quantumchamber.m9.trip_wait.disabled": "This chamber has been disabled, so the trip is paused. It will continue automatically once the chamber is enabled again.",
   "message.quantumchamber.m9.trip_wait.resuming": "Conditions are restored; the trip will continue automatically in a moment. Please stay inside the chamber.",
   "message.quantumchamber.m9.trip_wait.structure": "This chamber's structure is incomplete, so the trip is paused. It will continue automatically once it is repaired.",

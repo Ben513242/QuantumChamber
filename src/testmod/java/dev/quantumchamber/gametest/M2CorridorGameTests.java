@@ -2360,6 +2360,18 @@ public final class M2CorridorGameTests implements FabricGameTest {
         },false);
     }
 
+    /**
+     * STORAGE_REPLACED（1.7.0）：別的模組換掉原版的 region 儲存時不出發（{@code ChunkStorageSupport}）。防的風險：C2ME 的預設設定下照常出發，旅程永遠收不了尾，艙一直被占住。
+     */
+    @GameTest(templateName="quantumchamber:m1_empty",batchId="m9_reject_storage_replaced",tickLimit=100000)
+    public void m9_reject_storage_replaced(TestContext context) {
+        rejectCategory(context,"m9_reject_storage_replaced",M9StartRejectionSupport.STORAGE_REPLACED,(fixture,hooks) -> {
+            var fault=ChunkStorageFault.replaced(fixture.server);
+            hooks.add(fault::close);
+            return fault::close;
+        },false);
+    }
+
     /** DATA_UNAVAILABLE：discovery 讀不到（{@code freezeCandidateContext}）。 */
     @GameTest(templateName="quantumchamber:m1_empty",batchId="m9_reject_data_unavailable",tickLimit=100000)
     public void m9_reject_data_unavailable(TestContext context) {

@@ -54,7 +54,7 @@ class ExplorationLangTest {
                     "When you close the door to depart, the first door on the left of the corridor turns gold and leads here"),
             List.of("target_active", "[已指定]", "[Chosen]"),
             List.of("target_active_hover", "點一下取消指定", "Click to clear this choice"),
-            List.of("targeted", "已指定 %s。由你關門出發時，走廊左邊第一扇門會變成金色，通往那裡；你用的艙要先到過那個宇宙。",
+            List.of("targeted", "已指定：%s。由你關門出發時，走廊左邊第一扇門會變成金色，通往那裡；你用的艙要先到過那個宇宙。",
                     "Chose %s. When you close the door to depart, the first door on the left of the corridor turns gold and leads there. The chamber you use must have been to that universe before."),
             List.of("target_cleared", "已取消指定。", "Choice cleared."),
             List.of("target_none", "目前沒有指定宇宙。", "You have not chosen a universe."),

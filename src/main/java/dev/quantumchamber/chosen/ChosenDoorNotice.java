@@ -12,7 +12,10 @@ import net.minecraft.text.Text;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** 剛進走廊時，畫面下方說明指定門（1.7.0 S1）。宇宙的名字是私人的，只有指定的人看得到；不能出現指定門的原因也只告訴他。 */
+/**
+ * 剛進走廊時，在聊天欄說明指定門（1.7.0 S1；使用者 2026-12-25 改放聊天欄：客戶端可能還在載入，畫面下方的字會錯過，也會和聊天文字疊在一起）。
+ * 宇宙的名字是私人的，只有指定的人看得到；不能出現指定門的原因也只告訴他。
+ */
 public final class ChosenDoorNotice {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
     static final String PREFIX = "message.quantumchamber.chosen.";
@@ -43,7 +46,7 @@ public final class ChosenDoorNotice {
     private static void send(ServerWorld corridor, UUID id, UniverseId universe, boolean withName, String key) {
         var player = corridor.getServer().getPlayerManager().getPlayer(id);
         if (player == null || player.getServerWorld() != corridor) return;
-        try { player.sendMessage(Text.translatable(PREFIX + key, label(player, universe, withName)), true); }
+        try { player.sendMessage(Text.translatable(PREFIX + key, label(player, universe, withName)), false); }
         catch (RuntimeException failure) { LOGGER.debug("指定門的說明沒有送出：{}", failure.toString()); }
     }
 

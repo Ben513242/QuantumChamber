@@ -2,7 +2,6 @@ package dev.quantumchamber.persistence;
 
 import dev.quantumchamber.mixin.ServerEntityManagerRecoveryStorageAccessor;
 import dev.quantumchamber.mixin.ServerWorldRecoveryStorageAccessor;
-import dev.quantumchamber.mixin.StorageIoWorkerRegionStorageAccessor;
 import java.util.*;
 import net.minecraft.entity.Entity;
 import net.minecraft.server.MinecraftServer;
@@ -76,11 +75,12 @@ public final class ChunkSaveCheckpoint {
     private static Context context(MinecraftServer server,ServerWorld world,Set<ChunkPos> chunks) {
         if(server.getWorld(world.getRegistryKey())!=world) throw new IllegalArgumentException("checkpoint 世界不屬於此 server");
         if(chunks.isEmpty()) throw new IllegalArgumentException("每個世界至少需要一個相關 chunk");
+        // 出發前已經擋過（ChunkStorageSupport）；這裡擋的是換掉元件之前就留下來的旅程，原因寫清楚。
+        ChunkStorageSupport.unsupportedReason(world).ifPresent(reason -> { throw new IllegalStateException("不支援的原生 recovery storage："+reason+"。"+ChunkStorageSupport.FIX); });
         var manager=((ServerWorldRecoveryStorageAccessor)world).quantumchamber$entityManager();
         var raw=((ServerEntityManagerRecoveryStorageAccessor)manager).quantumchamber$dataAccess();
-        if(!(raw instanceof EntityChunkDataAccess entities) || !(raw instanceof EntityRecoverySaveAccess access)
-                || !(world.getChunkManager().getChunkIoWorker() instanceof StorageIoWorker blocks))
-            throw new IllegalStateException("不支援的原生 recovery storage");
+        var entities=(EntityChunkDataAccess)raw; var access=(EntityRecoverySaveAccess)raw;
+        var blocks=(StorageIoWorker)world.getChunkManager().getChunkIoWorker();
         var loaded=new ArrayList<WorldChunk>(); var positions=new HashSet<Long>();
         for(var pos : chunks) {
             if(!loaded(world,manager,pos)) throw new IllegalStateException("相關 chunk／entity storage 尚未完整載入");
@@ -100,7 +100,7 @@ public final class ChunkSaveCheckpoint {
     record StorageReceipt(String source,NativeSaveFailures writes,NativeSaveFailures regionCache,long writesBefore,long regionCacheBefore) {
         static StorageReceipt of(String source,NativeSaveFailures writes,StorageIoWorker worker) {
             // RegionBasedStorage 是 final class，介面由 mixin 加上，編譯期須經 Object 轉型。
-            Object regionStorage=((StorageIoWorkerRegionStorageAccessor)worker).quantumchamber$regionStorage();
+            Object regionStorage=ChunkStorageSupport.regionStorage(worker);
             var regionCache=((NativeStorageSaveAccess)regionStorage).quantumchamber$saveFailures();
             return new StorageReceipt(source,writes,regionCache,writes.revision(),regionCache.revision());
         }

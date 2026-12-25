@@ -1103,6 +1103,16 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
         }, false);
     }
 
+    /** STORAGE_REPLACED（1.7.0）：別的模組換掉原版的 region 儲存（{@code startHome} 的 {@code ChunkStorageSupport}）。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_projection_reject_storage_replaced_windows", tickLimit = 2400)
+    public void m7_home_m9_projection_reject_storage_replaced_windows(TestContext c) {
+        rejectCategory(c, "m7_home_m9_projection_reject_storage_replaced_windows", M9StartRejectionSupport.STORAGE_REPLACED, (e, hooks) -> {
+            var fault = ChunkStorageFault.replaced(e.server);
+            hooks.add(fault::close);
+            return fault::close;
+        }, false);
+    }
+
     /** DATA_UNAVAILABLE：discovery 讀不到（{@code admitHomeStart} 的 {@code freezeCandidateContext}；投影艙不需要設定 context，{@code /reload} 失敗照樣出發）。 */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_projection_reject_data_unavailable_windows", tickLimit = 2400)
     public void m7_home_m9_projection_reject_data_unavailable_windows(TestContext c) {

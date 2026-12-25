@@ -560,7 +560,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
      * 從投影艙（當站）出發（M8 spec 第 2 節、D-6；投影艙電路 spec 第 4 節）。次序比照 A 的 {@link #startClaimed}，出發仍是同步的：A 有電而且已載入時，在 server thread 的同一步
      * 走到 checked ARMING。出發時檢查 A，條件和點回家門相同（{@code checkRoot(…, true)}）。
      * <ol>
-     * <li>任何暫占之前依序：當站的 latch（M7 spec v1.6 A）→ 平台的原生玩家 checkpoint 能力（{@link PlayerCheckpointStore#unsupportedReason}）→ 當站的資格與權威
+     * <li>任何暫占之前依序：當站的 latch（M7 spec v1.6 A）→ 平台的原生玩家 checkpoint 能力（{@link PlayerCheckpointStore#unsupportedReason}）→ 區塊的存檔元件（{@code ChunkStorageSupport}，1.7.0）→ 當站的資格與權威
      *     （{@link #homeEntryCheck}；原艙已拆除或身分無法確認也在這裡拒絕）。</li>
      * <li>艙忙碌（同艙另一端正在旅程中）就靜默拒絕、不碰 A，並釋放這個 B 的等待段。</li>
      * <li>核 A（{@code DepartureRootCheck.check}）：A 沒載入時開一段等待、只取載入 A 的票（不暫占），這次拒絕，開段那一次記下「檢查中」；A 不合格時記下原因、B 設重試記號
@@ -582,6 +582,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
                 || new HashSet<>(requested).size()!=requested.size()) return StartResult.REJECTED;
         if(controller.rearmRequiresPlayerClose()) return StartResult.REJECTED;
         if(!checkpointCapable()) return rejected(entry,controller,StartRejection.PLATFORM_UNSUPPORTED);
+        if(!dev.quantumchamber.persistence.ChunkStorageSupport.supported(entry)) return rejected(entry,controller,StartRejection.STORAGE_REPLACED);
         var check=homeEntryCheck(entry,controller,requested);
         if(check==null) return StartResult.REJECTED;
         var chamber=check.endpoint().chamberUuid();
@@ -1437,6 +1438,8 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         // 原生玩家 checkpoint 是提交 SUPERPOSITION 與安全返還的必要條件；平台或存檔 volume 不支援時，在凍結 candidate context、
         // reservation、效果快照或任何玩家移動之前受控拒絕，不能讓玩家進走廊後卡在 RETURNING。
         if(!checkpointCapable()) return rejected(source,controller,StartRejection.PLATFORM_UNSUPPORTED);
+        // 1.7.0：別的模組換掉存檔元件時（C2ME 的預設設定），旅程永遠收不了尾，同樣在動任何東西之前拒絕。
+        if(!dev.quantumchamber.persistence.ChunkStorageSupport.supported(source)) return rejected(source,controller,StartRejection.STORAGE_REPLACED);
         // 1.3.3 S3：登記要先落盤，旅程紀錄才不會指向磁碟上沒有的艙（重啟後整隊凍結）；失敗已由登記檔記 ERROR。
         try { ChamberRegistryState.get(server).flush(server); }
         catch(RuntimeException unwritten) { return rejected(source,controller,journalRejection()); }

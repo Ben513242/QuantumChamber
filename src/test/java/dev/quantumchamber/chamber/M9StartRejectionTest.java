@@ -48,6 +48,7 @@ class M9StartRejectionTest {
                 List.of("PARTICIPANT_BUSY", "message.quantumchamber.m9.start_rejected.participant_busy"),
                 List.of("PARTICIPANT_RIDING", "message.quantumchamber.m9.start_rejected.participant_riding"),
                 List.of("PLATFORM_UNSUPPORTED", "message.quantumchamber.m9.start_rejected.platform_unsupported"),
+                List.of("STORAGE_REPLACED", "message.quantumchamber.m9.start_rejected.storage_replaced"),
                 List.of("DATA_UNAVAILABLE", "message.quantumchamber.m9.start_rejected.data_unavailable"),
                 List.of("CORRIDOR_FULL", "message.quantumchamber.m9.start_rejected.corridor_full"),
                 List.of("BORDER_TOO_SMALL", "message.quantumchamber.m9.start_rejected.border_too_small"),
@@ -60,7 +61,7 @@ class M9StartRejectionTest {
                 List.of("ROOT_UNVERIFIED", "message.quantumchamber.m7.entry_unverified"),
                 List.of("ROOT_DESTROYED", "message.quantumchamber.m8.dead_chamber"));
         var values = StartRejection.values();
-        assertEquals(expected.size(), values.length, "M9_REJECT_CATEGORIES：只有 M9 spec 3.2 的五類、1.3.3 S6 的騎乘、1.4.0 W4 的停止寫入、1.4.0 W1 的世界邊界與原艙檢查的六類，共十四類");
+        assertEquals(expected.size(), values.length, "M9_REJECT_CATEGORIES：只有 M9 spec 3.2 的五類、1.3.3 S6 的騎乘、1.4.0 W4 的停止寫入、1.4.0 W1 的世界邊界、1.7.0 的存檔元件與原艙檢查的六類，共十五類");
         var checks = new java.util.ArrayList<org.junit.jupiter.api.function.Executable>();
         for (int i = 0; i < values.length; i++) {
             var value = values[i];

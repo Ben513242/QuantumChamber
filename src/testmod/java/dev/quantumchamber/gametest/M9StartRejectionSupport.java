@@ -33,6 +33,8 @@ final class M9StartRejectionSupport {
     /** 1.3.3 S6：有參與者騎乘。 */
     static final String PARTICIPANT_RIDING = PREFIX + "participant_riding";
     static final String PLATFORM_UNSUPPORTED = PREFIX + "platform_unsupported";
+    /** 1.7.0：別的模組換掉了存檔元件。 */
+    static final String STORAGE_REPLACED = PREFIX + "storage_replaced";
     static final String DATA_UNAVAILABLE = PREFIX + "data_unavailable";
     static final String CORRIDOR_FULL = PREFIX + "corridor_full";
     static final String JOURNAL_UNAVAILABLE = PREFIX + "journal_unavailable";

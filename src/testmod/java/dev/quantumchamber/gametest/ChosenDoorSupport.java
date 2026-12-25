@@ -64,9 +64,9 @@ final class ChosenDoorSupport {
         return key;
     }
 
-    /** 讀掉這位玩家收到的訊息，回傳其中指定門的說明（畫面下方）。 */
+    /** 讀掉這位玩家收到的訊息，回傳其中指定門的說明（聊天欄）。 */
     static List<String> notices(ConnectedGameTestPlayer connection) {
-        return connection.drainOutbound(GameMessageS2CPacket.class).stream().filter(GameMessageS2CPacket::overlay)
+        return connection.drainOutbound(GameMessageS2CPacket.class).stream().filter(packet -> !packet.overlay())
                 .map(packet -> ExplorationGameTestSupport.describe(packet.content())).filter(message -> message.startsWith(NOTICE)).toList();
     }
 }

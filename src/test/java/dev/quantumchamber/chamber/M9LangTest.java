@@ -63,6 +63,9 @@ class M9LangTest {
                 java.util.List.of("message.quantumchamber.m9.start_rejected.participant_riding", "有人正在騎乘，請先下來再出發。", "Someone is riding. Dismount before departing."),
                 java.util.List.of("message.quantumchamber.m9.start_rejected.platform_unsupported", "存檔所在的磁碟或系統不支援量子旅行，不能出發。",
                         "This save's drive or system does not support quantum travel."),
+                // 1.7.0：C2ME 的預設設定會讓旅程收不了尾（使用者 2026-12-25 裁示）。
+                java.util.List.of("message.quantumchamber.m9.start_rejected.storage_replaced", "有模組（例如 C2ME）換掉了存檔方式，旅程會卡住，所以不能出發。解法寫在 README。",
+                        "A mod (such as C2ME) replaced world saving, so you cannot depart. See the README."),
                 java.util.List.of("message.quantumchamber.m9.start_rejected.data_unavailable", "旅行資料無法讀取：剛重新載入設定就稍後再試，一直出現請找管理員。",
                         "Travel data can't be read. If settings were just reloaded, try again later; if it keeps happening, ask an admin."),
                 // 1.4.0 W1：被拒之後空出來會自動出發，字句寫明（release-1-4-0 spec W1）。
