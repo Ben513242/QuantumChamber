@@ -83,6 +83,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
      * （{@link #generalLeg}）→ C 親手關門出發、點 HOME（{@link #departC}）→ 回 C → READY（C 15、A 11）→ 膜 → A；之後的到達、收尾與 B 再入場沿原本的斷言
      * （{@link #homeTrip} 改由 C 出發，當站的檢查換成 C）。A→B→A 原有各步驟的等待上限不變。controller 2026-12-09 決定 D5 准許把 tickLimit 調高到
      * 「實測最長一次 ×1.5 取整」；本機實測最長 334 tick（×1.5＝501，記在 log 的 M8_T14_V11_TICKS），低於原本的 4000，所以不調、維持 4000。
+     * 1.8.0 S3：A→B 與 B→C 的通道打開時各收到一則門外預報，回家那一段沒有。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_entrytrip_formal_projection_trip", tickLimit = 4000)
     public void formal_projection_trip_uses_real_controls(TestContext c) {
@@ -154,6 +155,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
                         var record = SessionRecoveryState.get(f.server).flushedRecords().get(aSid);
                         return record != null && record.state() == SessionState.PASSAGE_READY && M5GameTestSupport.doorPassable(a, frame);
                     }, front.step(() -> {
+                        requireForecasts(c, M7HomeEntryGameTests.hud(c, f.players.getFirst(), "READY（A→B 跨越之前）"), 1, "從原艙前往 B");
                         M5GameTestSupport.standInDoorway(player, frame, M7HomePassageSupport.column(0), 1, M7HomePassageSupport.INSIDE_MIDLINE, 0, 0, Vec3d.ZERO);
                         c.waitAndRun(1, front.step(() -> {
                             M5GameTestSupport.standInDoorway(player, frame, M7HomePassageSupport.column(0), 1, M7HomePassageSupport.OUTSIDE_MIDLINE, 0, 0, Vec3d.ZERO);
@@ -931,7 +933,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
             M7HomePassageSupport.sealSnapshotFloor(e.a, e.frame);
             var rootBefore = M7HomePassageSupport.chamberSnapshot(e.a, e.frame);
             c.assertTrue(plainDoor(e.a, e.frame, false) && !e.f.controller().rearmRequiresPlayerClose(), "M7_T73_PRECONDITION：跨越之前 A 門關著、A 沒有 latch");
-            M7HomeEntryGameTests.hud(c, connection, "READY（跨越之前）");
+            requireForecasts(c, M7HomeEntryGameTests.hud(c, connection, "READY（跨越之前）"), 0, "從 C 回家");
             stepAcross(e, 0, () -> {
                 c.assertTrue(M7HomePassageSupport.arrivedAt(e.server, player, e.frame, M7HomePassageSupport.column(0), 1, M7HomePassageSupport.OUTSIDE_MIDLINE),
                         "ARRIVAL_POSE：越過中線之後在 A 的同 XYZ：" + player.getServerWorld().getRegistryKey().getValue() + " " + player.getPos() + " row=" + e.homeRow());
@@ -982,7 +984,7 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
             M7HomeClosureGameTests.until(c, label + "/general_ready", NEW_UNIVERSE_READY_TICKS, () -> M7HomePassageSupport.ready(e.homeRow(), e.journal, sid)
                     && M7HomePassageSupport.doorIs(e.b, e.frame, passable), e.step(() -> M7HomeClosureGameTests.until(c, label + "/general_ready_comparator", 45,
                     () -> comparator(e.b, e.frame) == 15, e.step(() -> {
-                M7HomeEntryGameTests.hud(c, connection, "READY（B→C 跨越之前）");
+                requireForecasts(c, M7HomeEntryGameTests.hud(c, connection, "READY（B→C 跨越之前）"), 1, "從投影艙 B 走一般門前往 C");
                 stepAcross(e, 0, () -> {
                     var station = UniverseLifecycleService.resolveActive(e.server, cUniverse).orElse(null);
                     c.assertTrue(station != null && player.getServerWorld() == station, "ARRIVED_C：越過 B 門板中線之後在 C：" + player.getServerWorld().getRegistryKey().getValue());
@@ -1332,6 +1334,11 @@ public final class M7HomeEntryTripGameTests implements FabricGameTest {
             M5GameTestSupport.standInDoorway(e.player(index), e.frame, M7HomePassageSupport.column(index), 1, M7HomePassageSupport.OUTSIDE_MIDLINE, 0, 0, Vec3d.ZERO);
             e.nextTick(then);
         });
+    }
+
+    /** 1.8.0 S3：通道打開之後，艙內的隊員在聊天欄收到恰好 {@code count} 則門外預報（地形是天然的，不核是哪一種）；回家的旅程沒有。 */
+    private static void requireForecasts(TestContext c, M7HomeEntryGameTests.Hud hud, int count, String trip) {
+        c.assertTrue(M5GameTestSupport.forecasts(hud.chat()).size() == count, "OUTSIDE_FORECAST（" + trip + "）：門外預報恰 " + count + " 則：" + hud.chat());
     }
 
     /** 這個 SID 的收據（沒有時為 null）。 */

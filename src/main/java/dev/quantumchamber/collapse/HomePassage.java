@@ -906,6 +906,7 @@ public final class HomePassage {
         if (!state.general && now - state.acquiredAt >= LEASE_TICKS - 1) renewLeaseAtBoundary(next, state, now);
         passable(next, state, now);
         if (state.general) tell(inside(next), CollapseService.MESSAGE_PASSAGE_OPENED);
+        if (state.general) OutsideForecast.tell(server, () -> CollapseTarget.ofExplore(next), inside(next));
         for (var id : inside(next)) TripSounds.PASSAGE_OPENED.play(online(id));
     }
 

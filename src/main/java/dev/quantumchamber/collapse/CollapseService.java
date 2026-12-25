@@ -741,6 +741,7 @@ public final class CollapseService {
         originDoors.openPassage(next);
         refresh(next, "提交 PASSAGE_READY 之後刷新 Controller");
         notifyInside(next, MESSAGE_PASSAGE_OPENED);
+        OutsideForecast.tell(server, () -> CollapseTarget.of(next), inside(next));
         for (var insider : inside(next)) TripSounds.PASSAGE_OPENED.play(server.getPlayerManager().getPlayer(insider));
     }
 

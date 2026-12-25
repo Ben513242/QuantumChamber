@@ -1614,10 +1614,12 @@ final class M5GameTestSupport {
         var overlays = new ArrayList<String>();
         var titles = new ArrayList<String>();
         var sounds = new ArrayList<TripSounds>();
+        var chat = new ArrayList<String>();
         for (var packet : connection.drainOutbound(Object.class)) {
             switch (packet) {
                 case PlaySoundS2CPacket sound -> Arrays.stream(TripSounds.values()).filter(cue -> cue.sound() == sound.getSound().value()).forEach(sounds::add);
                 case GameMessageS2CPacket message when message.overlay() -> overlays.add(textKey(message.content()));
+                case GameMessageS2CPacket message -> chat.add(ExplorationGameTestSupport.describe(message.content()));
                 case OverlayMessageS2CPacket overlay -> overlays.add(textKey(overlay.text()));
                 case TitleFadeS2CPacket fade -> titles.add("fade " + fade.getFadeInTicks() + "/" + fade.getStayTicks() + "/" + fade.getFadeOutTicks());
                 case TitleS2CPacket title -> titles.add("title " + textKey(title.text()));
@@ -1626,23 +1628,27 @@ final class M5GameTestSupport {
                 default -> { }
             }
         }
-        return Hud.of(overlays, titles, sounds);
+        return Hud.of(overlays, titles, sounds, chat);
     }
 
     /** M9 的 actionbar 提示的 key 前首碼（M9 spec 第 10 節）。{@link Hud#overlays} 濾掉以它開頭的 key，另放在 {@link Hud#m9Overlays}（M9 spec 第 13 節、plan [P-12]）。 */
     static final String M9_KEY_PREFIX = "message.quantumchamber.m9.";
+
+    /** 1.8.0 S3：聊天訊息的描述（{@link ExplorationGameTestSupport#describe}）裡的門外預報。 */
+    static List<String> forecasts(List<String> chat) { return chat.stream().filter(message -> message.startsWith("message.quantumchamber.outside.")).toList(); }
 
     /**
      * {@link #hud} 讀到的封包：{@code overlays} 是 actionbar 的翻譯 key（overlay 的 {@code GameMessageS2CPacket} 與 {@code OverlayMessageS2CPacket}；不是翻譯訊息時為文字），
      * {@code titles} 是 title 系列封包的描述（{@code fade <淡入>/<停留>/<淡出>}、{@code title <key>}、{@code subtitle <key>}、{@code clear}、{@code reset}）；兩者都依送出順序。
      * <p>M9 spec 第 13 節（plan [P-12]，T6 Step 0）：{@code overlays} 不含 {@link #M9_KEY_PREFIX} 開頭的 key（只濾這個前首碼；M9 之前沒有這種 key，以精確清單或空集合斷言 actionbar 的
      * 既有案例因此不受 M9 新提示影響）。濾掉的 key 依送出順序放在 {@code m9Overlays}，M9 的案例以它做具名斷言（V07、V09、V27、V28）。
+     * {@code chat} 是聊天欄的訊息（{@link ExplorationGameTestSupport#describe}）。
      */
-    record Hud(List<String> overlays, List<String> titles, List<String> m9Overlays, List<TripSounds> sounds) {
+    record Hud(List<String> overlays, List<String> titles, List<String> m9Overlays, List<TripSounds> sounds, List<String> chat) {
         /** 把讀到的 actionbar 分成 M9 與其他（各自保持送出順序）。 */
-        static Hud of(List<String> all, List<String> titles, List<TripSounds> sounds) {
+        static Hud of(List<String> all, List<String> titles, List<TripSounds> sounds, List<String> chat) {
             return new Hud(all.stream().filter(key -> !key.startsWith(M9_KEY_PREFIX)).toList(), List.copyOf(titles),
-                    all.stream().filter(key -> key.startsWith(M9_KEY_PREFIX)).toList(), List.copyOf(sounds));
+                    all.stream().filter(key -> key.startsWith(M9_KEY_PREFIX)).toList(), List.copyOf(sounds), List.copyOf(chat));
         }
     }
 

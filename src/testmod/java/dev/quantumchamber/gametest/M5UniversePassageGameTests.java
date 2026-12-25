@@ -42,6 +42,7 @@ import dev.quantumchamber.chamber.MembraneState;
 import dev.quantumchamber.collapse.CollapseAuthorities;
 import dev.quantumchamber.collapse.CollapseService;
 import dev.quantumchamber.collapse.ProjectionLedger;
+import dev.quantumchamber.collapse.ProjectionWriter;
 import dev.quantumchamber.collapse.SealedReason;
 import dev.quantumchamber.exploration.ExplorationJournal;
 import dev.quantumchamber.exploration.ExplorationJournalAccess;
@@ -102,6 +103,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
      * <li>下一個 tick (b) 全員都已跨過：checked 終局（INFO (b) 一則），門改為一般開門，目的世界的 ticket 已釋放（{@code releaseDestination}），runtime 與來源 ticket 都已釋放、
      *     presence 回到 NONE；P 已在 Crossed 中，不再收到「量子通道已關閉」（F5-3，spec §20.9；F5-1 時是收到）。非參與者 N 沒有收到 title。這個 session 沒有任何 WARN／ERROR。</li>
      * </ul>
+     * 1.8.0 S3：U 的門外有一欄往下是岩漿（{@link #lavaOutside}），通道打開時艙內的參與者 P 在聊天欄收到恰好一則「有岩漿」的門外預報，非參與者 N 沒有。防的風險：預報說錯或沒送到，
+     * 害人走進岩漿。
      * catalog 增量 1（U）。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_universe_passage_cross", tickLimit = 900)
@@ -117,6 +120,7 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
         passageToUniverse(context, origin, hooks, (resolved, universe, sid, chamber, id) -> {
             var witness = new LinkedHashMap<String, Boolean>();
             moveInside(n, frame);
+            lavaOutside(universe, frame);
             M5GameTestSupport.overlayKeys(origin.connection); M5GameTestSupport.overlayKeys(outsider);
             whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
                 var ready = journal.flushedRecords().get(sid);
@@ -128,6 +132,8 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
                 var insideHud = M5GameTestSupport.hud(origin.connection); var outsideHud = M5GameTestSupport.hud(outsider);
                 witness.put("openedMessageOnlyToTheParticipantInside", insideHud.overlays().contains(CollapseService.MESSAGE_PASSAGE_OPENED)
                         && !outsideHud.overlays().contains(CollapseService.MESSAGE_PASSAGE_OPENED));
+                witness.put("lavaForecastOnlyToTheParticipantInside", M5GameTestSupport.forecasts(insideHud.chat()).equals(List.of("message.quantumchamber.outside.lava()"))
+                        && M5GameTestSupport.forecasts(outsideHud.chat()).isEmpty());
                 witness.put("openedSoundOnlyToTheParticipantInside", insideHud.sounds().equals(List.of(TripSounds.PASSAGE_OPENED)) && outsideHud.sounds().isEmpty());
                 MinecartEntity[] cart = {null};
                 at(context, readyAt + 1, hooks, () -> {
@@ -195,6 +201,16 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
     }
 
     /**
+     * 1.8.0 S3：宇宙 {@code universe} 的門外第一格鋪成平地，只有中間一欄往下兩格是岩漿。四周與底下是石頭，岩漿流不出來、也碰不到天然的水。用不通知鄰格的方式寫。
+     */
+    private static void lavaOutside(ServerWorld universe, ChamberFrame frame) {
+        for (int x = 0; x <= 6; x++) for (int z = -2; z <= 0; z++) for (int y = -3; y <= (z == 0 ? -1 : 3); y++)
+            universe.setBlockState(outside(frame, x, y, z), (y <= 0 ? Blocks.STONE : Blocks.AIR).getDefaultState(), ProjectionWriter.FLAGS);
+        for (int y = -1; y <= 0; y++) universe.setBlockState(outside(frame, 3, y, -1), Blocks.AIR.getDefaultState(), ProjectionWriter.FLAGS);
+        universe.setBlockState(outside(frame, 3, -2, -1), Blocks.LAVA.getDefaultState(), ProjectionWriter.FLAGS);
+    }
+
+    /**
      * F5-1（spec §10.6 (c)、§7.3「門狀態的重新套用」；§15「兩人：一人跨過、一人留下 → 到期後門恢復一般開門、record 已移除 → 同一座艙可以開新 session」）：參與者 P、B 都在艙內。
      * <ul>
      * <li>PASSAGE_READY 之後，模擬重啟之後的第一次觀察（{@code simulateDoorStartup}）並把門寫成一般開門（重啟留下的舊狀態）：觀察到的那個 tick 只排入、不寫門，下一個 tick 依
@@ -225,8 +241,12 @@ public final class M5UniversePassageGameTests implements FabricGameTest {
             M5GameTestSupport.overlayKeys(origin.connection); M5GameTestSupport.overlayKeys(second);
             whenTicks(context, resolved + 1, 400, () -> M5GameTestSupport.state(journal, sid).equals("PASSAGE_READY"), readyAt -> {
                 long expires = journal.flushedRecords().get(sid).collapse().passageExpiresAtGameTime();
-                witness.put("openedMessageToBothInside", M5GameTestSupport.overlayKeys(origin.connection).contains(CollapseService.MESSAGE_PASSAGE_OPENED)
-                        && M5GameTestSupport.overlayKeys(second).contains(CollapseService.MESSAGE_PASSAGE_OPENED));
+                var firstHud = M5GameTestSupport.hud(origin.connection); var secondHud = M5GameTestSupport.hud(second);
+                witness.put("openedMessageToBothInside", firstHud.overlays().contains(CollapseService.MESSAGE_PASSAGE_OPENED)
+                        && secondHud.overlays().contains(CollapseService.MESSAGE_PASSAGE_OPENED));
+                // 1.8.0 S3：兩人各收到一則、內容相同的門外預報。
+                witness.put("oneForecastToEachInside", M5GameTestSupport.forecasts(firstHud.chat()).size() == 1
+                        && M5GameTestSupport.forecasts(firstHud.chat()).equals(M5GameTestSupport.forecasts(secondHud.chat())));
                 at(context, readyAt + 1, hooks, () -> {
                     M5GameTestSupport.writeDoor(world, frame, true, MembraneState.NONE);
                     M5GameTestSupport.simulateDoorStartup(server, sid);
