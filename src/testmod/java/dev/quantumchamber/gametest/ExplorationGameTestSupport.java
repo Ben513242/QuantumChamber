@@ -173,7 +173,7 @@ final class ExplorationGameTestSupport {
         long n = allocationOrdinal + 1;
         String code = "U-" + n, name = "北方 冰原", note = "有村莊與沙漠神殿";
         String header = j("header", 1, 0), location = j("location", code), page = j("page", 1, 1), from = j("place.home_world");
-        // 1.7.0 S1：catalog 裡的宇宙，每一列後面有「[指定]」。
+        // 1.7.0 S1：catalog 裡的宇宙，每一列後面有「[指定]」。這裡的宇宙是 schema 1，沒有記種類，只有代號（1.8.0 S4；有種類的在 M6ChosenDoorGameTests）。
         String button = " " + j("target_button"), plain = j("entry", code, 1, entry.get().firstDay(), entry.get().lastDay(), from) + button;
         var replies = new ArrayList<List<String>>();
         Function<String, List<String>> run = arguments -> {

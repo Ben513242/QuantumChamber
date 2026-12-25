@@ -2,6 +2,10 @@ package dev.quantumchamber.exploration;
 
 import dev.quantumchamber.superposition.SuperpositionWorld;
 import dev.quantumchamber.universe.DimensionRole;
+import dev.quantumchamber.universe.GenerationSettingsSnapshot;
+import dev.quantumchamber.universe.OverworldPreset;
+import dev.quantumchamber.universe.UniverseId;
+import dev.quantumchamber.universe.UniverseRecord;
 import dev.quantumchamber.universe.UniverseRegistryState;
 import dev.quantumchamber.universe.UniverseRoleResolver;
 import java.util.HashMap;
@@ -54,6 +58,12 @@ final class UniverseShortCodes {
         var ordinals = new HashMap<UUID, Long>();
         UniverseRegistryState.get(server).records().forEach((id, record) -> ordinals.put(id.value(), record.definition().allocationOrdinal()));
         return ordinals;
+    }
+
+    /** 宇宙的地形種類（1.8.0 S4）；不在 catalog，或 schema 1（1.0.0 之前）沒有記種類時是空的。讀不到 catalog 時和 {@link #catalogOrdinals} 相同。 */
+    static Optional<OverworldPreset> kind(MinecraftServer server, UUID universe) {
+        return Optional.ofNullable(UniverseRegistryState.get(server).records().get(UniverseId.of(universe))).map(UniverseRecord::generation)
+                .map(generation -> GenerationSettingsSnapshot.fromNbt(generation.targetSettingsSnapshot()).preset());
     }
 
     /**

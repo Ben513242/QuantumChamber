@@ -96,6 +96,10 @@ public final class M6ChosenDoorGameTests implements FabricGameTest {
                             context.assertTrue(universe.getBlockEntity(chest) instanceof ChestBlockEntity kept && kept.getStack(0).isOf(Items.EMERALD) && kept.getStack(0).getCount() == 5,
                                     "再去只修外殼與艙門，投影艙裡的箱子與東西都還在");
                             context.assertTrue(ChosenUniverses.of(closer.getUuid()).isEmpty(), "到了指定的宇宙，指定就用掉了");
+                            // 1.8.0 S4：紀錄的代號後面是目錄記的種類（這個宇宙是普通地形）。
+                            var kind = ExplorationGameTestSupport.j("with_kind", code(server, target), ExplorationGameTestSupport.j("kind.normal"));
+                            var listed = ExplorationGameTestSupport.journal(fixture.players.getFirst(), "");
+                            context.assertTrue(listed.stream().anyMatch(line -> line.contains(kind)), "探險紀錄要寫出宇宙種類：" + listed);
                             context.assertTrue(ChosenUniverses.of(mate.getUuid()).filter(other::equals).isPresent(), "隊友的指定不受影響");
                             // 隊友沒有跨越：通道到期之後正式收尾，再結束這一案。
                             M5GameTestSupport.whenTicks(context, arrived + 1, 3000, () -> fixture.record() == null, done -> { hooks.release(); context.complete(); },

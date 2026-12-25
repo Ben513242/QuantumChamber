@@ -58,7 +58,12 @@ class ExplorationLangTest {
                     "Chose %s. When you close the door to depart, the first door on the left of the corridor turns gold and leads there. The chamber you use must have been to that universe before."),
             List.of("target_cleared", "已取消指定。", "Choice cleared."),
             List.of("target_none", "目前沒有指定宇宙。", "You have not chosen a universe."),
-            List.of("target_current", "已指定：%s", "Chosen: %s"));
+            List.of("target_current", "已指定：%s", "Chosen: %s"),
+            List.of("with_kind", "%s（%s）", "%s (%s)"),
+            List.of("kind.normal", "普通", "normal"),
+            List.of("kind.amplified", "巨大化", "amplified"),
+            List.of("kind.large_biomes", "巨大生態域", "large biomes"),
+            List.of("kind.spiral", "螺旋", "spiral"));
 
     /** 1.7.0 S1：剛進走廊時對指定門的說明。 */
     private static final String C = "message.quantumchamber.chosen.";
@@ -89,6 +94,13 @@ class ExplorationLangTest {
     @Test
     void journalMessagesMatchTheSpecInBothLocales() throws IOException {
         assertAll(checks(P, TEXTS, "journal"));
+    }
+
+    /** 1.8.0 S4：新增一種地形時要一起補名稱，不然玩家會在紀錄裡看到翻譯 key。 */
+    @Test
+    void everyTerrainKindHasAName() {
+        var named = TEXTS.stream().map(text -> text.get(0)).filter(key -> key.startsWith("kind.")).collect(Collectors.toSet());
+        assertEquals(java.util.Arrays.stream(dev.quantumchamber.universe.OverworldPreset.values()).map(kind -> "kind." + kind.id()).collect(Collectors.toSet()), named);
     }
 
     @Test

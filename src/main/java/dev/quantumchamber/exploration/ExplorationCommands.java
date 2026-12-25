@@ -12,6 +12,7 @@ import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import dev.quantumchamber.chosen.ChosenDoorNotice;
 import dev.quantumchamber.chosen.ChosenUniverses;
 import dev.quantumchamber.mixin.ServerCommandSourceAccessor;
+import dev.quantumchamber.universe.OverworldPreset;
 import dev.quantumchamber.universe.UniverseId;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -53,6 +54,8 @@ public final class ExplorationCommands {
     static final String NAMED = PREFIX + "named", NAME_CLEARED = PREFIX + "name_cleared", NOTED = PREFIX + "noted", NOTE_CLEARED = PREFIX + "note_cleared",
             NOT_FOUND = PREFIX + "not_found", INVALID_TEXT = PREFIX + "invalid_text", OWNER_ONLY = PREFIX + "owner_only", UNAVAILABLE = PREFIX + "unavailable",
             CORRUPT = PREFIX + "corrupt";
+    /** 1.8.0 S4：代號後面的宇宙種類，後綴是 {@code OverworldPreset} 的 id。 */
+    static final String WITH_KIND = PREFIX + "with_kind", KIND = PREFIX + "kind.";
     /** 1.7.0 S1：指定下一趟要去的宇宙。 */
     static final String TARGET_BUTTON = PREFIX + "target_button", TARGET_BUTTON_HOVER = PREFIX + "target_button_hover", TARGET_ACTIVE = PREFIX + "target_active",
             TARGET_ACTIVE_HOVER = PREFIX + "target_active_hover", TARGETED = PREFIX + "targeted", TARGET_CLEARED = PREFIX + "target_cleared", TARGET_NONE = PREFIX + "target_none",
@@ -123,7 +126,7 @@ public final class ExplorationCommands {
         var target = ChosenUniverses.of(player.getUuid());
         target.ifPresent(universe -> reply(source, Text.translatable(TARGET_CURRENT, ChosenDoorNotice.label(player, universe, true))));
         for (var entry : entries.subList((page - 1) * PAGE_SIZE, Math.min(entries.size(), page * PAGE_SIZE))) {
-            var code = code(codes, entry.universe());
+            var code = withKind(code(codes, entry.universe()), UniverseShortCodes.kind(player.getServer(), entry.universe()));
             var from = ExplorationJournal.FROM_ROOT.equals(entry.lastFrom()) ? Text.translatable(PLACE_HOME_WORLD) : code(codes, UUID.fromString(entry.lastFrom()));
             var row = entry.name()
                     .map(name -> Text.translatable(ENTRY_NAMED, code, Text.literal(name), entry.arrivals(), entry.firstDay(), entry.lastDay(), from))
@@ -141,6 +144,11 @@ public final class ExplorationCommands {
     private static Text code(Map<UUID, String> codes, UUID universe) {
         var code = codes.get(universe);
         return code == null ? Text.translatable(UNCATALOGED) : Text.literal(code);
+    }
+
+    /** 「U-7（螺旋）」；宇宙目錄沒有記種類（1.0.0 之前的宇宙）時只有代號。 */
+    private static Text withKind(Text code, Optional<OverworldPreset> kind) {
+        return kind.<Text>map(known -> Text.translatable(WITH_KIND, code, Text.translatable(KIND + known.id()))).orElse(code);
     }
 
     // ---------------------------------------------------------------- 指定下一趟要去的宇宙（1.7.0 S1）
