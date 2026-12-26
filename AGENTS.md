@@ -15,7 +15,7 @@
 
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
-- 工作樹：`.worktrees/release-1-8-0`（分支 `codex/release-1-8-0`）是 1.8.0 的開發工作樹。`.worktrees/m6-w10-m5-producer`（W10 producer）保留不動。實際狀態以 `git worktree list` 與檔案系統為準；退役的工作樹，分支都保留。
+- 工作樹：`.worktrees/release-1-8-0`（分支 `codex/release-1-8-0`）在 1.8.0 的整合紀錄併進 main 之後刪除（使用者 2026-12-26 同意），結果由下一個任務的 Step0 記錄。`.worktrees/m6-w10-m5-producer`（W10 producer）保留不動。實際狀態以 `git worktree list` 與檔案系統為準；退役的工作樹，分支都保留。
 - `EnterWorktree` 會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。
 - 不用 `reset --hard`、`checkout --`、`clean`、`add -A`、不帶參數的 `stash`、`amend`；逐檔 stage。`main` 只用 `--ff-only`。不 force push、不刪遠端 ref、不建 PR。`LICENSE` 是 MIT，不要自行更換授權。
 - 正常 push 有持續授權（使用者 2026-10-24）。push 與手動觸發 CI 避開本機 06:45～08:00。
@@ -64,11 +64,9 @@
 - W10：`pwsh -NoProfile -File scripts/verification/m5-collapse-probe.ps1 -Only w10`；producer 的身分核對與重建見 `scripts/verification/README.md`。
 
 ## 目前接手入口
-- **最近發布的是 1.7.0**（2026-12-25）：可以指定去過的宇宙，走廊左邊第一扇金色的門通往那裡；C2ME 用預設設定時擋下出發並說明解法。tag `v1.7.0` 指向 `27acb2bc`，main 前進到 `6b85e099`，再前進到整合紀錄文件。
-  - note `docs/implementation-notes/2026-12-24-release-1-7-0.md`：最上方是整合紀錄，裁示原文、審查、測試與 C2ME 的根因都在裡面。
-  - 設計 `docs/superpowers/specs/2026-12-24-release-1-7-0-design.md`（v1.0）；人工驗收 `docs/manual-acceptance/2026-12-24-release-1-7-0-smoke.md`（11 項與補測 4 項全過）。
-- **進行中的是 1.8.0**（2026-12-25 開工）：正式支援地形模組、開不出新宇宙的世界出發前就擋下、門外預報、探險紀錄顯示宇宙種類、README 整理。使用者要「無人職守多代理實作」：設計細節採建議項、不中途問；合併、tag、發布、刪工作樹、開遊戲代操作仍要先問。
-  - 設計 `docs/superpowers/specs/2026-12-25-release-1-8-0-design.md`；進度與紀錄 `docs/implementation-notes/2026-12-25-release-1-8-0.md`。
-  - 五項都已實作、審查，重型 CI（run 51813093898，`6a541602`）與正式伺服器檢查都通過。人工驗收 `docs/manual-acceptance/2026-12-26-release-1-8-0-smoke.md` 9 項全過；使用者 2026-12-26 同意全過就合併、打 tag、發布、刪工作樹。
+- **最近發布的是 1.8.0**（2026-12-26）：門外預報、探險紀錄寫出宇宙種類、確認支援地形模組（Terralith、Biomes O' Plenty、Tectonic）、開不出新宇宙的世界出發前就擋下、README 拆出玩家手冊。tag `v1.8.0` 指向 `6a541602`，main 前進到 `7b85977e`，再前進到整合紀錄文件。
+  - note `docs/implementation-notes/2026-12-25-release-1-8-0.md`：最上方是整合紀錄，裁示原文、審查與測試都在裡面。
+  - 設計 `docs/superpowers/specs/2026-12-25-release-1-8-0-design.md`（v1.1）；人工驗收 `docs/manual-acceptance/2026-12-26-release-1-8-0-smoke.md`（9 項全過）。
+- **下一個任務**：範圍還沒定，使用者說開始才開工。Step0 要記錄 `.worktrees/release-1-8-0` 的退役結果，以及 main 與 tag 的 push CI 讀回（run 51871081028、51871083969）；`upgrade-check.ps1` 的 `-From` 預設改成 `v1.8.0`。
 - 還沒處理的項目：`docs/reviews/2026-12-22-full-review.md`，標「要」先問使用者的要逐項問。
 - 每一版的改動看 `CHANGELOG.md`；細節看 `docs/implementation-notes/` 與 `docs/superpowers/specs/` 裡同日期的檔案，更早的接手入口在 `docs/archive/`。
