@@ -69,6 +69,6 @@
   - 設計 `docs/superpowers/specs/2026-12-24-release-1-7-0-design.md`（v1.0）；人工驗收 `docs/manual-acceptance/2026-12-24-release-1-7-0-smoke.md`（11 項與補測 4 項全過）。
 - **進行中的是 1.8.0**（2026-12-25 開工）：正式支援地形模組、開不出新宇宙的世界出發前就擋下、門外預報、探險紀錄顯示宇宙種類、README 整理。使用者要「無人職守多代理實作」：設計細節採建議項、不中途問；合併、tag、發布、刪工作樹、開遊戲代操作仍要先問。
   - 設計 `docs/superpowers/specs/2026-12-25-release-1-8-0-design.md`；進度與紀錄 `docs/implementation-notes/2026-12-25-release-1-8-0.md`。
-  - 五項都已實作、審查，重型 CI（run 51813093898，`6a541602`）與正式伺服器檢查都通過。剩人工驗收 `docs/manual-acceptance/2026-12-26-release-1-8-0-smoke.md`（9 項，要先問使用者才開遊戲），之後才問合併與發布。
+  - 五項都已實作、審查，重型 CI（run 51813093898，`6a541602`）與正式伺服器檢查都通過。人工驗收 `docs/manual-acceptance/2026-12-26-release-1-8-0-smoke.md` 9 項全過；使用者 2026-12-26 同意全過就合併、打 tag、發布、刪工作樹。
 - 還沒處理的項目：`docs/reviews/2026-12-22-full-review.md`，標「要」先問使用者的要逐項問。
 - 每一版的改動看 `CHANGELOG.md`；細節看 `docs/implementation-notes/` 與 `docs/superpowers/specs/` 裡同日期的檔案，更早的接手入口在 `docs/archive/`。
