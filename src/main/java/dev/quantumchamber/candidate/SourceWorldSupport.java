@@ -9,6 +9,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.World;
 import net.minecraft.world.dimension.DimensionOptions;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,6 +19,7 @@ import org.slf4j.LoggerFactory;
  * 而走廊的門大多是新的宇宙，整隊進去之後一定會被送回，所以出發前就要擋下。
  * <p>不擋的兩種：宇宙已達上限（{@link UniverseLimit}），門只通往去過的宇宙，旅程走得完；從投影艙出發，回家門一定要走得到，所以那條路徑不問這裡。
  * 進了走廊才認不出來（例如管理員在旅程中調高上限）照舊由 {@link CandidateLedgerService} 讓整隊返還。
+ * <p>1.8.1 S2 加上 {@link #wrongDimension}：地獄與終界的原艙，不論地形與上限都不能出發。
  */
 public final class SourceWorldSupport {
     private static final Logger LOGGER = LoggerFactory.getLogger("quantumchamber");
@@ -25,6 +27,14 @@ public final class SourceWorldSupport {
     private static volatile WeakReference<DimensionOptions> unrecognized = new WeakReference<>(null);
 
     private SourceWorldSupport() {}
+
+    /**
+     * 原艙不在主世界（1.8.1 S2）：平行宇宙只有主世界，走廊裡的一般門全部會被拒（{@link CandidateDoorInteraction}，保留當後盾），所以出發前就擋下。
+     * {@code world} 是原艙所在的世界；投影艙不問這裡。
+     */
+    public static boolean wrongDimension(World world) {
+        return !world.getRegistryKey().equals(World.OVERWORLD);
+    }
 
     /** 現在從原艙出發，會不會因為地形不支援而走不完。限 server thread；只讀，出發與狀態報告都問這裡。 */
     public static boolean blocksDeparture(MinecraftServer server) {

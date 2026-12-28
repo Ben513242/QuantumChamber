@@ -25,6 +25,7 @@ import static dev.quantumchamber.gametest.M5GameTestSupport.whenTicks;
 import dev.quantumchamber.candidate.CandidateLedgerService;
 import dev.quantumchamber.candidate.QuantumCandidate;
 import dev.quantumchamber.chamber.ChamberCell;
+import dev.quantumchamber.chamber.ChamberControllerBlock;
 import dev.quantumchamber.chamber.ChamberMaintenanceInteraction;
 import dev.quantumchamber.chamber.ChamberOccupantService;
 import dev.quantumchamber.chamber.ChamberRegistryState;
@@ -44,6 +45,7 @@ import dev.quantumchamber.persistence.SessionRecoveryManager;
 import dev.quantumchamber.persistence.SessionRecoveryRecord;
 import dev.quantumchamber.persistence.SessionRecoveryState;
 import dev.quantumchamber.registry.ModEffects;
+import dev.quantumchamber.status.ChamberStatusService;
 import dev.quantumchamber.superposition.SessionState;
 import dev.quantumchamber.superposition.SuperpositionSessionManager;
 import dev.quantumchamber.superposition.SuperpositionWorld;
@@ -1001,6 +1003,42 @@ public final class M5CollapseGameTests implements FabricGameTest {
 
     /** spec §10.8「Nether／End 選門」（以字面值斷言，不信任 production 常數）。 */
     private static final String DIMENSION_DOOR_KEY = "message.quantumchamber.m5.dimension_door_unavailable";
+
+    /**
+     * 1.8.1 S2：Nether 的真原艙，玩家喝了藥、艙也有電。門開著時不響「可以出發」；關上門也不出發：沒有旅程紀錄、人不動、藥效還在，恰收到一則原因，狀態報告也列出來。
+     * 防的風險：整隊進了走廊才發現每扇門都打不開，白費藥水。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m5_collapse_nether_refused", tickLimit = 2000)
+    public void nether_chamber_is_refused_before_departure(TestContext context) {
+        if(!NativeCheckpointCases.begin(context)) return;
+        var journal = SessionRecoveryState.get(context.getWorld().getServer());
+        var hooks = new M2CorridorGameTests.TestHooks();
+        var fixture = NetherChamber.open(context, new BlockPos(24392, 100, 24008), hooks);
+        var nether = fixture.nether; var frame = fixture.frame; var p = fixture.player();
+        at(context, 2, hooks, () -> {
+            M5GameTestSupport.writeDoor(nether, frame, true, MembraneState.NONE);
+            nether.setBlockState(fixture.power, Blocks.REDSTONE_BLOCK.getDefaultState());
+        });
+        whenTicks(context, 3, 1000, () -> M5GameTestSupport.registeredIdle(nether, frame), idle -> {
+            var open = M5GameTestSupport.hud(fixture.connection);
+            context.assertTrue(open.sounds().isEmpty() && open.m9Overlays().isEmpty(), "門開著：不響「可以出發」，也還沒有被拒：" + open);
+            var before = p.getPos();
+            M5GameTestSupport.writeDoor(nether, frame, false, MembraneState.NONE);
+            ChamberControllerBlock.refreshState(nether, frame.controllerPos());
+            at(context, idle + 60, hooks, () -> {
+                context.assertEquals(List.of(M9StartRejectionSupport.DIMENSION_UNSUPPORTED), M5GameTestSupport.hud(fixture.connection).m9Overlays(), "恰收到一則原因");
+                context.assertTrue(fixture.record(journal) == null && journal.records().values().stream().noneMatch(row -> row.origin().controllerPos().equals(frame.controllerPos())),
+                        "沒有旅程紀錄");
+                context.assertTrue(p.getServerWorld() == nether && p.getPos().equals(before) && p.hasStatusEffect(ModEffects.QUANTUM_STATE), "人不動、藥效還在：" + p.getPos());
+                ChamberStatusService.report(p, nether, frame.controllerPos());
+                var report = G1StatusGameTests.replies(fixture.connection);
+                context.assertTrue(report.containsAll(List.of(G1StatusGameTests.s("depart.blocked", G1StatusGameTests.s("reason.dimension")),
+                        G1StatusGameTests.s("next", G1StatusGameTests.s("advice.dimension")))), "狀態報告列出原因：" + report);
+                hooks.release();
+                context.complete();
+            });
+        }, () -> "Nether 原艙沒有登記並進入 IDLE", hooks);
+    }
 
     /**
      * F3d（spec §11.3、§10.8）：在 Nether 的遠方蓋一座真原艙（強制載入涵蓋的 chunk；外圍以石頭圍住，隔開岩漿與地形），一位玩家真入場。

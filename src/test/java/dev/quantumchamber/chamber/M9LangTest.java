@@ -69,6 +69,11 @@ class M9LangTest {
                 // 1.8.0 S2：來源世界開不出新的宇宙（release-1-8-0 spec S2）。
                 java.util.List.of("message.quantumchamber.m9.start_rejected.world_unsupported", "這個世界的地形不支援（例如超平坦、單一生態域），開不出新的宇宙，所以不能出發。",
                         "This world's terrain (such as superflat or single biome) can't open new universes, so you cannot depart."),
+                // 1.8.1 S1、S2：人數超過上限；地獄與終界的艙（release-1-8-1 spec）。
+                java.util.List.of("message.quantumchamber.m9.start_rejected.crew_too_large", "艙內超過 25 人，一趟最多 25 人；請多出來的人先離開。",
+                        "More than 25 players are inside. A trip takes at most 25, so the rest must leave first."),
+                java.util.List.of("message.quantumchamber.m9.start_rejected.dimension_unsupported", "地獄與終界的艙不能出發，只有主世界的艙能前往平行宇宙。",
+                        "Chambers in the Nether and the End cannot depart. Only Overworld chambers can reach parallel universes."),
                 java.util.List.of("message.quantumchamber.m9.start_rejected.data_unavailable", "旅行資料無法讀取：剛重新載入設定就稍後再試，一直出現請找管理員。",
                         "Travel data can't be read. If settings were just reloaded, try again later; if it keeps happening, ask an admin."),
                 // 1.4.0 W1：被拒之後空出來會自動出發，字句寫明（release-1-4-0 spec W1）。

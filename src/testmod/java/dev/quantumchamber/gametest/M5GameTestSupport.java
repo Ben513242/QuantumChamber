@@ -733,9 +733,10 @@ final class M5GameTestSupport {
         /**
          * 以呼叫當下的 test tick（{@code context.getTick()}，記為 t0）為基準（F4a-0 fix round 1，quality Q2）：t0+2 供電；從 t0+3 起等真入場、走廊
          * 發布 358 扇側門（最多 20000 tick），之後以那個 tick 呼叫 {@code ready}。context 與 hooks 沿用 {@link #open}；可以在 test 方法本體（t0=0）
-         * 或任何 callback 裡呼叫。
+         * 或任何 callback 裡呼叫。1.8.1 S2 起正式程式不讓 Nether 的原艙出發，這裡先略過那一項檢查（{@link M9TestHooks#departFromAnyDimension}），入場之後立刻恢復。
          */
         void whenEntered(IntConsumer ready) {
+            var restore = M9TestHooks.departFromAnyDimension(context, hooks);
             var server = context.getWorld().getServer();
             var journal = SessionRecoveryState.get(server); var pages = CorridorPageManager.forServer(server);
             int start = Math.toIntExact(context.getTick());
@@ -744,7 +745,7 @@ final class M5GameTestSupport {
                 var record = record(journal);
                 return record != null && record.state() == SessionState.SUPERPOSITION && pages.currentMappings(record.sessionUuid()).epoch() == 1
                         && pages.selectableDoors(record.sessionUuid()).size() == 358;
-            }, ready, () -> "Nether 原艙沒有入場：record=" + Optional.ofNullable(record(journal)).map(value -> value.state().name()).orElse("ABSENT"),
+            }, tick -> { restore.run(); ready.accept(tick); }, () -> "Nether 原艙沒有入場：record=" + Optional.ofNullable(record(journal)).map(value -> value.state().name()).orElse("ABSENT"),
                     hooks);
         }
 

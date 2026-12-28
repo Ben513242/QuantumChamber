@@ -1342,7 +1342,7 @@ public final class M7HomeCorridorGameTests implements FabricGameTest {
                 c.assertTrue(b.isReceivingRedstonePower(frame.controllerPos()), "B 已供電");
                 for (int i = 0; i < f.players.size(); i++) {
                     var player = f.players.get(i).player();
-                    var spot = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(frame, 1 + i, 1, 3));
+                    var spot = Vec3d.ofBottomCenter(ChamberGeometry.localToWorld(frame, 1 + i % 5, 1, 3));
                     c.assertTrue(player.teleport(b, spot.x, spot.y, spot.z, Set.of(), 0, 0) && player.getServerWorld() == b, "參與者站在 B 艙內");
                     player.setVelocity(Vec3d.ZERO);
                 }

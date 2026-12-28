@@ -179,7 +179,8 @@ final class ChamberStatusReader {
                 case MISMATCH -> blockers.add(Blocker.IDENTITY);
             }
         }
-        // 1.8.0 S2：和出發時同一個判斷；判斷不了時回 false，只少這一項
+        // 1.8.1 S2、1.8.0 S2：和出發時同一個判斷；地形判斷不了時回 false，只少那一項
+        if (SourceWorldSupport.wrongDimension(world)) blockers.add(Blocker.DIMENSION);
         if (SourceWorldSupport.blocksDeparture(server)) blockers.add(Blocker.WORLD_UNSUPPORTED);
         if (structure.structure() == Structure.INCOMPLETE) blockers.add(Blocker.STRUCTURE);
         if (!entity.wasPowered()) blockers.add(Blocker.UNPOWERED);

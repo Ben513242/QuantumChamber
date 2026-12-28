@@ -12,10 +12,14 @@ public enum StartRejection {
     PARTICIPANT_BUSY(M9Feedback.Message.START_REJECTED_PARTICIPANT_BUSY.key()),
     /** 艙內有參與者正在騎乘（1.3.3 S6）：入場不會帶著坐騎，騎乘者下一個 tick 就被坐騎拉回、整組返還，所以不出發。 */
     PARTICIPANT_RIDING(M9Feedback.Message.START_REJECTED_PARTICIPANT_RIDING.key()),
+    /** 1.8.1 S1：艙內超過 {@link ChamberOccupantService#MAX_CREW} 人。 */
+    CREW_TOO_LARGE(M9Feedback.Message.START_REJECTED_CREW_TOO_LARGE.key()),
     /** 平台或存檔所在的磁碟不支援原生玩家 checkpoint（{@code checkpointCapable}）。 */
     PLATFORM_UNSUPPORTED(M9Feedback.Message.START_REJECTED_PLATFORM_UNSUPPORTED.key()),
     /** 1.7.0：別的模組換掉了區塊的存檔元件（{@code ChunkStorageSupport}），旅程收不了尾；改設定並重開之前不會變好。 */
     STORAGE_REPLACED(M9Feedback.Message.START_REJECTED_STORAGE_REPLACED.key()),
+    /** 1.8.1 S2：原艙在地獄或終界（{@code SourceWorldSupport.wrongDimension}）；走廊裡的門一扇都打不開，所以出發前就擋。 */
+    DIMENSION_UNSUPPORTED(M9Feedback.Message.START_REJECTED_DIMENSION_UNSUPPORTED.key()),
     /** 1.8.0 S2：來源世界認不出地形種類、也還沒達到宇宙上限（{@code SourceWorldSupport}），走廊裡會開不出新的宇宙。只有從原艙出發才擋。 */
     WORLD_UNSUPPORTED(M9Feedback.Message.START_REJECTED_WORLD_UNSUPPORTED.key()),
     /** 凍結候選 context 失敗（{@code /reload}、discovery／entropy 讀不到、legacy 列待清理）。 */

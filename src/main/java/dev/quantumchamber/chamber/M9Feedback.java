@@ -32,10 +32,14 @@ public final class M9Feedback {
         START_REJECTED_PARTICIPANT_BUSY("start_rejected.participant_busy"),
         /** 出發被拒：有參與者正在騎乘（1.3.3 S6）。 */
         START_REJECTED_PARTICIPANT_RIDING("start_rejected.participant_riding"),
+        /** 出發被拒：艙內人數超過上限（1.8.1 S1）。 */
+        START_REJECTED_CREW_TOO_LARGE("start_rejected.crew_too_large"),
         /** 出發被拒：平台或磁碟不支援（spec 3.2）。 */
         START_REJECTED_PLATFORM_UNSUPPORTED("start_rejected.platform_unsupported"),
         /** 出發被拒：別的模組換掉了存檔元件（1.7.0）。 */
         START_REJECTED_STORAGE_REPLACED("start_rejected.storage_replaced"),
+        /** 出發被拒：原艙在地獄或終界（1.8.1 S2）。 */
+        START_REJECTED_DIMENSION_UNSUPPORTED("start_rejected.dimension_unsupported"),
         /** 出發被拒：這個世界的地形開不出新的宇宙（1.8.0 S2）。 */
         START_REJECTED_WORLD_UNSUPPORTED("start_rejected.world_unsupported"),
         /** 出發被拒：旅行資料暫時讀不到（spec 3.2）。 */

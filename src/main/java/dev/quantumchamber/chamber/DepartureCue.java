@@ -69,8 +69,9 @@ final class DepartureCue {
 
     private static Inside inside(ServerWorld world, ChamberFrame frame, BooleanSupplier blocked, Supplier<ArmAttemptResult> readiness) {
         var people = new ChamberOccupantService().findParticipants(world, frame);
-        // 有人騎乘時關門會被拒（1.3.3 S6），資格預覽不含這一項。
-        if (people.isEmpty() || people.stream().anyMatch(Entity::hasVehicle) || blocked.getAsBoolean()) return Inside.NOT_READY;
+        // 有人騎乘（1.3.3 S6）或人數超過上限時，關門會被拒，資格預覽不含這兩項。
+        if (people.isEmpty() || people.size() > ChamberOccupantService.MAX_CREW || people.stream().anyMatch(Entity::hasVehicle) || blocked.getAsBoolean())
+            return Inside.NOT_READY;
         var missing = readiness.get().failureReasons();
         if (!Set.of(ArmAttemptResult.Failure.UNSEALED).containsAll(missing)) return Inside.NOT_READY;
         return new Inside(people.stream().map(Entity::getUuid).collect(Collectors.toUnmodifiableSet()), !missing.isEmpty());

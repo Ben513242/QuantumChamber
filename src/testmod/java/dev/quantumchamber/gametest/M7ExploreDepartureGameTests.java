@@ -1093,6 +1093,22 @@ public final class M7ExploreDepartureGameTests implements FabricGameTest {
                         && ChamberSessions.gateway().presence(e.server, e.chamber) == Presence.NONE, hooks, label), false);
     }
 
+    /** 1.8.1 S1：B 艙內 26 人（{@code homeEntryCheck}；原艙的在 {@code M2CorridorGameTests}）：不出發，每人恰收到一則原因。以前沒有任何提示。 */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_s1_projection_reject_crew_too_large_windows", tickLimit = 1200)
+    public void m7_home_s1_projection_reject_crew_too_large_windows(TestContext c) {
+        var label = "m7_home_s1_projection_reject_crew_too_large_windows";
+        var e = new HomeEntry(c, 26, new M2CorridorGameTests.TestHooks(), true);
+        e.guard(() -> ready(e, label, () -> {
+            var w = watch(e);
+            w.drain();
+            power(e.b, e.frame, true);
+            w.requireEach(M9StartRejectionSupport.CREW_TOO_LARGE, label);
+            w.requireReady(label);
+            power(e.b, e.frame, false);
+            e.nextTick(e::finish);
+        }));
+    }
+
     /** PLATFORM_UNSUPPORTED：{@code CheckpointPlatformFault}（{@code startHome} 的 {@code checkpointCapable}）。 */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m7_home_m9_projection_reject_platform_unsupported_windows", tickLimit = 2400)
     public void m7_home_m9_projection_reject_platform_unsupported_windows(TestContext c) {

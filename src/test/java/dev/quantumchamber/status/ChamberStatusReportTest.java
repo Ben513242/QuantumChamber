@@ -59,6 +59,13 @@ class ChamberStatusReportTest {
         assertEquals(List.of("step.effect", "2", "separator.reason", "step.close"), argTokens(lines.get(4)));
     }
 
+    /** 1.8.1 S1：人太多時關了門也會被拒，不能只說差關門；剛好 25 人不算多。 */
+    @Test
+    void v01_tooManyPeople_listsHowManyMustLeave() {
+        assertEquals(List.of("step.crew", "2", "separator.reason", "step.close"), argTokens(last(compose(origin().occupants(27).doorOpen(true)))));
+        assertEquals(List.of("step.close"), argTokens(last(compose(origin().occupants(25).doorOpen(true)))));
+    }
+
     @Test
     void v01_origin_canDepart_onlyDoorOpen_listsCloseStep() {
         var lines = compose(origin().occupants(2).doorOpen(true));
@@ -172,23 +179,26 @@ class ChamberStatusReportTest {
         assertEquals(List.of("advice.world_unsupported"), argTokens(lines.get(5)));
     }
 
+    /** 1.8.1 S2：地獄與終界的艙不能出發；艙體就緒時也不能寫「條件都齊」。 */
     @Test
-    void v01_origin_inNetherOrEnd_addsOverworldOnlyNoteAtTheEnd() {
+    void v01_origin_inNetherOrEnd_isBlockedEvenWhenTheChamberIsReady() {
         for (var place : List.of(Place.NETHER, Place.END)) {
-            var lines = compose(origin().place(place));
-            assertEquals(List.of("title", "this.origin", "power.origin", "lamp", "depart.soon", "note.overworld_only"), heads(lines), place.name());
-            assertEquals(List.of("size.standard", place == Place.NETHER ? "place.nether" : "place.end"), argTokens(lines.get(1)));
+            for (var snap : List.of(origin(), origin().ready(true).lamp(Lamp.READY, 7), origin().ready(true).lamp(Lamp.READY, 7).rejection(StartRejection.DIMENSION_UNSUPPORTED))) {
+                var lines = compose(snap.place(place).blockers(Blocker.DIMENSION));
+                assertEquals(List.of("title", "this.origin", "power.origin", "lamp", "depart.blocked", "next"), heads(lines), place.name());
+                assertEquals(List.of("size.standard", place == Place.NETHER ? "place.nether" : "place.end"), argTokens(lines.get(1)));
+                assertEquals(List.of("reason.dimension"), argTokens(lines.get(4)));
+                assertEquals(List.of("advice.dimension"), argTokens(lines.get(5)));
+            }
         }
-        var blocked = compose(origin().place(Place.NETHER).powered(false).blockers(Blocker.UNPOWERED));
-        assertEquals("note.overworld_only", head(last(blocked)), "還不行時也有註記，且在下一步之後");
-        assertEquals("next", head(blocked.get(blocked.size() - 2)));
-        assertTrue(heads(compose(origin())).stream().noneMatch("note.overworld_only"::equals), "原本世界沒有註記");
     }
 
+    /** 1.8.1 S2：還沒登記、還沒接電的艙也先說維度不對，玩家才不會蓋完才發現出發不了。 */
     @Test
-    void v01_unregisteredOriginInNether_alsoGetsOverworldOnlyNote() {
-        var lines = compose(origin().kind(Kind.ORIGIN_UNREGISTERED).noSize().noEnabled().place(Place.NETHER).blockers(Blocker.UNPOWERED));
-        assertEquals("note.overworld_only", head(last(lines)));
+    void v02_wrongDimension_isListedBeforeWhatThePlayerCouldFix() {
+        var lines = compose(origin().kind(Kind.ORIGIN_UNREGISTERED).noSize().noEnabled().place(Place.NETHER).powered(false).blockers(Blocker.UNPOWERED, Blocker.DIMENSION));
+        assertEquals(List.of("reason.dimension", "separator.reason", "reason.unpowered"), argTokens(lines.get(4)));
+        assertEquals(List.of("advice.dimension"), argTokens(lines.get(5)));
     }
 
     // ---------- V01：投影艙 ----------
@@ -556,7 +566,7 @@ class ChamberStatusReportTest {
             }
             out.add(base.copy().root(new Root.Unknown()));
             out.add(base.copy().root(new Root.Unloaded(LastPower.POWERED, true)));
-            for (var steps : List.of(new int[] {0, 0}, new int[] {2, 0}, new int[] {2, 1})) {
+            for (var steps : List.of(new int[] {0, 0}, new int[] {2, 0}, new int[] {2, 1}, new int[] {26, 0})) {
                 out.add(base.copy().occupants(steps[0]).withoutEffect(steps[1]));
                 out.add(base.copy().occupants(steps[0]).withoutEffect(steps[1]).doorOpen(true));
             }
@@ -566,8 +576,7 @@ class ChamberStatusReportTest {
                 }
             }
         }
-        // 註記：兩種都要出得來
-        out.add(origin().place(Place.NETHER));
+        // 註記要出得來
         out.add(projection().root(new Root.Unloaded(LastPower.OFF, true)).doorOpen(true));
         return out;
     }

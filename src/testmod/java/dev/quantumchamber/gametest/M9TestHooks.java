@@ -121,6 +121,18 @@ public final class M9TestHooks {
     /** {@code M9CorridorCapacityFaultMixin} 呼叫：走廊容量 fixture 是否開著。 */
     public static boolean corridorFull() { return !SWITCHES.isEmpty() && SWITCHES.containsKey(CORRIDOR_FULL); }
 
+    /** 1.8.1 S2 的開關名稱（{@link #departFromAnyDimension}）。 */
+    private static final String ANY_DIMENSION = "略過出發前的維度檢查";
+
+    /**
+     * 1.8.1 S2：地獄與終界的原艙在出發前就擋下，正式程式已走不進它們的走廊。走廊裡的拒絕與舊收據的取消仍保留當後盾，要測它們就先略過出發前的檢查。
+     * hooks 釋放或 test 結束時一定恢復。只在 server thread 呼叫。
+     */
+    static Runnable departFromAnyDimension(TestContext context, M2CorridorGameTests.TestHooks hooks) { return hold(context, hooks, ANY_DIMENSION); }
+
+    /** {@code DepartureDimensionSwitchMixin} 呼叫：出發前的維度檢查是否略過中。 */
+    public static boolean departingFromAnyDimension() { return !SWITCHES.isEmpty() && SWITCHES.containsKey(ANY_DIMENSION); }
+
     /** T10 的準備逾時上限覆寫：目前的持有者 token 與上限（ticks）；沒有覆寫時 token 為 null。 */
     private static final Object[] LIMIT = new Object[2];
 

@@ -1849,7 +1849,10 @@ public final class M2CorridorGameTests implements FabricGameTest {
         context.waitAndRun(30,() -> {
             try { fixture.assertNoSession();
                 context.assertTrue(fixture.players.stream().allMatch(connection -> connection.player().hasStatusEffect(ModEffects.QUANTUM_STATE)),
-                        "超過25floor slots時全員效果保持"); context.complete(); } finally { fixture.close(); }
+                        "超過25floor slots時全員效果保持");
+                // 1.8.1 S1：以前不出發也不說原因。
+                for(var connection : fixture.players) context.assertEquals(List.of(M9StartRejectionSupport.CREW_TOO_LARGE),M5GameTestSupport.hud(connection).m9Overlays(),"人太多：每人恰收到一則原因");
+                context.complete(); } finally { fixture.close(); }
         });
     }
     /**

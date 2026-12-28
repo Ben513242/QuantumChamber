@@ -578,7 +578,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
      */
     public StartResult startHome(ServerWorld entry,ChamberControllerBlockEntity controller,List<UUID> requested) {
         var owner=entry.getServer();
-        if(owner==null || owner!=server || !owner.isOnThread() || requested.isEmpty() || requested.size()>25
+        if(owner==null || owner!=server || !owner.isOnThread() || requested.isEmpty()
                 || new HashSet<>(requested).size()!=requested.size()) return StartResult.REJECTED;
         if(controller.rearmRequiresPlayerClose()) return StartResult.REJECTED;
         if(!checkpointCapable()) return rejected(entry,controller,StartRejection.PLATFORM_UNSUPPORTED);
@@ -621,6 +621,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
      * B 的資格與投影權威（spec §4.1 第 1～3 步；不含 latch 與平台檢查，那兩項只在 {@link #startHome} 的固定順序裡）。不合格或讀不到時回 null，沒有副作用。
      * 資格預覽用 {@link ChamberActivationService#evaluateEntryReadiness}（controller C2：既有的 {@code evaluateReadiness} 不改、仍拒絕 PROJECTION）。
      * <p>M9（spec 3.2、[D-7]）：journal 不健康與參與者忙碌分別記下被拒原因（{@link #startHome} 拿到 null 就回 REJECTED）；其他不合格回 null、不記。判斷次序與回傳值不變。
+     * 1.3.3 起騎乘、1.8.1 起人數超過上限也記原因。
      */
     private HomeEntryCheck homeEntryCheck(ServerWorld entry,ChamberControllerBlockEntity controller,List<UUID> requested) {
         try {
@@ -632,6 +633,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
             var preview=new ChamberActivationService().evaluateEntryReadiness(entry,controller);
             if(!preview.accepted() || !new HashSet<>(preview.participantUuids()).equals(new HashSet<>(requested))
                     || !ChamberActivationService.entryPowered(entry,controller.getPos())) return null;
+            if(requested.size()>ChamberOccupantService.MAX_CREW) { startRejection.put(entry.getRegistryKey(),controller.getPos(),StartRejection.CREW_TOO_LARGE); return null; }
             if(!journal.participantsAvailable(requested)) { startRejection.put(entry.getRegistryKey(),controller.getPos(),StartRejection.PARTICIPANT_BUSY); return null; }
             if(anyRiding(requested)) { startRejection.put(entry.getRegistryKey(),controller.getPos(),StartRejection.PARTICIPANT_RIDING); return null; }
             var root=new ChamberOriginAuthority(endpoint.chamberUuid(),net.minecraft.world.World.OVERWORLD.getValue(),
@@ -1426,12 +1428,15 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
     }
     private StartResult startClaimed(ServerWorld source,ChamberControllerBlockEntity controller,List<UUID> requested,UUID chamber,UUID id) {
         // M7 spec v1.6 A：latch 為真（取消或回家之後尚未有玩家親手關門）時，與供電協調同樣拒絕。
-        if(requested.isEmpty() || requested.size()>25
+        if(requested.isEmpty()
                 || new HashSet<>(requested).size()!=requested.size() || controller.activationBlocked() || controller.candidateRetryRequiresLow()
                 || controller.rearmRequiresPlayerClose()) return StartResult.REJECTED;
         var preview=new ChamberActivationService().evaluateReadiness(source,controller);
         if(!preview.accepted() || !new HashSet<>(preview.participantUuids()).equals(new HashSet<>(requested))
                 || !source.isReceivingRedstonePower(controller.getPos())) return StartResult.REJECTED;
+        // 1.8.1 S2：地獄與終界的原艙，走廊裡的一般門一扇都打不開，不讓整隊白進去一趟。排在隊員修得好的原因（人數、忙碌、騎乘）之前，免得修好了才發現不能出發。
+        if(dev.quantumchamber.candidate.SourceWorldSupport.wrongDimension(source)) return rejected(source,controller,StartRejection.DIMENSION_UNSUPPORTED);
+        if(requested.size()>ChamberOccupantService.MAX_CREW) return rejected(source,controller,StartRejection.CREW_TOO_LARGE);
         // 任何 authority 建立或 reservation 前先做跨 session 玩家預檢；DORMANT receipt 只封鎖自己的 Chamber。
         if(!journal.participantsAvailable(requested)) return rejected(source,controller,StartRejection.PARTICIPANT_BUSY);
         if(anyRiding(requested)) return rejected(source,controller,StartRejection.PARTICIPANT_RIDING);

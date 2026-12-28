@@ -8,6 +8,9 @@ import net.minecraft.util.math.Box;
 
 /** Finds non-spectator players completely contained in a chamber interior. */
 public final class ChamberOccupantService {
+    /** 一趟旅程最多幾人：返還時一人一格，艙內地板是 5×5。 */
+    public static final int MAX_CREW = 25;
+
     public List<ServerPlayerEntity> findParticipants(ServerWorld world, ChamberFrame frame) {
         Objects.requireNonNull(world, "world");
         Objects.requireNonNull(frame, "frame");

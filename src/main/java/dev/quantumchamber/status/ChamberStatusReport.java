@@ -1,5 +1,6 @@
 package dev.quantumchamber.status;
 
+import dev.quantumchamber.chamber.ChamberOccupantService;
 import dev.quantumchamber.status.ChamberStatusSnapshot.Activity;
 import dev.quantumchamber.status.ChamberStatusSnapshot.Blocker;
 import dev.quantumchamber.status.ChamberStatusSnapshot.Fault;
@@ -177,8 +178,8 @@ public final class ChamberStatusReport {
             case OTHER_END_BUSY: return Departure.of(t("depart.busy"));
             case NONE: break;
         }
-        // 1.8.0 S2：地形不支援時艙體照樣就緒，但不會出發，所以往下列出原因，不寫「條件都齊」
-        if (s.ready() && !s.blockers().contains(Blocker.WORLD_UNSUPPORTED)) {
+        // 地獄與終界的艙（1.8.1 S2）、地形不支援（1.8.0 S2）時艙體照樣就緒，但不會出發，所以往下列出原因，不寫「條件都齊」
+        if (s.ready() && !s.blockers().contains(Blocker.DIMENSION) && !s.blockers().contains(Blocker.WORLD_UNSUPPORTED)) {
             return Departure.of(s.lastRejection()
                     .map(rejection -> t("depart.ready_notice", Text.translatable(rejection.key())))
                     .orElseGet(() -> t("depart.ready")));
@@ -206,6 +207,10 @@ public final class ChamberStatusReport {
         } else if (s.withoutEffect() > 0) {
             steps.add(t("step.effect", s.withoutEffect()));
         }
+        // 1.8.1 S1：人太多時關了門也會被拒，不能只說差關門
+        if (s.occupants() > ChamberOccupantService.MAX_CREW) {
+            steps.add(t("step.crew", s.occupants() - ChamberOccupantService.MAX_CREW));
+        }
         if (s.doorOpen()) {
             steps.add(t("step.close"));
         }
@@ -224,6 +229,7 @@ public final class ChamberStatusReport {
             case DEAD -> t("reason.dead");
             case IDENTITY -> t("reason.identity");
             case ENTRY_UNVERIFIED -> t("reason.entry_unverified");
+            case DIMENSION -> t("reason.dimension");
             case WORLD_UNSUPPORTED -> t("reason.world_unsupported");
             case STRUCTURE -> t("reason.structure", faultsText(s));
             case OVERLAP -> t("reason.overlap");
@@ -244,6 +250,7 @@ public final class ChamberStatusReport {
         return t(switch (blocker) {
             case REGISTRY, IDENTITY, ENTRY_UNVERIFIED, ROOT_IDENTITY -> "advice.admin";
             case DEAD -> "advice.dead";
+            case DIMENSION -> "advice.dimension";
             case WORLD_UNSUPPORTED -> "advice.world_unsupported";
             case STRUCTURE -> structureAdviceKey(s);
             case OVERLAP -> "advice.overlap";
@@ -282,18 +289,11 @@ public final class ChamberStatusReport {
     }
 
     /**
-     * 兩種註記互斥：「原艙沒載入」只在投影艙，「只有原版主世界」只在原艙。
-     * <p>「原艙沒載入」的註記在「出發」行是旅程中、通道開著、已封存、另一端忙碌時不加（使用者 2026-12-18 裁示）；其他情況照舊。
+     * 「原艙沒載入」的註記，只在投影艙；「出發」行是旅程中、通道開著、已封存、另一端忙碌時不加（使用者 2026-12-18 裁示）。
+     * 「只有原版主世界」的註記在 1.8.1 S2 改成不能出發的原因（{@code Blocker.DIMENSION}）。
      */
     private static Optional<Text> note(ChamberStatusSnapshot s, Departure departure) {
-        if (rootUnloaded(s) && !departure.mentionsRootCheck() && !replacedByActivity(s)) {
-            return Optional.of(t("note.root_check"));
-        }
-        boolean origin = s.kind() == Kind.ORIGIN || s.kind() == Kind.ORIGIN_UNREGISTERED;
-        if (origin && (s.place() == Place.NETHER || s.place() == Place.END)) {
-            return Optional.of(t("note.overworld_only"));
-        }
-        return Optional.empty();
+        return rootUnloaded(s) && !departure.mentionsRootCheck() && !replacedByActivity(s) ? Optional.of(t("note.root_check")) : Optional.empty();
     }
 
     // ---- 小工具 ----

@@ -37,6 +37,10 @@ final class M9StartRejectionSupport {
     static final String STORAGE_REPLACED = PREFIX + "storage_replaced";
     /** 1.8.0 S2：來源世界的地形開不出新的宇宙。 */
     static final String WORLD_UNSUPPORTED = PREFIX + "world_unsupported";
+    /** 1.8.1 S1：艙內超過 25 人。 */
+    static final String CREW_TOO_LARGE = PREFIX + "crew_too_large";
+    /** 1.8.1 S2：原艙在地獄或終界。 */
+    static final String DIMENSION_UNSUPPORTED = PREFIX + "dimension_unsupported";
     static final String DATA_UNAVAILABLE = PREFIX + "data_unavailable";
     static final String CORRIDOR_FULL = PREFIX + "corridor_full";
     static final String JOURNAL_UNAVAILABLE = PREFIX + "journal_unavailable";
