@@ -67,6 +67,6 @@
 - **最近發布的是 1.8.0**（2026-12-26）：門外預報、探險紀錄寫出宇宙種類、確認支援地形模組（Terralith、Biomes O' Plenty、Tectonic）、開不出新宇宙的世界出發前就擋下、README 拆出玩家手冊。tag `v1.8.0` 指向 `6a541602`，main 前進到 `7b85977e`，再前進到整合紀錄文件。
   - note `docs/implementation-notes/2026-12-25-release-1-8-0.md`：最上方是整合紀錄，裁示原文、審查與測試都在裡面。
   - 設計 `docs/superpowers/specs/2026-12-25-release-1-8-0-design.md`（v1.1）；人工驗收 `docs/manual-acceptance/2026-12-26-release-1-8-0-smoke.md`（9 項全過）。
-- **進行中的是 1.8.1**：超過 25 人時說明原因、地獄與終界的艙出發前就擋下、Linux 存檔換名後同步資料夾、用正式 JAR 與真的客戶端實測地形模組。進度與裁示在 note `docs/implementation-notes/2026-12-28-release-1-8-1.md`，設計在 `docs/superpowers/specs/2026-12-28-release-1-8-1-design.md`。開遊戲、合併、tag、發布與刪工作樹都還沒有授權。
+- **進行中的是 1.8.1**：超過 25 人時說明原因、地獄與終界的艙出發前就擋下、Linux 存檔換名後同步資料夾、用正式 JAR 與真的客戶端實測地形模組。進度與裁示在 note `docs/implementation-notes/2026-12-28-release-1-8-1.md`，設計在 `docs/superpowers/specs/2026-12-28-release-1-8-1-design.md`。使用者 2026-12-28 同意開遊戲驗收，9 項全過就合併、打 tag、發布、刪工作樹；有任何一項沒過就停下來回報。
 - 還沒處理的項目：`docs/reviews/2026-12-22-full-review.md`，標「要」先問使用者的要逐項問。
 - 每一版的改動看 `CHANGELOG.md`；細節看 `docs/implementation-notes/` 與 `docs/superpowers/specs/` 裡同日期的檔案，更早的接手入口在 `docs/archive/`。
