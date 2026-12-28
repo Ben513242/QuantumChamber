@@ -57,5 +57,6 @@ public final class HostReturnCheckpoint {
         var saved=NbtIo.readCompressed(levelDat,NbtSizeTracker.ofUnlimitedBytes()).getCompound("Data").getCompound("Player");
         if(expected==null || !expected.equals(saved)) throw new IOException("level.dat 的主機資料不是這次存檔的內容");
         try(var channel=FileChannel.open(levelDat,StandardOpenOption.WRITE)) { channel.force(true); }
+        DirectorySync.afterRename(levelDat);
     }
 }

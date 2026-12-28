@@ -21,6 +21,14 @@ public final class MeasuredWorldSaveCheckpoint {
     private MeasuredWorldSaveCheckpoint() { }
     public static void save(MinecraftServer server,SessionRecoveryRecord record) {
         ChunkSaveCheckpoint.save(server,relevant(server,record));
+        syncHostData(server);
+    }
+    /**
+     * 1.8.1 S3：單人與開放區網的主機資料在 {@code level.dat}。旅程紀錄的移除現在會立刻同步到磁碟，{@code level.dat} 沒有跟著同步的話，斷電後主機會以「人在走廊」的舊資料重開，
+     * 旅程紀錄卻已不在。專用伺服器的玩家檔另有核對與同步（{@link PlayerCheckpointStore}）。
+     */
+    private static void syncHostData(MinecraftServer server) {
+        if(!server.isDedicated()) DirectorySync.afterVanillaSave(server.getSavePath(net.minecraft.util.WorldSavePath.LEVEL_DAT));
     }
     /**
      * {@link #save} 的前置條件是否成立（F6-0）：相關範圍的每一個 chunk（來源艙與走廊 lease）都已載入為 WorldChunk，而且 entity storage 已載入（{@link ChunkSaveCheckpoint#ready}）。
@@ -51,6 +59,7 @@ public final class MeasuredWorldSaveCheckpoint {
      */
     public static void save(MinecraftServer server,HomeSessionRecord record) {
         ChunkSaveCheckpoint.save(server,relevant(server,record));
+        syncHostData(server);
     }
     /** {@link #save(MinecraftServer,HomeSessionRecord)} 的前置條件是否成立：相關範圍的每一個 chunk 都已載入為 WorldChunk、entity storage 已載入。只查詢、不載入、不存檔。 */
     public static boolean ready(MinecraftServer server,HomeSessionRecord record) {

@@ -41,6 +41,7 @@ public final class SessionJournalStore {
             NbtIo.writeCompressed(wrapped, temporary);
             try (var channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) { channel.force(true); }
             Files.move(temporary, absolute, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            DirectorySync.afterRename(absolute);
         } finally {
             Files.deleteIfExists(temporary);
         }
@@ -92,6 +93,7 @@ public final class SessionJournalStore {
             try (var channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) { channel.force(true); }
             enteredMove = true;
             Files.move(temporary, absolute, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            DirectorySync.afterRename(absolute);
         } catch (IOException | RuntimeException error) {
             failure = error instanceof IOException io ? io : new IOException("journal 寫入失敗", error);
         } finally {

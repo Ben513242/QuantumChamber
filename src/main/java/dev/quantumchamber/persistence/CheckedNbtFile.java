@@ -68,6 +68,7 @@ public final class CheckedNbtFile {
             // 先用正式讀取規則驗暫存檔，避免讀不回來（例如超過預算）的內容取代上一份有效權威。
             verify(temporary, absolute, expected, io, strictDecode, label);
             Files.move(temporary, absolute, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            DirectorySync.afterRename(absolute);
             verify(absolute, absolute, expected, io, strictDecode, label);
         } finally {
             Files.deleteIfExists(temporary);

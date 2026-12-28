@@ -1,5 +1,6 @@
 package dev.quantumchamber.universe;
 
+import dev.quantumchamber.persistence.DirectorySync;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
@@ -50,6 +51,7 @@ public final class UniverseCatalogStore {
             Files.move(temporary, absolute,
                     StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING);
+            DirectorySync.afterRename(absolute);
             var actual = readback.read(absolute);
             if (!expected.equals(actual)) {
                 throw new IOException("Universe catalog atomic replace 後 exact readback 不符: " + absolute);

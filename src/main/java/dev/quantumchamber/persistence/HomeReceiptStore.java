@@ -96,14 +96,17 @@ public final class HomeReceiptStore {
         var expected=wrapper(frozen);
         var dir=directory(true);
         var existing=read(frozen.sessionUuid());
-        if(existing.isPresent()) { verify(existing,expected); return; }
+        var target=receiptPath(save,frozen.sessionUuid());
+        // 上一次可能停在建立連結之後、同步資料夾之前，所以已存在時也補同步。
+        if(existing.isPresent()) { verify(existing,expected); DirectorySync.afterRename(target); return; }
         var temporary=Files.createTempFile(dir,"publish-",".tmp");
         NbtIo.writeCompressed(expected,temporary);
         try(var channel=FileChannel.open(temporary,StandardOpenOption.WRITE)) { channel.force(true); }
         if(!SessionJournalStore.readReceipt(temporary).equals(expected)) throw new IOException("收據寫前驗讀不符");
-        var target=receiptPath(save,frozen.sessionUuid());
         try { Files.createLink(target,temporary); }
         catch(FileAlreadyExistsException raced) { /* 同 SID 競爭只驗實際贏家。 */ }
+        // 之後旅程紀錄會移除這一列，收據要先確實留在磁碟上。
+        DirectorySync.afterRename(target);
         verify(read(frozen.sessionUuid()),expected);
         Files.delete(temporary);
     }

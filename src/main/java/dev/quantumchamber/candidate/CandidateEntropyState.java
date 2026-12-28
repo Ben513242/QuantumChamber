@@ -1,6 +1,7 @@
 package dev.quantumchamber.candidate;
 
 import dev.quantumchamber.corridor.DoorKey;
+import dev.quantumchamber.persistence.DirectorySync;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.*;
@@ -89,6 +90,7 @@ public final class CandidateEntropyState {
             NbtIo.writeCompressed(nbt, temporary);
             try (var channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) { channel.force(true); }
             Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            DirectorySync.afterRename(target);
         } finally {
             Files.deleteIfExists(temporary);
         }
