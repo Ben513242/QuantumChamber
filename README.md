@@ -2,7 +2,7 @@
 
 在 Minecraft 裡蓋一座 7×7×7 的量子艙，喝下量子態藥水、關上艙門，就會進入一條量子走廊；選一扇門，世界就塌縮成另一個平行宇宙。到了那裡，你身後會出現一座投影艙，可以從它回家，也可以繼續往下一個宇宙出發。
 
-> **English summary:** QuantumChamber is a Fabric mod for Minecraft 1.21 and 1.21.1 (the same JAR). Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; pick a door to collapse into a persistent parallel universe with freshly generated terrain (normal, amplified, large biomes, or a spiral world). The projection chamber that appears behind you takes you home or on to the next universe.
+> **English summary:** QuantumChamber is a Fabric mod for Minecraft 1.21 and 1.21.1 (the same JAR). Build a 7×7×7 chamber, drink a Potion of Quantum State, close the door, and step into a quantum corridor; pick a door to collapse into a persistent parallel universe with freshly generated terrain (normal, amplified, large biomes, spiral, or flooded). The projection chamber that appears behind you takes you home or on to the next universe.
 >
 > - `/quantumchamber journal` lists the universes you have visited and their terrain type, and lets you pick one to return to.
 > - Right-click a chamber controller with a spyglass to see whether it can depart, and why not.
@@ -77,13 +77,14 @@
 
 ## 出發前要知道
 
-- **到達點不保證安全。** 你會到目的宇宙的同一個座標，可能在空中、水裡或地底。先看聊天欄的門外預報；它只提醒，不會替你換地方。
+- **到達點不保證安全。** 你會到目的宇宙的同一個座標，可能在空中、水裡或地底。先看聊天欄的門外預報；它只提醒，不會替你換地方。水和岩漿會沖掉投影艙外圍的拉桿、紅石粉這類電路，沒電就不能出發；紅石方塊沖不掉。
 - **投影艙第一次出現時會蓋掉那裡的方塊，站在裡面的玩家會死**，創造模式也一樣，沒有預警。在平行宇宙裡，不要停在任何一座量子艙的同一個座標上。
 - **出門之後，原艙要一直有電、已啟用、結構完整。** 否則投影艙不能出發，也就回不了家。
 - **穿過膜之前，不要點艙門或控制器**，那會結束這一趟。
-- 新的宇宙是重新生成的地形，不是原本世界的複製。有五種，機會相等：普通、和出發的世界相同、普通與巨大化互換、巨大生態域、螺旋。
+- 新的宇宙是重新生成的地形，不是原本世界的複製。有六種，機會相等：普通、和出發的世界相同、普通與巨大化互換、巨大生態域、螺旋、淹水。
+  - 淹水的宇宙幾乎整片是海，出口多半在水下，先準備好水下呼吸。那裡的沉船與海底廢墟，箱子裡可能有回響碎片。
 - **你的主世界要是普通、巨大化或巨大生態域，才開得出新的宇宙。**
-  - 加裝地形模組也可以。Terralith、Biomes O' Plenty、Tectonic 在 1.21.1 測過。前兩者的生態域在新的宇宙也會出現；Tectonic 只影響普通與螺旋的宇宙。
+  - 加裝地形模組也可以。Terralith、Biomes O' Plenty、Tectonic 在 1.21.1 測過。前兩者的生態域在新的宇宙也會出現；Tectonic 只影響普通、螺旋與淹水的宇宙。
   - **地形模組最好在開新存檔時就決定。** 中途加裝或移除，去過的宇宙還是進得去，但新走到的地方會照新的規則生成，和走過的地方可能接不起來。更換前先備份。
   - 超平坦、單一生態域，或資料包把生態域清單直接寫進維度設定的世界不行。出發前就會擋下並說明，用望遠鏡看控制器也看得到。細節見手冊的[新的宇宙](docs/player-guide.md#新的宇宙)。
 - 平行宇宙只有主世界，地獄與終界和原本的世界共用；時間與天氣也共用。
