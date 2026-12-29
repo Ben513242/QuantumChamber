@@ -19,7 +19,7 @@ import net.minecraft.world.dimension.DimensionTypes;
 import net.minecraft.world.gen.chunk.ChunkGeneratorSettings;
 import net.minecraft.world.gen.chunk.NoiseChunkGenerator;
 
-/** 內建地形種類的 provider（version 1）。螺旋的三個 role 和普通相同，差別只在 {@code OverworldPreset}；地形在建立世界時才扭曲。 */
+/** 內建地形種類的 provider（version 1）。螺旋與淹水的三個 role 和普通相同，差別只在 {@code OverworldPreset}；地形在建立世界時才改。 */
 public final class Minecraft121VanillaPresetProfileProvider implements UniverseProfileProvider {
     public static final String CAPABILITY = "quantumchamber:m6-settings-shallow-v1";
     private final OverworldPreset preset;
@@ -63,7 +63,7 @@ public final class Minecraft121VanillaPresetProfileProvider implements UniverseP
 
     private RegistryKey<ChunkGeneratorSettings> overworldSettings() {
         return switch (preset) {
-            case NORMAL, SPIRAL -> ChunkGeneratorSettings.OVERWORLD;
+            case NORMAL, SPIRAL, FLOODED -> ChunkGeneratorSettings.OVERWORLD;
             case AMPLIFIED -> ChunkGeneratorSettings.AMPLIFIED;
             case LARGE_BIOMES -> ChunkGeneratorSettings.LARGE_BIOMES;
         };

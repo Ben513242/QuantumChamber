@@ -372,6 +372,7 @@ public final class M7ExploreCorridorGameTests implements FabricGameTest {
             case NewUniverseIntent.RANDOM_PROFILE_ID -> intent.rootWorldSeed() != seed && target.getString("OverworldPreset").equals("normal");
             case NewUniverseIntent.LARGE_BIOMES_PROFILE_ID -> intent.rootWorldSeed() != seed && target.getString("OverworldPreset").equals("large_biomes");
             case NewUniverseIntent.SPIRAL_PROFILE_ID -> intent.rootWorldSeed() != seed && target.getString("OverworldPreset").equals("spiral");
+            case NewUniverseIntent.FLOODED_PROFILE_ID -> intent.rootWorldSeed() != seed && target.getString("OverworldPreset").equals("flooded");
             default -> false;
         };
         c.assertTrue(follows, "NEW_TARGET_NOT_STATION：" + intent.profileId() + " 的目標以當站為基準：seed=" + intent.rootWorldSeed() + " target=" + target);

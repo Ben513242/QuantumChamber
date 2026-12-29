@@ -12,7 +12,9 @@ public enum OverworldPreset {
     AMPLIFIED("amplified", "quantumchamber:vanilla_amplified_v1"),
     LARGE_BIOMES("large_biomes", "quantumchamber:vanilla_large_biomes_v1"),
     /** 原版普通地形，生態域與大地形繞著原點旋成螺旋（{@code SpiralTerrain}）。 */
-    SPIRAL("spiral", "quantumchamber:spiral_v1");
+    SPIRAL("spiral", "quantumchamber:spiral_v1"),
+    /** 原版普通地形，海平面抬高、陸地壓低，幾乎整片是海（{@code FloodedTerrain}）。 */
+    FLOODED("flooded", "quantumchamber:flooded_v1");
 
     private final String id;
     private final String providerId;

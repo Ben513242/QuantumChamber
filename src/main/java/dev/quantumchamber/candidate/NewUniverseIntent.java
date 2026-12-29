@@ -18,10 +18,11 @@ public final class NewUniverseIntent {
     public static final String TOGGLE_AMPLIFIED_PROFILE_ID = "quantumchamber:same_seed_toggle_amplified_v1";
     public static final String LARGE_BIOMES_PROFILE_ID = "quantumchamber:random_large_biomes_v1";
     public static final String SPIRAL_PROFILE_ID = "quantumchamber:random_spiral_v1";
+    public static final String FLOODED_PROFILE_ID = "quantumchamber:random_flooded_v1";
     /** 新的一趟使用的 policy。更早的版本只留給已經凍結的旅程，選法不變。 */
-    public static final int CURRENT_POLICY = 4;
+    public static final int CURRENT_POLICY = 5;
     private static final List<String> PROFILES = List.of(RANDOM_PROFILE_ID, SAME_SEED_PROFILE_ID, TOGGLE_AMPLIFIED_PROFILE_ID,
-            LARGE_BIOMES_PROFILE_ID, SPIRAL_PROFILE_ID);
+            LARGE_BIOMES_PROFILE_ID, SPIRAL_PROFILE_ID, FLOODED_PROFILE_ID);
     private final CandidateBytes allocationToken;
     private final CandidateBytes generationSeedMaterial;
     private final int profileVersion;
@@ -69,7 +70,8 @@ public final class NewUniverseIntent {
     /** 這個版本會選到的 profile；{@link #selectedProfileId} 在其中平均選一個。 */
     public static List<String> profiles(int policyVersion) {
         if (!knownPolicy(policyVersion)) throw new IllegalArgumentException("尚未支援的 profile policy");
-        return policyVersion == CURRENT_POLICY ? PROFILES : PROFILES.subList(0, policyVersion);
+        // 1～3 版每版多一種；4 版（1.6.0）一次多兩種，5 版（1.9.0）再多淹水。
+        return PROFILES.subList(0, policyVersion <= 3 ? policyVersion : policyVersion + 1);
     }
 
     /** 從 {@code source} 出發、選到 {@code profileId} 時，新宇宙的地形種類。 */
@@ -80,6 +82,7 @@ public final class NewUniverseIntent {
             case TOGGLE_AMPLIFIED_PROFILE_ID -> source.toggledAmplified();
             case LARGE_BIOMES_PROFILE_ID -> OverworldPreset.LARGE_BIOMES;
             case SPIRAL_PROFILE_ID -> OverworldPreset.SPIRAL;
+            case FLOODED_PROFILE_ID -> OverworldPreset.FLOODED;
             default -> throw new IllegalArgumentException("未知的 profile");
         };
     }

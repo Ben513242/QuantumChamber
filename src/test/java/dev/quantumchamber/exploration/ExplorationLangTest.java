@@ -63,7 +63,8 @@ class ExplorationLangTest {
             List.of("kind.normal", "普通", "normal"),
             List.of("kind.amplified", "巨大化", "amplified"),
             List.of("kind.large_biomes", "巨大生態域", "large biomes"),
-            List.of("kind.spiral", "螺旋", "spiral"));
+            List.of("kind.spiral", "螺旋", "spiral"),
+            List.of("kind.flooded", "淹水", "flooded"));
 
     /** 1.7.0 S1：剛進走廊時對指定門的說明。 */
     private static final String C = "message.quantumchamber.chosen.";

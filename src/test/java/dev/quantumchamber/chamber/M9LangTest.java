@@ -79,6 +79,9 @@ class M9LangTest {
                 // 1.4.0 W1：被拒之後空出來會自動出發，字句寫明（release-1-4-0 spec W1）。
                 java.util.List.of("message.quantumchamber.m9.start_rejected.corridor_full", "走廊容量已滿，空出來後會自動出發；等待時藥效照常消耗。",
                         "The corridor is full. You will depart automatically once space frees up. The potion keeps running while you wait."),
+                // 1.9.0 F4：不是客滿時不說「空出來」（release-1-9-0 spec F4）。
+                java.util.List.of("message.quantumchamber.m9.start_rejected.corridor_unavailable", "走廊暫時開不起來，會自動重試；一直這樣時請管理員查看伺服器記錄。",
+                        "The corridor can't open right now. It will retry automatically; if this keeps happening, ask an admin to check the server log."),
                 java.util.List.of("message.quantumchamber.m9.start_rejected.journal_unavailable", "旅程紀錄暫時寫不進去，請稍後再試。",
                         "The trip record cannot be written right now. Try again later."));
         var checks = new java.util.ArrayList<org.junit.jupiter.api.function.Executable>();

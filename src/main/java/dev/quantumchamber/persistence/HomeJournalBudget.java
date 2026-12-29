@@ -108,8 +108,9 @@ public final class HomeJournalBudget {
     }
     /** 編碼最大的合法候選：profile 名稱最長的 toggle，來源是名稱最長的巨大生態域（policy 3 只有普通與巨大化）、目標是巨大化。只供計量，不會寫出。 */
     private static CandidateLedgerEntry worst(UUID sid,int policyVersion) {
-        // 候選要和這一列凍結的 policy 相同，否則代理列不合法、整份紀錄寫不出去：升級當下還在路上的旅程是 policy 3。這兩個 material 各自選出 toggle。
-        byte[] material=new byte[32]; material[0]=(byte)(policyVersion==3 ? 2 : 7);
+        // 候選要和這一列凍結的 policy 相同，否則代理列不合法、整份紀錄寫不出去：升級當下還在路上的旅程用舊的 policy。每一版選出 toggle 的 material 不同，所以用找的（都在前幾個）。
+        byte[] material=new byte[32];
+        while(!NewUniverseIntent.selectedProfileId(policyVersion,new CandidateBytes(material)).equals(NewUniverseIntent.TOGGLE_AMPLIFIED_PROFILE_ID)) material[0]++;
         var zero=new CandidateBytes(new byte[32]);
         return new CandidateLedgerEntry(new DoorKey(sid,0,DoorKey.DoorWallSide.NEGATIVE_LATERAL),new QuantumCandidate.New(new CandidateId(zero),
                 new NewUniverseIntent(zero,new CandidateBytes(material),policyVersion,NewUniverseIntent.TOGGLE_AMPLIFIED_PROFILE_ID,1,0,

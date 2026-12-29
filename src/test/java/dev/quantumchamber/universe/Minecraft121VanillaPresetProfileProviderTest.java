@@ -68,12 +68,12 @@ class Minecraft121VanillaPresetProfileProviderTest {
     }
 
     /** 主世界是巨大生態域時，以前認不出來，整趟都被送回（1.6.0 設計第 4 題）。 */
-    @Test void detectsLargeBiomesAndNeverMistakesTheMainWorldForSpiral() {
+    @Test void detectsLargeBiomesAndNeverMistakesTheMainWorldForAModKind() {
         try (var f = Minecraft121WorldgenRegistryFixture.load()) {
             var source = new Lease(f.registries());
             for (var preset : OverworldPreset.values()) {
                 var option = new Minecraft121VanillaPresetProfileProvider(preset).resolveGenerationSettings(params(preset.id()), source).roles().get(DimensionRole.OVERWORLD);
-                assertEquals(preset == OverworldPreset.SPIRAL ? OverworldPreset.NORMAL : preset, Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(
+                assertEquals(preset == OverworldPreset.SPIRAL || preset == OverworldPreset.FLOODED ? OverworldPreset.NORMAL : preset, Minecraft121VanillaPresetProfileProvider.detectOverworldPreset(
                         new Lease(withOverworld(f.registries(), option))).orElseThrow());
             }
         }

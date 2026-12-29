@@ -26,28 +26,39 @@ import java.util.stream.IntStream;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.loot.LootTable;
+import net.minecraft.loot.LootTables;
+import net.minecraft.loot.context.LootContextParameterSet;
+import net.minecraft.loot.context.LootContextParameters;
+import net.minecraft.loot.context.LootContextTypes;
+import net.minecraft.registry.RegistryKey;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.test.GameTest;
 import net.minecraft.test.TestContext;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.Heightmap;
 import net.minecraft.world.gen.chunk.ChunkGeneratorSettings;
 import net.minecraft.world.gen.chunk.NoiseChunkGenerator;
 import net.minecraft.world.gen.densityfunction.DensityFunction;
 
-/** 1.6.0 C3：巨大生態域與螺旋宇宙真的建得起來、生成得出地形，而且只影響自己。 */
+/** 1.6.0 C3、1.9.0 F1：巨大生態域、螺旋與淹水宇宙真的建得起來、生成得出地形，而且只影響自己。 */
 public final class M6UniverseTerrainGameTests implements FabricGameTest {
     private static final int[][] SPOTS = {{40, 40}, {3000, -2000}, {-60_000, 45_000}};
 
     /**
-     * 同種子的四種宇宙各建兩個：同一種的兩個完全相同（重開伺服器時也是照目錄重建，走到新區塊才接得起來），不同種的不同；原本的主世界不變。
-     * 防的風險：螺旋的扭曲漏到其他世界，或每次建立都不一樣。
+     * 同種子的每一種宇宙各建兩個：同一種的兩個完全相同（重開伺服器時也是照目錄重建，走到新區塊才接得起來），不同種的不同；原本的主世界不變。
+     * 防的風險：螺旋的扭曲或淹水的海平面漏到其他世界，或每次建立都不一樣。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m6_universe_terrain_kinds", tickLimit = 2400)
     public void each_kind_is_reproducible_and_only_changes_itself(TestContext context) {
         var server = context.getWorld().getServer();
         var before = climate(server.getOverworld());
+        int beforeSea = server.getOverworld().getChunkManager().getChunkGenerator().getSeaLevel();
         var seen = new ArrayList<List<Double>>();
         for (var preset : OverworldPreset.values()) {
             var first = create(context, preset);
@@ -57,8 +68,10 @@ public final class M6UniverseTerrainGameTests implements FabricGameTest {
             seen.add(climate);
             var generator = (NoiseChunkGenerator) first.getChunkManager().getChunkGenerator();
             context.assertEquals(preset == OverworldPreset.LARGE_BIOMES, generator.matchesSettings(ChunkGeneratorSettings.LARGE_BIOMES), preset + " 的原版設定");
+            context.assertEquals(preset == OverworldPreset.FLOODED ? 83 : 63, generator.getSeaLevel(), preset + " 的海平面");
         }
         context.assertEquals(before, climate(server.getOverworld()), "原本的主世界不變");
+        context.assertEquals(beforeSea, server.getOverworld().getChunkManager().getChunkGenerator().getSeaLevel(), "原本的主世界的海平面不變");
         context.complete();
     }
 
@@ -68,7 +81,7 @@ public final class M6UniverseTerrainGameTests implements FabricGameTest {
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m6_universe_terrain_chunks", tickLimit = 6000)
     public void unusual_universes_generate_solid_ground(TestContext context) {
-        for (var preset : List.of(OverworldPreset.LARGE_BIOMES, OverworldPreset.SPIRAL)) {
+        for (var preset : List.of(OverworldPreset.LARGE_BIOMES, OverworldPreset.SPIRAL, OverworldPreset.FLOODED)) {
             var first = create(context, preset);
             var second = create(context, preset);
             for (var spot : SPOTS) {
@@ -83,7 +96,7 @@ public final class M6UniverseTerrainGameTests implements FabricGameTest {
     }
 
     /**
-     * 從普通宇宙的走廊抽到這兩種門：配置、登錄、開出世界都成立，種子是新的，地形是抽到的那一種。防的風險：門選得到、宇宙卻開不出來，整隊被送回。
+     * 從普通宇宙的走廊抽到這三種門：配置、登錄、開出世界都成立，種子是新的，地形是抽到的那一種。防的風險：門選得到、宇宙卻開不出來，整隊被送回。
      */
     @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m6_universe_terrain_doors", tickLimit = 6000)
     public void unusual_doors_open_the_universe_they_promise(TestContext context) throws Exception {
@@ -96,7 +109,8 @@ public final class M6UniverseTerrainGameTests implements FabricGameTest {
         var policy = M6CandidatePolicySelector.forNewSession(server).freeze(-1, entropy.entropyFingerprint(), new SourceFamilyRef.Catalog(sourceId, DimensionRole.OVERWORLD));
         var resolver = new CandidateResolver(entropy, Minecraft121SettingsLifecycle.registry(), () -> Minecraft121SettingsLifecycle.acquire(server));
         var session = UUID.randomUUID();
-        for (var wanted : Map.of(NewUniverseIntent.LARGE_BIOMES_PROFILE_ID, OverworldPreset.LARGE_BIOMES, NewUniverseIntent.SPIRAL_PROFILE_ID, OverworldPreset.SPIRAL).entrySet()) {
+        for (var wanted : Map.of(NewUniverseIntent.LARGE_BIOMES_PROFILE_ID, OverworldPreset.LARGE_BIOMES, NewUniverseIntent.SPIRAL_PROFILE_ID, OverworldPreset.SPIRAL,
+                NewUniverseIntent.FLOODED_PROFILE_ID, OverworldPreset.FLOODED).entrySet()) {
             var intent = IntStream.range(0, 4096).mapToObj(station -> resolver.resolve(new DoorKey(session, station, DoorKey.DoorWallSide.NEGATIVE_LATERAL), policy, List.of(),
                             () -> new SourceGenerationSnapshot(source.rootWorldSeed(), GenerationSettingsSnapshot.fromNbt(source.targetSettingsSnapshot()))))
                     .filter(QuantumCandidate.New.class::isInstance).map(door -> ((QuantumCandidate.New) door).intent())
@@ -114,6 +128,45 @@ public final class M6UniverseTerrainGameTests implements FabricGameTest {
             context.assertTrue(row.rootWorldSeed() != source.rootWorldSeed() && opened.world().orElseThrow().getSeed() == row.rootWorldSeed(), wanted + "：新的種子");
         }
         context.complete();
+    }
+
+    /**
+     * 1.9.0 F2：沉船與海底廢墟的箱子只在淹水宇宙多抽回響碎片，機率與數量照設計；原本的戰利品一件不變。種子固定，所以每次結果相同。
+     * 防的風險：其他宇宙或主世界也掉（古城就不用去了），或淹水宇宙裡根本抽不到。
+     */
+    @GameTest(templateName = "quantumchamber:m1_empty", batchId = "m6_universe_flooded_loot", tickLimit = 2400)
+    public void only_flooded_universes_add_echo_shards(TestContext context) {
+        var flooded = create(context, OverworldPreset.FLOODED);
+        var others = List.of(create(context, OverworldPreset.NORMAL), create(context, OverworldPreset.SPIRAL), context.getWorld().getServer().getOverworld());
+        // 每 200 個箱子有幾個出碎片（下限、上限），一箱最多幾個。
+        var expected = Map.of(LootTables.SHIPWRECK_TREASURE_CHEST, new int[] {80, 120, 2}, LootTables.SHIPWRECK_MAP_CHEST, new int[] {30, 70, 1},
+                LootTables.SHIPWRECK_SUPPLY_CHEST, new int[] {30, 70, 1}, LootTables.UNDERWATER_RUIN_BIG_CHEST, new int[] {30, 70, 1},
+                LootTables.UNDERWATER_RUIN_SMALL_CHEST, new int[] {30, 70, 1}, LootTables.BURIED_TREASURE_CHEST, new int[] {0, 0, 0});
+        expected.forEach((table, range) -> {
+            int chests = 0, most = 0;
+            for (long seed = 1; seed <= 200; seed++) {
+                var loot = loot(flooded, table, seed);
+                int shards = loot.stream().filter(stack -> stack.isOf(Items.ECHO_SHARD)).mapToInt(ItemStack::getCount).sum();
+                if (shards > 0) chests++;
+                most = Math.max(most, shards);
+                var rest = loot.stream().filter(stack -> !stack.isOf(Items.ECHO_SHARD)).toList();
+                for (var other : others) {
+                    var plain = loot(other, table, seed);
+                    context.assertTrue(plain.stream().noneMatch(stack -> stack.isOf(Items.ECHO_SHARD)), other.getRegistryKey().getValue() + " 不該有回響碎片：" + table.getValue());
+                    context.assertEquals(kinds(plain), kinds(rest), "原本的戰利品：" + table.getValue());
+                }
+            }
+            context.assertTrue(chests >= range[0] && chests <= range[1] && most == range[2], table.getValue() + "：200 箱裡 " + chests + " 箱有，一箱最多 " + most);
+        });
+        context.complete();
+    }
+
+    /** 藏寶圖指向各世界自己的寶藏，附近沒有時是空白地圖，所以兩種地圖算同一種。 */
+    private static List<Item> kinds(List<ItemStack> loot) { return loot.stream().map(stack -> stack.isOf(Items.FILLED_MAP) ? Items.MAP : stack.getItem()).toList(); }
+
+    private static List<ItemStack> loot(ServerWorld world, RegistryKey<LootTable> table, long seed) {
+        var parameters = new LootContextParameterSet.Builder(world).add(LootContextParameters.ORIGIN, new Vec3d(8, 60, 8)).build(LootContextTypes.CHEST);
+        return world.getServer().getReloadableRegistries().getLootTable(table).generateLoot(parameters, seed);
     }
 
     private static ServerWorld create(TestContext context, OverworldPreset preset) {

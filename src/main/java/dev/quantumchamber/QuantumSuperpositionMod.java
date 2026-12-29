@@ -58,6 +58,8 @@ public final class QuantumSuperpositionMod implements ModInitializer {
         dev.quantumchamber.chosen.ChosenUniverses.initialize();
         // 1.5.0 P2：從宇宙進地獄的玩家與實體，記得回來的路。
         dev.quantumchamber.universe.UniverseNetherRoute.initialize();
+        // 1.9.0 F2：淹水宇宙的沉船與海底廢墟多抽回響碎片。
+        dev.quantumchamber.universe.FloodedLoot.initialize();
         ServerLifecycleEvents.SERVER_STARTED.register(server -> SessionRecoveryState.get(server).requireHealthy());
         dev.quantumchamber.corridor.SessionSpaceProtection.initialize();
         dev.quantumchamber.superposition.SuperpositionSessionManager.initialize();

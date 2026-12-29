@@ -29,14 +29,14 @@ class M9StartRejectionTest {
     private static final UUID C = UUID.fromString("00000000-0000-0000-0000-00000000000c");
 
     /**
-     * 1.4.0 W1：走廊預留被拒時，只有「走廊全空也放不下」（世界邊界太小）用新的原因；等別隊離開就有空間的、以及其他例外，照舊是走廊容量已滿。
-     * 防的風險：邊界太小時提示「空出來後會自動出發」，玩家一直等、一直耗藥效。
+     * 走廊預留被拒時的原因：等別隊離開就有空間的是走廊容量已滿；走廊全空也放不下的是世界邊界太小（1.4.0 W1）；其他例外是走廊暫時開不起來（1.9.0 F4）。
+     * 防的風險：不是客滿時提示「空出來後會自動出發」，玩家一直等、一直耗藥效。
      */
     @Test
     void corridorRefusalCategory() {
         assertEquals(StartRejection.CORRIDOR_FULL, StartRejection.corridorRefusal(new dev.quantumchamber.corridor.CorridorSpaceFull("x", false, true)));
         assertEquals(StartRejection.BORDER_TOO_SMALL, StartRejection.corridorRefusal(new dev.quantumchamber.corridor.CorridorSpaceFull("x", false, false)));
-        assertEquals(StartRejection.CORRIDOR_FULL, StartRejection.corridorRefusal(new IllegalStateException("x")));
+        assertEquals(StartRejection.CORRIDOR_UNAVAILABLE, StartRejection.corridorRefusal(new IllegalStateException("x")));
     }
 
     /**
@@ -55,6 +55,7 @@ class M9StartRejectionTest {
                 List.of("DATA_UNAVAILABLE", "message.quantumchamber.m9.start_rejected.data_unavailable"),
                 List.of("CORRIDOR_FULL", "message.quantumchamber.m9.start_rejected.corridor_full"),
                 List.of("BORDER_TOO_SMALL", "message.quantumchamber.m9.start_rejected.border_too_small"),
+                List.of("CORRIDOR_UNAVAILABLE", "message.quantumchamber.m9.start_rejected.corridor_unavailable"),
                 List.of("JOURNAL_UNAVAILABLE", "message.quantumchamber.m9.start_rejected.journal_unavailable"),
                 List.of("JOURNAL_STOPPED", "message.quantumchamber.journal_stopped"),
                 List.of("ROOT_CHECKING", "message.quantumchamber.m7.checking_root"),
@@ -64,7 +65,7 @@ class M9StartRejectionTest {
                 List.of("ROOT_UNVERIFIED", "message.quantumchamber.m7.entry_unverified"),
                 List.of("ROOT_DESTROYED", "message.quantumchamber.m8.dead_chamber"));
         var values = StartRejection.values();
-        assertEquals(expected.size(), values.length, "M9_REJECT_CATEGORIES：只有 M9 spec 3.2 的五類、1.3.3 S6 的騎乘、1.4.0 W4 的停止寫入、1.4.0 W1 的世界邊界、1.7.0 的存檔元件、1.8.0 S2 的地形、1.8.1 的人數與維度，以及原艙檢查的六類，共十八類");
+        assertEquals(expected.size(), values.length, "M9_REJECT_CATEGORIES：只有 M9 spec 3.2 的五類、1.3.3 S6 的騎乘、1.4.0 W4 的停止寫入、1.4.0 W1 的世界邊界、1.7.0 的存檔元件、1.8.0 S2 的地形、1.8.1 的人數與維度、1.9.0 的走廊開不起來，以及原艙檢查的六類，共十九類");
         var checks = new java.util.ArrayList<org.junit.jupiter.api.function.Executable>();
         for (int i = 0; i < values.length; i++) {
             var value = values[i];

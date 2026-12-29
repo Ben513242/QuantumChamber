@@ -84,7 +84,7 @@ class CandidateJournalCodecTest {
     @Test void unknownOrExtraNewFieldsAreRejected() {
         var row = m6Entry(UUID.randomUUID()); row.getCompound("Candidate").getCompound("Intent").putInt("Extra", 1);
         assertThrows(IllegalArgumentException.class, () -> CandidateJournalCodec.entry(row));
-        var context = m6Context(); context.putInt("PolicyVersion", 5);
+        var context = m6Context(); context.putInt("PolicyVersion", 6);
         assertThrows(IllegalArgumentException.class, () -> CandidateJournalCodec.context(context));
         var futureFamily = m6Context(); futureFamily.putInt("FamilyCapabilityVersion", 1);
         assertThrows(IllegalArgumentException.class, () -> CandidateJournalCodec.context(futureFamily));

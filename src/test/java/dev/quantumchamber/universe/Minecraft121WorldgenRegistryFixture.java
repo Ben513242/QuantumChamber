@@ -36,7 +36,11 @@ final class Minecraft121WorldgenRegistryFixture implements AutoCloseable {
     static void bootstrap() {
         net.minecraft.SharedConstants.createGameVersion();
         net.minecraft.Bootstrap.initialize();
+        // load() 之後就不能再註冊；不論哪個測試類別先跑，都先備妥同一個 JVM 會用到的模組型別。
         dev.quantumchamber.registry.ModBlocks.register();
+        dev.quantumchamber.registry.ModBlockEntities.register();
+        dev.quantumchamber.registry.ModEffects.register();
+        dev.quantumchamber.registry.ModPotions.register();
     }
 
     static Minecraft121WorldgenRegistryFixture load() { return load(false); }

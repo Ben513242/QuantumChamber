@@ -1459,7 +1459,7 @@ public final class SuperpositionSessionManager implements ChamberSessionGateway 
         CorridorPageManager.PreparedMappings prepared;
         try { prepared=pages.reserveInitial(id,chamber,frame.outwardFacing(),Set.of(0L),SessionSemantics.LATERAL_BUFF_MAINTAINED); }
         catch(IllegalArgumentException | IllegalStateException capacity) {
-            // 1.4.0 W1：世界邊界放不下走廊時用自己的原因；走廊額度不足之外的例外照舊歸在走廊容量，原因留在 log。
+            // 1.4.0 W1：世界邊界放不下走廊時用自己的原因；走廊額度不足之外的例外提示「走廊暫時開不起來」（1.9.0 F4），原因留在 log。
             // 出發會自動重試，同一座艙同一個原因只記一次（和從投影艙出發共用去重表；艙的 UUID 不重複）。
             if(!(capacity instanceof dev.quantumchamber.corridor.CorridorSpaceFull)
                     && !("走廊預留被拒｜"+FailureText.dedupeKey(capacity)).equals(homeStartRefusals.put(chamber,"走廊預留被拒｜"+FailureText.dedupeKey(capacity))))

@@ -25,7 +25,7 @@ $manifest=@(
     [pscustomobject]@{chain='profile-amplified-restart';m6ProbeSchema=1;expectedMode='FUNCTIONAL';phases=@('source','new','restart')}
 )
 # 新的一趟要用的規則版本，與 NewUniverseIntent.CURRENT_POLICY 相同；升版時兩邊一起改。
-$currentPolicy=4
+$currentPolicy=5
 if(-not $IsWindows){throw 'M6_NATIVE_PLATFORM_UNSUPPORTED：owned Win32_Process原生鏈僅支援Windows'}
 if($IdleSeconds -ne 90 -or $PhaseMinutes -ne 3 -or $BlockMinutes -ne 60){throw 'M6_NATIVE_BUDGET_MISMATCH：phase3分/idle90秒/block60分'}
 if($AllEnabled -and $PSBoundParameters.ContainsKey('Chain')){throw 'M6_CHAIN_SELECTION_MIXED：AllEnabled不能同時指定Chain'}

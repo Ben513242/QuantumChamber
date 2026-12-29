@@ -48,6 +48,8 @@ public final class M9Feedback {
         START_REJECTED_CORRIDOR_FULL("start_rejected.corridor_full"),
         /** 出發被拒：世界邊界太小，放不下走廊（1.4.0 W1）。 */
         START_REJECTED_BORDER_TOO_SMALL("start_rejected.border_too_small"),
+        /** 1.9.0 F4：走廊開不起來，但不是客滿也不是邊界太小。 */
+        START_REJECTED_CORRIDOR_UNAVAILABLE("start_rejected.corridor_unavailable"),
         /** 出發被拒：旅程紀錄寫不進去（spec 3.2）。 */
         START_REJECTED_JOURNAL_UNAVAILABLE("start_rejected.journal_unavailable"),
         /** 準備的等待：載入（spec 2.5 的 LOADING）。 */
