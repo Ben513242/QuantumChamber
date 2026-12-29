@@ -15,7 +15,7 @@
 
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
-- 工作樹：`.worktrees/release-1-8-1`（分支 `codex/release-1-8-1`）在 1.8.1 的整合紀錄併進 main 之後刪除（使用者 2026-12-28 同意），結果由下一個任務的 Step0 記錄。`.worktrees/m6-w10-m5-producer`（W10 producer）保留不動。實際狀態以 `git worktree list` 與檔案系統為準；退役的工作樹，分支都保留。
+- 工作樹：`.worktrees/release-1-9-0`（分支 `codex/release-1-9-0`）是 1.9.0 的工作樹，進行中。`.worktrees/m6-w10-m5-producer`（W10 producer）保留不動。實際狀態以 `git worktree list` 與檔案系統為準；退役的工作樹，分支都保留。
 - `EnterWorktree` 會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。
 - 不用 `reset --hard`、`checkout --`、`clean`、`add -A`、不帶參數的 `stash`、`amend`；逐檔 stage。`main` 只用 `--ff-only`。不 force push、不刪遠端 ref、不建 PR。`LICENSE` 是 MIT，不要自行更換授權。
 - 正常 push 有持續授權（使用者 2026-10-24）。push 與手動觸發 CI 避開本機 06:45～08:00。
@@ -67,7 +67,8 @@
 - **最近發布的是 1.8.1**（2026-12-28）：超過 25 人時說明原因、地獄與終界的艙出發前就擋下、Linux 存檔換名後同步資料夾（降低斷電時退回舊紀錄的機率，沒有斷電測試）、用正式 JAR 與真的客戶端實測 Biomes O' Plenty 與 Tectonic。tag `v1.8.1` 指向 `f6f98999`，main 前進到 `c2776b5f`，再前進到整合紀錄文件。
   - note `docs/implementation-notes/2026-12-28-release-1-8-1.md`：最上方是整合紀錄，裁示原文、審查與測試都在裡面。
   - 設計 `docs/superpowers/specs/2026-12-28-release-1-8-1-design.md`；人工驗收 `docs/manual-acceptance/2026-12-28-release-1-8-1-smoke.md`（9 項全過）。
-- **下一個任務**：範圍還沒定，使用者說開始才開工。Step0 要記錄 `.worktrees/release-1-8-1` 的退役結果，以及 main 與 tag 的 push CI 讀回（run 52254510454、52254515010）；`upgrade-check.ps1` 的 `-From` 預設改成 `v1.8.1`。
-- 玩法方向的審查在 `docs/reviews/2026-12-28-gameplay-direction-review.md`，建議都還沒裁示；規劃下一版時先提出來。
+- **進行中的是 1.9.0**（使用者 2026-12-29 選定範圍）：整片淹水的宇宙、回響碎片、水底的投影艙不沒電、走廊原因不誤報、地形模組實測。**設計還沒核可，核可之前不改 `src/`。**
+  - note `docs/implementation-notes/2026-12-29-release-1-9-0.md`（裁示原文、原型結果）；設計 `docs/superpowers/specs/2026-12-29-release-1-9-0-design.md`（文末 5 題等裁示）。
+- 玩法方向的審查在 `docs/reviews/2026-12-28-gameplay-direction-review.md`：第 1 項（門後有什麼）排進 1.9.0，第 2 項（真人生存試玩）由使用者找人用 1.8.1 進行，第 3、4 項還沒裁示。走廊深度留給 1.10。
 - 還沒處理的項目：`docs/reviews/2026-12-22-full-review.md`，標「要」先問使用者的要逐項問。
 - 每一版的改動看 `CHANGELOG.md`；細節看 `docs/implementation-notes/` 與 `docs/superpowers/specs/` 裡同日期的檔案，更早的接手入口在 `docs/archive/`。
