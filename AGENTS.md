@@ -15,7 +15,7 @@
 
 ## 工作區與 Git
 - 主 checkout `C:/Users/Ben/Documents/minecraft QuantumChamber` 停在 `main`，不在這裡實作。對它下 git 指令時，每次單獨加 `-c safe.directory="C:/Users/Ben/Documents/minecraft QuantumChamber"`，不改全域設定。
-- 工作樹：`.worktrees/release-1-9-0`（分支 `codex/release-1-9-0`）是 1.9.0 的工作樹，進行中。`.worktrees/m6-w10-m5-producer`（W10 producer）保留不動。實際狀態以 `git worktree list` 與檔案系統為準；退役的工作樹，分支都保留。
+- 工作樹：`.worktrees/release-1-9-0`（分支 `codex/release-1-9-0`）在 1.9.0 的整合紀錄併進 main 之後刪除（使用者 2026-12-29 同意），結果由下一個任務的 Step0 記錄。`.worktrees/m6-w10-m5-producer`（W10 producer）保留不動。實際狀態以 `git worktree list` 與檔案系統為準；退役的工作樹，分支都保留。
 - `EnterWorktree` 會因主 checkout 的 dubious ownership 拒絕，用絕對路徑工作，不要繞過。
 - 不用 `reset --hard`、`checkout --`、`clean`、`add -A`、不帶參數的 `stash`、`amend`；逐檔 stage。`main` 只用 `--ff-only`。不 force push、不刪遠端 ref、不建 PR。`LICENSE` 是 MIT，不要自行更換授權。
 - 正常 push 有持續授權（使用者 2026-10-24）。push 與手動觸發 CI 避開本機 06:45～08:00。
@@ -64,12 +64,11 @@
 - W10：`pwsh -NoProfile -File scripts/verification/m5-collapse-probe.ps1 -Only w10`；producer 的身分核對與重建見 `scripts/verification/README.md`。
 
 ## 目前接手入口
-- **最近發布的是 1.8.1**（2026-12-28）：超過 25 人時說明原因、地獄與終界的艙出發前就擋下、Linux 存檔換名後同步資料夾（降低斷電時退回舊紀錄的機率，沒有斷電測試）、用正式 JAR 與真的客戶端實測 Biomes O' Plenty 與 Tectonic。tag `v1.8.1` 指向 `f6f98999`，main 前進到 `c2776b5f`，再前進到整合紀錄文件。
-  - note `docs/implementation-notes/2026-12-28-release-1-8-1.md`：最上方是整合紀錄，裁示原文、審查與測試都在裡面。
-  - 設計 `docs/superpowers/specs/2026-12-28-release-1-8-1-design.md`；人工驗收 `docs/manual-acceptance/2026-12-28-release-1-8-1-smoke.md`（9 項全過）。
-- **進行中的是 1.9.0**（使用者 2026-12-29 選定範圍）：整片淹水的宇宙、回響碎片、走廊原因不誤報、地形模組實測。設計已核可（v1.0），F1、F2、F4 已實作並審查；地形已看過並定案，人工驗收 10 項全過；重型 CI 的結果看 note。合併與發布要另外問。
-  - note `docs/implementation-notes/2026-12-29-release-1-9-0.md`（裁示原文、原型結果）；設計 `docs/superpowers/specs/2026-12-29-release-1-9-0-design.md`（五題都已裁示）。
+- **最近發布的是 1.9.0**（2026-12-29）：整片淹水的宇宙、那裡的沉船與海底廢墟找得到回響碎片、走廊不是客滿時不再誤報、三個地形模組實測。tag `v1.9.0` 指向 `5f5940b4`，main 前進到 `1a529ff9`，再前進到整合紀錄文件。
+  - note `docs/implementation-notes/2026-12-29-release-1-9-0.md`：最上方是整合紀錄，裁示原文、審查與測試都在裡面。
+  - 設計 `docs/superpowers/specs/2026-12-29-release-1-9-0-design.md`；人工驗收 `docs/manual-acceptance/2026-12-29-release-1-9-0-smoke.md`（10 項全過）。
   - 使用者 2026-12-29：投影艙落在水裡或岩漿裡的後果由玩家承受，不為此改玩法或加保護。
-- 玩法方向的審查在 `docs/reviews/2026-12-28-gameplay-direction-review.md`：第 1 項（門後有什麼）排進 1.9.0，第 2 項（真人生存試玩）由使用者找人用 1.8.1 進行，第 3、4 項還沒裁示。走廊深度留給 1.10。
+- **下一個任務**：範圍還沒定，使用者說開始才開工。Step0 要記錄 `.worktrees/release-1-9-0` 的退役結果，以及 main 與 tag 的 push CI 讀回（run 52478285206、52478289646）；`upgrade-check.ps1` 的 `-From` 預設改成 `v1.9.0`。
+- 玩法方向的審查在 `docs/reviews/2026-12-28-gameplay-direction-review.md`：第 1 項（門後有什麼）已在 1.9.0 做了第一種，第 2 項（真人生存試玩）由使用者找人進行，結果用來調整回響碎片的機率，第 3、4 項還沒裁示。走廊深度留給 1.10。
 - 還沒處理的項目：`docs/reviews/2026-12-22-full-review.md`，標「要」先問使用者的要逐項問。
 - 每一版的改動看 `CHANGELOG.md`；細節看 `docs/implementation-notes/` 與 `docs/superpowers/specs/` 裡同日期的檔案，更早的接手入口在 `docs/archive/`。
