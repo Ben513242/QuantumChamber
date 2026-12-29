@@ -67,8 +67,8 @@
 - **最近發布的是 1.8.1**（2026-12-28）：超過 25 人時說明原因、地獄與終界的艙出發前就擋下、Linux 存檔換名後同步資料夾（降低斷電時退回舊紀錄的機率，沒有斷電測試）、用正式 JAR 與真的客戶端實測 Biomes O' Plenty 與 Tectonic。tag `v1.8.1` 指向 `f6f98999`，main 前進到 `c2776b5f`，再前進到整合紀錄文件。
   - note `docs/implementation-notes/2026-12-28-release-1-8-1.md`：最上方是整合紀錄，裁示原文、審查與測試都在裡面。
   - 設計 `docs/superpowers/specs/2026-12-28-release-1-8-1-design.md`；人工驗收 `docs/manual-acceptance/2026-12-28-release-1-8-1-smoke.md`（9 項全過）。
-- **進行中的是 1.9.0**（使用者 2026-12-29 選定範圍）：整片淹水的宇宙、回響碎片、走廊原因不誤報、地形模組實測。**設計還沒核可，核可之前不改 `src/`。**
-  - note `docs/implementation-notes/2026-12-29-release-1-9-0.md`（裁示原文、原型結果）；設計 `docs/superpowers/specs/2026-12-29-release-1-9-0-design.md`（題目 1、2、4、5 等裁示）。
+- **進行中的是 1.9.0**（使用者 2026-12-29 選定範圍）：整片淹水的宇宙、回響碎片、走廊原因不誤報、地形模組實測。設計已核可（v1.0），實作中，順序 F1 → F2 → F4 → F5。
+  - note `docs/implementation-notes/2026-12-29-release-1-9-0.md`（裁示原文、原型結果）；設計 `docs/superpowers/specs/2026-12-29-release-1-9-0-design.md`（五題都已裁示）。
   - 使用者 2026-12-29：投影艙落在水裡或岩漿裡的後果由玩家承受，不為此改玩法或加保護。
 - 玩法方向的審查在 `docs/reviews/2026-12-28-gameplay-direction-review.md`：第 1 項（門後有什麼）排進 1.9.0，第 2 項（真人生存試玩）由使用者找人用 1.8.1 進行，第 3、4 項還沒裁示。走廊深度留給 1.10。
 - 還沒處理的項目：`docs/reviews/2026-12-22-full-review.md`，標「要」先問使用者的要逐項問。
