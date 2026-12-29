@@ -3417,7 +3417,9 @@ public final class M2CorridorGameTests implements FabricGameTest {
         diag.emit("ENTRY",null,null);
         fixture.prepare();
         context.assertTrue(!fixture.manager.releaseComplete(UUID.randomUUID()),"未知 SID 不可冒充已完成");
-        fixture.run.await(1,"INITIAL_READY",() -> fixture.manager.ready(fixture.prepared),tick -> {
+        // 移除之後、檢查之前要是剛好遇到原版的自動存檔（每 6000 個 tick 一次），還沒寫出的移除會被一起寫出去；避開它前面的 40 個 tick 再開始。
+        var server=context.getWorld().getServer();
+        fixture.run.await(1,"INITIAL_READY",() -> fixture.manager.ready(fixture.prepared) && M5GameTestSupport.nextAutosaveTick(server)-server.getTicks()>=40,tick -> {
             fixture.commit(); fixture.returnTrusted();
             diag.emit("AFTER_RETURN",null,null);
             var returned=fixture.state.flushedRecords().get(fixture.session);
