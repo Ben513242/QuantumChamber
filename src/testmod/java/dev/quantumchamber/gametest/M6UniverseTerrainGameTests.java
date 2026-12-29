@@ -138,17 +138,18 @@ public final class M6UniverseTerrainGameTests implements FabricGameTest {
     public void only_flooded_universes_add_echo_shards(TestContext context) {
         var flooded = create(context, OverworldPreset.FLOODED);
         var others = List.of(create(context, OverworldPreset.NORMAL), create(context, OverworldPreset.SPIRAL), context.getWorld().getServer().getOverworld());
-        // 每 200 個箱子有幾個出碎片（下限、上限），一箱最多幾個。
-        var expected = Map.of(LootTables.SHIPWRECK_TREASURE_CHEST, new int[] {80, 120, 2}, LootTables.SHIPWRECK_MAP_CHEST, new int[] {30, 70, 1},
-                LootTables.SHIPWRECK_SUPPLY_CHEST, new int[] {30, 70, 1}, LootTables.UNDERWATER_RUIN_BIG_CHEST, new int[] {30, 70, 1},
-                LootTables.UNDERWATER_RUIN_SMALL_CHEST, new int[] {30, 70, 1}, LootTables.BURIED_TREASURE_CHEST, new int[] {0, 0, 0});
+        // 開幾個箱子、其中幾個出碎片（下限、上限）、一箱最多幾個、和其他世界比對幾箱。有藏寶圖的表每箱都要找附近的寶藏，很慢，所以少開。
+        var expected = Map.of(LootTables.SHIPWRECK_TREASURE_CHEST, new int[] {200, 80, 120, 2, 200}, LootTables.SHIPWRECK_SUPPLY_CHEST, new int[] {200, 30, 70, 1, 200},
+                LootTables.BURIED_TREASURE_CHEST, new int[] {200, 0, 0, 0, 200}, LootTables.SHIPWRECK_MAP_CHEST, new int[] {40, 4, 18, 1, 8},
+                LootTables.UNDERWATER_RUIN_BIG_CHEST, new int[] {40, 4, 18, 1, 8}, LootTables.UNDERWATER_RUIN_SMALL_CHEST, new int[] {40, 4, 18, 1, 8});
         expected.forEach((table, range) -> {
             int chests = 0, most = 0;
-            for (long seed = 1; seed <= 200; seed++) {
+            for (long seed = 1; seed <= range[0]; seed++) {
                 var loot = loot(flooded, table, seed);
                 int shards = loot.stream().filter(stack -> stack.isOf(Items.ECHO_SHARD)).mapToInt(ItemStack::getCount).sum();
                 if (shards > 0) chests++;
                 most = Math.max(most, shards);
+                if (seed > range[4]) continue;
                 var rest = loot.stream().filter(stack -> !stack.isOf(Items.ECHO_SHARD)).toList();
                 for (var other : others) {
                     var plain = loot(other, table, seed);
@@ -156,7 +157,7 @@ public final class M6UniverseTerrainGameTests implements FabricGameTest {
                     context.assertEquals(kinds(plain), kinds(rest), "原本的戰利品：" + table.getValue());
                 }
             }
-            context.assertTrue(chests >= range[0] && chests <= range[1] && most == range[2], table.getValue() + "：200 箱裡 " + chests + " 箱有，一箱最多 " + most);
+            context.assertTrue(chests >= range[1] && chests <= range[2] && most == range[3], table.getValue() + "：" + range[0] + " 箱裡 " + chests + " 箱有，一箱最多 " + most);
         });
         context.complete();
     }

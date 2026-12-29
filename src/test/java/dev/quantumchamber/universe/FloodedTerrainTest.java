@@ -23,7 +23,8 @@ import org.junit.jupiter.api.Test;
 
 /** 淹水宇宙的地形（1.9.0 F1）。 */
 class FloodedTerrainTest {
-    private static final int[][] SPOTS = {{0, 0}, {100, -40}, {-1500, 900}, {12_000, 7}, {-250_000, 250_000}};
+    /** 最後兩點分別落在「降到最低值為止」與「本來就更低、不變」的範圍，三種算法都守得到。 */
+    private static final int[][] SPOTS = {{0, 0}, {100, -40}, {-1500, 900}, {12_000, 7}, {-250_000, 250_000}, {4600, -7000}, {4200, -3800}};
     private static final HeightLimitView HEIGHT = HeightLimitView.create(-64, 384);
 
     @BeforeAll static void bootstrap() { Minecraft121WorldgenRegistryFixture.bootstrap(); }
@@ -74,7 +75,7 @@ class FloodedTerrainTest {
             var flooded = FloodedTerrain.flood(vanilla(f));
             assertEquals(83, flooded.seaLevel());
             var actual = sample(flooded, f, NoiseRouter::continents);
-            assertArrayEquals(new double[] {-0.3142513335912456, -0.08866779813743342, -0.8137006019282733, -0.2826120892471672, -0.6411025325499833}, actual, 1.0E-9, () -> Arrays.toString(actual));
+            assertArrayEquals(new double[] {-0.3142513335912456, -0.08866779813743342, -0.8137006019282733, -0.2826120892471672, -0.6411025325499833, -1.02, -1.081659829256086}, actual, 1.0E-9, () -> Arrays.toString(actual));
         }
     }
 
